@@ -10,33 +10,60 @@ DeepMind_Query 核心功能：
 - **分支对话**：从任意 AI 回复继续追问，创建新的对话分支
 - **知识图谱**：React Flow 可视化呈现对话之间的层级关系
 - **路径高亮**：清晰显示当前学习路径
+- **智能追问**：AI 自动分析对话内容，生成摘要和追问方向建议
+- **大爆炸分析**：深度分析知识结构与思维模式（节点数 >= 3 时可用）
+- **拖拽式图谱**：可停靠、可悬浮、可展开缩小的知识图谱
 
 ## 项目结构
 
 ```
 DeepMind_Query/
 ├── backend/          # FastAPI 后端
-│   ├── main.py      # 应用入口
+│   ├── main.py      # 应用入口 + CORS 配置
 │   ├── models.py    # Pydantic 数据模型
-│   ├── store.py     # 内存会话存储
-│   ├── routes.py    # API 路由
-│   ├── llm.py       # LLM API 集成
+│   ├── store.py     # Dolt 数据库持久化存储
+│   ├── routes.py    # API 路由 (Regions/Graph/Messages/Analysis)
+│   ├── llm.py       # MiniMax Compat API 集成
+│   ├── db.py        # Dolt MySQL 连接管理
 │   └── requirements.txt
-└── frontend/         # React 前端 (开发中)
+├── frontend/         # React 前端
+│   ├── src/
+│   │   ├── components/
+│   │   │   ├── ConversationPanel.tsx   # 对话面板
+│   │   │   ├── DraggableKnowledgeGraph.tsx  # 可拖拽图谱
+│   │   │   ├── MapViewer.tsx           # 全屏图谱视图
+│   │   │   ├── BigBangModal.tsx        # 大爆炸分析弹窗
+│   │   │   ├── FollowUpModal.tsx      # 智能追问弹窗
+│   │   │   ├── RegionManager.tsx       # 知识区管理
+│   │   │   └── NodeCard.tsx           # 圆形节点卡片
+│   │   ├── store.ts      # Zustand 状态管理
+│   │   ├── api.ts        # API 调用封装
+│   │   └── App.tsx       # 主应用组件
+│   └── package.json
 ```
 
 ## 快速启动
+
+### 前置要求
+
+- Node.js 18+
+- Python 3.10+
+- Dolt 数据库（MySQL 兼容端口 3307）
+- MiniMax Compat API Key
 
 ### 后端
 
 ```bash
 cd backend
-cp .env.example .env  # 编辑 .env 填入你的 API Key
+cp .env.example .env  # 编辑 .env 填入你的 COMPAT_API_KEY
 pip install -r requirements.txt
+python3 -c "import dolt; print('Dolt OK')"  # 验证 Dolt 可用
 uvicorn main:app --reload --port 8000
 ```
 
-### 前端 (待实现)
+后端运行在 http://localhost:8000
+
+### 前端
 
 ```bash
 cd frontend
@@ -46,21 +73,80 @@ npm run dev
 
 访问 http://localhost:5173
 
+## 功能说明
+
+### 知识区 (Region)
+- 创建、切换、重命名、删除知识区
+- 每个知识区拥有独立的知识图谱
+- 支持自定义颜色和标签
+
+### 会话节点 (Node)
+- 每个节点代表一个对话会话
+- 支持创建子节点（分支对话）
+- 支持级联删除（删除节点时自动删除所有子节点）
+- 双击图谱节点可快速创建分支
+
+### 消息与对话
+- 流式 AI 响应（SSE）
+- Markdown 渲染（支持代码高亮、LaTeX 数学公式）
+- 支持取消正在生成的响应
+
+### 智能追问 (追问)
+- 首次问答完成后自动在后台生成追问建议
+- 显示对话摘要 + 2 个追问方向
+- 支持自定义输入追问方向
+- 可选择是否关联到当前会话
+
+### 大爆炸分析 (大爆炸)
+- 当知识区节点数 >= 3 时可用
+- 深度分析知识结构、学习模式、认知盲区
+- 支持后台运行，可随时切换区域
+
+### 知识图谱
+- **停靠模式**：固定在底部，不遮挡主界面
+- **悬浮模式**：可拖拽到任意位置
+- **收起模式**：缩成圆形锚点
+- **展开动画**：从锚点位置缩放展开
+
 ## API 端点
+
+### Regions
 
 | 方法 | 路径 | 描述 |
 |------|------|------|
-| POST | `/api/conversations` | 创建新对话 |
-| GET | `/api/conversations` | 获取完整对话树 |
-| GET | `/api/conversations/{id}` | 获取节点及子树 |
-| POST | `/api/conversations/{id}/message` | 发送消息 (流式响应) |
-| POST | `/api/conversations/{id}/branch` | 创建分支 |
+| GET | `/api/regions` | 获取所有知识区 |
+| POST | `/api/regions` | 创建知识区 |
+| GET | `/api/regions/{region_id}` | 获取指定知识区 |
+| DELETE | `/api/regions/{region_id}` | 删除知识区 |
+| PATCH | `/api/regions/{region_id}` | 更新知识区名称 |
+| POST | `/api/regions/{region_id}/active` | 设置活跃知识区 |
+
+### Graph / Nodes
+
+| 方法 | 路径 | 描述 |
+|------|------|------|
+| GET | `/api/regions/{region_id}/graph` | 获取知识区图谱 |
+| POST | `/api/regions/{region_id}/graph/nodes` | 创建节点 |
+| DELETE | `/api/regions/{region_id}/graph/nodes/{node_id}` | 删除节点（级联） |
+| POST | `/api/regions/{region_id}/graph/nodes/{node_id}/children` | 创建子节点 |
+| POST | `/api/regions/{region_id}/graph/nodes/{node_id}/message` | 发送消息（流式） |
+| POST | `/api/regions/{region_id}/graph/nodes/{node_id}/suggest-branches` | 生成追问建议（流式） |
+| POST | `/api/regions/{region_id}/analyze` | 大爆炸深度分析（流式） |
 
 ## 技术栈
 
-- **后端**: FastAPI, Pydantic, httpx, SSE
-- **前端**: React, React Flow, Zustand, Tailwind CSS
-- **LLM**: MiniMax Compat API (默认 MiniMax-M2.7)
+- **后端**: FastAPI, Pydantic, httpx, SSE, MySQL/Dolt
+- **前端**: React 18, React Flow, Zustand, Tailwind CSS, TypeScript
+- **LLM**: MiniMax Compat API (默认模型 MiniMax-M2.7)
+- **数据库**: Dolt (Git 版本化 SQL 数据库)
+
+## 安全特性
+
+- CORS 白名单限制
+- SQL 参数化查询（防注入）
+- XSS 防护（React 默认转义 + Markdown  sanitization）
+- AbortController 取消重复请求
+- 输入长度验证
 
 ## License
 

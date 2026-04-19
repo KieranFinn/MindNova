@@ -65,6 +65,17 @@ BATCH_MERGE_PROMPT = """你是一位知识管理专家。请分析以下知识�
 """
 
 
+# Model name mapping: frontend ID -> actual API model name
+MODEL_NAME_MAP = {
+    "other-model-a": "other-model-a",
+}
+
+
+def resolve_model_name(model_id: str) -> str:
+    """Resolve frontend model ID to actual API model name"""
+    return MODEL_NAME_MAP.get(model_id, model_id)
+
+
 async def stream_response(model: str, messages: list[dict], region_id: str = None, node_id: str = None) -> AsyncGenerator[dict, None]:
     """Streaming helper that yields SSE events and persists messages on completion."""
     full_response = ""
@@ -231,7 +242,9 @@ async def send_message(region_id: uuid.UUID, node_id: uuid.UUID, req: SendMessag
     session_service.add_message(str(region_id), str(node_id), "user", req.content.strip())
     messages.append({"role": "user", "content": req.content.strip()})
 
-    return EventSourceResponse(stream_response(req.model, messages, str(region_id), str(node_id)))
+    # Resolve model name (frontend ID -> API model name)
+    resolved_model = resolve_model_name(req.model)
+    return EventSourceResponse(stream_response(resolved_model, messages, str(region_id), str(node_id)))
 
 
 @router.post("/regions/{region_id}/graph/nodes/{node_id}/children", response_model=dict)

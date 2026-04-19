@@ -6,7 +6,8 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - COMPAT_API_KEY=${COMPAT_API_KEY}
+      - MINIMAX_API_KEY=${MINIMAX_API_KEY}
+      - API_KEY=${API_KEY:-}
     volumes:
       - ./data:/app/data
 

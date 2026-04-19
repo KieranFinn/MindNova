@@ -13,6 +13,7 @@ DeepMind_Query 核心功能：
 - **智能追问**：AI 自动分析对话内容，生成摘要和追问方向建议
 - **大爆炸分析**：深度分析知识结构与思维模式（节点数 >= 3 时可用）
 - **拖拽式图谱**：可停靠、可悬浮、可展开缩小的知识图谱
+- **一键整理**：使用 dagre 自动布局算法整理图谱节点
 
 ## 项目结构
 
@@ -23,6 +24,7 @@ DeepMind_Query/
 │   ├── models.py    # Pydantic 数据模型
 │   ├── store.py     # Dolt 数据库持久化存储
 │   ├── routes.py    # API 路由 (Regions/Graph/Messages/Analysis)
+│   ├── analysis.py   # 大爆炸分析上下文构建
 │   ├── llm.py       # MiniMax Compat API 集成
 │   ├── db.py        # Dolt MySQL 连接管理
 │   └── requirements.txt
@@ -36,8 +38,9 @@ DeepMind_Query/
 │   │   │   ├── FollowUpModal.tsx      # 智能追问弹窗
 │   │   │   ├── RegionManager.tsx       # 知识区管理
 │   │   │   └── NodeCard.tsx           # 圆形节点卡片
-│   │   ├── store.ts      # Zustand 状态管理
+│   │   ├── store.ts      # Zustand 状态管理（含流式 SSE 工具）
 │   │   ├── api.ts        # API 调用封装
+│   │   ├── types.ts      # TypeScript 类型定义
 │   │   └── App.tsx       # 主应用组件
 │   └── package.json
 ```
@@ -78,7 +81,7 @@ npm run dev
 ### 知识区 (Region)
 - 创建、切换、重命名、删除知识区
 - 每个知识区拥有独立的知识图谱
-- 支持自定义颜色和标签
+- 支持自定义颜色
 
 ### 会话节点 (Node)
 - 每个节点代表一个对话会话
@@ -101,12 +104,14 @@ npm run dev
 - 当知识区节点数 >= 3 时可用
 - 深度分析知识结构、学习模式、认知盲区
 - 支持后台运行，可随时切换区域
+- 点击直接开始，无需确认
 
 ### 知识图谱
-- **停靠模式**：固定在底部，不遮挡主界面
+- **停靠模式**：固定在底部，避开模型选择框
 - **悬浮模式**：可拖拽到任意位置
 - **收起模式**：缩成圆形锚点
-- **展开动画**：从锚点位置缩放展开
+- **一键整理**：使用 dagre 自动布局算法排列节点
+- **回到会话**：悬浮窗定位按钮，将当前节点居中
 
 ## API 端点
 
@@ -116,7 +121,6 @@ npm run dev
 |------|------|------|
 | GET | `/api/regions` | 获取所有知识区 |
 | POST | `/api/regions` | 创建知识区 |
-| GET | `/api/regions/{region_id}` | 获取指定知识区 |
 | DELETE | `/api/regions/{region_id}` | 删除知识区 |
 | PATCH | `/api/regions/{region_id}` | 更新知识区名称 |
 | POST | `/api/regions/{region_id}/active` | 设置活跃知识区 |
@@ -136,7 +140,7 @@ npm run dev
 ## 技术栈
 
 - **后端**: FastAPI, Pydantic, httpx, SSE, MySQL/Dolt
-- **前端**: React 18, React Flow, Zustand, Tailwind CSS, TypeScript
+- **前端**: React 18, React Flow, Zustand, Tailwind CSS, TypeScript, dagre
 - **LLM**: MiniMax Compat API (默认模型 MiniMax-M2.7)
 - **数据库**: Dolt (Git 版本化 SQL 数据库)
 
@@ -144,9 +148,25 @@ npm run dev
 
 - CORS 白名单限制
 - SQL 参数化查询（防注入）
-- XSS 防护（React 默认转义 + Markdown  sanitization）
+- XSS 防护（React 默认转义 + Markdown sanitization）
 - AbortController 取消重复请求
 - 输入长度验证
+
+## 优化记录
+
+### 2026-04-19 优化项
+
+**后端：**
+- 提取 `stream_response` 辅助函数，统一 SSE 流式响应处理
+- BFS 级联删除使用 `deque` 提升效率
+- 移除冗余的 `str()` 类型转换
+- 大爆炸分析上下文构建移至锁外，避免阻塞
+
+**前端：**
+- 提取 `streamSSE` 工具函数，消除流式逻辑代码冗余（约 150 行）
+- 移除 `loadGraph` 中冗余的 graph 同步
+- `DraggableKnowledgeGraph` 移除 `draggedFlag` ref，简化拖拽逻辑
+- `ConversationPanel` 合并重复的 useEffect，优化消息存在性检查
 
 ## License
 

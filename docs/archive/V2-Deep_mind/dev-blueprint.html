@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DeepMind_Query v2 · 重构蓝图</title>
+<style>
+  :root {
+    --bg: var(--background, #f6f7f9);
+    --fg: var(--foreground, #171c26);
+    --card: var(--card, #ffffff);
+    --card-fg: var(--card-foreground, #171c26);
+    --muted: var(--muted, #eef1f5);
+    --muted-fg: var(--muted-foreground, #5b6472);
+    --border: var(--border, #dde2ea);
+    --primary: var(--primary, #2f6fed);
+    --primary-fg: var(--primary-foreground, #ffffff);
+    --success: var(--success, #189a52);
+    --warning: var(--warning, #c77400);
+    --destructive: var(--destructive, #d64545);
+    --info: var(--info, #0e7fc0);
+    --code-bg: var(--code-background, #f2f4f8);
+    --radius: var(--radius, 12px);
+    --sans: var(--font-sans, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif);
+    --mono: var(--font-mono, ui-monospace, "SF Mono", Menlo, monospace);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: var(--sans);
+    color: var(--fg);
+    line-height: 1.65;
+    font-size: 14.5px;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 24px 20px 64px; }
+
+  /* ============ 导航 ============ */
+  nav.toc {
+    position: sticky; top: 0; z-index: 50;
+    display: flex; gap: 4px; flex-wrap: wrap;
+    padding: 10px 0; margin-bottom: 20px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+  }
+  nav.toc a {
+    font-size: 13px; text-decoration: none;
+    color: var(--muted-fg);
+    padding: 5px 12px; border-radius: 999px;
+  }
+  nav.toc a:hover { background: var(--muted); color: var(--fg); }
+
+  /* ============ 头部 ============ */
+  header.hero { margin-bottom: 36px; }
+  header.hero .kicker {
+    font-size: 12px; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--primary); font-weight: 700; margin-bottom: 8px;
+  }
+  header.hero h1 { font-size: 30px; line-height: 1.25; letter-spacing: -0.01em; }
+  header.hero p.sub { color: var(--muted-fg); margin-top: 10px; max-width: 46em; }
+  header.hero .meta {
+    margin-top: 14px; font-size: 12.5px; color: var(--muted-fg);
+    display: flex; gap: 16px; flex-wrap: wrap;
+  }
+
+  /* ============ 章节 ============ */
+  section.chapter { margin-bottom: 56px; scroll-margin-top: 64px; }
+  .chapter-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; }
+  .chapter-num {
+    font-family: var(--mono); font-size: 13px; font-weight: 700;
+    color: var(--primary-fg); background: var(--primary);
+    border-radius: 8px; padding: 2px 9px;
+  }
+  .chapter-head h2 { font-size: 22px; letter-spacing: -0.01em; }
+  .chapter-lede { color: var(--muted-fg); margin-bottom: 20px; max-width: 46em; }
+
+  h3.sub {
+    font-size: 15.5px; margin: 26px 0 12px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  h3.sub::before {
+    content: ""; width: 8px; height: 8px; border-radius: 2px;
+    background: var(--primary); display: inline-block;
+  }
+
+  /* ============ 卡片 ============ */
+  .card {
+    background: var(--card); color: var(--card-fg);
+    border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 18px 20px; margin-bottom: 14px;
+  }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  @media (max-width: 760px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+
+  /* ============ 徽章 ============ */
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11.5px; font-weight: 600; line-height: 1;
+    padding: 4px 9px; border-radius: 999px; white-space: nowrap;
+  }
+  .badge.done    { color: var(--success);     background: color-mix(in srgb, var(--success) 12%, transparent); }
+  .badge.part    { color: var(--warning);     background: color-mix(in srgb, var(--warning) 14%, transparent); }
+  .badge.todo    { color: var(--muted-fg);    background: var(--muted); }
+  .badge.blocked { color: var(--destructive); background: color-mix(in srgb, var(--destructive) 12%, transparent); }
+  .badge.info    { color: var(--info);        background: color-mix(in srgb, var(--info) 12%, transparent); }
+
+  /* ============ 进度条 ============ */
+  .progress { height: 8px; border-radius: 99px; background: var(--muted); overflow: hidden; margin: 8px 0 4px; }
+  .progress > i { display: block; height: 100%; border-radius: 99px; }
+  .progress > i.full { background: var(--success); }
+  .progress > i.half { background: var(--warning); }
+  .progress-label { font-size: 12px; color: var(--muted-fg); display: flex; justify-content: space-between; }
+
+  /* ============ 界面 mockup ============ */
+  .mockup {
+    border: 1px solid var(--border); border-radius: var(--radius);
+    overflow: hidden; background: var(--card); margin: 14px 0;
+  }
+  .mockup .bar {
+    display: flex; gap: 6px; align-items: center;
+    padding: 8px 12px; border-bottom: 1px solid var(--border);
+    background: var(--muted);
+  }
+  .mockup .bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--border); display: block; }
+  .mockup .bar span { font-size: 11.5px; color: var(--muted-fg); margin-left: 6px; font-family: var(--mono); }
+  .mockup .body { display: grid; grid-template-columns: 200px 1fr 220px; min-height: 240px; }
+  @media (max-width: 700px) { .mockup .body { grid-template-columns: 1fr; } }
+  .pane { padding: 12px; border-right: 1px dashed var(--border); font-size: 12px; }
+  .pane:last-child { border-right: none; }
+  .pane .pane-title { font-weight: 700; font-size: 12.5px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .pane .skl { border-radius: 6px; background: var(--muted); margin-bottom: 6px; padding: 6px 8px; color: var(--muted-fg); }
+  .pane .skl.on { background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); font-weight: 600; }
+  .pane .skl.msg-r { margin-left: 24px; background: color-mix(in srgb, var(--primary) 80%, transparent); color: var(--primary-fg); }
+  .pane .skl.msg-l { margin-right: 24px; }
+
+  /* ============ 文件树 / 代码 ============ */
+  pre.tree {
+    font-family: var(--mono); font-size: 12.5px; line-height: 1.7;
+    background: var(--code-bg); border: 1px solid var(--border);
+    border-radius: 10px; padding: 14px 16px; overflow-x: auto;
+    color: var(--fg);
+  }
+  pre.tree .dim { color: var(--muted-fg); }
+  pre.tree .new { color: var(--success); font-weight: 600; }
+  pre.tree .warn { color: var(--warning); font-weight: 600; }
+  code.ic {
+    font-family: var(--mono); font-size: .92em;
+    background: var(--code-bg); border: 1px solid var(--border);
+    padding: 1px 6px; border-radius: 6px;
+  }
+
+  /* ============ 表格 ============ */
+  table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; margin: 10px 0; }
+  table.tbl th, table.tbl td {
+    text-align: left; padding: 8px 10px;
+    border-bottom: 1px solid var(--border); vertical-align: top;
+  }
+  table.tbl th { font-size: 12px; color: var(--muted-fg); font-weight: 600; }
+  table.tbl td.c, table.tbl th.c { text-align: center; }
+
+  /* ============ 流程步骤 ============ */
+  .steps { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
+  .step {
+    flex: 1 1 150px; min-width: 140px;
+    border: 1px solid var(--border); border-radius: 10px;
+    background: var(--card); padding: 12px 14px; position: relative;
+  }
+  .step .n {
+    font-family: var(--mono); font-weight: 700; font-size: 12px;
+    color: var(--primary); margin-bottom: 4px;
+  }
+  .step .t { font-weight: 700; font-size: 13.5px; margin-bottom: 4px; }
+  .step .d { font-size: 12.5px; color: var(--muted-fg); }
+  .step::after {
+    content: "→"; position: absolute; right: -12px; top: 50%;
+    transform: translateY(-50%); color: var(--muted-fg); font-weight: 700;
+  }
+  .step:last-child::after { display: none; }
+  @media (max-width: 760px) { .step::after { display: none; } }
+
+  /* ============ 分层图 ============ */
+  .layers { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+  .layer {
+    border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 16px; background: var(--card);
+    display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+  .layer .ln { font-weight: 700; font-size: 13.5px; }
+  .layer .ld { font-size: 12px; color: var(--muted-fg); font-family: var(--mono); }
+  .layer-arrow { text-align: center; color: var(--muted-fg); font-size: 12px; line-height: 1; }
+
+  /* ============ 时间线 ============ */
+  .timeline { position: relative; padding-left: 26px; margin-top: 16px; }
+  .timeline::before {
+    content: ""; position: absolute; left: 8px; top: 6px; bottom: 6px;
+    width: 2px; background: var(--border);
+  }
+  .tl-item { position: relative; padding-bottom: 22px; }
+  .tl-item::before {
+    content: ""; position: absolute; left: -24px; top: 5px;
+    width: 12px; height: 12px; border-radius: 50%;
+    background: var(--card); border: 3px solid var(--primary);
+  }
+  .tl-item.done::before { border-color: var(--success); background: var(--success); }
+  .tl-item.now::before { border-color: var(--warning); }
+  .tl-item .tl-phase { font-family: var(--mono); font-size: 11.5px; color: var(--muted-fg); letter-spacing: .06em; }
+  .tl-item .tl-title { font-weight: 700; font-size: 15px; margin: 2px 0 6px; }
+  .tl-item ul { padding-left: 18px; font-size: 13px; color: var(--muted-fg); }
+  .tl-item ul li { margin-bottom: 3px; }
+  .tl-item ul li b { color: var(--fg); font-weight: 600; }
+
+  ul.tight { padding-left: 20px; }
+  ul.tight li { margin-bottom: 6px; }
+  .small { font-size: 12.5px; color: var(--muted-fg); }
+  .mt8 { margin-top: 8px; } .mt16 { margin-top: 16px; }
+
+  footer.end {
+    margin-top: 48px; padding-top: 18px;
+    border-top: 1px solid var(--border);
+    font-size: 12.5px; color: var(--muted-fg);
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<nav class="toc">
+  <a href="#status">① 现状诊断</a>
+  <a href="#pages">② 页面怎么做</a>
+  <a href="#modules">③ 模块怎么拆</a>
+  <a href="#process">④ 开发怎么进行</a>
+  <a href="#roadmap">⑤ 路线图</a>
+</nav>
+
+<header class="hero">
+  <div class="kicker">DeepMind_Query v2 · 重构蓝图</div>
+  <h1>一页看懂：页面怎么做、模块怎么拆、开发怎么进行</h1>
+  <p class="sub">
+    本页把你的两份计划（REWRITE_PLAN 的目标架构 + INCREMENTAL_DEVELOPMENT 的纵向模块策略）和当前代码的真实状态叠在一起：
+    每个界面拆成哪几个文件、每个模块的边界和接口、每一步的开发顺序与验收标准。
+    依据：REWRITE_PLAN.md · INCREMENTAL_DEVELOPMENT.md · 当前 backend/frontend 代码 · v1 旧仓库（github.com/KieranFinn/DeepMind_Query）。
+  </p>
+  <div class="meta">
+    <span>产品身份：<b>知识蛛网</b>（节点 = 思维单元，边 = 思维演进）</span>
+    <span>约束：个人单机 · SQLite · 零外部服务</span>
+  </div>
+</header>
+
+<!-- ==================== ① 现状诊断 ==================== -->
+<section class="chapter" id="status">
+  <div class="chapter-head"><span class="chapter-num">01</span><h2>现状诊断：v2 不是失败，是只盖了两层</h2></div>
+  <p class="chapter-lede">
+    先说结论：<b>后端骨架是对方向，而且有一块超出计划的资产（ContextManager 滚动摘要）</b>。
+    真正的问题有三个：前端巨石组件在重演 v1 的病、工程安全网（git/CI/e2e）整条缺失、模块 B 只做了后端一半。
+  </p>
+
+  <div class="grid3">
+    <div class="card">
+      <b>模块 A · 核心对话</b>
+      <div class="progress"><i class="full" style="width:100%"></i></div>
+      <div class="progress-label"><span>完成</span><span>100%</span></div>
+      <p class="small mt8">Region CRUD + root 节点 + SSE 流式对话 + 持久化，前后端都通，32 个后端测试全绿。</p>
+    </div>
+    <div class="card">
+      <b>模块 B · 图谱分支</b>
+      <div class="progress"><i class="half" style="width:50%"></i></div>
+      <div class="progress-label"><span>后端完成 / 前端未开始</span><span>≈50%</span></div>
+      <p class="small mt8">节点 CRUD、祖先摘要继承的 API 都在；<code class="ic">features/graph/</code> 是空目录，图谱 UI 一行没写。</p>
+    </div>
+    <div class="card">
+      <b>模块 C · 智能分析</b>
+      <div class="progress"><i style="width:2%;background:var(--muted-fg)"></i></div>
+      <div class="progress-label"><span>未开始</span><span>0%</span></div>
+      <p class="small mt8">知识点 / BigBang / 追问全缺。好消息：v1 旧仓库里有完整的 prompt 和流程可当参考答案。</p>
+    </div>
+  </div>
+
+  <h3 class="sub">三个必须先补的课（开工前，约半天）</h3>
+  <div class="card">
+    <table class="tbl">
+      <tr><th style="width:34%">动作</th><th>为什么</th></tr>
+      <tr>
+        <td><b>1. git init + 首次提交</b></td>
+        <td>整个项目没有版本控制，重构越深入风险越大。这是所有后续工作的前提，5 分钟的事。</td>
+      </tr>
+      <tr>
+        <td><b>2. 拆 RegionManager.tsx（854 行）</b></td>
+        <td>它已经违反你自己定的 ≤400 行验收线，是 v1 那 1000 行图谱组件的同一种病。拆法见第 ② 节。</td>
+      </tr>
+      <tr>
+        <td><b>3. 删掉 reactflow v11，只留 @xyflow/react v12</b></td>
+        <td>两个版本都在 dependencies 里且都没被引用。图谱开工前只留一个，避免两种 API 混写。</td>
+      </tr>
+    </table>
+    <p class="small">另外两件顺手的事：<code class="ic">deps.py</code> 里 "Kimi" 过期注释改掉；决定事件总线去留——目前只有 publish 没有任何 subscriber，模块 C 之前要么接上消费者、要么先删。</p>
+  </div>
+
+  <div class="card">
+    <b>不要推倒重来的理由</b>
+    <ul class="tight mt8">
+      <li><b>后端分层是真的</b>：domain 纯 dataclass 带不变量校验，services 不 import FastAPI，routes 不碰 SQL——v1 的 28.9KB routes.py 这种病在 v2 结构上长不出来。</li>
+      <li><b>ContextManager 是资产</b>：滑动窗口 + 增量滚动摘要 + token 预算，v1 没有这个东西，模块 C 直接受益。</li>
+      <li><b>测试文化已经在了</b>：32 个后端单测 0.64s 全绿，v1 反而没有后端单测（只有 API/e2e）。</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ==================== ② 页面怎么做 ==================== -->
+<section class="chapter" id="pages">
+  <div class="chapter-head"><span class="chapter-num">02</span><h2>页面怎么做：一个壳 + 六个界面单元</h2></div>
+  <p class="chapter-lede">
+    整个应用只有一个页面（单页应用），复杂度全在<b>面板</b>上。布局三段式：左侧栏（区域+节点树）、中间对话、右侧/底部图谱。
+    每个界面单元一张卡片：职责、消费哪个 API、拆成哪几个文件、行数预算。
+  </p>
+
+  <h3 class="sub">整体布局（App 壳）</h3>
+  <div class="mockup">
+    <div class="bar"><i></i><i></i><i></i><span>App.tsx — 布局 / 主题 / 错误边界（&lt;100 行，不含业务）</span></div>
+    <div class="body">
+      <div class="pane">
+        <div class="pane-title">Sidebar <span class="badge part">需拆分</span></div>
+        <div class="skl on">区域列表 RegionList</div>
+        <div class="skl">节点树 NodeTree</div>
+        <div class="skl">＋ 新建区域</div>
+        <div class="skl">⚙ 设置（模型/Key）</div>
+      </div>
+      <div class="pane">
+        <div class="pane-title">ConversationPanel <span class="badge done">已有·健康</span></div>
+        <div class="skl msg-r">我的问题…</div>
+        <div class="skl msg-l">AI 流式回复（Markdown / LaTeX）</div>
+        <div class="skl msg-l">└ 每条回复上：「⑂ 分支」「✦ 追问」按钮</div>
+        <div class="skl">输入框 + 发送/取消</div>
+      </div>
+      <div class="pane">
+        <div class="pane-title">GraphPanel <span class="badge todo">待新建</span></div>
+        <div class="skl">○──○ 知识图谱</div>
+        <div class="skl">│&nbsp;&nbsp;&nbsp;│ （React Flow）</div>
+        <div class="skl">○──● 当前路径高亮</div>
+        <div class="skl">停靠 / 悬浮 / 收起 / 整理</div>
+      </div>
+    </div>
+  </div>
+  <p class="small">BigBangModal 与 FollowUpModal 是盖在对话面板上的两个弹窗；MapViewer 是全屏图谱路由。均见下方卡片。</p>
+
+  <h3 class="sub">六个界面单元，逐个拆</h3>
+
+  <div class="card">
+    <b>1 · Sidebar（区域 + 节点树）</b> <span class="badge part">RegionManager.tsx 854 行 → 拆 5 个文件</span>
+    <p class="small mt8">现在它一个文件管了区域列表、节点树、重命名、删除、展开折叠五件事。按职责拆开，每个文件只干一件事：</p>
+    <pre class="tree">features/region/
+├── ui/
+│   ├── <span class="warn">RegionList.tsx</span>        <span class="dim">~120 行  列表渲染 + 选中态</span>
+│   ├── <span class="warn">RegionItem.tsx</span>        <span class="dim">~100 行  单个区域：重命名/删除/颜色</span>
+│   ├── <span class="warn">NodeTree.tsx</span>          <span class="dim">~180 行  节点树（缩进列表，非图谱）</span>
+│   └── <span class="warn">CreateRegionButton.tsx</span> <span class="dim">~60 行</span>
+├── model/
+│   └── <span class="warn">useRegionActions.ts</span>   <span class="dim">~150 行  所有增删改动作 + API 调用</span>
+└── index.ts                  <span class="dim">对外只导出 &lt;Sidebar /&gt;</span></pre>
+    <p class="small">消费的 API：<code class="ic">GET/POST/PATCH/DELETE /regions</code> · <code class="ic">GET /regions/:id/nodes</code>（都已存在）。</p>
+  </div>
+
+  <div class="card">
+    <b>2 · ConversationPanel（对话面板）</b> <span class="badge done">222 行·保留</span> <span class="badge info">模块 B/C 要加两个按钮</span>
+    <p class="small mt8">结构已经健康，不需要拆。但流式累积逻辑（逐 chunk 拼接 + 取消）应抽成独立模型文件，组件只订阅渲染——这是 REWRITE_PLAN §5.5 的要求，也是模块 C「发送前注入知识点」的挂点：</p>
+    <pre class="tree">features/conversation/
+├── ui/
+│   ├── ConversationPanel.tsx   <span class="dim">容器：头部 + 列表 + 输入</span>
+│   ├── MessageList.tsx         <span class="dim">~80 行</span>
+│   ├── MessageItem.tsx         <span class="dim">~120 行  气泡 + Markdown + 「分支」「追问」按钮</span>
+│   └── MessageInput.tsx        <span class="dim">~80 行</span>
+└── model/
+    └── <span class="new">streaming.ts</span>           <span class="dim">createMessageStream()：appendChunk / finalize / subscribe</span></pre>
+    <p class="small">消费的 API：<code class="ic">GET/POST /nodes/:id/messages</code>（SSE）。「⑂ 分支」调 <code class="ic">POST /nodes/:parent/children</code>（已有）；「✦ 追问」调模块 C 的 follow-ups（待建）。</p>
+  </div>
+
+  <div class="card">
+    <b>3 · GraphPanel（知识图谱）</b> <span class="badge todo">待新建 · 模块 B 的核心交付物</span>
+    <p class="small mt8">这是模块 B 前端的主战场，也是 v1 里最大的文件（29KB）的对应物——这次从一开始就拆对：</p>
+    <pre class="tree">features/graph/
+├── ui/
+│   ├── GraphPanel.tsx        <span class="dim">~100 行  容器 + 停靠/悬浮/收起状态机</span>
+│   ├── GraphCanvas.tsx       <span class="dim">~150 行  React Flow 画布，只负责渲染</span>
+│   ├── NodeCard.tsx          <span class="dim">~80 行   圆形节点（复用 v1 视觉）</span>
+│   └── EdgeLabel.tsx         <span class="dim">~40 行</span>
+├── model/
+│   ├── <span class="new">layoutEngine.ts</span>      <span class="dim">~150 行  dagre 布局，纯函数，组件不碰坐标计算</span>
+│   └── <span class="new">panelMode.ts</span>         <span class="dim">~60 行   面板状态机（禁止多个布尔拼状态）</span>
+├── hooks/
+│   ├── useGraphLayout.ts     <span class="dim">~80 行</span>
+│   └── useNodeSelection.ts   <span class="dim">~60 行   点节点 → 切换对话</span>
+└── store.ts                  <span class="dim">graphSlice：nodes/edges/positions</span></pre>
+    <p class="small">
+      消费的 API：<code class="ic">GET /regions/:id/nodes</code>（已有）。注意 v2 的 Node 模型<b>没有 position 字段</b>——
+      要么给 Node 加 <code class="ic">position_x/y</code>（推荐，v1 就是这么持久化布局的），要么纯前端算。开工前先做这一个决定。
+      交互验收：点节点切对话、双击建分支、当前路径高亮、一键 dagre 整理。
+    </p>
+  </div>
+
+  <div class="card">
+    <b>4 · BigBangModal（大爆炸分析）</b> <span class="badge todo">待新建 · 模块 C</span>
+    <p class="small mt8">全图深度分析弹窗，SSE 流式输出结构化报告。触发条件沿用 v1：区域内节点 ≥ 3。</p>
+    <pre class="tree">features/analysis/
+├── ui/BigBangModal.tsx       <span class="dim">~200 行  弹窗 + 流式渲染</span>
+├── model/report.ts           <span class="dim">BigBangReport 类型：summary / patterns / blindSpots / nextSteps</span>
+└── api.ts                    <span class="dim">POST /regions/:id/analysis/bigbang（SSE）</span></pre>
+    <p class="small"><b>参考答案</b>：v1 的 <code class="ic">analysis.py</code>（上下文构建）和 BigBang prompt 直接可移植，不要从零写 prompt。</p>
+  </div>
+
+  <div class="card">
+    <b>5 · FollowUpModal（智能追问）</b> <span class="badge todo">待新建 · 模块 C</span>
+    <p class="small mt8">首轮问答完成后自动生成：一段摘要 + 两个追问方向，可从建议一键建分支节点。</p>
+    <pre class="tree">features/analysis/
+├── ui/FollowUpModal.tsx      <span class="dim">~150 行</span>
+└── api.ts                    <span class="dim">POST /nodes/:id/follow-ups</span></pre>
+    <p class="small">参考答案：v1 的 <code class="ic">suggest-branches</code> 端点实现（在旧仓库 routes.py 里）。</p>
+  </div>
+
+  <div class="card">
+    <b>6 · MapViewer（全屏图谱）</b> <span class="badge todo">待新建 · 模块 C 后期，可砍</span>
+    <p class="small mt8">图谱的沉浸模式，复用 GraphCanvas，只是换了容器。优先级最低——GraphPanel 好用之后它才有意义，时间紧可以砍掉不做。</p>
+  </div>
+
+  <div class="card">
+    <b>还有一个计划里没写、但你昨天刚问过的东西：设置页</b> <span class="badge todo">待新建 · 小</span>
+    <p class="small mt8">
+      现在 API Key 只能改 <code class="ic">.env</code> 再重启。加一个最简单的设置弹窗（填 key、选模型、测试连通性），
+      后端加 <code class="ic">GET/PUT /settings</code> 两个端点。半天的活，体验提升巨大——建议插队在模块 B 之前做。
+    </p>
+  </div>
+</section>
+
+<!-- ==================== ③ 模块怎么拆 ==================== -->
+<section class="chapter" id="modules">
+  <div class="chapter-head"><span class="chapter-num">03</span><h2>模块怎么拆：三个业务模块 + 一条依赖方向</h2></div>
+  <p class="chapter-lede">
+    拆分的原则来自你的增量计划：<b>按业务模块纵向切，不按技术层横切</b>。每个模块 = 后端 + 前端 + 数据模型 + 测试 + 文档，全部完成再进下一个。
+    模块之间只通过冻结的接口耦合，依赖严格单向：C → B → A。
+  </p>
+
+  <h3 class="sub">三个模块的边界</h3>
+  <div class="card">
+    <table class="tbl">
+      <tr><th style="width:16%">模块</th><th style="width:30%">做什么</th><th style="width:27%">对外接口（冻结后不改）</th><th style="width:15%">完成标准</th><th>状态</th></tr>
+      <tr>
+        <td><b>A · 核心对话</b></td>
+        <td>Region CRUD、root 节点自动创建、SSE 流式对话、消息持久化</td>
+        <td><code class="ic">/regions</code> 系列 · <code class="ic">GET/POST /nodes/:id/messages</code></td>
+        <td>刷新不丢消息；多区域隔离；测试 ≥70%</td>
+        <td><span class="badge done">完成</span></td>
+      </tr>
+      <tr>
+        <td><b>B · 图谱分支</b></td>
+        <td>Node/Edge、从回复建分支、祖先摘要继承、React Flow 图谱、路径高亮、dagre 布局</td>
+        <td><code class="ic">/nodes</code> 系列 · <code class="ic">/regions/:id/nodes</code>（图数据）</td>
+        <td>点节点切对话；子节点继承上下文；位置可保存可整理</td>
+        <td><span class="badge part">后端✅ 前端❌</span></td>
+      </tr>
+      <tr>
+        <td><b>C · 智能分析</b></td>
+        <td>知识点提取/匹配/合并、BigBang 全图分析、FollowUp 追问、知识点图谱叠加</td>
+        <td><code class="ic">/knowledge</code> 系列 · <code class="ic">/analysis/bigbang</code> · <code class="ic">/follow-ups</code></td>
+        <td>提取→注入闭环；BigBang 出结构化报告</td>
+        <td><span class="badge todo">未开始</span></td>
+      </tr>
+    </table>
+  </div>
+
+  <h3 class="sub">依赖方向（只允许向下依赖）</h3>
+  <div class="card">
+    <table class="tbl">
+      <tr><th></th><th class="c">依赖 A</th><th class="c">依赖 B</th><th class="c">依赖 C</th></tr>
+      <tr><td><b>模块 A</b></td><td class="c">—</td><td class="c">✕</td><td class="c">✕</td></tr>
+      <tr><td><b>模块 B</b></td><td class="c">✓ 消息模型 / 对话服务</td><td class="c">—</td><td class="c">✕</td></tr>
+      <tr><td><b>模块 C</b></td><td class="c">✓ 消息内容</td><td class="c">✓ 图谱结构</td><td class="c">—</td></tr>
+    </table>
+    <p class="small">A 永远不知道 B/C 的存在。B 需要 A 的能力时调 A 的服务接口，不直接读 A 的表。C 要的全图数据走 B 的接口。这条纪律是"每个模块可独立交付、可独立回滚"的前提。</p>
+  </div>
+
+  <h3 class="sub">后端分层（现有结构，保持）</h3>
+  <div class="layers">
+    <div class="layer"><span class="ln">web/ <span class="small">路由 + DTO</span></span><span class="ld">routes.py · schemas.py — 只做 HTTP 翻译，不写业务</span></div>
+    <div class="layer-arrow">↓ 依赖</div>
+    <div class="layer"><span class="ln">services/ <span class="small">应用服务 / 用例</span></span><span class="ld">region · node · conversation · context_manager</span></div>
+    <div class="layer-arrow">↓ 依赖（infra 实现 domain 定义的端口）</div>
+    <div class="layer"><span class="ln">domain/ <span class="small">纯领域对象，零框架依赖</span></span><span class="ld">Region · Node · Message · NodeSummary · events</span></div>
+    <div class="layer"><span class="ln">infra/ <span class="small">基础设施（被 services 通过 Protocol 调用）</span></span><span class="ld">db · repositories · llm_client · event_bus</span></div>
+  </div>
+  <p class="small">这就是 REWRITE_PLAN 的整洁架构，只是没按 <code class="ic">modules/&lt;名&gt;/</code> 分包——个人项目扁平四层更好导航，<b>建议改文档而不是改代码</b>。两条要补的规矩：① 修不变量漏洞——<code class="ic">POST /regions/:id/nodes</code> 不传 parent 能建出第二个根节点，"一个区域一个根"必须在 service 层守住；② 事件总线目前零订阅者，模块 C 的知识点自动提取就是它的第一个真实消费者，在此之前别再发新事件。</p>
+
+  <h3 class="sub">前端目标结构（随模块 B 逐步到位，不必一次建全）</h3>
+  <pre class="tree">frontend/src/
+├── app/            <span class="dim">App 壳：布局 / 主题 / 错误边界</span>
+├── features/
+│   ├── region/        <span class="dim">侧栏（第②节第 1 张卡片的拆法）</span>
+│   ├── conversation/  <span class="dim">对话（已有，抽 streaming.ts）</span>
+│   ├── graph/         <span class="dim">图谱（模块 B 新建）</span>
+│   └── analysis/      <span class="dim">BigBang + 追问（模块 C 新建）</span>
+├── shared/         <span class="dim">api.ts / types.ts / 通用组件</span>
+└── stores/         <span class="dim">Zustand 按领域切 slice，禁止跨 slice 改状态</span></pre>
+</section>
+
+<!-- ==================== ④ 开发怎么进行 ==================== -->
+<section class="chapter" id="process">
+  <div class="chapter-head"><span class="chapter-num">04</span><h2>开发怎么进行：五步法 × 六条纪律</h2></div>
+  <p class="chapter-lede">
+    每个模块内部按同一个循环走。这个循环的关键不是步骤本身，而是<b>接口先冻结、测试随代码、每步可回滚</b>。
+  </p>
+
+  <h3 class="sub">单模块开发循环</h3>
+  <div class="steps">
+    <div class="step"><div class="n">STEP 1</div><div class="t">定契约</div><div class="d">先写 API 路径 + 请求/响应类型 + 前端 TS 类型。写进文档，评审通过再动手。</div></div>
+    <div class="step"><div class="n">STEP 2</div><div class="t">后端 + 单测</div><div class="d">domain → service → route。每个端点至少一个 happy path + 一个 error path 测试。</div></div>
+    <div class="step"><div class="n">STEP 3</div><div class="t">前端 + 组件测</div><div class="d">按第②节的文件拆分写 UI，model 层纯函数必须有 Vitest 单测。</div></div>
+    <div class="step"><div class="n">STEP 4</div><div class="t">联调验收</div><div class="d">对着模块完成标准逐条打勾，真机点一遍，不是"测试过了就算完"。</div></div>
+    <div class="step"><div class="n">STEP 5</div><div class="t">冻结 + 打 tag</div><div class="d">git tag module-b-done。接口从此只扩不改，下模块发现问题优先扩展而非破坏。</div></div>
+  </div>
+
+  <h3 class="sub">六条纪律（从 v1 的失败里长出来的）</h3>
+  <div class="grid2">
+    <div class="card"><b>1 · 一切进 git</b><p class="small mt8">每模块一个分支，一个关注点一个 commit。v2 现在最大的风险不是代码是裸奔。</p></div>
+    <div class="card"><b>2 · 单文件 ≤400 行</b><p class="small mt8">超了就是拆分信号，不是"再写一点没关系"。RegionManager 854 行就是纵容出来的。v1 的 29KB 组件是终局。</p></div>
+    <div class="card"><b>3 · 测试随代码同 commit</b><p class="small mt8">核心领域逻辑覆盖率 ≥80%。新增功能没测试 = 功能没完成。</p></div>
+    <div class="card"><b>4 · 接口冻结</b><p class="small mt8">模块交付后契约不改。下游发现不够用，优先在上游<b>扩展</b>而非破坏。</p></div>
+    <div class="card"><b>5 · 延迟决策</b><p class="small mt8">不做图谱前不定布局方案，不做分析前不定知识点模型。每阶段只解决当前问题——但当前问题要彻底解决。</p></div>
+    <div class="card"><b>6 · 事件必须有消费者</b><p class="small mt8">发布一个没人订阅的事件是负资产。模块 C 的知识点自动提取是事件总线的第一个消费者，到那时它才算存在。</p></div>
+  </div>
+
+  <h3 class="sub">测试金字塔（按你的 REWRITE_PLAN §9）</h3>
+  <div class="card">
+    <table class="tbl">
+      <tr><th>层</th><th>测什么</th><th>工具</th><th>现状</th></tr>
+      <tr><td><b>单元</b></td><td>领域对象行为、layoutEngine、streaming、context 裁剪</td><td>pytest / Vitest</td><td><span class="badge done">后端 32 个</span> <span class="badge todo">前端 0 个</span></td></tr>
+      <tr><td><b>集成</b></td><td>API 端点 + 真实 SQLite</td><td>pytest + TestClient</td><td><span class="badge part">部分</span></td></tr>
+      <tr><td><b>E2E</b></td><td>建区域→对话→建分支→看图谱→BigBang</td><td>Playwright</td><td><span class="badge todo">无（v1 有 25KB e2e 可参考）</span></td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <b>别忘了 v1 是现成的参考答案</b>
+    <ul class="tight mt8">
+      <li>BigBang / 追问 / 知识点提取的 <b>prompt 和流程</b>：旧仓库 <code class="ic">routes.py</code> + <code class="ic">analysis.py</code>，直接移植改写，别从零写。</li>
+      <li><b>行为规格</b>：旧仓库 <code class="ic">tests/test_e2e.py</code>（25KB）覆盖了分支、级联删除、重命名、切换区域——模块 B/C 的验收用例从这里抄。</li>
+      <li><b>流式处理的坑</b>：v1 优化记录里"提取 streamSSE 消除 150 行重复"——v2 一开始就把 SSE 收进 <code class="ic">shared/api.ts</code>（已做到）和 <code class="ic">streaming.ts</code>（待抽）。</li>
+      <li><b>数据迁移</b>：旧仓库里那个被误提交进 git 的 94KB SQLite，就是你的真实用户数据，阶段 3 的迁移脚本以它为准。</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ==================== ⑤ 路线图 ==================== -->
+<section class="chapter" id="roadmap">
+  <div class="chapter-head"><span class="chapter-num">05</span><h2>路线图：四个阶段，每个都有可运行的交付物</h2></div>
+  <p class="chapter-lede">
+    工期按个人开发估，比原计划（14 周）紧——因为模块 A/B 的后端已经写完了。
+    每个阶段结束系统都是可用的，随时可以停下来，停下来也是个完整的产品。
+  </p>
+
+  <div class="timeline">
+    <div class="tl-item now">
+      <div class="tl-phase">阶段 0 · 本周 · 约 1 天</div>
+      <div class="tl-title">补课：把安全网装上 <span class="badge blocked">阻塞一切</span></div>
+      <ul>
+        <li><b>git init + 首次提交</b>（含 .gitignore：data/、.env、node_modules、.venv）</li>
+        <li><b>拆 RegionManager</b> 854 行 → 5 个文件（第②节卡片 1）</li>
+        <li>删 reactflow v11；改 deps.py 过期注释</li>
+        <li><b>验收</b>：测试仍全绿、页面行为不变、git log 有第一批提交</li>
+      </ul>
+    </div>
+    <div class="tl-item">
+      <div class="tl-phase">阶段 1 · 约 2–3 周</div>
+      <div class="tl-title">模块 B 前端：图谱与分支 <span class="badge info">下一个主战场</span></div>
+      <ul>
+        <li>决定 Node 是否加 position 字段（建议加，布局可持久化）</li>
+        <li>GraphPanel 六文件（第②节卡片 3）：画布 / 节点 / 布局引擎 / 面板状态机</li>
+        <li>对话面板加「⑂ 分支」按钮 → <code class="ic">POST /nodes/:parent/children</code></li>
+        <li>点节点切对话、路径高亮、dagre 一键整理、拖拽位置保存</li>
+        <li>顺手做：设置弹窗（key / 模型）</li>
+        <li><b>交付物：带知识图谱的分支对话工具</b>（= v1 的核心体验）</li>
+      </ul>
+    </div>
+    <div class="tl-item">
+      <div class="tl-phase">阶段 2 · 约 3–4 周</div>
+      <div class="tl-title">模块 C：智能分析</div>
+      <ul>
+        <li>知识点：提取 prompt（移植 v1）→ 匹配注入 → 合并去重；事件总线在此接入第一个消费者</li>
+        <li>BigBang：移植 v1 的 analysis 上下文构建 + prompt，SSE 结构化报告</li>
+        <li>FollowUp：追问建议 + 一键建分支</li>
+        <li><b>交付物：完整的知识考古工具</b>（功能追平 v1）</li>
+      </ul>
+    </div>
+    <div class="tl-item">
+      <div class="tl-phase">阶段 3 · 约 1–2 周</div>
+      <div class="tl-title">迁移与打磨</div>
+      <ul>
+        <li>v1 数据迁移脚本：导出旧库 → 校验 → 转新模型 → 导入 → 一致性检查</li>
+        <li>Playwright e2e（照抄 v1 test_e2e.py 的用例）</li>
+        <li>Dockerfile（v1 有现成的可改）；消息分页、图谱懒加载</li>
+        <li><b>交付物：可替代 v1 的正式版，v1 仓库归档</b></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="card mt16">
+    <b>什么时候算"重构成功"</b>
+    <ul class="tight mt8">
+      <li>功能上：v1 能做的 v2 都能做，且旧数据完整迁过来。</li>
+      <li>结构上：没有 &gt;400 行的文件；改一个面板不用碰另一个面板的代码；新增一种分析 = 加一个 feature 目录。</li>
+      <li>工程上：git 有完整历史，测试随同每个功能，CI 红了不许合。</li>
+      <li>反过来也成立：<b>只要这三条还在恶化，就说明又在重演 v1</b>——到时候回来重读这一页。</li>
+    </ul>
+  </div>
+</section>
+
+<footer class="end">
+  DeepMind_Query v2 重构蓝图 · 依据 REWRITE_PLAN.md / INCREMENTAL_DEVELOPMENT.md / 当前代码 / v1 旧仓库生成 · 2026-11
+</footer>
+
+</div>
+</body>
+</html>

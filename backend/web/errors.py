@@ -1,0 +1,41 @@
+from fastapi import HTTPException
+from sqlalchemy.exc import SQLAlchemyError
+
+from domain.ports import LLMError
+from services.errors import (
+    AnalysisValidationError,
+    ConflictError,
+    ContextBudgetExceeded,
+    NotFoundError,
+)
+
+
+def http_error(error: Exception, legacy: bool = False) -> HTTPException:
+    """领域错误 → HTTP 状态码。legacy 保留旧接口一律 400 的约定。"""
+    if isinstance(error, LLMError):
+        return HTTPException(502, {"code": error.code, "message": str(error)})
+    if legacy:
+        return HTTPException(400, str(error))
+    if isinstance(error, NotFoundError):
+        return HTTPException(404, str(error))
+    if isinstance(error, ConflictError):
+        return HTTPException(409, str(error))
+    return HTTPException(422, str(error))
+
+
+def stream_error(error: Exception, fallback: str) -> dict[str, str]:
+    """流里的错误：code 给界面判断该引导去哪，message 给人看。"""
+    if isinstance(error, LLMError):
+        code = error.code
+    elif isinstance(error, ContextBudgetExceeded):
+        code = "context_budget_exceeded"
+    elif isinstance(error, ConflictError):
+        code = "conflict"
+    elif isinstance(error, AnalysisValidationError):
+        code = "invalid_report"
+    elif isinstance(error, SQLAlchemyError):
+        # 数据库报错里可能带着整条 SQL 和参数，不直接给出去
+        return {"code": "persistence_failed", "message": "保存失败，请重试"}
+    else:
+        code = fallback
+    return {"code": code, "message": str(error)}

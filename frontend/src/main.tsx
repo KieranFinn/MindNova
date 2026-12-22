@@ -1,11 +1,31 @@
-import React from 'react'
-import ReactDOM from 'react-dom/client'
-import App from './App'
-import 'katex/dist/katex.min.css'
-import './index.css'
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import App from './App';
+import { ErrorBoundary } from './shared/ErrorBoundary';
+import { applyTheme, readTheme } from './shared/theme';
+import './styles/tokens.css';
+import './styles/base.css';
+import './styles/shell.css';
+import './styles/conversation.css';
+import './styles/markdown.css';
+import './styles/tools.css';
+import './styles/dialog.css';
+
+// 画第一帧之前就换好主题，不会先闪一下白
+applyTheme(readTheme());
+
+const crashed = (
+  <main className="crash" role="alert">
+    <h1>界面出错了</h1>
+    <p>对话都存在本机数据库里，没有丢。重新加载一般就能恢复。</p>
+    <button className="button primary" onClick={() => window.location.reload()}>重新加载</button>
+  </main>
+);
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    <ErrorBoundary fallback={crashed}>
+      <App />
+    </ErrorBoundary>
   </React.StrictMode>,
-)
+);

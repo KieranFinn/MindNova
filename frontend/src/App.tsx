@@ -1,280 +1,292 @@
-import { useEffect, Component, ReactNode, useState, useRef } from 'react';
-import RegionManager from './components/RegionManager';
-import ConversationPanel from './components/ConversationPanel';
-import MapViewer from './components/MapViewer';
-import DraggableKnowledgeGraph from './components/DraggableKnowledgeGraph';
-import { useStore } from './store';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Sidebar } from './app/Sidebar';
+import { ToolsPanel } from './app/ToolsPanel';
+import { useAsk } from './app/useAsk';
+import { useDrafts } from './app/useDrafts';
+import { useWorkspace, type Anchor } from './app/useWorkspace';
+import { Welcome } from './app/Welcome';
+import { KnowledgeCards } from './features/analysis/KnowledgeCards';
+import { Report } from './features/analysis/Report';
+import { useReports } from './features/analysis/useReports';
+import { ConversationPanel } from './features/conversation/ConversationPanel';
+import type { Highlight } from './features/conversation/MessageList';
+import { useMessageStream } from './features/conversation/useMessageStream';
+import { GraphCanvas } from './features/graph/GraphCanvas';
+import { subtreeIds } from './features/graph/layout';
+import { DeleteDialog } from './features/region/DeleteDialog';
+import { NodeTree } from './features/region/NodeTree';
+import { RegionList } from './features/region/RegionList';
+import { SettingsDialog } from './features/settings/SettingsDialog';
+import { useModelSettings } from './features/settings/useModelSettings';
+import { errorText, exportUrl } from './shared/api';
+import { tellShell, useShellCommands, useWindowDrag, type ShellCommand } from './shared/shell';
+import { useAppStore } from './shared/store';
+import { quote, shortTitle } from './shared/text';
+import type { ConversationNode, Message, PanelSelection, Region } from './shared/types';
+import { useEvent } from './shared/useEvent';
 
-// Error Boundary
-interface ErrorBoundaryState {
-  hasError: boolean;
-  error: Error | null;
-}
+type Deletion =
+  | { type: 'region'; region: Region }
+  | { type: 'node'; node: ConversationNode; subtree: Set<string> };
 
-class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryState> {
-  constructor(props: { children: ReactNode }) {
-    super(props);
-    this.state = { hasError: false, error: null };
+const NO_MESSAGES: Message[] = [];
+
+/** 只负责把各块拼起来：数据在各个 use… 里，画面在 features 里。 */
+export default function App() {
+  const { activeRegionId, activeNodeId, panel, selectNode, selectPanel } = useAppStore();
+  const [drawer, setDrawer] = useState<'left' | 'right' | null>(null);
+  const [highlight, setHighlight] = useState<Highlight | null>(null);
+  const [knowledgeSource, setKnowledgeSource] = useState<Message | null>(null);
+  const [deletion, setDeletion] = useState<Deletion | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [focusRequest, setFocusRequest] = useState(0);
+  const [createRequest, setCreateRequest] = useState(0);
+  // 打开报告之前所在的节点：顺着引用逛了一圈之后，关掉报告能回到原处
+  const beforeReport = useRef<string | null>(null);
+  const { drafts, setDraft, dropDrafts } = useDrafts();
+  const { settings, setSettings } = useModelSettings();
+  const { reports, loadReport, generateReport, cancelReport } = useReports();
+
+  const openNode = useEvent((nodeId: string, messageId?: string) => {
+    selectNode(nodeId);
+    setHighlight(messageId ? { messageId, at: Date.now() } : null);
+    setDrawer(null);
+    beforeReport.current = null;
+    void chat.loadMessages(nodeId);
+  });
+  const workspace = useWorkspace(openNode);
+  const { regions, nodes } = workspace;
+  const chat = useMessageStream({
+    onSettled: useEvent(() => void workspace.refresh()),
+    onRejected: useEvent((nodeId: string, content: string) => {
+      setDraft(nodeId, drafts[nodeId] ? `${content}\n\n${drafts[nodeId]}` : content);
+    }),
+  });
+  const ask = useAsk({ nodes, addChild: workspace.addChild, openNode, send: chat.send });
+
+  const activeRegion = regions.find((region) => region.id === activeRegionId);
+  const activeNode = activeNodeId ? nodes[activeNodeId] : undefined;
+  const generatingKey = Object.values(chat.streams)
+    .filter((stream) => stream.status === 'generating').map((stream) => stream.nodeId).sort().join(',');
+  const generating = useMemo(() => new Set(generatingKey.split(',')), [generatingKey]);
+
+  const focusComposer = () => setFocusRequest((count) => count + 1);
+
+  const branch = useEvent(async (anchor: Anchor, title: string, draft?: string) => {
+    const child = await workspace.addChild(anchor, title);
+    if (draft) setDraft(child.id, draft);
+    if (useAppStore.getState().activeRegionId !== child.regionId) return;
+    openNode(child.id);
+    focusComposer();
+  });
+  const branchText = useEvent(async (anchor: Anchor, text: string) => {
+    try {
+      await branch(anchor, shortTitle(text), quote(text));
+    } catch (error) {
+      setNotice(errorText(error, '分支创建失败'));
+    }
+  });
+  const addToDraft = useEvent((text: string) => {
+    if (!activeNodeId) return;
+    const draft = drafts[activeNodeId]?.trimEnd();
+    setDraft(activeNodeId, draft ? `${draft}\n\n${text}` : text);
+    setDrawer(null);
+    focusComposer();
+  });
+  const sendDraft = useEvent(() => {
+    const content = activeNodeId ? drafts[activeNodeId] : '';
+    if (!activeNodeId || !content?.trim() || generating.has(activeNodeId)) return;
+    setDraft(activeNodeId, '');
+    void chat.send(activeNodeId, content);
+  });
+
+  const quoteText = useEvent((text: string) => addToDraft(quote(text)));
+  const reloadMessages = useEvent(() => { if (activeNodeId) void chat.loadMessages(activeNodeId); });
+
+  const showPanel = useEvent((next: PanelSelection) => {
+    if (next === 'report' && panel !== 'report') beforeReport.current = activeNodeId;
+    selectPanel(next);
+    setDrawer('right');
+  });
+  const openKnowledge = useEvent((message: Message) => {
+    setKnowledgeSource(message);
+    showPanel('knowledge');
+  });
+  const openFromReport = useEvent((nodeId: string, messageId?: string) => {
+    const back = beforeReport.current;
+    openNode(nodeId, messageId);
+    beforeReport.current = back;
+  });
+  const closeReport = useEvent(() => {
+    const back = beforeReport.current;
+    selectPanel('graph');
+    setDrawer(null);
+    if (back && back !== activeNodeId && nodes[back]) openNode(back);
+  });
+
+  useShellCommands(useEvent((command: ShellCommand) => {
+    if (command === 'settings') setSettingsOpen(true);
+    else if (command === 'new-region') {
+      setDrawer('left');
+      setCreateRequest((count) => count + 1);
+    } else if (command === 'export') {
+      if (activeRegionId) window.location.assign(exportUrl(activeRegionId));
+    } else showPanel(command === 'panel-graph' ? 'graph' : command === 'panel-knowledge' ? 'knowledge' : 'report');
+  }));
+  useWindowDrag();
+  const title = activeRegion?.name ?? '';
+  useEffect(() => tellShell({ kind: 'title', text: title }), [title]);
+
+  const askDeleteNode = useEvent((node: ConversationNode) => {
+    setDeletion({ type: 'node', node, subtree: subtreeIds(nodes, node.id) });
+  });
+  async function confirmDeletion(target: Deletion) {
+    if (target.type === 'region') {
+      const own = target.region.id === activeRegionId ? Object.keys(nodes) : [];
+      chat.forget(own);
+      await workspace.removeRegion(target.region);
+      dropDrafts(own); // 删成功了才丢草稿
+      return;
+    }
+    chat.forget(target.subtree);
+    await workspace.removeNodes(target.node, target.subtree);
+    dropDrafts(target.subtree);
   }
-
-  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    return { hasError: true, error };
-  }
-
-  render() {
-    if (this.state.hasError) {
-      return (
-        <div
-          className="h-screen flex items-center justify-center"
-          style={{ backgroundColor: 'var(--bg-primary)', color: 'var(--text-primary)' }}
-        >
-          <div className="text-center p-8 rounded-xl" style={{ backgroundColor: 'var(--bg-tertiary)' }}>
-            <h2 className="text-lg font-semibold mb-2" style={{ color: 'var(--error)' }}>出错了</h2>
-            <p className="text-sm mb-4" style={{ color: 'var(--text-muted)' }}>{this.state.error?.message || '发生了未知错误'}</p>
-            <button
-              onClick={() => window.location.reload()}
-              className="px-4 py-2 rounded-lg text-sm"
-              style={{ backgroundColor: 'var(--accent)', color: 'var(--bg-primary)' }}
-            >
-              重新加载
-            </button>
-          </div>
-        </div>
-      );
-    }
-    return this.props.children;
-  }
-}
-
-function App() {
-  const { loadRegions, isHydrated, errorQueue, clearError } = useStore();
-  const [activeTab, setActiveTab] = useState<'main' | 'browser'>('main');
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-
-  // Track which errors are fading out
-  const [fadingIds, setFadingIds] = useState<Set<string>>(new Set());
-  // Store timer IDs per error for cancellation
-  const timersRef = useRef<Map<string, { fade: number; remove: number }>>(new Map());
-
-  useEffect(() => {
-    if (isHydrated) {
-      loadRegions();
-    }
-  }, [isHydrated, loadRegions]);
-
-  // Auto-dismiss errors after 4 seconds with fade-out
-  useEffect(() => {
-    errorQueue.forEach(error => {
-      // Skip if already fading or already has timers
-      if (fadingIds.has(error.id)) return;
-      if (timersRef.current.has(error.id)) return;
-
-      // Start fade-out at 3.5 seconds, remove at 4 seconds
-      const fadeTimer = window.setTimeout(() => {
-        setFadingIds(prev => new Set([...prev, error.id]));
-      }, 3500);
-
-      const removeTimer = window.setTimeout(() => {
-        clearError(error.id);
-        timersRef.current.delete(error.id);
-        setFadingIds(prev => {
-          const next = new Set(prev);
-          next.delete(error.id);
-          return next;
-        });
-      }, 4000);
-
-      timersRef.current.set(error.id, { fade: fadeTimer, remove: removeTimer });
-    });
-
-    // Cleanup: clear all timers on unmount or when errorQueue is cleared
-    return () => {
-      timersRef.current.forEach((timers) => {
-        clearTimeout(timers.fade);
-        clearTimeout(timers.remove);
-      });
-      timersRef.current.clear();
-    };
-  }, [errorQueue, clearError, fadingIds]);
-
-  const handleMouseEnter = (id: string) => {
-    const timers = timersRef.current.get(id);
-    if (timers) {
-      clearTimeout(timers.fade);
-      clearTimeout(timers.remove);
-      timersRef.current.delete(id);
-    }
-  };
-
-  const handleMouseLeave = (id: string) => {
-    // Clear existing timers first to prevent duplicates
-    const existingTimers = timersRef.current.get(id);
-    if (existingTimers) {
-      clearTimeout(existingTimers.fade);
-      clearTimeout(existingTimers.remove);
-    }
-
-    // Start new timers
-    const fadeTimer = window.setTimeout(() => {
-      setFadingIds(prev => new Set([...prev, id]));
-    }, 3500);
-
-    const removeTimer = window.setTimeout(() => {
-      clearError(id);
-      timersRef.current.delete(id);
-      setFadingIds(prev => {
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
-    }, 4000);
-
-    timersRef.current.set(id, { fade: fadeTimer, remove: removeTimer });
-  };
-
-  // Keyboard shortcuts
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-        e.preventDefault();
-        const input = document.querySelector('textarea') as HTMLTextAreaElement;
-        if (input && !input.disabled) {
-          input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-        }
-      }
-      if (e.key === 'Escape') {
-        const { cancelStreaming, isLoading } = useStore.getState();
-        if (isLoading) cancelStreaming();
-        clearError();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [clearError]);
 
   return (
-    <ErrorBoundary>
-      <div
-        className="h-screen flex flex-col"
-        style={{ backgroundColor: 'var(--bg-primary)', color: 'var(--text-primary)' }}
+    <div className="app-shell">
+      <Sidebar
+        open={drawer === 'left'}
+        modelLabel={!settings ? '' : settings.provider === 'fake' ? '离线演示' : settings.model}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onClose={() => setDrawer(null)}
       >
-        {/* Tab bar */}
-        <div
-          style={{
-            display: 'flex',
-            borderBottom: '1px solid var(--border)',
-            backgroundColor: 'var(--bg-secondary)',
+        <RegionList
+          regions={regions}
+          activeRegionId={activeRegionId}
+          loading={workspace.regionsLoading}
+          error={workspace.regionError}
+          createRequest={createRequest}
+          reporting={Boolean(activeRegionId && reports[activeRegionId]?.generating)}
+          onRetry={workspace.load}
+          onSelect={workspace.openRegion}
+          onCreate={async (name) => {
+            await workspace.addRegion(name);
+            focusComposer();
           }}
-        >
-          <button
-            onClick={() => setActiveTab('main')}
-            style={{
-              padding: '10px 20px',
-              border: 'none',
-              borderBottom: activeTab === 'main' ? '2px solid var(--accent)' : '2px solid transparent',
-              backgroundColor: 'transparent',
-              color: activeTab === 'main' ? 'var(--accent)' : 'var(--text-muted)',
-              fontSize: '13px',
-              fontWeight: 500,
-              cursor: 'pointer',
-            }}
-          >
-            对话
-          </button>
-          <button
-            onClick={() => setActiveTab('browser')}
-            style={{
-              padding: '10px 20px',
-              border: 'none',
-              borderBottom: activeTab === 'browser' ? '2px solid var(--accent)' : '2px solid transparent',
-              backgroundColor: 'transparent',
-              color: activeTab === 'browser' ? 'var(--accent)' : 'var(--text-muted)',
-              fontSize: '13px',
-              fontWeight: 500,
-              cursor: 'pointer',
-            }}
-          >
-            MapViewer
-          </button>
-        </div>
+          onRename={workspace.renameRegion}
+          onDelete={(region) => setDeletion({ type: 'region', region })}
+          onReport={() => showPanel('report')}
+        />
+        {activeRegion && (
+          <NodeTree
+            key={activeRegion.id}
+            nodes={nodes}
+            rootNodeId={activeRegion.rootNodeId}
+            activeNodeId={activeNodeId}
+            generating={generating}
+            onSelect={openNode}
+            onRename={workspace.renameNode}
+            onDelete={askDeleteNode}
+          />
+        )}
+      </Sidebar>
 
-        {/* Content area */}
-        <div className="flex-1 flex min-h-0">
-          {activeTab === 'main' ? (
-            <>
-              {/* Left: Region & Session Manager - dynamic width */}
-              <div
-                style={{
-                  width: sidebarCollapsed ? '32px' : '280px',
-                  flexShrink: 0,
-                  borderRight: '1px solid var(--border)',
-                  transition: 'width 0.2s ease',
-                }}
-              >
-                <RegionManager
-                  collapsed={sidebarCollapsed}
-                  onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
-                />
-              </div>
+      {activeNode ? (
+        <ConversationPanel
+          node={activeNode}
+          nodes={nodes}
+          messages={chat.messagesByNode[activeNode.id] ?? NO_MESSAGES}
+          stream={chat.streams[activeNode.id]}
+          loading={chat.loading[activeNode.id] ?? true}
+          loadError={chat.loadErrors[activeNode.id]}
+          draft={drafts[activeNode.id] ?? ''}
+          highlight={highlight}
+          offline={settings?.provider === 'fake'}
+          focusRequest={focusRequest}
+          onOpenRegions={() => setDrawer('left')}
+          onOpenTools={() => setDrawer('right')}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onNavigate={openNode}
+          onDraft={(value) => setDraft(activeNode.id, value)}
+          onSend={sendDraft}
+          onCancel={() => chat.cancel(activeNode.id)}
+          onRetryLast={() => chat.retry(activeNode.id)}
+          onRetryLoad={reloadMessages}
+          onQuote={quoteText}
+          onBranchText={branchText}
+          onBranch={branch}
+          onAsk={ask}
+          onRetry={chat.retry}
+          onKnowledge={openKnowledge}
+        />
+      ) : (
+        <Welcome
+          loading={workspace.nodesLoading || (workspace.regionsLoading && !regions.length)}
+          error={workspace.nodeError}
+          hasRegions={regions.length > 0}
+          onOpenRegions={() => setDrawer('left')}
+          onRetry={workspace.load}
+        />
+      )}
 
-              {/* Right: Conversation - takes remaining space */}
-              <div className="flex-1 min-w-0">
-                <ConversationPanel />
-              </div>
+      <ToolsPanel open={drawer === 'right'} panel={panel} onSelect={showPanel} onClose={() => setDrawer(null)}>
+        {!activeRegion && <div className="empty-panel">打开一个区域后，这里会显示图谱、知识和报告。</div>}
+        {panel === 'graph' && activeRegion && (
+          <GraphCanvas
+            regionId={activeRegion.id}
+            nodes={nodes}
+            positions={workspace.positions}
+            activeNodeId={activeNodeId}
+            generating={generating}
+            onSelect={openNode}
+            onMove={workspace.savePosition}
+            onTidy={workspace.tidy}
+          />
+        )}
+        {panel === 'knowledge' && activeNode && (
+          <KnowledgeCards
+            key={activeNode.id}
+            nodeId={activeNode.id}
+            nodes={nodes}
+            sourceMessageId={knowledgeSource?.nodeId === activeNode.id ? knowledgeSource.id : null}
+            onNavigate={openNode}
+            onChanged={workspace.refresh}
+          />
+        )}
+        {panel === 'report' && activeRegion && (
+          <Report
+            region={activeRegion}
+            rounds={Object.values(nodes).reduce((sum, node) => sum + node.rounds, 0)}
+            state={reports[activeRegion.id]}
+            onLoad={loadReport}
+            onGenerate={generateReport}
+            onCancel={cancelReport}
+            onNavigate={openFromReport}
+            onAsk={ask}
+            onDraft={addToDraft}
+            onClose={closeReport}
+          />
+        )}
+      </ToolsPanel>
 
-              {/* Floating Draggable Knowledge Graph */}
-              <DraggableKnowledgeGraph sidebarCollapsed={sidebarCollapsed} />
-            </>
-          ) : (
-            /* Map Viewer (full page) */
-            <div className="flex-1">
-              <MapViewer />
-            </div>
-          )}
-        </div>
-
-        {/* Error Banner Queue - show up to 3 errors */}
-        <div className="fixed bottom-4 left-1/2 transform -translate-x-1/2 flex flex-col gap-2 z-50" style={{ pointerEvents: 'none' }}>
-          {errorQueue.slice(0, 3).map((error, index) => (
-            <div
-              key={error.id}
-              className={`px-6 py-3 rounded-xl shadow-lg flex items-center gap-4 ${fadingIds.has(error.id) ? 'animate-fade-out' : 'animate-fade-in'}`}
-              style={{
-                backgroundColor: 'var(--error)',
-                color: '#fff',
-                pointerEvents: 'auto',
-                animationDelay: `${index * 0.1}s`
-              }}
-              onMouseEnter={() => handleMouseEnter(error.id)}
-              onMouseLeave={() => handleMouseLeave(error.id)}
-            >
-              <span className="text-sm">{error.message}</span>
-              <button
-                onClick={() => {
-                  // Clear timers first
-                  const timers = timersRef.current.get(error.id);
-                  if (timers) {
-                    clearTimeout(timers.fade);
-                    clearTimeout(timers.remove);
-                    timersRef.current.delete(error.id);
-                  }
-                  clearError(error.id);
-                  setFadingIds(prev => {
-                    const next = new Set(prev);
-                    next.delete(error.id);
-                    return next;
-                  });
-                }}
-                className="text-sm hover:underline"
-              >
-                关闭
-              </button>
-            </div>
-          ))}
-        </div>
-      </div>
-    </ErrorBoundary>
+      {drawer && <button className="drawer-scrim" aria-label="关闭抽屉" onClick={() => setDrawer(null)} />}
+      {notice && (
+        <div className="global-error" role="alert">{notice}<button onClick={() => setNotice('')} aria-label="关闭提示">×</button></div>
+      )}
+      {settingsOpen && <SettingsDialog settings={settings} onSaved={setSettings} onClose={() => setSettingsOpen(false)} />}
+      {deletion && (
+        <DeleteDialog
+          title={deletion.type === 'region' ? '删除研究区域' : '删除节点和它的分支'}
+          name={deletion.type === 'region' ? deletion.region.name : deletion.node.title}
+          impact={deletion.type === 'region'
+            ? '区域里的全部节点、对话、知识卡和报告都会删除。想留底的话，可以先导出。'
+            : `将删除它和所有后代，共 ${deletion.subtree.size} 个节点，连同里面的对话和知识卡。别的分支不受影响。`}
+          onConfirm={() => confirmDeletion(deletion)}
+          onClose={() => setDeletion(null)}
+        />
+      )}
+    </div>
   );
 }
-
-export default App;

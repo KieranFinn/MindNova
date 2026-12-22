@@ -1,0 +1,180 @@
+# 接口说明
+
+前缀都是 `/api/v1`，数据格式是 JSON。返回的字段用 `camelCase`，请求里 `camelCase` 和 `snake_case` 都接受。时间一律是 UTC，结尾带 `Z`。
+
+做好的应用里，这些接口只在一个本机套接字上应答，没有端口。改代码时单独运行引擎，才用 `http://127.0.0.1:8000`。
+
+有一条测试会核对这份说明：代码里的每个接口都必须在这里出现，否则测试不过。
+
+## 区域和节点
+
+| 接口 | 作用 |
+|---|---|
+| `GET /regions` | 全部区域，返回 `{"regions": [...]}` |
+| `POST /regions` | 新建区域，同时建好起点节点。`{"name", "description"}` |
+| `GET /regions/{region_id}` | 一个区域 |
+| `PATCH /regions/{region_id}` | 改名或改描述 |
+| `DELETE /regions/{region_id}` | 删除区域和它的全部内容 |
+| `GET /regions/{region_id}/export` | 导出成 Markdown 文件：路径树、对话、知识、最近的报告 |
+| `GET /regions/{region_id}/nodes` | 区域里的全部节点，带轮数 `rounds` 和知识数 `knowledgeCount` |
+| `POST /regions/{region_id}/nodes` | 旧接口，必须带 `parent_id`。新代码用下面这个 |
+| `POST /nodes/{parent_node_id}/children` | 从一句回答分叉。`{"title", "fork_message_id"}` |
+| `PATCH /nodes/{node_id}` | 改标题 |
+| `DELETE /nodes/{node_id}` | 删除节点和它下面的整棵子树。起点不能单独删 |
+
+`fork_message_id` 必须是父节点里一条完整的回答。不传时取父节点最后一条完整回答；父节点还没有回答，就建一个不继承内容的分支。
+
+## 对话
+
+| 接口 | 作用 |
+|---|---|
+| `GET /nodes/{node_id}/messages` | 这个节点自己的消息，按 `seq` 排序，不含祖先的 |
+| `POST /nodes/{node_id}/messages` | 提问。`{"content", "request_id"}`，加 `?stream=v2` 使用下面的推送格式 |
+| `GET /nodes/{node_id}/requests/{request_id}` | 按请求编号查结果，断线重连时用 |
+
+推送格式：
+
+```text
+event: delta
+data: {"text": "一段文字", "request_id": "..."}
+
+event: done
+data: {"message_id": "...", "request_id": "...", "context": {小票}}
+
+event: error
+data: {"code": "llm_interrupted", "message": "给人看的说明"}
+```
+
+- 回答完整存好之后才发 `done`。没收到 `done`，就当作未完成。
+- `request_id` 由客户端生成。同一个编号再发一次：已经完成的直接返回 `done`，没完成的重新生成，都不会多出一条提问。
+- 同一个节点正在生成时，再提问返回 409。
+- 不加 `?stream=v2` 时使用最早的格式：纯文本数据，以 `[DONE]` 结束。
+
+消息的 `status`：`completed` 完整，`generating` 正在生成，`interrupted` 中断。
+
+小票 `context`：
+
+```json
+{"ownMessages": 4, "inheritedMessages": 2, "summarizedNodes": ["根"], "knowledgeIds": ["..."]}
+```
+
+依次是：带上的本节点消息数、祖先消息数、用了摘要的节点标题、带上的知识卡。旧消息没有小票，值为 `null`。
+
+## 图谱位置
+
+| 接口 | 作用 |
+|---|---|
+| `GET /regions/{region_id}/layout` | 手动摆过的位置。没摆过的不返回 |
+| `PUT /regions/{region_id}/layout` | 保存位置。`{"positions": [{"node_id", "x", "y"}]}` |
+| `DELETE /regions/{region_id}/layout` | 全部忘掉，交给程序重新排 |
+
+## 分析
+
+| 接口 | 作用 |
+|---|---|
+| `POST /nodes/{node_id}/follow-ups` | 对一条回答生成追问。`{"message_id"}` → `{"questions": [...]}` |
+| `POST /nodes/{node_id}/knowledge` | 从一条回答提取知识，返回当前可见的全部知识卡 |
+| `GET /nodes/{node_id}/knowledge` | 当前分支可见的知识卡。加 `?query=问题&limit=20` 按相关程度排序，`q` 等同于 `query`，`limit` 为 1 到 50 |
+| `DELETE /nodes/{node_id}/knowledge/{card_id}` | 删除一张知识卡 |
+| `POST /regions/{region_id}/analysis/bigbang` | 生成报告，推送 `progress`、`report`、`error`。区域里不满 3 轮会报 `conflict` |
+| `GET /regions/{region_id}/analysis/bigbang` | 最近一份报告，没有就是 `null` |
+
+检索结果多两个字段：`score` 只用来排序，不是概率；`matchedKeywords` 是命中的词。英文按词匹配，中文按相邻的两个字匹配，整句命中加分。
+
+报告的 `content`：
+
+| 字段 | 每一项的内容 |
+|---|---|
+| `overview` | 一段文字 |
+| `path` | `step` |
+| `patterns` | `title`、`evidence` |
+| `themes` | `title`、`summary` |
+| `relations` | `from`、`to`、`description` |
+| `blind_spots` | `title`、`why` |
+| `unresolved_questions` | `question` |
+| `next_steps` | `question`、`why` |
+| `stats` | 由程序计算：节点数、轮数、最深层数、挖得深的和浅尝辄止的节点、给模型看了多少条 |
+
+除了 `overview` 和 `stats`，每一项都带 `source_ids`，是真实的消息 ID。返回值里另有 `sources`，说明每个来源在哪个节点、第几条；`newRounds` 是报告之后新增的轮数；`stale` 表示之后删过节点。
+
+## 设置
+
+| 接口 | 作用 |
+|---|---|
+| `GET /settings/model` | 当前的模型设置。只说哪些地址已有密钥（`keyOrigins`），不返回密钥 |
+| `PUT /settings/model` | 保存。`{"provider", "model", "base_url", "api_key"}`，`provider` 是 `fake` 或 `openai` |
+| `POST /settings/model/test` | 用这份设置真的发一句话试试，不保存 |
+| `GET /settings/storage` | 对话存在哪个文件 |
+
+另有 `GET /health`，不带前缀，用来确认程序在运行。
+
+## 出错时
+
+| 状态码 | 含义 |
+|---|---|
+| 400 | 旧接口（区域和节点的增删改）的各种错误 |
+| 404 | 不存在，可能已被删除 |
+| 409 | 现在不能做，例如正在生成、回答还没完成 |
+| 422 | 内容不对，例如太长、引用了别处的消息 |
+| 502 | 模型服务出错 |
+
+推送流已经开始之后出错，用 `error` 事件说明，`code` 有：
+
+| `code` | 含义 |
+|---|---|
+| `llm_not_configured`、`llm_auth_failed`、`llm_no_balance`、`llm_model_not_found` | 要到设置里检查 |
+| `llm_rate_limited`、`llm_timeout`、`llm_unreachable`、`llm_interrupted`、`llm_failed` | 过一会儿再试 |
+| `llm_bad_request` | 模型拒绝了这次请求 |
+| `context_budget_exceeded` | 这条消息自己就超过了上限 |
+| `conflict`、`invalid_report`、`persistence_failed` | 状态冲突、报告没通过校验、保存失败 |
+| `generation_failed`、`analysis_failed` | 其他错误 |
+
+## V1 数据怎么对应过来
+
+唯一结构依据为 [KieranFinn/DeepMind_Query commit 56aa7c0 的 backend/db.py](https://github.com/KieranFinn/DeepMind_Query/blob/56aa7c0/backend/db.py)。`backend/scripts/v1_schema.sql` 保存其原始建表/索引 DDL，生成器和独立回归均执行该文件；不再从新库结构反向添加旧字段。
+
+真实 V1 的 `regions` 没有 `root_node_id`，`nodes` 没有 `depth`，并且包含 `edges/knowledge_points/llm_cache`。映射如下：
+
+| V1 | 现在 | 规则 |
+|---|---|---|
+| regions.id/name/description/color/tags/created_at/last_active_at | regions 同名字段 | 原值保留 |
+| — | regions.root_node_id | 优先使用旧扩展中合法且已声明的根；真实 V1 选择本区 `parent_id IS NULL` 节点中按 `created_at,id` 排序的第一个。无根、跨区根或关系环拒绝 |
+| nodes.id/region_id/parent_id/title/created_at/last_active_at | nodes 同名字段 | 原值保留；父节点必须存在且同区 |
+| — | nodes.depth | 从父链推导，根为 0，每下降一层加 1；若扩展源已有 depth，则必须与推导值一致 |
+| — | nodes.fork_message_id | `null`，不猜测旧锚点 |
+| — | nodes.legacy_unanchored | 旧子节点为 `true`，根为 `false` |
+| edges.id/source/target/region_id | edges 同名字段 | 原样保留；两端节点必须存在且与边同区。不伪造额外边，运行图谱仍由 `parent_id` 推导 |
+| messages.id/node_id/role/content/created_at | messages 同名字段 | 原值保留，节点必须存在 |
+| — | messages.seq | 每节点按 `created_at,id` 从 1 回填，校验目标 `(node_id,seq)` 唯一 |
+| — | messages.status/request_id | `completed` / `null` |
+| knowledge_points 全字段 | knowledge_points 同名字段 | 原样保留，区域及可选 `source_node_id` 关系必须有效。因 V1 没有来源消息 ID，不伪造转换成 `knowledge_cards`，也不进入依赖消息锚点的新知识卡检索 |
+| llm_cache 全字段 | llm_cache 同名字段 | 原样保留以供完整迁移/审计；现在的程序不读旧缓存 |
+| node_summaries（可选后期扩展，非真实 V1 表） | node_summaries | 若存在则保留；`through_seq=min(message_count,节点最大 seq)` |
+
+## 一致性、冲突报告与回滚
+
+- 源库通过 `mode=ro` 和 `PRAGMA query_only=ON` 打开，迁移前后比较 SHA-256。必要表/列、重复 ID、孤儿、跨区域引用、边端点、知识来源和节点环均在创建目标前校验。
+- 目标写入使用单事务。写入前逐 ID 比较**全部映射字段**，写入后 flush 并再次校验字段、消息序号唯一性和目标关系；不是只比较行数。
+- 相同 ID、相同映射内容的重复迁移不插入；成功报告含 `content_consistent: true`、`relations_valid: true`、`verified_fields`、`inserted_counts` 和源/目标各表行数。
+- 相同 ID 不同内容、派生字段不一致或消息序号冲突会列出所有发现的差异，目标数据事务不提交。CLI 以退出码 2 输出 JSON 冲突报告：
+
+```json
+{
+  "status": "conflict",
+  "source": "/tmp/v1.db",
+  "target": "/tmp/hybrid.db",
+  "conflict_count": 1,
+  "conflicts": [
+    {
+      "table": "messages",
+      "id": "m2-v1",
+      "field": "content",
+      "source_value": "旧回答一",
+      "target_value": "不同内容"
+    }
+  ]
+}
+```
+
+- 其他迁移错误退出码为 1，成功为 0。写入中途异常会回滚全部新增/修改；新目标在写入失败后可能保留空表结构。源关系校验失败发生在目标创建之前。
+- 导入前先备份现有数据：应用菜单「文件」→「备份对话」。

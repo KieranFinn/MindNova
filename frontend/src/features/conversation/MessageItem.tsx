@@ -1,0 +1,84 @@
+import { memo, useEffect, useRef, useState } from 'react';
+import type { Anchor } from '../../app/useWorkspace';
+import { CopyButton } from '../../shared/CopyButton';
+import type { Message } from '../../shared/types';
+import { FollowUps } from '../analysis/FollowUps';
+import { BranchForm } from './BranchForm';
+import { Markdown } from './Markdown';
+import { receiptText } from './receipt';
+
+export interface MessageActions {
+  onBranch: (anchor: Anchor, title: string) => Promise<void>;
+  onAsk: (anchor: Anchor, question: string) => Promise<void>;
+  onKnowledge: (message: Message) => void;
+  onRetry: (nodeId: string, requestId: string) => void;
+}
+
+interface MessageItemProps extends MessageActions {
+  message: Message;
+  retryRequestId: string | null;
+  /** 从引用跳过来的时刻；每次跳转都不同，所以同一条点两次也会再闪一下。 */
+  highlightedAt: number | null;
+}
+
+export const MessageItem = memo(function MessageItem({
+  message, retryRequestId, highlightedAt, onBranch, onAsk, onKnowledge, onRetry,
+}: MessageItemProps) {
+  const [branching, setBranching] = useState(false);
+  const article = useRef<HTMLElement>(null);
+  const complete = message.role === 'assistant' && message.status === 'completed';
+  const anchor = { nodeId: message.nodeId, messageId: message.id };
+
+  useEffect(() => {
+    if (highlightedAt) article.current?.scrollIntoView({ block: 'center' });
+  }, [highlightedAt]);
+
+  return (
+    <article
+      ref={article}
+      data-message-id={message.id}
+      data-status={message.status}
+      className={`message ${message.role} ${highlightedAt ? 'highlighted' : ''}`}
+    >
+      {highlightedAt && <span key={highlightedAt} className="highlight-flash" />}
+      <div className="message-meta">
+        <span>{message.role === 'user' ? '你' : 'DeepMind'}</span>
+        {message.seq > 0 && <span>#{message.seq}</span>}
+        {message.status === 'interrupted' && <span className="status-badge">未完成</span>}
+        {message.status === 'generating' && <span className="pulse">正在生成，请稍等…</span>}
+      </div>
+      <Markdown text={message.content} keepLineBreaks={message.role === 'user'} />
+      {complete && message.context && <p className="receipt">{receiptText(message.context)}</p>}
+      {complete && (
+        <div className="message-actions">
+          <button
+            type="button"
+            className="text-button branch-button"
+            aria-expanded={branching}
+            onClick={() => setBranching(!branching)}
+          >
+            从这里分支
+          </button>
+          <FollowUps anchor={anchor} onAsk={onAsk} />
+          <button type="button" className="text-button" onClick={() => onKnowledge(message)}>知识卡</button>
+          <CopyButton text={() => message.content} />
+        </div>
+      )}
+      {retryRequestId && (
+        <div className="message-actions">
+          <span className="muted">这个问题还没有得到完整回答</span>
+          <button type="button" className="text-button branch-button" onClick={() => onRetry(message.nodeId, retryRequestId)}>
+            重新生成
+          </button>
+        </div>
+      )}
+      {branching && (
+        <BranchForm
+          defaultTitle={`探索 ${message.seq}`}
+          onCreate={(title) => onBranch(anchor, title)}
+          onDone={() => setBranching(false)}
+        />
+      )}
+    </article>
+  );
+});

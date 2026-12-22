@@ -1,14 +1,36 @@
-node_modules/
-dist/
-.env
-*.pyc
+# Python
 __pycache__/
-.venv/
-venv/
+*.py[cod]
 *.egg-info/
-.DS_Store
+.venv/
+.env
 
-# Beads / Dolt files (added by bd init)
-.dolt/
-*.db
-.beads-credential-key
+# 测试用的临时数据库；真正的对话在 ~/.deepmind-query/，不在项目里
+data/
+
+# 只留在本机：私人工作笔记，和改造前的整包备份
+docs/archive/V2-Deep_mind/工作笔记/
+docs/archive/*.zip
+docs/archive/*.bundle
+
+# Node
+node_modules/
+frontend/dist/
+frontend/.cache/
+frontend/test-results/
+frontend/playwright-report/
+frontend/artifacts/
+.pytest_cache/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db

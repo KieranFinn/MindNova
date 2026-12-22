@@ -1,0 +1,79 @@
+import { expect, type Locator, type Page } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+
+const artifacts = path.resolve(process.cwd(), 'artifacts');
+mkdirSync(artifacts, { recursive: true });
+export const artifact = (name: string) => path.join(artifacts, name);
+
+export const composer = (page: Page) => page.getByRole('textbox', { name: '输入消息' });
+export const answers = (page: Page): Locator => page.locator('.message.assistant[data-status="completed"]');
+export const currentTitle = (page: Page): Locator => page.locator('.breadcrumbs button.current');
+
+export async function openRegions(page: Page) {
+  const visible = await page.locator('.left-sidebar').evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    return rect.left >= 0 && rect.left < window.innerWidth;
+  });
+  if (!visible) {
+    await page.getByRole('button', { name: /打开区域栏|创建第一个研究区域|选择研究区域/ }).first().click();
+  }
+}
+
+export async function createRegion(page: Page, name: string) {
+  await openRegions(page);
+  const input = page.getByRole('textbox', { name: '区域名称' });
+  if (!(await input.isVisible())) await page.getByRole('button', { name: '＋ 新建' }).click();
+  await input.fill(name);
+  await page.getByRole('button', { name: '创建区域', exact: true }).click();
+  await expect(currentTitle(page)).toHaveText(name);
+}
+
+export async function send(page: Page, content: string, expected = '离线回答') {
+  await composer(page).fill(content);
+  const response = page.waitForResponse((item) => item.url().includes('/messages?stream=v2') && item.request().method() === 'POST');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  expect((await response).status()).toBe(200);
+  await expect(page.locator('.streaming')).toHaveCount(0);
+  await expect(answers(page).last()).toContainText(expected);
+}
+
+export async function branchLast(page: Page, title: string) {
+  await answers(page).last().getByRole('button', { name: '从这里分支' }).click();
+  await page.getByRole('textbox', { name: '分支标题' }).fill(title);
+  await page.getByRole('button', { name: '创建分支', exact: true }).click();
+  await expect(currentTitle(page)).toHaveText(title);
+}
+
+export async function selectTreeNode(page: Page, title: string) {
+  await openRegions(page);
+  await page.locator('.node-tree').getByRole('button', { name: title, exact: true }).click();
+  await expect(currentTitle(page)).toHaveText(title);
+}
+
+export async function nodeId(page: Page, title: string) {
+  const row = page.locator('.node-tree').getByRole('button', { name: title, exact: true }).locator('..');
+  return (await row.getAttribute('data-testid'))!.replace('tree-node-', '');
+}
+
+export async function regionId(page: Page, name: string) {
+  const body = await (await page.request.get('/api/v1/regions')).json();
+  return body.regions.find((region: { name: string }) => region.name === name).id as string;
+}
+
+export async function selectRegion(page: Page, name: string) {
+  await openRegions(page);
+  await page.locator('.region-select').filter({ hasText: name }).click();
+  await expect(page.locator('.region-row.active')).toContainText(name);
+}
+
+/** 用鼠标拖选一段正文，和人手操作一样。 */
+export async function selectText(page: Page, paragraph: Locator, width: number) {
+  await paragraph.scrollIntoViewIfNeeded();
+  const box = (await paragraph.boundingBox())!;
+  await page.mouse.move(box.x + 1, box.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(box.x + width, box.y + 12, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.getByRole('toolbar', { name: '选中文字的操作' })).toBeVisible();
+}

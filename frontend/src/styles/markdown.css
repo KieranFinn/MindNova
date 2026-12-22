@@ -1,0 +1,49 @@
+.markdown { font-size: 15px; line-height: 1.8; overflow-wrap: anywhere; }
+.message.user .markdown { font-size: 14px; line-height: 1.7; }
+.markdown > :first-child { margin-top: 0; }
+.markdown > :last-child { margin-bottom: 0; }
+.markdown p { margin: 0 0 12px; }
+.markdown .plain-text { white-space: pre-wrap; }
+.markdown h1, .markdown h2, .markdown h3, .markdown h4, .markdown h5, .markdown h6 { margin: 22px 0 8px; font-weight: 700; line-height: 1.45; }
+.markdown h1 { font-size: 20px; }
+.markdown h2 { font-size: 18px; }
+.markdown h3 { font-size: 16px; }
+.markdown h4, .markdown h5, .markdown h6 { font-size: 15px; }
+.markdown ul, .markdown ol { margin: 0 0 12px; padding-left: 24px; }
+.markdown ul { list-style: disc; }
+.markdown ol { list-style: decimal; }
+.markdown li { margin: 3px 0; }
+.markdown li > p { margin-bottom: 6px; }
+.markdown li::marker { color: var(--muted); }
+.markdown .contains-task-list { padding-left: 4px; list-style: none; }
+.markdown a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.markdown blockquote { margin: 0 0 12px; padding: 2px 0 2px 14px; border-left: 3px solid var(--line-strong); color: var(--ink-soft); }
+.markdown hr { margin: 20px 0; border: 0; border-top: 1px solid var(--line); }
+.markdown table { display: block; width: max-content; max-width: 100%; margin: 0 0 12px; overflow-x: auto; border-collapse: collapse; font-size: 14px; }
+.markdown th, .markdown td { padding: 6px 11px; border: 1px solid var(--line); text-align: left; }
+.markdown th { background: var(--side); font-weight: 650; }
+.markdown code { font-family: var(--font-mono); font-size: .88em; }
+.markdown :not(pre) > code { padding: 2px 5px; border-radius: 5px; background: var(--soft); }
+.message.user .markdown :not(pre) > code { background: var(--card); }
+
+.code-block { position: relative; margin: 0 0 12px; }
+.markdown .code-block pre { overflow-x: auto; margin: 0; padding: 14px 16px; border-radius: 10px; background: var(--code-bg); color: var(--code-ink); font-size: 13px; line-height: 1.65; }
+.markdown .code-block pre code { font-size: inherit; }
+.code-copy { position: absolute; top: 7px; right: 7px; padding: 3px 8px; border-radius: 6px; background: var(--code-bg); color: var(--code-comment); font-size: 12px; opacity: 0; transition: opacity .15s; }
+.code-block:hover .code-copy, .code-copy:focus-visible { opacity: 1; }
+.code-copy:hover { color: var(--code-ink); }
+@media (hover: none) { .code-copy { opacity: 1; } }
+
+.hljs-comment, .hljs-quote, .hljs-meta { color: var(--code-comment); }
+.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-tag, .hljs-name { color: var(--code-keyword); }
+.hljs-string, .hljs-regexp, .hljs-addition, .hljs-symbol { color: var(--code-string); }
+.hljs-number, .hljs-attr, .hljs-attribute, .hljs-variable, .hljs-template-variable, .hljs-deletion { color: var(--code-number); }
+.hljs-title, .hljs-section, .hljs-built_in, .hljs-type, .hljs-selector-id, .hljs-selector-class { color: var(--code-title); }
+.hljs-emphasis { font-style: italic; }
+.hljs-strong { font-weight: 700; }
+
+.markdown .katex-display { overflow: auto hidden; padding: 4px 0; }
+
+/* 光标跟在正在输出的最后一段后面 */
+.streaming .markdown:empty::after,
+.streaming .markdown > :last-child::after { display: inline-block; width: 7px; height: 1em; margin-left: 4px; background: var(--accent); content: ""; vertical-align: -2px; animation: pulse 1s infinite; }

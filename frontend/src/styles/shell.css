@@ -1,0 +1,98 @@
+/* 三栏外壳、左侧栏，以及窄屏时的抽屉 */
+.app-shell { display: grid; grid-template-columns: 272px minmax(0, 1fr) 360px; height: 100dvh; }
+.left-sidebar, .right-sidebar { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--side); }
+.left-sidebar { border-right: 1px solid var(--line); }
+.right-sidebar { border-left: 1px solid var(--line); }
+.drawer-close, .regions-button, .tools-button { display: none; }
+
+.brand-row { display: flex; align-items: center; justify-content: space-between; padding: 18px 18px 14px; }
+.brand-row > div { display: flex; align-items: center; gap: 9px; }
+.brand-row strong { font-size: 16px; letter-spacing: -.02em; }
+.brand-mark { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 800; }
+
+.region-section { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; max-height: 52%; padding: 6px 14px 14px; }
+.region-list { flex: 0 1 auto; min-height: 40px; overflow-y: auto; margin: 0 -6px; }
+.create-region-form { display: grid; gap: 8px; margin: 2px 0 12px; padding: 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--card); }
+.search-input { width: 100%; margin: 0 0 8px; }
+.region-row { position: relative; border-radius: 9px; }
+.region-row.active { background: var(--accent-soft); }
+.region-row:not(.active):hover { background: var(--soft); }
+.region-select { display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; padding: 9px 8px; font-size: 13px; text-align: left; }
+.region-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.region-dot { flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; }
+.region-time { flex: 0 0 auto; color: var(--muted); font-size: 12px; }
+.region-row.active .region-name { font-weight: 650; }
+.row-actions { display: none; gap: 2px; padding: 0 6px 7px 24px; }
+.region-row.active .row-actions, .region-row:focus-within .row-actions { display: flex; }
+.row-actions > * { padding: 2px 7px; border-radius: 5px; color: var(--muted); font-size: 12px; text-decoration: none; }
+.row-actions > *:hover { background: var(--card); color: var(--accent); }
+.report-link { flex: 0 0 auto; width: 100%; margin-top: 10px; padding: 9px 11px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--card); color: var(--accent); font-size: 13px; text-align: left; }
+.report-link:hover { background: var(--accent-soft); }
+.inline-form { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; padding: 3px 5px; }
+.inline-form input { flex: 1; min-width: 60px; padding: 4px 7px; }
+
+.tree-section { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: 14px 8px 8px; border-top: 1px solid var(--line); }
+.tree-section .section-heading { padding: 0 6px; }
+.node-tree { flex: 1; overflow-y: auto; }
+.tree-row { display: flex; align-items: center; gap: 2px; min-height: 34px; margin: 1px 0; padding-right: 4px; border-radius: 8px; }
+.tree-row.active { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+.tree-row:not(.active):hover { background: var(--soft); }
+.collapse-button { flex: 0 0 20px; padding: 4px 0; color: var(--muted); font-size: 12px; }
+.tree-select { flex: 1; min-width: 0; overflow: hidden; padding: 7px 2px; font-size: 13px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.tree-count { flex: 0 0 auto; min-width: 18px; padding: 0 4px; color: var(--muted); font-size: 12px; font-weight: 400; text-align: center; }
+.tree-count.pulse { color: var(--accent); }
+.tree-action { width: 0; overflow: hidden; padding: 3px 0; border-radius: 5px; color: var(--muted); font-size: 13px; opacity: 0; }
+.tree-row:hover .tree-action, .tree-row.active .tree-action, .tree-action:focus-visible { width: 22px; opacity: 1; }
+.tree-action:hover { background: var(--card); color: var(--accent); }
+.tree-action.delete:hover { color: var(--danger); }
+
+.settings-button { display: flex; margin-top: auto; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 18px; border-top: 1px solid var(--line); font-size: 13px; text-align: left; }
+.settings-button:hover { background: var(--soft); }
+.settings-model { min-width: 0; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+
+.welcome-panel { display: flex; min-width: 0; }
+.welcome-content { max-width: 560px; margin: auto; padding: 45px; }
+.welcome-content h1 { margin: 0 0 18px; font-size: clamp(34px, 4vw, 54px); font-weight: 700; line-height: 1.18; letter-spacing: -.03em; }
+.welcome-content h1 em { color: var(--accent); font-style: normal; }
+.welcome-content p { max-width: 460px; margin-bottom: 26px; color: var(--ink-soft); font-size: 15px; line-height: 1.85; }
+
+.drawer-scrim { position: fixed; z-index: var(--z-scrim); inset: 0; background: var(--scrim); }
+.global-error { position: fixed; z-index: var(--z-toast); right: 24px; bottom: 24px; display: flex; align-items: flex-start; gap: 12px; max-width: 420px; padding: 12px 15px; border-radius: 10px; background: var(--danger); box-shadow: 0 10px 30px var(--shadow); color: var(--on-danger); font-size: 13px; }
+
+/* 中等宽度：右栏收成抽屉 */
+@media (max-width: 1099px) {
+  .app-shell { grid-template-columns: 250px minmax(0, 1fr); }
+  .right-sidebar { position: fixed; z-index: var(--z-drawer); inset: 0 0 0 auto; width: min(400px, 94vw); visibility: hidden; transform: translateX(105%); transition: transform .2s ease, visibility 0s .2s; }
+  .right-sidebar.drawer-open { visibility: visible; transform: none; box-shadow: 0 0 45px var(--shadow); transition: transform .2s ease; }
+  .right-sidebar .drawer-close { display: inline-block; font-size: 20px; line-height: 1; }
+  .tools-button { display: inline-block; }
+}
+@media (min-width: 1100px) { .drawer-scrim { display: none; } }
+
+/* 手机：左栏也收成抽屉 */
+@media (max-width: 699px) {
+  .app-shell { display: block; }
+  .conversation-panel, .welcome-panel { height: 100dvh; }
+  .left-sidebar { position: fixed; z-index: var(--z-drawer); inset: 0 auto 0 0; width: min(330px, 90vw); visibility: hidden; transform: translateX(-105%); transition: transform .2s ease, visibility 0s .2s; }
+  .left-sidebar.drawer-open { visibility: visible; transform: none; box-shadow: 0 0 45px var(--shadow); transition: transform .2s ease; }
+  .left-sidebar .drawer-close { display: inline-block; font-size: 20px; line-height: 1; }
+  .regions-button { display: inline-block; }
+  .global-error { right: 12px; bottom: 100px; left: 12px; }
+  .welcome-content { padding: 28px; }
+}
+
+/* 触摸屏没有悬停，操作按钮常驻 */
+@media (hover: none) {
+  .tree-action { width: 26px; opacity: 1; }
+}
+
+/*
+ * 在应用窗口里：不再重复写应用的名字；界面一直铺到窗口顶端，
+ * 最上面 28 像素留给左上角的三个按钮和拖动窗口用。全屏时没有这一条。
+ */
+[data-shell] .brand-row > div { display: none; }
+[data-shell] .brand-row { justify-content: flex-end; min-height: 12px; padding: 0 12px; }
+[data-shell="window"] .brand-row { min-height: 40px; padding-top: 28px; }
+[data-shell="window"] .conversation-header,
+[data-shell="window"] .tools-header { min-height: 86px; padding-top: 30px; padding-bottom: 8px; }
+[data-shell="window"] .graph-full { padding-top: 36px; }

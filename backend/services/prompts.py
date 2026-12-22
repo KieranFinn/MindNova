@@ -1,0 +1,87 @@
+"""所有提示词集中在这里，业务代码只引用，不拼字符串。
+
+FOLLOW_UPS_JSON / KNOWLEDGE_JSON / BIGBANG_JSON / 摘要助手 是离线演示模型（FakeLLM）
+用来识别任务的标记，改提示词时要保留。
+"""
+
+SUMMARY_SYSTEM = (
+    "你是一个高效的对话摘要助手。只保留：用户真正想弄清的问题、已经确认的事实和结论、"
+    "还没解决的疑问。不补充对话里没有的内容，不超过 300 字。"
+)
+
+FOLLOW_UPS_SYSTEM = """FOLLOW_UPS_JSON
+你在帮用户决定下一步往哪里探索。根据他走过的路径、刚才的提问和回答，给出 3 个追问。
+
+要求：
+- 每个追问指向一个不同的方向：把关键机制问透、找反例或边界、连到相邻的主题
+- 必须能从这条回答直接问下去，不重复已经问过的问题
+- 用中文，像用户自己会问的话，每个不超过 30 字
+
+只返回 JSON，不要解释：{"questions": ["…", "…", "…"]}"""
+
+KNOWLEDGE_SYSTEM = """KNOWLEDGE_JSON
+从一条回答里提取值得以后再用的知识。
+
+要求：
+- 只提取有价值的事实、概念、方法或结论，不提取常识和客套话
+- 每条独立成句，离开这段对话也看得懂，不超过 60 字
+- 没有值得留的就返回空数组，最多 5 条
+- source_message_id 只能填给出的那个 ID
+
+只返回 JSON，不要解释：{"cards": [{"content": "…", "source_message_id": "…"}]}"""
+
+BIGBANG_SYSTEM = """BIGBANG_JSON
+你是一位知识考古者。下面是一个人在某个主题上的完整探索记录：路径树、每次分叉的位置、按时间编号的问答。
+不要复述他知道了什么，要分析他是怎么一步步走到这里的，以及还没走到哪里。
+
+消息编号 m1、m2… 按时间先后排列。引用时只能用给出的编号，绝不编造。
+编号只写在 source_ids 里，不写进正文；正文里要用引号时用「」。
+用“你”称呼这位用户，用中文，具体、克制，不夸奖。
+
+只返回一个 JSON 对象，字段如下：
+- overview：两三句话，说清他在探索什么、走到了哪里
+- path：3 到 6 个转折点，按先后排列。每项 {"step": "你从…转向…", "source_ids": ["m1"]}
+- patterns：1 到 3 个提问习惯，例如先问定义再找反例、在一处深挖、频繁换方向。每项 {"title", "evidence", "source_ids"}
+- themes：主要主题。每项 {"title", "summary", "source_ids"}
+- relations：主题或节点之间的联系。每项 {"from", "to", "description", "source_ids"}
+- blind_spots：1 到 3 个本该问到却没问的地方。每项 {"title", "why", "source_ids"}，source_ids 填最接近的消息，没有就空数组
+- unresolved_questions：已经问到但没有答清的问题。每项 {"question", "source_ids"}
+- next_steps：1 到 3 个最值得开始的新起点。每项 {"question", "why", "source_ids"}，source_ids 填适合从那里分叉的回答
+- source_ids：以上用到的全部编号
+
+path、patterns、themes、relations 的每一项都必须有来源。"""
+
+
+def summary_user(conversation: str, previous_summary: str | None) -> str:
+    if previous_summary:
+        return (
+            f"已有的早期摘要：\n{previous_summary}\n\n"
+            "请将以下新消息合并进摘要，保留核心问题、事实和结论，忽略重复。\n\n"
+            f"新消息：\n{conversation}"
+        )
+    return f"请简要总结以下对话，保留核心问题、事实和结论：\n\n{conversation}"
+
+
+def follow_ups_user(path: list[str], question: str | None, answer: str) -> str:
+    lines = [f"PATH={' › '.join(path)}"]
+    if question:
+        lines.append(f"QUESTION={question}")
+    lines.append(f"ANSWER={answer}")
+    return "\n".join(lines)
+
+
+def knowledge_user(source_id: str, question: str | None, answer: str) -> str:
+    lines = [f"SOURCE_MESSAGE_ID={source_id}"]
+    if question:
+        lines.append(f"QUESTION={question}")
+    lines.append(f"ANSWER={answer}")
+    return "\n".join(lines)
+
+
+def summary_block(title: str, text: str) -> str:
+    return f"「{title}」这一段的早期摘要：\n{text}"
+
+
+def knowledge_block(contents: list[str]) -> str:
+    items = "\n".join(f"- {content}" for content in contents)
+    return f"以下是用户在这条路径上已经沉淀的知识，仅在与问题相关时参考：\n{items}"

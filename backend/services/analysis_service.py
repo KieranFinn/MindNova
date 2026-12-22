@@ -1,0 +1,233 @@
+import logging
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, AsyncIterator
+
+from domain.analysis import BigBangReport, KnowledgeCard
+from domain.datetime_utils import utc_now
+from domain.knowledge_search import KnowledgeMatch, rank_knowledge
+from domain.message import LLMMessage, Message
+from domain.model_json import read_object
+from domain.ports import (
+    KnowledgeRepository,
+    LLMClient,
+    MessageRepository,
+    NodeRepository,
+    ReportRepository,
+    RepositoryIntegrityError,
+    UnitOfWork,
+)
+from domain.region_snapshot import build_snapshot
+from domain.report_content import InvalidReport, clean_report
+from services import prompts
+from services.context_manager import CharTokenEstimator, ContextManager
+from services.errors import AnalysisValidationError, ConflictError, InvalidReferenceError, NotFoundError
+
+DEFAULT_REPORT_TOKENS = 24000
+# 太少看不出是怎么走过来的，模型只能硬凑。界面里的同名常量要一起改
+MIN_REPORT_ROUNDS = 3
+logger = logging.getLogger(__name__)
+_BAD_FORMAT = "模型这次返回的格式不对，请重试"
+
+
+@dataclass(frozen=True)
+class SourceRef:
+    """一条引用指向哪里，界面据此显示“分支 B · 第 4 条”而不是一串 ID。"""
+
+    message_id: str
+    node_id: str
+    node_title: str
+    seq: int
+    role: str
+
+
+@dataclass(frozen=True)
+class ReportView:
+    report: BigBangReport
+    sources: list[SourceRef]
+    new_rounds: int
+
+
+class AnalysisService:
+    def __init__(
+        self,
+        node_repo: NodeRepository,
+        message_repo: MessageRepository,
+        knowledge_repo: KnowledgeRepository,
+        report_repo: ReportRepository,
+        llm_client: LLMClient,
+        context_manager: ContextManager,
+        unit_of_work: UnitOfWork,
+        max_report_tokens: int = DEFAULT_REPORT_TOKENS,
+    ):
+        self.node_repo = node_repo
+        self.message_repo = message_repo
+        self.knowledge_repo = knowledge_repo
+        self.report_repo = report_repo
+        self.llm_client = llm_client
+        self.context_manager = context_manager
+        self.unit_of_work = unit_of_work
+        self.max_report_tokens = max_report_tokens
+
+    async def follow_ups(self, node_id: str, message_id: str) -> list[str]:
+        source = await self._completed_assistant(node_id, message_id)
+        path = [node.title for node in await self.context_manager.visible_path(node_id)]
+        answer = await self._ask(
+            prompts.FOLLOW_UPS_SYSTEM,
+            prompts.follow_ups_user(path, await self._question_of(source), source.content),
+        )
+        questions = answer.get("questions")
+        if not isinstance(questions, list):
+            raise AnalysisValidationError(_BAD_FORMAT)
+        cleaned = [item.strip() for item in questions if isinstance(item, str) and item.strip()]
+        if not cleaned:
+            raise AnalysisValidationError(_BAD_FORMAT)
+        return list(dict.fromkeys(cleaned))[:5]
+
+    async def extract_knowledge(self, node_id: str, message_id: str) -> list[KnowledgeCard]:
+        source = await self._completed_assistant(node_id, message_id)
+        node = await self.node_repo.get_by_id(node_id)
+        assert node is not None
+        answer = await self._ask(
+            prompts.KNOWLEDGE_SYSTEM,
+            prompts.knowledge_user(source.id, await self._question_of(source), source.content),
+        )
+        cards = answer.get("cards")
+        if not isinstance(cards, list):
+            raise AnalysisValidationError(_BAD_FORMAT)
+        # 这条路径上已经有的内容不再重复建卡；兄弟分支里的不算，它们互相看不见
+        known = {card.normalized_content for card in await self.list_knowledge(node_id)}
+        for item in cards:
+            if not isinstance(item, dict) or item.get("source_message_id", source.id) != source.id:
+                raise AnalysisValidationError(_BAD_FORMAT)
+            content = item.get("content")
+            if not isinstance(content, str) or not content.strip():
+                raise AnalysisValidationError(_BAD_FORMAT)
+            normalized = " ".join(content.lower().split())
+            if normalized in known:
+                continue
+            await self.knowledge_repo.save(
+                KnowledgeCard(
+                    id=str(uuid.uuid4()),
+                    region_id=node.region_id,
+                    node_id=node.id,
+                    source_message_id=source.id,
+                    content=content.strip(),
+                    normalized_content=normalized,
+                    created_at=utc_now(),
+                )
+            )
+            known.add(normalized)
+        try:
+            await self.unit_of_work.commit()
+        except RepositoryIntegrityError:
+            await self.unit_of_work.rollback()
+        return await self.list_knowledge(node_id)
+
+    async def list_knowledge(self, node_id: str) -> list[KnowledgeCard]:
+        node = await self.node_repo.get_by_id(node_id)
+        if node is None:
+            raise NotFoundError("节点不存在，可能已被删除")
+        visible_ids = {message.id for message in await self.context_manager.visible_messages(node_id)}
+        return [
+            card
+            for card in await self.knowledge_repo.list_by_region(node.region_id)
+            if card.source_message_id in visible_ids
+        ]
+
+    async def search_knowledge(self, node_id: str, question: str, limit: int = 20) -> list[KnowledgeMatch]:
+        return rank_knowledge(await self.list_knowledge(node_id), question, limit)
+
+    async def delete_knowledge(self, node_id: str, card_id: str) -> None:
+        """知识会被带进之后的对话，所以记错了的必须能删掉。"""
+        if card_id not in {card.id for card in await self.list_knowledge(node_id)}:
+            raise NotFoundError("知识卡不存在，或在当前分支里不可见")
+        await self.knowledge_repo.delete(card_id)
+        await self.unit_of_work.commit()
+
+    async def generate_bigbang(self, region_id: str) -> BigBangReport:
+        nodes = await self.node_repo.get_by_region(region_id)
+        if not nodes:
+            raise NotFoundError("区域不存在，可能已被删除")
+        messages = [
+            message
+            for message in await self.message_repo.get_by_nodes([node.id for node in nodes])
+            if message.status == "completed" and message.content.strip()
+        ]
+        rounds = sum(message.role == "assistant" for message in messages)
+        if rounds < MIN_REPORT_ROUNDS:
+            raise ConflictError(f"聊满 {MIN_REPORT_ROUNDS} 轮才能生成报告，现在有 {rounds} 轮")
+        snapshot = build_snapshot(nodes, messages, CharTokenEstimator().estimate, self.max_report_tokens)
+        answer = await self._ask(prompts.BIGBANG_SYSTEM, snapshot.text)
+        try:
+            content = clean_report(answer, snapshot.aliases)
+        except InvalidReport as error:
+            raise AnalysisValidationError(f"{error}，请重新生成；上次的报告还在") from error
+        content["stats"] = snapshot.stats
+        report = BigBangReport(str(uuid.uuid4()), region_id, content, False, utc_now())
+        await self.report_repo.save(report)
+        await self.unit_of_work.commit()
+        return report
+
+    async def latest_bigbang(self, region_id: str) -> BigBangReport | None:
+        if await self.node_repo.get_by_region(region_id) == []:
+            raise NotFoundError("区域不存在，可能已被删除")
+        return await self.report_repo.latest(region_id)
+
+    async def describe_report(self, report: BigBangReport) -> ReportView:
+        nodes = {node.id: node for node in await self.node_repo.get_by_region(report.region_id)}
+        messages = {message.id: message for message in await self.message_repo.get_by_nodes(list(nodes))}
+        sources = [
+            SourceRef(message.id, message.node_id, nodes[message.node_id].title, message.seq, message.role)
+            for source_id in report.content.get("source_ids", [])
+            if (message := messages.get(source_id))
+        ]
+        generated_at = _naive_utc(report.created_at)
+        new_rounds = sum(
+            message.role == "assistant"
+            and message.status == "completed"
+            and _naive_utc(message.created_at) > generated_at
+            for message in messages.values()
+        )
+        return ReportView(report, sources, new_rounds)
+
+    async def _completed_assistant(self, node_id: str, message_id: str) -> Message:
+        if await self.node_repo.get_by_id(node_id) is None:
+            raise NotFoundError("节点不存在，可能已被删除")
+        message = await self.message_repo.get_by_id(message_id)
+        if message is None:
+            raise NotFoundError("消息不存在，可能已被删除")
+        if message.node_id != node_id or message.role != "assistant":
+            raise InvalidReferenceError("只能分析当前节点里的回答")
+        if message.status != "completed":
+            raise ConflictError("这条回答还没有生成完，不能分析")
+        return message
+
+    async def _question_of(self, answer: Message) -> str | None:
+        earlier = [m for m in await self.message_repo.get_by_node(answer.node_id) if m.seq < answer.seq]
+        return earlier[-1].content if earlier and earlier[-1].role == "user" else None
+
+    async def _ask(self, system: str, user: str) -> dict[str, Any]:
+        messages: list[LLMMessage] = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ]
+        answer = await _collect(self.llm_client.chat_stream(messages, json_output=True))
+        value = read_object(answer)
+        if value is None:
+            # 只记长度，不记内容
+            logger.warning("Unreadable model JSON: %d chars, closed=%s", len(answer), answer.rstrip().endswith("}"))
+            raise AnalysisValidationError(_BAD_FORMAT)
+        return value
+
+
+async def _collect(stream: AsyncIterator[str]) -> str:
+    return "".join([chunk async for chunk in stream])
+
+
+def _naive_utc(value: datetime) -> datetime:
+    """数据库读回来的时间不带时区，刚生成的带，比较前统一成不带时区的 UTC。"""
+    if value.tzinfo is None:
+        return value
+    return (value - value.utcoffset()).replace(tzinfo=None)  # type: ignore[operator]

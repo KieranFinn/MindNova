@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DeepMind_Query v2 · GUI 多端适配方案</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #10131a;
+    --fg: #e7ebf2;
+    --card: #181d27;
+    --card-fg: #e7ebf2;
+    --muted: #202634;
+    --muted-fg: #949eae;
+    --border: #2b3342;
+    --primary: #5b8cff;
+    --primary-fg: #ffffff;
+    --success: #3fbf7f;
+    --warning: #e0a33a;
+    --destructive: #f0696a;
+    --info: #45b6e8;
+    --code-bg: #0d1017;
+    --radius: 12px;
+    --sans: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body { font-family: var(--sans); color: var(--fg); line-height: 1.65; font-size: 14.5px; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 24px 20px 64px; }
+
+  nav.toc {
+    position: sticky; top: 0; z-index: 50;
+    display: flex; gap: 4px; flex-wrap: wrap;
+    padding: 10px 0; margin-bottom: 20px;
+    background: var(--bg); border-bottom: 1px solid var(--border);
+  }
+  nav.toc a {
+    font-size: 13px; text-decoration: none; color: var(--muted-fg);
+    padding: 5px 12px; border-radius: 999px;
+  }
+  nav.toc a:hover { background: var(--muted); color: var(--fg); }
+
+  header.hero { margin-bottom: 36px; }
+  header.hero .kicker {
+    font-size: 12px; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--primary); font-weight: 700; margin-bottom: 8px;
+  }
+  header.hero h1 { font-size: 30px; line-height: 1.25; letter-spacing: -0.01em; }
+  header.hero p.sub { color: var(--muted-fg); margin-top: 10px; max-width: 48em; }
+  header.hero .meta {
+    margin-top: 14px; font-size: 12.5px; color: var(--muted-fg);
+    display: flex; gap: 16px; flex-wrap: wrap;
+  }
+
+  section.chapter { margin-bottom: 56px; scroll-margin-top: 64px; }
+  .chapter-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; }
+  .chapter-num {
+    font-family: var(--mono); font-size: 13px; font-weight: 700;
+    color: var(--primary-fg); background: var(--primary);
+    border-radius: 8px; padding: 2px 9px;
+  }
+  .chapter-head h2 { font-size: 22px; letter-spacing: -0.01em; }
+  .chapter-lede { color: var(--muted-fg); margin-bottom: 20px; max-width: 50em; }
+
+  h3.sub {
+    font-size: 15.5px; margin: 26px 0 12px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  h3.sub::before {
+    content: ""; width: 8px; height: 8px; border-radius: 2px;
+    background: var(--primary); display: inline-block;
+  }
+
+  .card {
+    background: var(--card); color: var(--card-fg);
+    border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 18px 20px; margin-bottom: 14px;
+  }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  @media (max-width: 760px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11.5px; font-weight: 600; line-height: 1;
+    padding: 4px 9px; border-radius: 999px; white-space: nowrap;
+  }
+  .badge.done    { color: var(--success);     background: color-mix(in srgb, var(--success) 14%, transparent); }
+  .badge.part    { color: var(--warning);     background: color-mix(in srgb, var(--warning) 16%, transparent); }
+  .badge.todo    { color: var(--muted-fg);    background: var(--muted); }
+  .badge.blocked { color: var(--destructive); background: color-mix(in srgb, var(--destructive) 14%, transparent); }
+  .badge.info    { color: var(--info);        background: color-mix(in srgb, var(--info) 14%, transparent); }
+  .badge.rec     { color: var(--primary);     background: color-mix(in srgb, var(--primary) 16%, transparent); }
+
+  /* 决策框 */
+  .verdict {
+    border: 1px solid color-mix(in srgb, var(--primary) 45%, var(--border));
+    background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 12%, var(--card)), var(--card));
+    border-radius: var(--radius); padding: 20px 22px; margin-bottom: 18px;
+  }
+  .verdict .big { font-size: 19px; font-weight: 700; line-height: 1.5; }
+  .verdict .big em { color: var(--primary); font-style: normal; }
+
+  table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; margin: 10px 0; }
+  table.tbl th, table.tbl td {
+    text-align: left; padding: 8px 10px;
+    border-bottom: 1px solid var(--border); vertical-align: top;
+  }
+  table.tbl th { font-size: 12px; color: var(--muted-fg); font-weight: 600; }
+  table.tbl td.c, table.tbl th.c { text-align: center; }
+  .win { color: var(--success); font-weight: 600; }
+  .mid { color: var(--warning); font-weight: 600; }
+  .lose { color: var(--muted-fg); }
+
+  pre.tree {
+    font-family: var(--mono); font-size: 12.5px; line-height: 1.7;
+    background: var(--code-bg); border: 1px solid var(--border);
+    border-radius: 10px; padding: 14px 16px; overflow-x: auto; color: var(--fg);
+  }
+  pre.tree .dim { color: var(--muted-fg); }
+  pre.tree .new { color: var(--success); font-weight: 600; }
+  pre.tree .warn { color: var(--warning); font-weight: 600; }
+  code.ic {
+    font-family: var(--mono); font-size: .92em;
+    background: var(--code-bg); border: 1px solid var(--border);
+    padding: 1px 6px; border-radius: 6px;
+  }
+
+  /* 架构图 */
+  .arch { display: flex; flex-direction: column; gap: 8px; margin: 14px 0; }
+  .arch-row {
+    border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px 16px; background: var(--card);
+    display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+  }
+  .arch-row.host { border-color: color-mix(in srgb, var(--primary) 45%, var(--border)); }
+  .arch-row .an { font-weight: 700; font-size: 13.5px; }
+  .arch-row .ad { font-size: 12px; color: var(--muted-fg); font-family: var(--mono); }
+  .arch-arrow { text-align: center; color: var(--muted-fg); font-size: 12px; line-height: 1; }
+
+  .mockup {
+    border: 1px solid var(--border); border-radius: var(--radius);
+    overflow: hidden; background: var(--card); margin: 14px 0;
+  }
+  .mockup .bar {
+    display: flex; gap: 6px; align-items: center;
+    padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--muted);
+  }
+  .mockup .bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--border); display: block; }
+  .mockup .bar span { font-size: 11.5px; color: var(--muted-fg); margin-left: 6px; font-family: var(--mono); }
+  .mockup .body { display: grid; grid-template-columns: 190px 1fr 210px; min-height: 210px; }
+  @media (max-width: 700px) { .mockup .body { grid-template-columns: 1fr; } }
+  .pane { padding: 12px; border-right: 1px dashed var(--border); font-size: 12px; }
+  .pane:last-child { border-right: none; }
+  .pane .pane-title { font-weight: 700; font-size: 12.5px; margin-bottom: 8px; }
+  .pane .skl { border-radius: 6px; background: var(--muted); margin-bottom: 6px; padding: 6px 8px; color: var(--muted-fg); }
+  .pane .skl.on { background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--primary); font-weight: 600; }
+
+  .steps { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
+  .step {
+    flex: 1 1 150px; min-width: 140px; border: 1px solid var(--border);
+    border-radius: 10px; background: var(--card); padding: 12px 14px; position: relative;
+  }
+  .step .n { font-family: var(--mono); font-weight: 700; font-size: 12px; color: var(--primary); margin-bottom: 4px; }
+  .step .t { font-weight: 700; font-size: 13.5px; margin-bottom: 4px; }
+  .step .d { font-size: 12.5px; color: var(--muted-fg); }
+  .step::after {
+    content: "→"; position: absolute; right: -12px; top: 50%;
+    transform: translateY(-50%); color: var(--muted-fg); font-weight: 700;
+  }
+  .step:last-child::after { display: none; }
+  @media (max-width: 760px) { .step::after { display: none; } }
+
+  .timeline { position: relative; padding-left: 26px; margin-top: 16px; }
+  .timeline::before { content: ""; position: absolute; left: 8px; top: 6px; bottom: 6px; width: 2px; background: var(--border); }
+  .tl-item { position: relative; padding-bottom: 22px; }
+  .tl-item::before {
+    content: ""; position: absolute; left: -24px; top: 5px; width: 12px; height: 12px;
+    border-radius: 50%; background: var(--card); border: 3px solid var(--primary);
+  }
+  .tl-item.now::before { border-color: var(--warning); }
+  .tl-item .tl-phase { font-family: var(--mono); font-size: 11.5px; color: var(--muted-fg); letter-spacing: .06em; }
+  .tl-item .tl-title { font-weight: 700; font-size: 15px; margin: 2px 0 6px; }
+  .tl-item ul { padding-left: 18px; font-size: 13px; color: var(--muted-fg); }
+  .tl-item ul li { margin-bottom: 3px; }
+  .tl-item ul li b { color: var(--fg); font-weight: 600; }
+
+  ul.tight { padding-left: 20px; }
+  ul.tight li { margin-bottom: 6px; }
+  .small { font-size: 12.5px; color: var(--muted-fg); }
+  .mt8 { margin-top: 8px; } .mt16 { margin-top: 16px; }
+
+  footer.end { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--muted-fg); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<nav class="toc">
+  <a href="#answer">① 一句话结论</a>
+  <a href="#why">② 为什么换</a>
+  <a href="#pick">③ 框架怎么选</a>
+  <a href="#arch">④ 目标架构</a>
+  <a href="#gui">⑤ GUI 化改造</a>
+  <a href="#screen">⑥ 多端适配</a>
+  <a href="#migrate">⑦ 迁移路线</a>
+  <a href="#risk">⑧ 风险清单</a>
+</nav>
+
+<header class="hero">
+  <div class="kicker">DeepMind_Query v2 · 前端路线改道</div>
+  <h1>不做 Web，做多端 GUI：一份可落地的改道方案</h1>
+  <p class="sub">
+    你的问题本质是：<b>把「浏览器里的网页」换成「装在系统里的应用」，同时一套代码覆盖桌面与移动端</b>。
+    好消息是——这不是推翻重来。现有 React 代码、FastAPI 后端、SQLite 数据全部能留，只需换一层「外壳 + 打包方式」。
+    本页依据：现有 dev-blueprint.html · REWRITE_PLAN/INCREMENTAL_DEVELOPMENT · 2026 年框架现状。
+  </p>
+  <div class="meta">
+    <span>核心资产保留：<b>React 前端 / FastAPI 后端 / SQLite 数据 100% 不动</b></span>
+    <span>推荐路线：<b>Tauri 2</b></span>
+  </div>
+</header>
+
+<!-- ① 结论 -->
+<section class="chapter" id="answer">
+  <div class="chapter-head"><span class="chapter-num">01</span><h2>一句话结论</h2></div>
+  <div class="verdict">
+    <div class="big">用 <em>Tauri 2</em> 给现有 React 应用套一层原生壳：<b>前端几乎不改，后端原样打包成 sidecar，一套代码同时出 macOS / Windows / Linux / iOS / Android 五个安装包。</b></div>
+    <p class="small mt8">它不是「重写前端」，而是「换一种交付形态」——从打开浏览器访问 localhost，变成双击一个真正的桌面/手机应用。你要的「GUI 感」（原生窗口、托盘、菜单、快捷键、文件系统、离线可用）全部由这层壳提供。</p>
+  </div>
+  <div class="grid3">
+    <div class="card">
+      <b>改动量</b>
+      <div class="badge rec mt8">小</div>
+      <p class="small mt8">React 组件、Zustand、React Flow、Tailwind 全部保留；只加 <code class="ic">src-tauri/</code> 与少量原生调用 glue。</p>
+    </div>
+    <div class="card">
+      <b>包体 / 内存</b>
+      <div class="badge rec mt8">3–8MB / 30–50MB</div>
+      <p class="small mt8">复用系统 WebView，不打包 Chromium。对比 Electron 的 100MB+ / 150MB+，单机工具体验差距明显。</p>
+    </div>
+    <div class="card">
+      <b>五端覆盖</b>
+      <div class="badge part mt8">桌面稳 / 移动端较新</div>
+      <p class="small mt8">桌面三端成熟；iOS/Android 自 2.0 稳定支持，已有生产应用，但移动端 API 仍在快速迭代。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ② 为什么换 -->
+<section class="chapter" id="why">
+  <div class="chapter-head"><span class="chapter-num">02</span><h2>为什么换：你真正想解决的三个问题</h2></div>
+  <p class="chapter-lede">「不想用 Web」通常不是讨厌浏览器这个技术，而是受够了 Web 交付形态带来的三个具体痛感。先对号入座，再决定要不要付迁移成本。</p>
+  <div class="card">
+    <table class="tbl">
+      <tr><th style="width:26%">你的痛感</th><th style="width:37%">Web 形态的现状</th><th>原生 GUI 带来什么</th></tr>
+      <tr>
+        <td><b>启动像「搭环境」</b></td>
+        <td>要先开后端 <code class="ic">uvicorn</code>、再开前端 <code class="ic">vite</code>、再记端口号，个人工具用一次配一次。</td>
+        <td>双击图标即开，后端随应用自动拉起、退出自动清理；端口/路径全部内置。</td>
+      </tr>
+      <tr>
+        <td><b>不像「自己的软件」</b></td>
+        <td>永远是浏览器一个标签页，没有窗口、菜单、托盘、快捷键，和系统格格不入。</td>
+        <td>独立窗口、自定义标题栏、系统托盘常驻、全局快捷键唤起、原生通知。</td>
+      </tr>
+      <tr>
+        <td><b>只能在电脑用</b></td>
+        <td><code class="ic">localhost:8000</code> 出了这台电脑就没了，手机上想随手记一个想法做不到。</td>
+        <td>打包成手机 App，同一个 SQLite 数据模型，桌面记的图谱手机上能接着看。</td>
+      </tr>
+    </table>
+    <p class="small mt8">如果这三条里至少中两条，改道就是值得的；如果只是「想尝鲜」，建议先按原蓝图把模块 B 做完——因为下面这套方案<b>不会加速功能开发</b>，它改善的是交付体验。</p>
+  </div>
+</section>
+
+<!-- ③ 框架选型 -->
+<section class="chapter" id="pick">
+  <div class="chapter-head"><span class="chapter-num">03</span><h2>框架怎么选：五个候选，按你的约束打分</h2></div>
+  <p class="chapter-lede">你的硬约束是：<b>个人单机、Python 后端、已有 React 资产、要桌面 + 移动端</b>。这四条基本把答案锁定在 Tauri 2。下面是完整对比。</p>
+  <div class="card">
+    <table class="tbl">
+      <tr>
+        <th style="width:15%">框架</th><th class="c">语言</th><th class="c">桌面</th><th class="c">移动</th>
+        <th class="c">复用 React</th><th class="c">包体</th><th>对你的适配度</th>
+      </tr>
+      <tr>
+        <td><b>Tauri 2</b> <span class="badge rec">推荐</span></td>
+        <td class="c">JS+Rust</td><td class="c win">✓✓</td><td class="c win">✓✓</td>
+        <td class="c win">100%</td><td class="c win">3–8MB</td>
+        <td><b>唯一同时满足「五端 + 保留 React + 轻量」的选项</b>；Python 后端走 sidecar 原样打包。代价：要碰一点 Rust 和打包配置。</td>
+      </tr>
+      <tr>
+        <td><b>Electron</b></td>
+        <td class="c">JS/TS</td><td class="c win">✓✓</td><td class="c lose">✕</td>
+        <td class="c win">100%</td><td class="c lose">100MB+</td>
+        <td>桌面最省事，但<b>没有移动端</b>，且体积/内存对个人工具是硬伤。若确定只做桌面，它是零学习成本的备胎。</td>
+      </tr>
+      <tr>
+        <td><b>Flutter</b></td>
+        <td class="c">Dart</td><td class="c win">✓✓</td><td class="c win">✓✓</td>
+        <td class="c lose">0%</td><td class="c mid">中</td>
+        <td>UI 一致性最强、性能最好，但<b>前端要整个重写成 Dart</b>，React Flow 图谱也得换实现。等于放弃现有资产，除非你坚决要纯原生观感。</td>
+      </tr>
+      <tr>
+        <td><b>React Native</b></td>
+        <td class="c">JS/TS</td><td class="c mid">弱</td><td class="c win">✓✓</td>
+        <td class="c mid">部分</td><td class="c mid">中</td>
+        <td>移动端体验好，但<b>桌面端是短板</b>，且组件不能直接用 Web 版（DOM/React Flow 都要换）。适合移动优先，不适合你这种桌面为主的工具。</td>
+      </tr>
+      <tr>
+        <td><b>Qt / .NET MAUI</b></td>
+        <td class="c">C++ / C#</td><td class="c win">✓✓</td><td class="c mid">弱</td>
+        <td class="c lose">0%</td><td class="c mid">中</td>
+        <td>工业级桌面方案，但语言栈完全切换、移动端尴尬。个人项目里性价比最低，除非你本来就熟 C++/C#。</td>
+      </tr>
+    </table>
+  </div>
+  <div class="card">
+    <b>决策树（30 秒走完）</b>
+    <ul class="tight mt8">
+      <li>要桌面 + 移动端，且<b>想保留现有 React</b> → <span class="win">Tauri 2</span> ✅ 你的情况</li>
+      <li>只要桌面，<b>完全不想学 Rust</b> → Electron（接受 100MB 包体）</li>
+      <li>移动端优先、<b>愿意重写 UI 换极致体验</b> → Flutter</li>
+      <li>只做国内小程序矩阵 → uni-app / Taro（与本项目无关）</li>
+    </ul>
+    <p class="small mt8"><b>一句话提醒</b>：跨端没有「零代价」方案。Tauri 的代价是 Rust 学习曲线和移动端较新；你扛得住这个，就能几乎无损地保住前面所有工作。</p>
+  </div>
+</section>
+
+<!-- ④ 目标架构 -->
+<section class="chapter" id="arch">
+  <div class="chapter-head"><span class="chapter-num">04</span><h2>目标架构：一个壳、三进程、数据不出本机</h2></div>
+  <p class="chapter-lede">Tauri 是三进程模型，比 Electron 更细粒度。关键是<b>你的 Python 后端一行不用改</b>——把它用 PyInstaller 打成独立可执行文件，作为 sidecar 由 Tauri 启动。</p>
+  <div class="arch">
+    <div class="arch-row host">
+      <span class="an">① WebView 进程 <span class="badge done">现有代码不改</span></span>
+      <span class="ad">你的 React SPA：features/region · conversation · graph · analysis</span>
+    </div>
+    <div class="arch-arrow">↕ 本来就是 HTTP / SSE，走 localhost，无需 IPC 改造</div>
+    <div class="arch-row host">
+      <span class="an">② Tauri Core 主进程 <span class="badge info">新增 · Rust</span></span>
+      <span class="ad">窗口 / 菜单 / 托盘 / 文件系统 / 权限 / 自动更新</span>
+    </div>
+    <div class="arch-arrow">↕ 启动时 spawn sidecar，退出时回收</div>
+    <div class="arch-row">
+      <span class="an">③ Sidecar 进程 <span class="badge done">现有后端不改</span></span>
+      <span class="ad">FastAPI (uvicorn) 打成一个二进制 · SSE 流式对话照旧</span>
+    </div>
+    <div class="arch-arrow">↕ SQLAlchemy / aiosqlite</div>
+    <div class="arch-row">
+      <span class="an">④ 数据层 <span class="badge done">完全不动</span></span>
+      <span class="ad">data/*.db（安装时落到系统 AppData 目录，不再暴露给用户）</span>
+    </div>
+  </div>
+  <div class="card">
+    <b>新增的目录只有两个</b>
+    <pre class="tree">Deep_mind/
+├── frontend/                  <span class="dim">← 原样保留</span>
+├── backend/                   <span class="dim">← 原样保留，另加打包脚本</span>
+│   └── scripts/<span class="new">build_sidecar.py</span>   <span class="dim">PyInstaller 打成单文件</span>
+└── <span class="new">src-tauri/</span>                   <span class="dim">← 全新，约 6 个文件</span>
+    ├── tauri.conf.json        <span class="dim">窗口/图标/打包目标/权限声明</span>
+    ├── capabilities/          <span class="dim">fs / http / shell 权限白名单</span>
+    ├── src/main.rs            <span class="dim">约 60 行：启动 sidecar + 注册命令</span>
+    ├── Cargo.toml
+    └── icons/                 <span class="dim">各平台图标</span></pre>
+    <p class="small mt8"><b>三种能力边界要分清</b>：能用 HTTP 解决的（对话、CRUD、SSE）继续走 HTTP，不碰 IPC；需要原生能力的（选文件导入/导出 db、系统通知、托盘）才用 <code class="ic">@tauri-apps/api</code> 调 Rust；纯数据计算留在 Python。<b>不要把业务逻辑搬进 Rust</b>——那是这个方案最容易踩的坑。</p>
+  </div>
+</section>
+
+<!-- ⑤ GUI 化 -->
+<section class="chapter" id="gui">
+  <div class="chapter-head"><span class="chapter-num">05</span><h2>GUI 化改造：把「网页感」换成「软件感」的清单</h2></div>
+  <p class="chapter-lede">这些是从浏览器迁到原生后<b>新增的能力</b>，按体验收益排序。全部由 Tauri 插件/API 提供，前端只需几行调用。</p>
+  <div class="grid2">
+    <div class="card"><b>1 · 原生窗口与自定义标题栏</b><p class="small mt8">无边框窗口 + 自绘标题栏（把区域名、当前节点显示在顶部），窗口尺寸/位置记忆，关闭时最小化到托盘而非退出。</p></div>
+    <div class="card"><b>2 · 系统托盘常驻</b><p class="small mt8">托盘图标 + 右键菜单「打开主窗口 / 快速新建区域 / 退出」。知识工具适合一直挂着，随手记想法。</p></div>
+    <div class="card"><b>3 · 全局快捷键</b><p class="small mt8"><code class="ic">Cmd/Ctrl+Shift+D</code> 唤起窗口并聚焦输入框——从任何应用一键切进来记录，这是网页做不到的核心便利。</p></div>
+    <div class="card"><b>4 · 原生文件对话框</b><p class="small mt8">导入/导出 SQLite、把某个区域或对话导出为 Markdown。替代现在只能手改 <code class="ic">data/</code> 目录的方式。</p></div>
+    <div class="card"><b>5 · 系统通知</b><p class="small mt8">BigBang 分析完成、后台知识点提取完成后弹原生通知；配合事件总线（模块 C）正好用上。</p></div>
+    <div class="card"><b>6 · 离线与本地模型</b><p class="small mt8">应用本身完全离线可用；API Key 之外，未来可接本地 Ollama——数据一张都不出本机，符合个人知识库的定位。</p></div>
+  </div>
+  <div class="card">
+    <b>唯一需要前端改动的地方：API 基址</b>
+    <p class="small mt8">现在 <code class="ic">shared/api.ts</code> 里写死 <code class="ic">http://localhost:8000</code> 之类。打包后端口是动态的，改成两行逻辑即可：</p>
+    <pre class="tree">开发态  →  <span class="dim">读 import.meta.env.VITE_API_BASE（沿用现状）</span>
+打包态  →  <span class="new">由 Rust 启动时分配端口，注入到 window.__API_BASE__</span></pre>
+    <p class="small mt8">这是整个前端改造里唯一必须动的代码。其余组件、状态、图谱逻辑完全不受影响。</p>
+  </div>
+</section>
+
+<!-- ⑥ 多端适配 -->
+<section class="chapter" id="screen">
+  <div class="chapter-head"><span class="chapter-num">06</span><h2>多端适配：一套布局，三档形态</h2></div>
+  <p class="chapter-lede">「多端适配」不等于把三栏界面硬塞进手机。<b>桌面是主战场，移动端是「随手记 + 查看」场景</b>，交互要重新取舍。</p>
+  <div class="mockup">
+    <div class="bar"><i></i><i></i><i></i><span>桌面 ≥1100px · 三栏停靠</span></div>
+    <div class="body">
+      <div class="pane"><div class="pane-title">区域 + 节点树</div><div class="skl on">当前区域</div><div class="skl">节点列表…</div><div class="skl">＋ 新建</div></div>
+      <div class="pane"><div class="pane-title">对话（主）</div><div class="skl">我的问题…</div><div class="skl">AI 流式回复</div><div class="skl">输入框</div></div>
+      <div class="pane"><div class="pane-title">知识图谱</div><div class="skl">○──○ 画布</div><div class="skl">路径高亮</div></div>
+    </div>
+  </div>
+  <div class="grid3">
+    <div class="card"><b>桌面 ≥1100px</b><p class="small mt8"><span class="badge done">完整形态</span><br>三栏：侧栏 + 对话 + 图谱。快捷键、托盘、多窗口全开。与原蓝图布局一致，无需改组件。</p></div>
+    <div class="card"><b>平板 700–1100px</b><p class="small mt8"><span class="badge part">折叠形态</span><br>两栏 + 抽屉：图谱收进右侧抽屉，点节点从底部滑出对话。用 CSS 媒体查询 + 现有面板状态机即可。</p></div>
+    <div class="card"><b>手机 &lt;700px</b><p class="small mt8"><span class="badge info">精简形态</span><br>单栏 + 底部 Tab（区域 / 对话 / 图谱）。对话全屏，图谱全屏页复用 GraphCanvas。移动端重点是「记录 + 查看」。</p></div>
+  </div>
+  <div class="card">
+    <b>移动端要诚实面对的三件事</b>
+    <ul class="tight mt8">
+      <li><b>sidecar 在 iOS 上受限</b>：iOS 沙箱对「App 内启动另一个二进制」有严格限制。稳妥做法是移动端把 Python 逻辑换成 Tauri 命令（Rust）或纯前端实现；或者移动端阶段单独评估。<b>建议：桌面先落地，移动端作为独立阶段，不要一次做两个平台。</b></li>
+      <li><b>数据同步不是自动的</b>：「桌面记的手机能看」需要同步机制，而你的定位是零外部服务。最小方案是「导出/导入 db 文件」手动同步，或同一局域网内让手机连桌面后端。别指望免费拿到 iCloud 同步。</li>
+      <li><b>React Flow 触摸体验</b>：图谱画布在手机上的缩放/拖拽要单独验证，必要时移动端改用列表 + 父子跳转，而不是硬上画布。</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ⑦ 迁移路线 -->
+<section class="chapter" id="migrate">
+  <div class="chapter-head"><span class="chapter-num">07</span><h2>迁移路线：原蓝图照常走，GUI 作为「交付层」并行叠加</h2></div>
+  <p class="chapter-lede">关键认知：<b>GUI 化不改变模块 A/B/C 的开发顺序</b>。它是在功能之上换一层壳，所以可以等模块 B 前端做完再套壳，风险最低。</p>
+  <div class="timeline">
+    <div class="tl-item now">
+      <div class="tl-phase">阶段 0 · 1–2 天 · 验证性 POC</div>
+      <div class="tl-title">先证明「套壳」这条路走得通 <span class="badge blocked">最先做</span></div>
+      <ul>
+        <li><code class="ic">npm create tauri-app@latest</code> 建壳，指向现有 <code class="ic">frontend/</code></li>
+        <li>把 FastAPI 用 PyInstaller 打成 sidecar，验证 Tauri 能 spawn 且前端能 SSE 流式对话</li>
+        <li><b>验收</b>：打包出一个 macOS .app / dmg，双击能对话、能建区域——即算 POC 通过</li>
+      </ul>
+    </div>
+    <div class="tl-item">
+      <div class="tl-phase">阶段 1 · 与模块 B 并行</div>
+      <div class="tl-title">桌面体验补齐</div>
+      <ul>
+        <li>自定义标题栏、托盘、全局快捷键、窗口尺寸记忆</li>
+        <li>原生文件对话框（导入/导出 db）、系统通知</li>
+        <li>API 基址注入改造；<code class="ic">tauri.conf.json</code> 权限白名单收窄</li>
+        <li><b>交付物：真正「像软件」的桌面版</b>，功能与原蓝图模块 B 对齐</li>
+      </ul>
+    </div>
+    <div class="tl-item">
+      <div class="tl-phase">阶段 2 · 模块 C 之后</div>
+      <div class="tl-title">响应式三档布局 + 移动端探索</div>
+      <ul>
+        <li>平板/手机的 CSS 断点与面板状态机扩展（复用现有组件，不重写）</li>
+        <li>Android 优先验证 sidecar；iOS 单独评估替代方案</li>
+        <li><b>交付物：手机上看图谱、随手记想法（Android 先行）</b></li>
+      </ul>
+    </div>
+    <div class="tl-item">
+      <div class="tl-phase">阶段 3 · 打磨</div>
+      <div class="tl-title">分发与数据迁移</div>
+      <ul>
+        <li>代码签名 + macOS 公证 + 自动更新（Tauri 内置 updater）</li>
+        <li>把 v1 的 94KB 真实数据导入新库；提供导出/导入 db 的同步入口</li>
+        <li><b>交付物：可替代 v1、可在多端安装的正式版</b></li>
+      </ul>
+    </div>
+  </div>
+  <div class="card mt16">
+    <b>如果只做一件事</b>
+    <p class="small mt8">先做<b>阶段 0 的 POC</b>——花一两天，用一个真实安装包验证「React 不改 + Python 原样打包 + 能流式对话」。这条路走得通，后面就是体验打磨；走不通（比如 sidecar 在你的环境上有坑），损失也只有两天，原蓝图毫发无伤。</p>
+  </div>
+</section>
+
+<!-- ⑧ 风险清单 -->
+<section class="chapter" id="risk">
+  <div class="chapter-head"><span class="chapter-num">08</span><h2>风险清单：开工前必须接受的四个代价</h2></div>
+  <div class="grid2">
+    <div class="card"><b>1 · Rust 学习曲线</b><p class="small mt8">主进程要写少量 Rust（约 60 行起步）。好消息是业务逻辑不用搬，Rust 只管壳；坏消息是打包配置、权限声明要理解 Tauri 的概念。</p></div>
+    <div class="card"><b>2 · 移动端较新</b><p class="small mt8">Tauri 2 的移动端支持 2025–2026 才稳定，API 迭代快、能参考的生产案例少于桌面。建议桌面先上，移动端单独排期。</p></div>
+    <div class="card"><b>3 · WebView 差异</b><p class="small mt8">macOS 用 WKWebView、Windows 用 WebView2、Linux 用 WebKitGTK，渲染细节与 Chrome 有差异。CSS/SSE/React Flow 要在三端各测一遍，别只在开发浏览器里验证。</p></div>
+    <div class="card"><b>4 · 打包与签名</b><p class="small mt8">PyInstaller 打 sidecar 要注意体积和启动延迟；macOS 分发需要开发者账号签名 + 公证（$99/年），否则用户要手动绕过系统拦截。</p></div>
+  </div>
+  <div class="card">
+    <b>对现有 dev-blueprint.html 的影响（逐条）</b>
+    <table class="tbl mt8">
+      <tr><th style="width:42%">原蓝图的条目</th><th>改道后</th></tr>
+      <tr><td>「一个壳 + 六个界面单元」</td><td><span class="badge done">不变</span> React 组件拆分照常，只是外壳从浏览器换成 Tauri 窗口。</td></tr>
+      <tr><td>后端分层 / 模块 A·B·C 边界</td><td><span class="badge done">不变</span> 后端一行不改，只多一个打包步骤。</td></tr>
+      <tr><td>「shared/api.ts 封装 HTTP/SSE」</td><td><span class="badge part">小改</span> 增加 API 基址动态注入，见第 ⑤ 节。</td></tr>
+      <tr><td>阶段 0「git init + 拆 RegionManager」</td><td><span class="badge done">不变且仍优先</span> 先装上安全网再谈套壳。</td></tr>
+      <tr><td>路线图四阶段</td><td><span class="badge info">叠加</span> GUI 化作为独立「交付层」并行，插在模块 B 完成之后最稳。</td></tr>
+      <tr><td>「Dockerfile / 浏览器 e2e」</td><td><span class="badge todo">替换</span> 改为各平台安装包构建 + Tauri 应用的端到端冒烟测试。</td></tr>
+    </table>
+  </div>
+  <div class="verdict mt16">
+    <div class="big">最终建议：<em>先做 1–2 天 Tauri POC</em>，验证通过就按「桌面优先 → 响应式 → 移动端」的节奏推进；无论结果如何，原蓝图的模块 A/B/C 开发都不需要停。</div>
+  </div>
+</section>
+
+<footer class="end">
+  DeepMind_Query v2 · GUI 多端适配方案 · 依据现有重构蓝图 / 2026 年跨平台框架现状生成 · 2026-11
+</footer>
+
+</div>
+</body>
+</html>

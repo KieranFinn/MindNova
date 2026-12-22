@@ -1,0 +1,170 @@
+import { readSSE } from './sse';
+import type {
+  BigBangReport,
+  ConversationNode,
+  KnowledgeCard,
+  LayoutPosition,
+  Message,
+  ModelSettings,
+  ModelSettingsInput,
+  Region,
+} from './types';
+
+/** 全项目唯一发请求的地方；组件只调用这里的函数。 */
+const API_BASE = '/api/v1';
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export const errorText = (error: unknown, fallback: string) =>
+  error instanceof Error && error.message ? error.message : fallback;
+
+async function failure(response: Response, fallback: string): Promise<ApiError> {
+  try {
+    const { detail } = await response.json() as { detail?: string | { code?: string; message?: string } };
+    if (typeof detail === 'string') return new ApiError(detail, response.status);
+    if (detail && typeof detail.message === 'string') {
+      return new ApiError(detail.message, response.status, detail.code);
+    }
+  } catch {
+    // 不是 JSON，就用按状态码写的说法
+  }
+  return new ApiError(`${fallback}（${response.status}）`, response.status);
+}
+
+async function open(path: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers: { ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    throw new ApiError('程序内部没有响应，请重试；还不行就重新打开应用', 0);
+  }
+}
+
+async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  const response = await open(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (!response.ok) throw await failure(response, '请求失败');
+  return response.json() as Promise<T>;
+}
+
+type Status = { status: string };
+
+export const getRegions = () => request<{ regions: Region[] }>('/regions').then((data) => data.regions);
+export const createRegion = (name: string) => request<Region>('/regions', 'POST', { name });
+export const updateRegion = (regionId: string, name: string) =>
+  request<Region>(`/regions/${regionId}`, 'PATCH', { name });
+export const deleteRegion = (regionId: string) => request<Status>(`/regions/${regionId}`, 'DELETE');
+export const exportUrl = (regionId: string) => `${API_BASE}/regions/${regionId}/export`;
+
+export const getNodes = (regionId: string) => request<ConversationNode[]>(`/regions/${regionId}/nodes`);
+export const createChild = (parentNodeId: string, title: string, forkMessageId?: string) =>
+  request<ConversationNode>(`/nodes/${parentNodeId}/children`, 'POST', { title, fork_message_id: forkMessageId });
+export const updateNode = (nodeId: string, title: string) =>
+  request<ConversationNode>(`/nodes/${nodeId}`, 'PATCH', { title });
+export const deleteNode = (nodeId: string) => request<Status>(`/nodes/${nodeId}`, 'DELETE');
+
+export const getLayout = (regionId: string) =>
+  request<{ positions: LayoutPosition[] }>(`/regions/${regionId}/layout`).then((data) => data.positions);
+export const saveLayout = (regionId: string, positions: LayoutPosition[]) =>
+  request<{ positions: LayoutPosition[] }>(`/regions/${regionId}/layout`, 'PUT', { positions })
+    .then((data) => data.positions);
+export const resetLayout = (regionId: string) =>
+  request<{ positions: LayoutPosition[] }>(`/regions/${regionId}/layout`, 'DELETE');
+
+export const getMessages = (nodeId: string) => request<Message[]>(`/nodes/${nodeId}/messages`);
+
+export const getFollowUps = (nodeId: string, messageId: string) =>
+  request<{ questions: string[] }>(`/nodes/${nodeId}/follow-ups`, 'POST', { message_id: messageId })
+    .then((data) => data.questions);
+
+export const getKnowledge = (nodeId: string, query = '') => {
+  const search = query.trim() ? `?query=${encodeURIComponent(query.trim())}&limit=20` : '';
+  return request<KnowledgeCard[]>(`/nodes/${nodeId}/knowledge${search}`);
+};
+export const extractKnowledge = (nodeId: string, messageId: string) =>
+  request<KnowledgeCard[]>(`/nodes/${nodeId}/knowledge`, 'POST', { message_id: messageId });
+export const deleteKnowledge = (nodeId: string, cardId: string) =>
+  request<Status>(`/nodes/${nodeId}/knowledge/${cardId}`, 'DELETE');
+
+export const getBigBang = (regionId: string) =>
+  request<BigBangReport | null>(`/regions/${regionId}/analysis/bigbang`);
+
+export const getStorage = () => request<{ database: string }>('/settings/storage');
+export const getModelSettings = () => request<ModelSettings>('/settings/model');
+export const saveModelSettings = (input: ModelSettingsInput) =>
+  request<ModelSettings>('/settings/model', 'PUT', input);
+export const testModelSettings = (input: ModelSettingsInput) =>
+  request<{ ok: boolean; message: string; latencyMs: number | null }>('/settings/model/test', 'POST', input);
+
+interface StreamPayload {
+  text?: string;
+  message_id?: string;
+  code?: string;
+  message?: string;
+  progress?: number;
+  stage?: string;
+}
+
+/** 打开一个推送流；流里的 error 帧转成异常，其余交给 onEvent。 */
+async function openStream(
+  path: string,
+  init: RequestInit,
+  fallback: string,
+  onEvent: (event: string, payload: StreamPayload, raw: string) => void,
+): Promise<void> {
+  const response = await open(path, { ...init, method: 'POST', headers: { Accept: 'text/event-stream' } });
+  if (!response.ok) throw await failure(response, fallback);
+  if (!response.body) throw new ApiError('没有收到回答，请重试', 0, 'incomplete');
+  await readSSE(response.body, ({ event, data }) => {
+    const payload = JSON.parse(data) as StreamPayload;
+    if (event === 'error') throw new ApiError(payload.message ?? fallback, response.status, payload.code);
+    onEvent(event, payload, data);
+  });
+}
+
+export async function sendMessage(
+  nodeId: string,
+  content: string,
+  requestId: string,
+  onDelta: (text: string) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  let completed = false;
+  await openStream(
+    `/nodes/${nodeId}/messages?stream=v2`,
+    { body: JSON.stringify({ content, request_id: requestId }), signal },
+    '发送失败',
+    (event, payload) => {
+      if (event === 'delta' && payload.text) onDelta(payload.text);
+      if (event === 'done') completed = true;
+    },
+  );
+  // 没收到 done 就不算完成，不能把半截回答当成完整的
+  if (!completed) throw new ApiError('响应中断，未收到完成确认', 200, 'incomplete');
+}
+
+export async function generateBigBang(
+  regionId: string,
+  onProgress: (progress: number, stage: string) => void,
+  signal: AbortSignal,
+): Promise<BigBangReport> {
+  const received: BigBangReport[] = [];
+  await openStream(`/regions/${regionId}/analysis/bigbang`, { signal }, '报告生成失败', (event, payload, raw) => {
+    if (event === 'progress') onProgress(payload.progress ?? 0, payload.stage ?? '');
+    if (event === 'report') received.push(JSON.parse(raw) as BigBangReport);
+  });
+  if (!received.length) throw new ApiError('报告响应中断', 200, 'incomplete');
+  return received[0];
+}

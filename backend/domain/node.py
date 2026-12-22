@@ -1,0 +1,62 @@
+from dataclasses import dataclass, replace
+from datetime import datetime
+
+from domain.datetime_utils import utc_now
+
+TITLE_LIMIT = 20  # 新建和改名的上限
+LEGACY_TITLE_LIMIT = 100  # V1 允许到 100 个字符，读旧数据时不能因此打不开
+
+
+def checked_title(title: str) -> str:
+    """校验用户新输入的节点标题。"""
+    cleaned = title.strip()
+    if not cleaned:
+        raise ValueError("标题不能为空")
+    if len(cleaned) > TITLE_LIMIT:
+        raise ValueError(f"标题最多 {TITLE_LIMIT} 个字")
+    return cleaned
+
+
+@dataclass(frozen=True)
+class Node:
+    id: str
+    region_id: str
+    parent_id: str | None
+    title: str
+    depth: int
+    created_at: datetime
+    fork_message_id: str | None = None
+    legacy_unanchored: bool = False
+    last_active_at: datetime | None = None
+
+    def __post_init__(self):
+        if not self.id or not self.id.strip():
+            raise ValueError("Node id cannot be empty")
+        if not self.region_id or not self.region_id.strip():
+            raise ValueError("Node must belong to a region")
+        if not self.title or not self.title.strip():
+            raise ValueError("标题不能为空")
+        if len(self.title.strip()) > LEGACY_TITLE_LIMIT:
+            raise ValueError(f"标题最多 {LEGACY_TITLE_LIMIT} 个字")
+        if self.depth < 0:
+            raise ValueError("Node depth cannot be negative")
+        if self.parent_id is None and self.depth != 0:
+            raise ValueError("Root node must have depth 0")
+        if self.parent_id is not None and self.depth <= 0:
+            raise ValueError("Child node must have depth > 0")
+        if self.parent_id is None and self.fork_message_id is not None:
+            raise ValueError("Root node cannot have a fork anchor")
+
+    @staticmethod
+    def create_root(node_id: str, region_id: str, title: str = "Root") -> "Node":
+        return Node(
+            id=node_id,
+            region_id=region_id,
+            parent_id=None,
+            title=title.strip(),
+            depth=0,
+            created_at=utc_now(),
+        )
+
+    def rename(self, new_title: str) -> "Node":
+        return replace(self, title=checked_title(new_title))

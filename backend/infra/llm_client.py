@@ -1,0 +1,192 @@
+import asyncio
+import json
+from typing import AsyncIterator
+
+from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI, BadRequestError, Timeout
+from openai.types.chat import ChatCompletionChunk
+
+from app.config import settings
+from domain.message import LLMMessage
+from domain.model_settings import ModelSettings, origin_of
+from domain.ports import LLMClient, LLMError
+from infra.thinking_filter import ThinkingFilter
+
+_INTERRUPTED = "和模型的连接中途断了，回答不完整，请重试"
+# 官方文档写明支持“只输出 JSON”的服务，2026-12-22 核对；别家不确定，不传这个参数
+_JSON_MODE = {"https://api.deepseek.com", "https://api.openai.com"}
+_JSON_TASKS = ("FOLLOW_UPS_JSON", "KNOWLEDGE_JSON", "BIGBANG_JSON")
+
+
+class FakeLLMClient:
+    """离线演示模型：输出只由输入决定，不联网、不收费，测试和首次体验都用它。"""
+
+    def __init__(self, response: str | None = None, chunk_delay: float | None = None):
+        self.response = response
+        self.chunk_delay = settings.fake_chunk_delay if chunk_delay is None else chunk_delay
+
+    async def chat_stream(self, messages: list[LLMMessage], json_output: bool = False) -> AsyncIterator[str]:
+        system = next((m["content"] for m in messages if m["role"] == "system"), "")
+        prompt = messages[-1]["content"] if messages else ""
+        interrupted = "[模拟中断]" in prompt and not any(marker in system for marker in _JSON_TASKS)
+        output = "这是一段未完成的回答。" if interrupted else self._answer(system, prompt)
+        for offset in range(0, len(output), 8):
+            if self.chunk_delay:
+                await asyncio.sleep(self.chunk_delay)
+            yield output[offset:offset + 8]
+        if interrupted:
+            raise LLMError("llm_interrupted", "离线演示：模拟回答中途断开")
+
+    def _answer(self, system: str, prompt: str) -> str:
+        if "FOLLOW_UPS_JSON" in system:
+            answer = prompt.split("ANSWER=", 1)[-1].strip()
+            return _json({"questions": [f"如何进一步验证：{answer[:36]}？", "有哪些反例或边界条件？", "下一步可以探索什么？"]})
+        if "KNOWLEDGE_JSON" in system:
+            source_id = prompt.split("SOURCE_MESSAGE_ID=", 1)[-1].splitlines()[0].strip()
+            answer = prompt.split("ANSWER=", 1)[-1].strip()
+            return _json({"cards": [{"content": f"关键知识：{answer[:100]}", "source_message_id": source_id}]})
+        if "BIGBANG_JSON" in system:
+            line = prompt.split("SOURCE_IDS=", 1)[-1].splitlines()[0]
+            return _json(self._report([item for item in line.split(",") if item]))
+        if self.response is not None:
+            return self.response
+        if "摘要助手" in system:
+            return f"离线摘要：原文共 {len(prompt)} 字，接入模型后会生成真正的摘要。"
+        return (
+            f"离线回答：{prompt}\n\n"
+            "这是离线演示的占位内容，不是大模型的回答。在「设置」里接入模型后，就能得到真正的回答。"
+        )
+
+    @staticmethod
+    def _report(sources: list[str]) -> dict[str, object]:
+        first, last = sources[0], sources[-1]
+        return {
+            "overview": f"（离线演示）基于 {len(sources)} 条完整消息生成的示例报告，用来预览版式，不是真正的分析。",
+            "path": [
+                {"step": "你从这里开始提问。", "source_ids": [first]},
+                {"step": "你目前停在这里。", "source_ids": [last]},
+            ],
+            "patterns": [{"title": "示例：先提问再分叉", "evidence": "接入模型后，这里会写出你真实的提问习惯。", "source_ids": [first]}],
+            "themes": [{"title": "核心主题", "summary": "汇总当前区域中的问题、结论与探索路径。", "source_ids": [first]}],
+            "relations": [],
+            "blind_spots": [{"title": "示例：没问过的反面", "why": "接入模型后，这里会指出你没碰到的地方。", "source_ids": []}],
+            "unresolved_questions": [{"question": "哪些假设仍需要进一步验证？", "source_ids": [first]}],
+            "next_steps": [{"question": "有没有能推翻这个结论的例子？", "why": "从最近的回答继续往下问。", "source_ids": [last]}],
+            "source_ids": sources,
+        }
+
+
+class OpenAILLMClient:
+    """OpenAI 兼容接口：DeepSeek、OpenAI、本机 Ollama 等都走这一个适配器。"""
+
+    def __init__(self, api_key: str, model: str, base_url: str):
+        self.api_key = api_key
+        self.model = model
+        self.base_url = base_url
+
+    async def chat_stream(self, messages: list[LLMMessage], json_output: bool = False) -> AsyncIterator[str]:
+        timeout = Timeout(settings.llm_read_timeout, connect=10.0)
+        try:
+            # 不自动重试：超时的那次可能已经计费，要不要再来一次由人决定
+            async with AsyncOpenAI(
+                api_key=self.api_key, base_url=self.base_url, timeout=timeout, max_retries=0
+            ) as client:
+                request = {"model": self.model, "messages": normalize_messages(messages), "stream": True}
+                strict = json_output and origin_of(self.base_url) in _JSON_MODE
+                try:
+                    extra = {"response_format": {"type": "json_object"}} if strict else {}
+                    stream = await client.chat.completions.create(**request, **extra)
+                except BadRequestError:
+                    if not strict:
+                        raise
+                    # 这个型号不认这个参数。请求被拒绝，没有生成也不计费，去掉参数再发一次
+                    stream = await client.chat.completions.create(**request)
+                async for text in _read(stream, whole=json_output):
+                    yield text
+        except (APIConnectionError, APIStatusError) as error:
+            raise _readable(error, self.model) from error
+
+
+class UnconfiguredLLMClient:
+    """选了真实模型却没有密钥时的占位：看旧内容不受影响，真要生成时才报错。"""
+
+    async def chat_stream(self, messages: list[LLMMessage], json_output: bool = False) -> AsyncIterator[str]:
+        raise LLMError("llm_not_configured", "还没有填写 API 密钥，请到「设置」里接入模型")
+        yield ""  # 让函数成为异步生成器
+
+
+def client_for(model_settings: ModelSettings) -> LLMClient:
+    if model_settings.provider == "fake":
+        return FakeLLMClient()
+    if not model_settings.ready:
+        return UnconfiguredLLMClient()
+    # 本机服务不校验密钥，但客户端要求非空
+    return OpenAILLMClient(
+        model_settings.api_key or "local", model_settings.model, model_settings.base_url
+    )
+
+
+def normalize_messages(messages: list[LLMMessage]) -> list[LLMMessage]:
+    """整理成各家都接受的形状：系统提示合并到最前面，相邻的同角色消息合并。
+
+    有些模型只认开头的一条 system，或要求一问一答严格交替；
+    而沿途摘要、知识，以及被中断的提问，都会打破这两点。
+    """
+    system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
+    result: list[LLMMessage] = [LLMMessage(role="system", content=system)] if system else []
+    for message in messages:
+        if message["role"] == "system":
+            continue
+        if result and result[-1]["role"] == message["role"]:
+            result[-1] = LLMMessage(
+                role=message["role"], content=f"{result[-1]['content']}\n\n{message['content']}"
+            )
+        else:
+            result.append(LLMMessage(role=message["role"], content=message["content"]))
+    return result
+
+
+async def _read(stream: AsyncIterator[ChatCompletionChunk], whole: bool = False) -> AsyncIterator[str]:
+    """逐段读出正文。没等到结束标志就断开的算中断，不能当成完整回答存下来。"""
+    finished = ""
+    thinking = ThinkingFilter()
+    try:
+        async for chunk in stream:
+            for choice in chunk.choices[:1]:
+                if choice.delta and choice.delta.content:
+                    if text := thinking.feed(choice.delta.content):
+                        yield text
+                finished = finished or choice.finish_reason or ""
+    except (APIConnectionError, APIStatusError):
+        raise
+    except Exception as error:
+        raise LLMError("llm_interrupted", _INTERRUPTED) from error
+    if not finished:
+        raise LLMError("llm_interrupted", _INTERRUPTED)
+    if whole and finished == "length":
+        raise LLMError("llm_interrupted", "模型写到一半就到了长度上限，内容不完整，请重试")
+    if text := thinking.flush():
+        yield text
+
+
+def _readable(error: APIConnectionError | APIStatusError, model: str) -> LLMError:
+    # 只按状态码给固定说法，不转述供应商原文，避免把密钥片段或对话内容带到界面和日志里
+    if isinstance(error, APITimeoutError):
+        return LLMError("llm_timeout", "模型太久没有回应，请稍后重试")
+    if isinstance(error, APIConnectionError):
+        return LLMError("llm_unreachable", "连不上模型服务，请检查网络和「设置」里的接口地址")
+    status = error.status_code
+    if status in (401, 403):
+        return LLMError("llm_auth_failed", "API 密钥无效或没有权限，请到「设置」里检查")
+    if status == 402:
+        return LLMError("llm_no_balance", "模型账户余额不足")
+    if status == 404:
+        return LLMError("llm_model_not_found", f"找不到模型「{model}」，或接口地址不对，请到「设置」里检查")
+    if status == 429:
+        return LLMError("llm_rate_limited", "请求太频繁或额度已用完，请稍后重试")
+    if status in (400, 413, 422):
+        return LLMError("llm_bad_request", "模型拒绝了这次请求，可能是内容太长或模型名称不对")
+    return LLMError("llm_failed", f"模型服务出错（{status}），请稍后重试")
+
+
+def _json(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False)

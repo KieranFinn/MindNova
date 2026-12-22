@@ -1,0 +1,143 @@
+/*
+ * 全项目唯一可以写具体颜色和层级数字的地方，别处一律用 var(--名字)。
+ * 换主题只换这里的一组值。文字与背景的对比度由 tests/unit/theme.test.ts 检查。
+ */
+:root {
+  --font-ui: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  /* 层级从低到高。对话框用浏览器的 dialog，天然在最上面 */
+  --z-popover: 10;
+  --z-scrim: 20;
+  --z-drawer: 30;
+  --z-full: 40;
+  --z-toast: 50;
+
+  /* 区域的六种颜色，来自 V1 */
+  --region-1: #d4a574;
+  --region-2: #7d9a6a;
+  --region-3: #6a8fa7;
+  --region-4: #a77d7d;
+  --region-5: #9a8fa7;
+  --region-6: #a7986a;
+
+  /* 代码块在每个主题里都是深底 */
+  --code-bg: #1b2426;
+  --code-ink: #e8efec;
+  --code-comment: #93a5a3;
+  --code-keyword: #e6a9c4;
+  --code-string: #a9d6a0;
+  --code-number: #e8c08a;
+  --code-title: #9cc7ee;
+}
+
+/* 明亮：默认 */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --side: #f7faf8;
+  --card: #ffffff;
+  --soft: #e9f1ed;
+  --bubble: #ecf3ef;
+  --line: #dde6e1;
+  --line-strong: #b9cbc3;
+  --ink: #1f3136;
+  --ink-soft: #455c62;
+  --muted: #5b6d71;
+  --accent: #0d6b5f;
+  --accent-hover: #09564c;
+  --accent-soft: #dff0e9;
+  --on-accent: #ffffff;
+  --danger: #9d3f36;
+  --danger-soft: #fdeeea;
+  --on-danger: #ffffff;
+  --warn: #74520f;
+  --warn-soft: #fff5de;
+  --mark: #ffedb3;
+  --shadow: rgb(24 48 40 / 18%);
+  --scrim: rgb(20 36 32 / 42%);
+}
+
+/* 档案：纸面感。V1 的档案和工坊都是暖色深底，几乎分不清，这里改成浅色纸面 */
+[data-theme="archive"] {
+  color-scheme: light;
+  --bg: #fbf7ee;
+  --side: #f4eee1;
+  --card: #fffcf5;
+  --soft: #ebe2d0;
+  --bubble: #f1e9d9;
+  --line: #e0d5c0;
+  --line-strong: #c4b394;
+  --ink: #37302a;
+  --ink-soft: #5a4f44;
+  --muted: #6b5e50;
+  --accent: #80522a;
+  --accent-hover: #67411f;
+  --accent-soft: #f0e0ca;
+  --on-accent: #fffcf5;
+  --danger: #9a3b30;
+  --danger-soft: #f8e4dc;
+  --on-danger: #fffcf5;
+  --warn: #6e4f0c;
+  --warn-soft: #f8ebc9;
+  --mark: #f6dfa0;
+  --shadow: rgb(70 50 24 / 18%);
+  --scrim: rgb(48 36 22 / 42%);
+}
+
+/* 工坊：V1 的默认主题，暖色深底 */
+[data-theme="workshop"] {
+  color-scheme: dark;
+  --bg: #1a1814;
+  --side: #242019;
+  --card: #2e2820;
+  --soft: #3a3228;
+  --bubble: #3a3125;
+  --line: #3d352a;
+  --line-strong: #6a5b47;
+  --ink: #e8e4dc;
+  --ink-soft: #cbc4b8;
+  --muted: #b3aca1;
+  --accent: #d4a574;
+  --accent-hover: #e0b88a;
+  --accent-soft: #44372a;
+  --on-accent: #1a1814;
+  --danger: #eb9f98;
+  --danger-soft: #43292a;
+  --on-danger: #1a1814;
+  --warn: #e9c380;
+  --warn-soft: #3f3421;
+  --mark: #64502f;
+  --code-bg: #100e0b;
+  --shadow: rgb(0 0 0 / 50%);
+  --scrim: rgb(0 0 0 / 58%);
+}
+
+/* 全息：V1 的冷色深底 */
+[data-theme="hologram"] {
+  color-scheme: dark;
+  --bg: #131218;
+  --side: #1a1824;
+  --card: #222030;
+  --soft: #2d2b43;
+  --bubble: #2a2b40;
+  --line: #302d48;
+  --line-strong: #565b80;
+  --ink: #e2e4ec;
+  --ink-soft: #c5c9d8;
+  --muted: #abafc2;
+  --accent: #a8b8d8;
+  --accent-hover: #c0cce8;
+  --accent-soft: #30364f;
+  --on-accent: #131218;
+  --danger: #eba3a3;
+  --danger-soft: #402b38;
+  --on-danger: #131218;
+  --warn: #e3c88f;
+  --warn-soft: #3a3428;
+  --mark: #474f78;
+  --code-bg: #0b0a10;
+  --shadow: rgb(0 0 0 / 55%);
+  --scrim: rgb(0 0 0 / 60%);
+}

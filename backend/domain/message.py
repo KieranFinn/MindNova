@@ -1,0 +1,55 @@
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal, TypedDict
+
+MessageRole = Literal["user", "assistant", "system"]
+MessageStatus = Literal["generating", "completed", "interrupted", "failed"]
+
+
+class LLMMessage(TypedDict):
+    role: MessageRole
+    content: str
+
+
+@dataclass(frozen=True)
+class ContextTrace:
+    """一条回答的“小票”：生成它的时候，模型到底看到了什么。
+
+    只记数量和 ID，不复制正文，这样界面能如实展示，测试也能直接断言。
+    """
+
+    own_messages: int = 0
+    inherited_messages: int = 0
+    summarized_nodes: tuple[str, ...] = ()
+    knowledge_ids: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Message:
+    id: str
+    node_id: str
+    role: MessageRole
+    content: str
+    created_at: datetime
+    seq: int = 0
+    status: MessageStatus = "completed"
+    request_id: str | None = None
+    context: ContextTrace | None = None
+
+    def __post_init__(self):
+        if not self.id or not self.id.strip():
+            raise ValueError("Message id cannot be empty")
+        if not self.node_id or not self.node_id.strip():
+            raise ValueError("Message must belong to a node")
+        if self.role not in ("user", "assistant", "system"):
+            raise ValueError(f"Invalid message role: {self.role}")
+        if not self.content.strip() and not (
+            self.role == "assistant" and self.status in ("generating", "interrupted", "failed")
+        ):
+            raise ValueError("Message content cannot be empty")
+        if self.seq < 0:
+            raise ValueError("Message seq cannot be negative")
+
+
+def format_messages(messages: list[Message]) -> list[LLMMessage]:
+    return [LLMMessage(role=message.role, content=message.content) for message in messages]

@@ -1,0 +1,138 @@
+export interface Region {
+  id: string;
+  name: string;
+  description?: string | null;
+  rootNodeId: string;
+  color: string | null;
+  createdAt: string;
+  lastActiveAt: string | null;
+}
+
+export interface ConversationNode {
+  id: string;
+  regionId: string;
+  parentId: string | null;
+  forkMessageId: string | null;
+  legacyUnanchored: boolean;
+  title: string;
+  depth: number;
+  createdAt: string;
+  lastActiveAt: string | null;
+  rounds: number;
+  knowledgeCount: number;
+}
+
+/** 一条回答的“小票”：生成它的时候，模型看到了什么。 */
+export interface ContextTrace {
+  ownMessages: number;
+  inheritedMessages: number;
+  summarizedNodes: string[];
+  knowledgeIds: string[];
+}
+
+export interface Message {
+  id: string;
+  nodeId: string;
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  createdAt: string;
+  seq: number;
+  status: 'generating' | 'completed' | 'interrupted' | 'failed';
+  requestId: string | null;
+  context: ContextTrace | null;
+}
+
+export interface LayoutPosition {
+  nodeId: string;
+  x: number;
+  y: number;
+}
+
+export interface KnowledgeCard {
+  id: string;
+  regionId: string;
+  nodeId: string;
+  sourceMessageId: string;
+  content: string;
+  createdAt: string;
+  score?: number | null;
+  matchedKeywords?: string[];
+}
+
+export interface NodeDensity {
+  node_id: string;
+  title: string;
+  rounds: number;
+}
+
+interface Sourced {
+  source_ids: string[];
+}
+
+/** 除了概览和来源，其余字段都可能缺：旧版本生成的报告没有它们。 */
+export interface ReportContent extends Sourced {
+  overview: string;
+  path?: Array<Sourced & { step: string }>;
+  patterns?: Array<Sourced & { title: string; evidence?: string }>;
+  themes?: Array<Sourced & { title: string; summary?: string }>;
+  relations?: Array<Partial<Sourced> & { from?: string; to?: string; description?: string }>;
+  blind_spots?: Array<Sourced & { title: string; why?: string }>;
+  unresolved_questions?: Array<Sourced & { question: string }>;
+  next_steps?: Array<Sourced & { question: string; why?: string }>;
+  stats?: {
+    nodes: number;
+    rounds: number;
+    max_depth: number;
+    dense: NodeDensity[];
+    sparse: NodeDensity[];
+    coverage: { included: number; total: number; shortened: number };
+  };
+}
+
+export interface ReportSource {
+  messageId: string;
+  nodeId: string;
+  nodeTitle: string;
+  seq: number;
+  role: Message['role'];
+}
+
+export interface BigBangReport {
+  id: string;
+  regionId: string;
+  content: ReportContent;
+  stale: boolean;
+  createdAt: string;
+  sources: ReportSource[];
+  newRounds: number;
+}
+
+export interface ModelSettings {
+  provider: 'fake' | 'openai';
+  model: string;
+  baseUrl: string;
+  /** 哪些地址已经有密钥（协议 + 主机），没有密钥本身。 */
+  keyOrigins: string[];
+  locked: boolean;
+}
+
+export interface ModelSettingsInput {
+  provider: 'fake' | 'openai';
+  model: string;
+  baseUrl: string;
+  apiKey: string | null;
+}
+
+export type PanelSelection = 'graph' | 'knowledge' | 'report';
+
+export interface StreamState {
+  nodeId: string;
+  requestId: string;
+  prompt: string;
+  content: string;
+  status: 'generating' | 'error';
+  error?: string;
+  errorCode?: string;
+  /** 后端没收下的问题已经退回输入框，不提供重试，免得同一句话发两遍。 */
+  retryable: boolean;
+}

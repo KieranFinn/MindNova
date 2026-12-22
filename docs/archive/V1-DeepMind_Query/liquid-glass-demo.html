@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>液态玻璃透镜 — 洛神赋</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@300;400;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --bg-deep: #0b0b0e;
+      --text-primary: #e8e2d9;
+      --text-secondary: rgba(232, 226, 217, 0.5);
+      --accent: #c9a96e;
+    }
+
+    html, body {
+      font-family: "Noto Serif SC", "Source Han Serif SC", "SimSun", serif;
+      background: var(--bg-deep);
+      color: var(--text-primary);
+      line-height: 2.2;
+      font-size: 18px;
+      letter-spacing: 0.08em;
+      min-height: 100vh;
+      overflow-x: hidden;
+      -webkit-user-select: text;
+      user-select: text;
+    }
+
+    /* ── 选中文字：变亮 + 发光 ── */
+    ::selection {
+      background: transparent;
+      color: #ffffff;
+      text-shadow:
+        0 0 6px rgba(255, 255, 255, 0.5),
+        0 0 12px rgba(255, 255, 255, 0.2);
+    }
+    ::-moz-selection {
+      background: transparent;
+      color: #ffffff;
+      text-shadow:
+        0 0 6px rgba(255, 255, 255, 0.5),
+        0 0 12px rgba(255, 255, 255, 0.2);
+    }
+
+    .container {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 80px 40px 120px;
+      position: relative;
+      z-index: 1;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 80px;
+      padding-bottom: 40px;
+      border-bottom: 1px solid rgba(201, 169, 110, 0.15);
+    }
+
+    h1 {
+      font-size: 42px;
+      font-weight: 600;
+      color: var(--accent);
+      letter-spacing: 0.3em;
+      margin-bottom: 16px;
+    }
+
+    .subtitle {
+      font-size: 16px;
+      color: var(--text-secondary);
+      font-weight: 300;
+      letter-spacing: 0.15em;
+    }
+
+    .hint {
+      position: fixed;
+      top: 24px;
+      right: 24px;
+      font-size: 13px;
+      color: var(--text-secondary);
+      background: rgba(255, 255, 255, 0.03);
+      backdrop-filter: blur(8px);
+      padding: 10px 18px;
+      border-radius: 100px;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      pointer-events: none;
+      z-index: 100;
+      letter-spacing: 0.05em;
+      transition: opacity 0.6s ease;
+    }
+    .hint.hidden { opacity: 0; }
+
+    .prose p {
+      text-indent: 2.5em;
+      margin-bottom: 1.2em;
+      font-weight: 300;
+    }
+
+    .prose p:first-of-type::first-letter {
+      font-size: 3em;
+      display: inline-block;
+      line-height: 0.9;
+      margin-right: 4px;
+      color: var(--accent);
+      font-weight: 600;
+      vertical-align: text-bottom;
+    }
+
+    /* ── 液态玻璃透镜 ── */
+    .liquid-glass-lens {
+      position: fixed;
+      pointer-events: none;
+      z-index: 9998;
+      background: transparent;
+      backdrop-filter: brightness(1.15) contrast(1.08) saturate(1.15);
+      -webkit-backdrop-filter: brightness(1.15) contrast(1.08) saturate(1.15);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 5px;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.55),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.15),
+        0 0 0 1px rgba(255, 255, 255, 0.06),
+        0 0 25px rgba(255, 255, 255, 0.04),
+        0 8px 24px rgba(0, 0, 0, 0.25);
+      animation: lensIn 0.1s ease-out both;
+    }
+
+    .liquid-glass-lens::before {
+      content: "";
+      position: absolute;
+      top: 1px;
+      left: 12%;
+      right: 12%;
+      height: 1.5px;
+      background: linear-gradient(90deg,
+        transparent 0%,
+        rgba(255, 255, 255, 0.85) 35%,
+        rgba(255, 255, 255, 0.85) 65%,
+        transparent 100%
+      );
+      border-radius: 1px;
+      filter: blur(0.3px);
+      pointer-events: none;
+    }
+
+    .liquid-glass-lens::after {
+      content: "";
+      position: absolute;
+      bottom: 1px;
+      left: 25%;
+      right: 25%;
+      height: 1px;
+      background: linear-gradient(90deg,
+        transparent 0%,
+        rgba(255, 255, 255, 0.2) 50%,
+        transparent 100%
+      );
+      pointer-events: none;
+    }
+
+    @keyframes lensIn {
+      from { opacity: 0; transform: scale(0.98); }
+      to   { opacity: 1; transform: scale(1); }
+    }
+
+    /* ── 浮动工具栏 ── */
+    .selection-toolbar {
+      position: fixed;
+      z-index: 10000;
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      padding: 5px;
+      background: rgba(255, 255, 255, 0.06);
+      backdrop-filter: blur(20px) saturate(150%);
+      -webkit-backdrop-filter: blur(20px) saturate(150%);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 12px;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.35),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.05),
+        0 0 0 1px rgba(255, 255, 255, 0.05),
+        0 12px 40px rgba(0, 0, 0, 0.4);
+      animation: toolbarPop 0.25s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+
+    @keyframes toolbarPop {
+      from { opacity: 0; transform: translateY(8px) scale(0.96); }
+      to   { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .toolbar-divider {
+      width: 1px;
+      height: 20px;
+      background: rgba(255, 255, 255, 0.1);
+      margin: 0 2px;
+    }
+
+    .toolbar-btn {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.75);
+      font-family: inherit;
+      font-size: 13px;
+      letter-spacing: 0.05em;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+      outline: none;
+    }
+
+    .toolbar-btn:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+    }
+
+    .toolbar-btn:active {
+      transform: scale(0.96);
+    }
+
+    .toolbar-btn svg {
+      width: 15px;
+      height: 15px;
+      opacity: 0.8;
+    }
+
+    /* ── Toast 提示 ── */
+    .toast {
+      position: fixed;
+      bottom: 40px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      padding: 10px 24px;
+      background: rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 100px;
+      color: rgba(255, 255, 255, 0.9);
+      font-size: 14px;
+      letter-spacing: 0.05em;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 10001;
+      transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* ── 解释卡片 ── */
+    .explain-card {
+      position: fixed;
+      z-index: 10002;
+      width: 320px;
+      padding: 20px;
+      background: rgba(20, 20, 24, 0.85);
+      backdrop-filter: blur(24px) saturate(140%);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 16px;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.1),
+        0 20px 60px rgba(0, 0, 0, 0.5);
+      color: rgba(255, 255, 255, 0.85);
+      font-size: 14px;
+      line-height: 1.8;
+      letter-spacing: 0.03em;
+      animation: cardIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+
+    .explain-card header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      text-align: left;
+    }
+
+    .explain-card header svg {
+      width: 16px;
+      height: 16px;
+      color: var(--accent);
+    }
+
+    .explain-card header span {
+      font-size: 13px;
+      color: var(--accent);
+      font-weight: 600;
+      letter-spacing: 0.08em;
+    }
+
+    .explain-card .quote {
+      padding: 10px 14px;
+      background: rgba(255, 255, 255, 0.04);
+      border-radius: 8px;
+      border-left: 2px solid var(--accent);
+      color: rgba(255, 255, 255, 0.6);
+      font-size: 13px;
+      margin-bottom: 12px;
+      line-height: 1.7;
+    }
+
+    .explain-card .close-btn {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      width: 24px;
+      height: 24px;
+      border: none;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.06);
+      color: rgba(255, 255, 255, 0.5);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      line-height: 1;
+    }
+
+    .explain-card .close-btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+    }
+
+    @keyframes cardIn {
+      from { opacity: 0; transform: scale(0.95) translateY(10px); }
+      to   { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    .bg-texture {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: -1;
+      background-image:
+        radial-gradient(ellipse 60% 50% at 20% 30%, rgba(201, 169, 110, 0.04) 0%, transparent 100%),
+        radial-gradient(ellipse 50% 60% at 80% 70%, rgba(201, 169, 110, 0.03) 0%, transparent 100%);
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-texture"></div>
+  <div class="hint" id="hint">🖱 选中任意文字，体验透镜 + 浮动工具栏</div>
+  <div class="toast" id="toast"></div>
+
+  <div class="container">
+    <header>
+      <h1>洛神赋</h1>
+      <p class="subtitle">曹魏 · 曹植</p>
+    </header>
+
+    <article class="prose" id="content">
+      <p>黄初三年，余朝京师，还济洛川。古人有言，斯水之神，名曰宓妃。感宋玉对楚王神女之事，遂作斯赋。其辞曰：</p>
+
+      <p>余从京域，言归东藩。背伊阙，越轘辕，经通谷，陵景山。日既西倾，车殆马烦。尔乃税驾乎蘅皋，秣驷乎芝田，容与乎阳林，流眄乎洛川。于是精移神骇，忽焉思散。俯则未察，仰以殊观，睹一丽人，于岩之畔。乃援御者而告之曰："尔有觌于彼者乎？彼何人斯？若此之艳也！"御者对曰："臣闻河洛之神，名曰宓妃。然则君王所见，无乃是乎？其状若何？臣愿闻之。"</p>
+
+      <p>余告之曰：其形也，翩若惊鸿，婉若游龙。荣曜秋菊，华茂春松。髣髴兮若轻云之蔽月，飘飖兮若流风之回雪。远而望之，皎若太阳升朝霞；迫而察之，灼若芙蕖出渌波。秾纤得衷，修短合度。肩若削成，腰如约素。延颈秀项，皓质呈露。芳泽无加，铅华弗御。云髻峨峨，修眉联娟。丹唇外朗，皓齿内鲜。明眸善睐，靥辅承权。瓌姿艳逸，仪静体闲。柔情绰态，媚于语言。奇服旷世，骨像应图。披罗衣之璀粲兮，珥瑶碧之华琚。戴金翠之首饰，缀明珠以耀躯。践远游之文履，曳雾绡之轻裾。微幽兰之芳蔼兮，步踟蹰于山隅。</p>
+
+      <p>于是忽焉纵体，以遨以嬉。左倚采旄，右荫桂旗。攘皓腕于神浒兮，采湍濑之玄芝。余情悦其淑美兮，心振荡而不怡。无良媒以接欢兮，托微波而通辞。愿诚素之先达兮，解玉佩以要之。嗟佳人之信修兮，羌习礼而明诗。抗琼珶以和予兮，指潜渊而为期。执眷眷之款实兮，惧斯灵之我欺。感交甫之弃言兮，怅犹豫而狐疑。收和颜而静志兮，申礼防以自持。</p>
+
+      <p>于是洛灵感焉，徙倚彷徨。神光离合，乍阴乍阳。竦轻躯以鹤立，若将飞而未翔。践椒途之郁烈，步蘅薄而流芳。超长吟以永慕兮，声哀厉而弥长。尔乃众灵杂沓，命俦啸侣。或戏清流，或翔神渚，或采明珠，或拾翠羽。从南湘之二妃，携汉滨之游女。叹匏瓜之无匹兮，咏牵牛之独处。扬轻袿之猗靡兮，翳修袖以延伫。体迅飞凫，飘忽若神。凌波微步，罗袜生尘。动无常则，若危若安；进止难期，若往若还。转眄流精，光润玉颜。含辞未吐，气若幽兰。华容婀娜，令我忘餐。</p>
+
+      <p>于是屏翳收风，川后静波。冯夷鸣鼓，女娲清歌。腾文鱼以警乘，鸣玉鸾以偕逝。六龙俨其齐首，载云车之容裔。鲸鲵踊而夹毂，水禽翔而为卫。于是越北沚，过南冈，纡素领，回清扬。动朱唇以徐言，陈交接之大纲。恨人神之道殊兮，怨盛年之莫当。抗罗袂以掩涕兮，泪流襟之浪浪。悼良会之永绝兮，哀一逝而异乡。无微情以效爱兮，献江南之明珰。虽潜处于太阴，长寄心于君王。忽不悟其所舍，怅神宵而蔽光。</p>
+
+      <p>于是背下陵高，足往神留。遗情想像，顾望怀愁。冀灵体之复形，御轻舟而上溯。浮长川而忘反，思绵绵而增慕。夜耿耿而不寐，沾繁霜而至曙。命仆夫而就驾，吾将归乎东路。揽騑辔以抗策，怅盘桓而不能去。</p>
+    </article>
+  </div>
+
+  <script>
+    (function () {
+      const container = document.getElementById('content');
+      const hint = document.getElementById('hint');
+      const toast = document.getElementById('toast');
+      let lenses = [];
+      let toolbar = null;
+      let explainCard = null;
+      let rafId = null;
+
+      /* ── 工具 ── */
+      function showToast(msg) {
+        toast.textContent = msg;
+        toast.classList.add('show');
+        setTimeout(() => toast.classList.remove('show'), 2000);
+      }
+
+      function dismissHint() {
+        if (hint && !hint.classList.contains('hidden')) {
+          hint.classList.add('hidden');
+        }
+      }
+
+      function clearAll() {
+        for (const el of lenses) {
+          el.style.opacity = '0';
+          el.style.transform = 'scale(0.98)';
+          setTimeout(() => el.remove(), 100);
+        }
+        lenses = [];
+        if (toolbar) {
+          toolbar.style.opacity = '0';
+          toolbar.style.transform = 'translateY(4px) scale(0.98)';
+          setTimeout(() => { if (toolbar) toolbar.remove(); toolbar = null; }, 150);
+        }
+        if (explainCard) {
+          explainCard.style.opacity = '0';
+          explainCard.style.transform = 'scale(0.95)';
+          setTimeout(() => { if (explainCard) explainCard.remove(); explainCard = null; }, 200);
+        }
+      }
+
+      /* ── 透镜 ── */
+      function createLens(rect) {
+        const el = document.createElement('div');
+        el.className = 'liquid-glass-lens';
+        el.style.left = (rect.left - 3) + 'px';
+        el.style.top  = (rect.top  - 2) + 'px';
+        el.style.width  = (rect.width  + 6) + 'px';
+        el.style.height = (rect.height + 4) + 'px';
+        document.body.appendChild(el);
+        lenses.push(el);
+      }
+
+      function syncLenses() {
+        const sel = window.getSelection();
+        if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
+          clearAll();
+          return;
+        }
+        const range = sel.getRangeAt(0);
+        if (!container.contains(range.commonAncestorContainer)) {
+          clearAll();
+          return;
+        }
+        const rects = Array.from(range.getClientRects());
+        if (rects.length === 0) {
+          clearAll();
+          return;
+        }
+        if (lenses.length === rects.length) {
+          rects.forEach((rect, i) => {
+            const el = lenses[i];
+            el.style.left = (rect.left - 3) + 'px';
+            el.style.top  = (rect.top  - 2) + 'px';
+            el.style.width  = (rect.width  + 6) + 'px';
+            el.style.height = (rect.height + 4) + 'px';
+          });
+          return;
+        }
+        clearAll();
+        for (const rect of rects) {
+          if (rect.width > 0 && rect.height > 0) createLens(rect);
+        }
+      }
+
+      /* ── 工具栏 ── */
+      const ICONS = {
+        copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+        quote: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V21M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V21"/></svg>',
+        explain: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+        search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
+      };
+
+      function showToolbar() {
+        const sel = window.getSelection();
+        if (!sel || sel.isCollapsed) return;
+        const range = sel.getRangeAt(0);
+        const rect = range.getBoundingClientRect();
+        const text = sel.toString().trim();
+        if (!text) return;
+
+        // 创建工具栏
+        toolbar = document.createElement('div');
+        toolbar.className = 'selection-toolbar';
+        toolbar.innerHTML = `
+          <button class="toolbar-btn" data-action="copy">${ICONS.copy}<span>复制</span></button>
+          <div class="toolbar-divider"></div>
+          <button class="toolbar-btn" data-action="quote">${ICONS.quote}<span>引用</span></button>
+          <div class="toolbar-divider"></div>
+          <button class="toolbar-btn" data-action="explain">${ICONS.explain}<span>解释</span></button>
+          <div class="toolbar-divider"></div>
+          <button class="toolbar-btn" data-action="search">${ICONS.search}<span>搜索</span></button>
+        `;
+        document.body.appendChild(toolbar);
+
+        // 定位：水平居中于选区，默认在上方
+        const tRect = toolbar.getBoundingClientRect();
+        let left = rect.left + rect.width / 2 - tRect.width / 2;
+        let top = rect.top - tRect.height - 14;
+
+        // 上方空间不够则放下方
+        if (top < 10) {
+          top = rect.bottom + 14;
+        }
+        // 水平边界
+        left = Math.max(12, Math.min(left, window.innerWidth - tRect.width - 12));
+
+        toolbar.style.left = left + 'px';
+        toolbar.style.top = top + 'px';
+
+        // 按钮事件
+        toolbar.querySelectorAll('.toolbar-btn').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const action = btn.dataset.action;
+            handleAction(action, text);
+          });
+        });
+      }
+
+      function handleAction(action, text) {
+        if (action === 'copy') {
+          navigator.clipboard.writeText(text).then(() => {
+            showToast('✓ 已复制到剪贴板');
+            clearAll();
+            window.getSelection().removeAllRanges();
+          });
+        }
+        else if (action === 'quote') {
+          showToast('✓ 已引用：「' + text.slice(0, 20) + (text.length > 20 ? '…' : '') + '」');
+          clearAll();
+          window.getSelection().removeAllRanges();
+        }
+        else if (action === 'explain') {
+          showExplainCard(text);
+        }
+        else if (action === 'search') {
+          window.open('https://www.google.com/search?q=' + encodeURIComponent(text), '_blank');
+          clearAll();
+          window.getSelection().removeAllRanges();
+        }
+      }
+
+      function showExplainCard(text) {
+        if (explainCard) explainCard.remove();
+
+        // 模拟 AI 解释（截取前几个字的意象分析）
+        const quotes = [
+          "翩若惊鸿，婉若游龙：以惊鸿之翩跹、游龙之婉曲喻洛神体态轻盈飘逸，动静之间皆有神韵。",
+          "凌波微步，罗袜生尘：写洛神踏水而行，步履轻盈如尘，实为曹植想象中最美的仙子步态。",
+          "含辞未吐，气若幽兰：未言先香，以兰花之幽香喻其气质高洁，言辞之美在无声处已达极致。",
+          "髣髴兮若轻云之蔽月，飘飖兮若流风之回雪：以云掩月、风回雪为喻，写洛神若隐若现、不可捉摸的缥缈之美。"
+        ];
+        const randomQuote = quotes[Math.floor(Math.random() * quotes.length)];
+
+        explainCard = document.createElement('div');
+        explainCard.className = 'explain-card';
+        explainCard.innerHTML = `
+          <button class="close-btn">×</button>
+          <header>${ICONS.explain}<span>AI 解读</span></header>
+          <div class="quote">「${text.slice(0, 40)}${text.length > 40 ? '…' : ''}」</div>
+          <div>${randomQuote}</div>
+        `;
+        document.body.appendChild(explainCard);
+
+        // 定位在选区下方偏右
+        const sel = window.getSelection();
+        const range = sel.getRangeAt(0);
+        const rect = range.getBoundingClientRect();
+        let left = rect.right - 320;
+        let top = rect.bottom + 20;
+        if (left < 12) left = 12;
+        if (top + 200 > window.innerHeight) top = rect.top - 220;
+        explainCard.style.left = left + 'px';
+        explainCard.style.top = top + 'px';
+
+        explainCard.querySelector('.close-btn').addEventListener('click', () => {
+          explainCard.remove();
+          explainCard = null;
+        });
+      }
+
+      /* ── 事件 ── */
+      document.addEventListener('selectionchange', () => {
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(() => {
+          syncLenses();
+          rafId = null;
+        });
+      });
+
+      document.addEventListener('mouseup', () => {
+        if (rafId) cancelAnimationFrame(rafId);
+        syncLenses();
+        dismissHint();
+        // 延迟弹出工具栏，避免和 selectionchange 冲突
+        setTimeout(() => {
+          const sel = window.getSelection();
+          if (sel && !sel.isCollapsed && !toolbar) {
+            showToolbar();
+          }
+        }, 50);
+      });
+
+      window.addEventListener('scroll', () => clearAll(), { passive: true });
+      window.addEventListener('resize', () => clearAll());
+
+      // 点击空白处清除
+      document.addEventListener('mousedown', (e) => {
+        const target = e.target;
+        if (target.closest('.selection-toolbar') || target.closest('.explain-card')) return;
+        clearAll();
+        window.getSelection().removeAllRanges();
+      });
+    })();
+  </script>
+</body>
+</html>

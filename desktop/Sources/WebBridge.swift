@@ -1,0 +1,124 @@
+import WebKit
+
+/// 界面发出的每个请求都到这里：界面自己的文件直接从应用包里读，/api 开头的交给引擎。
+@MainActor
+final class WebBridge: NSObject, WKURLSchemeHandler {
+    /// 主机名写 localhost，系统才把页面当成安全环境，复制和随机编号这些功能才能用。
+    static let scheme = "dmq"
+    static let home = URL(string: "dmq://localhost/")!
+
+    private final class Transfer {
+        let task: WKURLSchemeTask
+        /// 逐段推送的请求，也就是正在生成回答或报告。
+        let isGeneration: Bool
+        var request: EngineRequest?
+        var answered = false
+
+        init(_ task: WKURLSchemeTask) {
+            self.task = task
+            isGeneration = task.request.value(forHTTPHeaderField: "Accept") == "text/event-stream"
+        }
+    }
+
+    private static let types = [
+        "html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8",
+        "woff2": "font/woff2", "woff": "font/woff", "ttf": "font/ttf", "svg": "image/svg+xml", "png": "image/png",
+    ]
+    /// 界面只许用应用包里的东西。就算模型的回答里混进了外部图片或脚本，也加载不出去。
+    private static let policy = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+        + "font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-src 'none'"
+
+    private let files: URL
+    private let engine: Engine
+    private var transfers: [ObjectIdentifier: Transfer] = [:]
+    private var activity: NSObjectProtocol?
+
+    init(files: URL, engine: Engine) {
+        self.files = files.standardizedFileURL
+        self.engine = engine
+    }
+
+    var isGenerating: Bool { transfers.values.contains { $0.isGeneration } }
+
+    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        let path = task.request.url?.path ?? "/"
+        if path.hasPrefix("/api/") { forward(task) } else { serve(path == "/" ? "/index.html" : path, to: task) }
+    }
+
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {
+        remove(ObjectIdentifier(task))?.request?.cancel()
+    }
+
+    private func serve(_ path: String, to task: WKURLSchemeTask) {
+        let file = files.appendingPathComponent(path).standardizedFileURL
+        guard file.path.hasPrefix(files.path + "/"), let type = Self.types[file.pathExtension],
+              let data = try? Data(contentsOf: file)
+        else { return reply(to: task, status: 404, type: "text/plain", body: Data()) }
+        reply(to: task, status: 200, type: type, body: data)
+    }
+
+    private func forward(_ task: WKURLSchemeTask) {
+        let id = ObjectIdentifier(task), transfer = Transfer(task)
+        transfers[id] = transfer
+        updateActivity()
+        // 引擎还在启动的话，请求在这里等它，界面不用管
+        engine.whenReady { [weak self] ready in
+            guard let self, self.transfers[id] === transfer else { return }
+            guard ready else { return self.refuse(id) }
+            transfer.request = EngineRequest(socket: self.engine.socket, request: task.request) { [weak self] result in
+                self?.received(result, for: id)
+            }
+        }
+    }
+
+    private func received(_ result: Result<HTTPResponseParser.Event, Error>, for id: ObjectIdentifier) {
+        guard let transfer = transfers[id], let url = transfer.task.request.url else { return }
+        switch result {
+        case .success(.head(let status, var headers)):
+            transfer.answered = true
+            headers["transfer-encoding"] = nil
+            transfer.task.didReceive(
+                HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!)
+        case .success(.body(let data)):
+            transfer.task.didReceive(data)
+        case .success(.end):
+            remove(id)
+            transfer.task.didFinish()
+        case .failure(let error):
+            guard transfer.answered else { return refuse(id) }
+            remove(id)
+            transfer.task.didFailWithError(error)
+        }
+    }
+
+    private func refuse(_ id: ObjectIdentifier) {
+        guard let transfer = remove(id) else { return }
+        let text = #"{"detail":"程序内部没有响应。按 ⌘R 重新载入，还不行就重新打开应用"}"#
+        reply(to: transfer.task, status: 503, type: "application/json", body: Data(text.utf8))
+    }
+
+    private func reply(to task: WKURLSchemeTask, status: Int, type: String, body: Data) {
+        let headers = ["Content-Type": type, "Content-Security-Policy": Self.policy, "Cache-Control": "no-store"]
+        let url = task.request.url ?? Self.home
+        task.didReceive(HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!)
+        task.didReceive(body)
+        task.didFinish()
+    }
+
+    @discardableResult
+    private func remove(_ id: ObjectIdentifier) -> Transfer? {
+        defer { updateActivity() }
+        return transfers.removeValue(forKey: id)
+    }
+
+    /// 生成期间告诉系统别让应用打盹，切到别的窗口也照常往下写。
+    private func updateActivity() {
+        if isGenerating, activity == nil {
+            activity = ProcessInfo.processInfo.beginActivity(
+                options: .userInitiatedAllowingIdleSystemSleep, reason: "正在生成回答")
+        } else if !isGenerating, let current = activity {
+            ProcessInfo.processInfo.endActivity(current)
+            activity = nil
+        }
+    }
+}

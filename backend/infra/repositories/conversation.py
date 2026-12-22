@@ -1,0 +1,226 @@
+"""消息、摘要、生成占位。"""
+
+import json
+from datetime import datetime
+
+from sqlalchemy import delete, func, select, update
+
+from domain.message import ContextTrace, Message
+from domain.node_summary import NodeSummary
+from infra.db import DBGeneration, DBMessage, DBNodeSummary
+from infra.repositories.base import SQLiteRepository
+
+
+def _dump_trace(trace: ContextTrace | None) -> str | None:
+    return json.dumps(trace.__dict__, ensure_ascii=False) if trace else None
+
+
+def _load_trace(text: str | None) -> ContextTrace | None:
+    if not text:
+        return None
+    data = json.loads(text)
+    return ContextTrace(
+        own_messages=data["own_messages"],
+        inherited_messages=data["inherited_messages"],
+        summarized_nodes=tuple(data["summarized_nodes"]),
+        knowledge_ids=tuple(data["knowledge_ids"]),
+    )
+
+
+class MessageRepository(SQLiteRepository):
+    async def next_seq(self, node_id: str) -> int:
+        result = await self.db.execute(select(func.max(DBMessage.seq)).where(DBMessage.node_id == node_id))
+        return int(result.scalar() or 0) + 1
+
+    async def save(self, message: Message) -> Message:
+        seq = message.seq or await self.next_seq(message.node_id)
+        row = DBMessage(
+            id=message.id,
+            node_id=message.node_id,
+            seq=seq,
+            role=message.role,
+            content=message.content,
+            status=message.status,
+            request_id=message.request_id,
+            context_trace=_dump_trace(message.context),
+            created_at=message.created_at,
+        )
+        self.db.add(row)
+        await self._flush()
+        return self._to_domain(row)
+
+    async def update(self, message: Message) -> None:
+        await self.db.execute(
+            update(DBMessage).where(DBMessage.id == message.id).values(
+                content=message.content,
+                status=message.status,
+                request_id=message.request_id,
+                context_trace=_dump_trace(message.context),
+            )
+        )
+        await self._flush()
+
+    async def get_by_id(self, message_id: str) -> Message | None:
+        result = await self.db.execute(select(DBMessage).where(DBMessage.id == message_id))
+        row = result.scalar_one_or_none()
+        return self._to_domain(row) if row else None
+
+    async def get_by_node(self, node_id: str) -> list[Message]:
+        result = await self.db.execute(
+            select(DBMessage).where(DBMessage.node_id == node_id).order_by(DBMessage.seq, DBMessage.id)
+        )
+        return [self._to_domain(row) for row in result.scalars().all()]
+
+    async def get_by_nodes(self, node_ids: list[str]) -> list[Message]:
+        if not node_ids:
+            return []
+        result = await self.db.execute(
+            select(DBMessage)
+            .where(DBMessage.node_id.in_(node_ids))
+            .order_by(DBMessage.node_id, DBMessage.seq, DBMessage.id)
+        )
+        return [self._to_domain(row) for row in result.scalars().all()]
+
+    async def get_by_request(self, node_id: str, request_id: str, role: str | None = None) -> list[Message]:
+        query = select(DBMessage).where(
+            DBMessage.node_id == node_id,
+            DBMessage.request_id == request_id,
+        )
+        if role:
+            query = query.where(DBMessage.role == role)
+        result = await self.db.execute(query.order_by(DBMessage.seq))
+        return [self._to_domain(row) for row in result.scalars().all()]
+
+    async def latest_completed_assistant(self, node_id: str) -> Message | None:
+        result = await self.db.execute(
+            select(DBMessage)
+            .where(
+                DBMessage.node_id == node_id,
+                DBMessage.role == "assistant",
+                DBMessage.status == "completed",
+            )
+            .order_by(DBMessage.seq.desc())
+            .limit(1)
+        )
+        row = result.scalar_one_or_none()
+        return self._to_domain(row) if row else None
+
+    async def count_rounds(self, node_ids: list[str]) -> dict[str, int]:
+        if not node_ids:
+            return {}
+        result = await self.db.execute(
+            select(DBMessage.node_id, func.count())
+            .where(
+                DBMessage.node_id.in_(node_ids),
+                DBMessage.role == "assistant",
+                DBMessage.status == "completed",
+            )
+            .group_by(DBMessage.node_id)
+        )
+        return {node_id: int(count) for node_id, count in result.all()}
+
+    async def delete(self, message_id: str) -> None:
+        await self.db.execute(delete(DBMessage).where(DBMessage.id == message_id))
+        await self._flush()
+
+    async def delete_by_nodes(self, node_ids: list[str]) -> None:
+        if node_ids:
+            await self.db.execute(delete(DBMessage).where(DBMessage.node_id.in_(node_ids)))
+            await self._flush()
+
+    async def delete_by_node(self, node_id: str) -> None:
+        await self.delete_by_nodes([node_id])
+
+    @staticmethod
+    def _to_domain(row: DBMessage) -> Message:
+        return Message(
+            id=row.id,
+            node_id=row.node_id,
+            role=row.role,
+            content=row.content,
+            created_at=row.created_at,
+            seq=row.seq,
+            status=row.status,
+            request_id=row.request_id,
+            context=_load_trace(row.context_trace),
+        )
+
+
+class NodeSummaryRepository(SQLiteRepository):
+    """同一节点可以同时留几条摘要，各自写到不同的位置。
+
+    从不同位置分出去的分支需要不同长度的摘要；只留一条的话，几个分支会互相覆盖、反复重算。
+    """
+
+    MAX_PER_NODE = 12
+
+    async def save(self, summary: NodeSummary) -> None:
+        await self.db.execute(
+            delete(DBNodeSummary).where(
+                DBNodeSummary.node_id == summary.node_id,
+                DBNodeSummary.through_seq == summary.through_seq,
+            )
+        )
+        self.db.add(DBNodeSummary(**summary.__dict__))
+        await self._flush()
+        stale = (
+            await self.db.execute(
+                select(DBNodeSummary.id)
+                .where(DBNodeSummary.node_id == summary.node_id)
+                .order_by(DBNodeSummary.created_at.desc(), DBNodeSummary.id)
+                .offset(self.MAX_PER_NODE)
+            )
+        ).scalars().all()
+        if stale:
+            await self.db.execute(delete(DBNodeSummary).where(DBNodeSummary.id.in_(stale)))
+            await self._flush()
+
+    async def list_by_node(self, node_id: str) -> list[NodeSummary]:
+        result = await self.db.execute(
+            select(DBNodeSummary)
+            .where(DBNodeSummary.node_id == node_id)
+            .order_by(DBNodeSummary.through_seq, DBNodeSummary.created_at)
+        )
+        return [self._to_domain(row) for row in result.scalars().all()]
+
+    async def get_latest_by_node(self, node_id: str) -> NodeSummary | None:
+        summaries = await self.list_by_node(node_id)
+        return summaries[-1] if summaries else None
+
+    async def delete_by_nodes(self, node_ids: list[str]) -> None:
+        if node_ids:
+            await self.db.execute(delete(DBNodeSummary).where(DBNodeSummary.node_id.in_(node_ids)))
+            await self._flush()
+
+    async def delete_by_node(self, node_id: str) -> None:
+        await self.delete_by_nodes([node_id])
+
+    @staticmethod
+    def _to_domain(row: DBNodeSummary) -> NodeSummary:
+        return NodeSummary(
+            id=row.id,
+            node_id=row.node_id,
+            content=row.content,
+            message_count=row.message_count,
+            created_at=row.created_at,
+            through_seq=row.through_seq or 0,
+        )
+
+
+class GenerationRepository(SQLiteRepository):
+    async def acquire(self, node_id: str, request_id: str, created_at: datetime) -> None:
+        self.db.add(DBGeneration(node_id=node_id, request_id=request_id, created_at=created_at))
+        await self._flush()
+
+    async def get(self, node_id: str) -> DBGeneration | None:
+        result = await self.db.execute(select(DBGeneration).where(DBGeneration.node_id == node_id))
+        return result.scalar_one_or_none()
+
+    async def release(self, node_id: str) -> None:
+        await self.db.execute(delete(DBGeneration).where(DBGeneration.node_id == node_id))
+        await self._flush()
+
+    async def delete_by_nodes(self, node_ids: list[str]) -> None:
+        if node_ids:
+            await self.db.execute(delete(DBGeneration).where(DBGeneration.node_id.in_(node_ids)))
+            await self._flush()

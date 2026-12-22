@@ -1,0 +1,180 @@
+from datetime import datetime, timezone
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
+from pydantic.alias_generators import to_camel
+
+
+def _utc_text(value: datetime) -> str:
+    """SQLite 读回来的时间没有时区，直接给浏览器会被当成本地时间，差出几个小时。"""
+    aware = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return aware.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+UtcTime = Annotated[datetime, PlainSerializer(_utc_text, return_type=str)]
+
+
+class _ApiModel(BaseModel):
+    model_config = ConfigDict(from_attributes=True, alias_generator=to_camel, populate_by_name=True)
+
+
+class CreateRegionRequest(_ApiModel):
+    name: str = Field(..., min_length=1, max_length=20)
+    description: str | None = Field(None, max_length=200)
+
+
+class UpdateRegionRequest(_ApiModel):
+    name: str | None = Field(None, min_length=1, max_length=20)
+    description: str | None = Field(None, max_length=200)
+
+
+class RegionResponse(_ApiModel):
+    id: str
+    name: str
+    description: str | None
+    root_node_id: str
+    color: str | None = None
+    created_at: UtcTime
+    last_active_at: UtcTime | None = None
+
+
+class RegionListResponse(_ApiModel):
+    regions: list[RegionResponse]
+
+
+class NodeResponse(_ApiModel):
+    id: str
+    region_id: str
+    parent_id: str | None
+    fork_message_id: str | None
+    legacy_unanchored: bool
+    title: str
+    depth: int
+    created_at: UtcTime
+    last_active_at: UtcTime | None = None
+    rounds: int = 0
+    knowledge_count: int = 0
+
+
+class CreateNodeRequest(_ApiModel):
+    title: str = Field(..., min_length=1, max_length=20)
+    parent_id: str | None = Field(None, max_length=64)
+
+
+class CreateChildNodeRequest(_ApiModel):
+    title: str = Field(..., min_length=1, max_length=20)
+    fork_message_id: str | None = Field(None, max_length=64)
+
+
+class UpdateNodeRequest(_ApiModel):
+    title: str = Field(..., min_length=1, max_length=20)
+
+
+class MessageRequest(_ApiModel):
+    content: str = Field(..., min_length=1)
+    request_id: str | None = Field(None, min_length=1, max_length=64)
+
+
+class ContextTraceResponse(_ApiModel):
+    own_messages: int
+    inherited_messages: int
+    summarized_nodes: list[str]
+    knowledge_ids: list[str]
+
+
+class MessageResponse(_ApiModel):
+    id: str
+    node_id: str
+    role: str
+    content: str
+    created_at: UtcTime
+    seq: int
+    status: str
+    request_id: str | None
+    context: ContextTraceResponse | None = None
+
+
+class LayoutPositionRequest(_ApiModel):
+    node_id: str
+    x: float
+    y: float
+
+
+class LayoutRequest(_ApiModel):
+    positions: list[LayoutPositionRequest]
+
+
+class LayoutPositionResponse(_ApiModel):
+    node_id: str
+    x: float
+    y: float
+
+
+class LayoutResponse(_ApiModel):
+    positions: list[LayoutPositionResponse]
+
+
+class AnalysisRequest(_ApiModel):
+    message_id: str
+
+
+class FollowUpsResponse(_ApiModel):
+    questions: list[str]
+
+
+class KnowledgeResponse(_ApiModel):
+    id: str
+    region_id: str
+    node_id: str
+    source_message_id: str
+    content: str
+    created_at: UtcTime
+    score: float | None = None
+    matched_keywords: list[str] = Field(default_factory=list)
+
+
+class SourceResponse(_ApiModel):
+    message_id: str
+    node_id: str
+    node_title: str
+    seq: int
+    role: str
+
+
+class ReportResponse(_ApiModel):
+    id: str
+    region_id: str
+    content: dict[str, Any]
+    stale: bool
+    created_at: UtcTime
+    sources: list[SourceResponse] = Field(default_factory=list)
+    new_rounds: int = 0
+
+
+class ModelSettingsRequest(_ApiModel):
+    provider: Literal["fake", "openai"]
+    model: str = Field("", max_length=200)
+    base_url: str = Field("", max_length=500)
+    api_key: str | None = Field(None, max_length=500)
+
+
+class ModelSettingsResponse(_ApiModel):
+    """刻意没有密钥字段：只告诉界面哪些地址已经有密钥。"""
+
+    provider: str
+    model: str
+    base_url: str
+    key_origins: list[str]
+    locked: bool
+
+
+class StorageResponse(_ApiModel):
+    """对话存在哪个文件里，方便用户自己备份。"""
+
+    database: str
+
+
+class ConnectionCheckResponse(_ApiModel):
+    ok: bool
+    message: str
+    latency_ms: int | None = None

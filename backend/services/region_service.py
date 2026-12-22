@@ -1,62 +1,109 @@
-"""Region Service - Business logic for region operations"""
 import uuid
-from typing import Optional
-from store import store
-from models import KnowledgeRegion
+
+from domain.analysis import NodeStats
+from domain.datetime_utils import utc_now
+from domain.events import RegionCreated
+from domain.node import Node
+from domain.ports import (
+    EventBus,
+    GenerationRepository,
+    KnowledgeRepository,
+    LayoutRepository,
+    MessageRepository,
+    NodeRepository,
+    NodeSummaryRepository,
+    RegionRepository,
+    ReportRepository,
+    UnitOfWork,
+)
+from domain.region import Region, checked_name
 
 
 class RegionService:
-    """Business logic for region management"""
+    def __init__(
+        self,
+        region_repo: RegionRepository,
+        node_repo: NodeRepository,
+        message_repo: MessageRepository,
+        summary_repo: NodeSummaryRepository,
+        event_bus: EventBus,
+        layout_repo: LayoutRepository,
+        knowledge_repo: KnowledgeRepository,
+        report_repo: ReportRepository,
+        generation_repo: GenerationRepository,
+        unit_of_work: UnitOfWork,
+    ):
+        self.region_repo = region_repo
+        self.node_repo = node_repo
+        self.message_repo = message_repo
+        self.summary_repo = summary_repo
+        self.event_bus = event_bus
+        self.layout_repo = layout_repo
+        self.knowledge_repo = knowledge_repo
+        self.report_repo = report_repo
+        self.generation_repo = generation_repo
+        self.unit_of_work = unit_of_work
 
-    @staticmethod
-    def create_region(
-        name: str,
-        description: str = "",
-        color: str = "#d4a574",
-        tags: list[str] = None,
-    ) -> KnowledgeRegion:
-        """Create a new knowledge region"""
-        return store.create_region(
-            name=name,
+    async def create_region(self, name: str, description: str | None = None) -> Region:
+        region = Region(
+            id=str(uuid.uuid4()),
+            name=checked_name(name),
             description=description,
-            color=color,
-            tags=tags,
+            root_node_id=str(uuid.uuid4()),
+            created_at=utc_now(),
         )
+        root = Node.create_root(region.root_node_id, region.id, region.name)
+        await self.region_repo.save(region)
+        await self.node_repo.save(root)
+        await self.unit_of_work.commit()
+        await self.event_bus.publish(RegionCreated(region.id, root.id))
+        return region
 
-    @staticmethod
-    def get_all_regions() -> list[KnowledgeRegion]:
-        """Get all knowledge regions"""
-        return store.get_all_regions()
+    async def list_regions(self) -> list[Region]:
+        return await self.region_repo.list_all()
 
-    @staticmethod
-    def get_region(region_id: str) -> Optional[KnowledgeRegion]:
-        """Get a specific region by ID"""
-        return store.get_region(region_id)
+    async def list_nodes_by_region(self, region_id: str) -> list[Node]:
+        return await self.node_repo.get_by_region(region_id)
 
-    @staticmethod
-    def delete_region(region_id: str) -> bool:
-        """Delete a region"""
-        return store.delete_region(region_id)
+    async def node_stats(self, region_id: str) -> dict[str, NodeStats]:
+        nodes = await self.node_repo.get_by_region(region_id)
+        rounds = await self.message_repo.count_rounds([node.id for node in nodes])
+        knowledge = await self.knowledge_repo.count_by_region(region_id)
+        return {
+            node.id: NodeStats(rounds.get(node.id, 0), knowledge.get(node.id, 0)) for node in nodes
+        }
 
-    @staticmethod
-    def update_region_name(region_id: str, name: str) -> bool:
-        """Update region name"""
-        if not name or not name.strip():
-            return False
-        if len(name.strip()) > 100:
-            return False
-        return store.update_region_name(region_id, name.strip())
+    async def get_region(self, region_id: str) -> Region | None:
+        return await self.region_repo.get_by_id(region_id)
 
-    @staticmethod
-    def set_active_region(region_id: str) -> bool:
-        """Set the active region"""
-        return store.set_active_region(region_id)
+    async def update_region(
+        self,
+        region_id: str,
+        name: str | None = None,
+        description: str | None = None,
+    ) -> Region:
+        region = await self.region_repo.get_by_id(region_id)
+        if region is None:
+            raise ValueError("区域不存在，可能已被删除")
+        if name is not None:
+            region = region.rename(name)
+        if description is not None:
+            region = region.update_description(description)
+        await self.region_repo.update(region)
+        await self.unit_of_work.commit()
+        return region
 
-    @staticmethod
-    def validate_region_exists(region_id: str) -> bool:
-        """Check if region exists"""
-        return store.get_region(region_id) is not None
-
-
-# Global instance
-region_service = RegionService()
+    async def delete_region(self, region_id: str) -> None:
+        if await self.region_repo.get_by_id(region_id) is None:
+            raise ValueError("区域不存在，可能已被删除")
+        nodes = await self.node_repo.get_by_region(region_id)
+        node_ids = [node.id for node in nodes]
+        await self.knowledge_repo.delete_by_region(region_id)
+        await self.report_repo.delete_by_region(region_id)
+        await self.layout_repo.delete_by_region(region_id)
+        await self.summary_repo.delete_by_nodes(node_ids)
+        await self.message_repo.delete_by_nodes(node_ids)
+        await self.node_repo.delete_many(node_ids)
+        await self.generation_repo.delete_by_nodes(node_ids)
+        await self.region_repo.delete(region_id)
+        await self.unit_of_work.commit()

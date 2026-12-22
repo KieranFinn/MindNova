@@ -1,0 +1,162 @@
+"""唯一的装配点：把 infra 的实现接到 services 需要的端口上。"""
+
+from fastapi import Depends
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from domain.model_settings import ModelSettings
+from domain.ports import EventBus, LLMClient, ModelSettingsStore, UnitOfWork
+from infra.db import engine, get_db
+from infra.event_bus import InMemoryEventBus
+from infra.llm_client import client_for
+from infra.repositories import (
+    GenerationRepository,
+    KnowledgeRepository,
+    LayoutRepository,
+    MessageRepository,
+    NodeRepository,
+    NodeSummaryRepository,
+    RegionRepository,
+    ReportRepository,
+)
+from infra.settings_store import FileModelSettingsStore, environment_locks_model
+from infra.unit_of_work import SQLAlchemyUnitOfWork
+from services.activity_service import ActivityService
+from services.analysis_service import AnalysisService
+from services.context_manager import ContextManager, ContextWindowConfig, MessageSummarizer
+from services.conversation_service import ConversationService
+from services.export_service import ExportService
+from services.layout_service import LayoutService
+from services.node_service import NodeService
+from services.region_service import RegionService
+from services.settings_service import SettingsService
+
+
+def get_settings_store() -> ModelSettingsStore:
+    return FileModelSettingsStore(
+        settings.model_settings_path,
+        defaults=ModelSettings(
+            provider="fake" if settings.llm_provider == "fake" else "openai",
+            model=settings.default_llm_model,
+            base_url=settings.openai_base_url,
+        ),
+        locked=environment_locks_model(),
+        environment_keys=settings.environment_keys(),
+    )
+
+
+def get_database_path() -> str:
+    return engine.url.database or ""
+
+
+async def get_settings_service(
+    store: ModelSettingsStore = Depends(get_settings_store),
+) -> SettingsService:
+    return SettingsService(store, client_for)
+
+
+async def get_llm_client(store: ModelSettingsStore = Depends(get_settings_store)) -> LLMClient:
+    return client_for(store.load())
+
+
+async def get_event_bus(db: AsyncSession = Depends(get_db)) -> EventBus:
+    """每个请求一条总线，消费者和请求共用同一个数据库会话。"""
+    activity = ActivityService(RegionRepository(db), NodeRepository(db), SQLAlchemyUnitOfWork(db))
+    bus = InMemoryEventBus()
+    bus.subscribe("RegionCreated", activity.on_region_created)
+    bus.subscribe("MessageAppended", activity.on_message_appended)
+    return bus
+
+
+def _context_manager(db: AsyncSession, llm_client: LLMClient, unit_of_work: UnitOfWork) -> ContextManager:
+    return ContextManager(
+        MessageRepository(db),
+        NodeSummaryRepository(db),
+        MessageSummarizer(llm_client),
+        unit_of_work,
+        NodeRepository(db),
+        config=ContextWindowConfig(settings.max_context_messages, settings.max_context_tokens),
+        knowledge_repo=KnowledgeRepository(db),
+    )
+
+
+async def get_region_service(
+    db: AsyncSession = Depends(get_db),
+    event_bus: EventBus = Depends(get_event_bus),
+) -> RegionService:
+    return RegionService(
+        RegionRepository(db),
+        NodeRepository(db),
+        MessageRepository(db),
+        NodeSummaryRepository(db),
+        event_bus,
+        LayoutRepository(db),
+        KnowledgeRepository(db),
+        ReportRepository(db),
+        GenerationRepository(db),
+        SQLAlchemyUnitOfWork(db),
+    )
+
+
+async def get_node_service(db: AsyncSession = Depends(get_db)) -> NodeService:
+    return NodeService(
+        NodeRepository(db),
+        MessageRepository(db),
+        NodeSummaryRepository(db),
+        RegionRepository(db),
+        LayoutRepository(db),
+        KnowledgeRepository(db),
+        ReportRepository(db),
+        GenerationRepository(db),
+        SQLAlchemyUnitOfWork(db),
+    )
+
+
+async def get_conversation_service(
+    db: AsyncSession = Depends(get_db),
+    llm_client: LLMClient = Depends(get_llm_client),
+    event_bus: EventBus = Depends(get_event_bus),
+) -> ConversationService:
+    unit_of_work = SQLAlchemyUnitOfWork(db)
+    return ConversationService(
+        message_repo=MessageRepository(db),
+        llm_client=llm_client,
+        event_bus=event_bus,
+        node_repo=NodeRepository(db),
+        generation_repo=GenerationRepository(db),
+        unit_of_work=unit_of_work,
+        context_manager=_context_manager(db, llm_client, unit_of_work),
+    )
+
+
+async def get_layout_service(db: AsyncSession = Depends(get_db)) -> LayoutService:
+    return LayoutService(
+        LayoutRepository(db), NodeRepository(db), RegionRepository(db), SQLAlchemyUnitOfWork(db)
+    )
+
+
+async def get_analysis_service(
+    db: AsyncSession = Depends(get_db),
+    llm_client: LLMClient = Depends(get_llm_client),
+) -> AnalysisService:
+    unit_of_work = SQLAlchemyUnitOfWork(db)
+    return AnalysisService(
+        NodeRepository(db),
+        MessageRepository(db),
+        KnowledgeRepository(db),
+        ReportRepository(db),
+        llm_client,
+        _context_manager(db, llm_client, unit_of_work),
+        unit_of_work,
+        max_report_tokens=settings.max_report_tokens,
+    )
+
+
+async def get_export_service(db: AsyncSession = Depends(get_db)) -> ExportService:
+    return ExportService(
+        RegionRepository(db),
+        NodeRepository(db),
+        MessageRepository(db),
+        KnowledgeRepository(db),
+        ReportRepository(db),
+    )

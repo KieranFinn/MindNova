@@ -1,0 +1,97 @@
+import { useEffect, useState, type RefObject } from 'react';
+import type { Anchor } from '../../app/useWorkspace';
+import { CopyButton } from '../../shared/CopyButton';
+import type { Message } from '../../shared/types';
+
+interface SelectionToolbarProps {
+  /** 工具条相对它定位，所以会跟着内容一起滚动。 */
+  container: RefObject<HTMLElement>;
+  nodeId: string;
+  messages: Message[];
+  onQuote: (text: string) => void;
+  onBranch: (anchor: Anchor, text: string) => Promise<void>;
+}
+
+interface Selected {
+  text: string;
+  messageId: string;
+  left: number;
+  top: number;
+}
+
+/** 读出当前选中的文字。跨了两条消息、或者选的不是正文，都不算。 */
+function readSelection(container: HTMLElement): Selected | null {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || !selection.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  const common = range.commonAncestorContainer;
+  const element = common instanceof Element ? common : common.parentElement;
+  const messageId = element?.closest('.markdown')?.closest<HTMLElement>('[data-message-id]')?.dataset.messageId;
+  const text = selection.toString().trim();
+  if (!messageId || !text || !container.contains(common)) return null;
+  const rect = range.getBoundingClientRect();
+  const origin = container.getBoundingClientRect();
+  const half = 110;
+  const middle = rect.left + rect.width / 2 - origin.left;
+  return {
+    text,
+    messageId,
+    left: Math.min(Math.max(middle, half), Math.max(half, origin.width - half)),
+    top: rect.top - origin.top,
+  };
+}
+
+/** 选中回答里的一句话，就能复制、引用，或者只针对这句话开一个分支。 */
+export function SelectionToolbar({ container, nodeId, messages, onQuote, onBranch }: SelectionToolbarProps) {
+  const [selected, setSelected] = useState<Selected | null>(null);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const changed = () => {
+      clearTimeout(timer);
+      if (window.getSelection()?.isCollapsed) setSelected(null);
+      // 等手停下来再出现，拖选的过程中不挡着文字
+      else timer = setTimeout(() => setSelected(container.current && readSelection(container.current)), 180);
+    };
+    document.addEventListener('selectionchange', changed);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('selectionchange', changed);
+    };
+  }, [container]);
+
+  useEffect(() => setSelected(null), [nodeId]);
+
+  if (!selected) return null;
+  const source = messages.find((message) => message.id === selected.messageId);
+  const close = () => {
+    window.getSelection()?.removeAllRanges();
+    setSelected(null);
+  };
+
+  return (
+    <div
+      className="selection-toolbar"
+      role="toolbar"
+      aria-label="选中文字的操作"
+      style={{ left: selected.left, top: selected.top }}
+      // 按钮不抢焦点，否则一点下去选区就没了
+      onMouseDown={(event) => event.preventDefault()}
+    >
+      <CopyButton text={() => selected.text} />
+      <button type="button" className="text-button" onClick={() => { onQuote(selected.text); close(); }}>引用</button>
+      {source?.role === 'assistant' && source.status === 'completed' && (
+        <button
+          type="button"
+          className="text-button branch-button"
+          onClick={() => {
+            void onBranch({ nodeId: source.nodeId, messageId: source.id }, selected.text);
+            close();
+          }}
+        >
+          就这句分支
+        </button>
+      )}
+    </div>
+  );
+}

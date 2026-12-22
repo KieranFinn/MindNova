@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 和 desktop/icon.swift 画的是同一个图形：一个问题，两条路 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="1640" android:viewportHeight="1640">
+    <group android:translateX="308" android:translateY="308">
+        <path android:strokeColor="#8FD3C5" android:strokeWidth="46" android:strokeLineCap="round"
+            android:pathData="M512,338 C512,548 690,480 690,690" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="46" android:strokeLineCap="round"
+            android:pathData="M512,338 C512,548 334,480 334,690" />
+        <path android:fillColor="#8FD3C5" android:pathData="M612,690 a78,78 0 1,0 156,0 a78,78 0 1,0 -156,0" />
+        <path android:fillColor="#0B5A50" android:pathData="M652,690 a38,38 0 1,0 76,0 a38,38 0 1,0 -76,0" />
+        <path android:fillColor="#FFFFFF" android:pathData="M246,690 a88,88 0 1,0 176,0 a88,88 0 1,0 -176,0" />
+        <path android:fillColor="#FFFFFF" android:pathData="M414,338 a98,98 0 1,0 196,0 a98,98 0 1,0 -196,0" />
+    </group>
+</vector>

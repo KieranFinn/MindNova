@@ -1,4 +1,5 @@
 import { readSSE } from './sse';
+import { tellNative, send as transmit } from './transport';
 import type {
   BigBangReport,
   ConversationNode,
@@ -43,7 +44,7 @@ async function failure(response: Response, fallback: string): Promise<ApiError> 
 
 async function open(path: string, init: RequestInit): Promise<Response> {
   try {
-    return await fetch(`${API_BASE}${path}`, {
+    return await transmit(`${API_BASE}${path}`, {
       ...init,
       headers: { ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
     });
@@ -66,7 +67,15 @@ export const createRegion = (name: string) => request<Region>('/regions', 'POST'
 export const updateRegion = (regionId: string, name: string) =>
   request<Region>(`/regions/${regionId}`, 'PATCH', { name });
 export const deleteRegion = (regionId: string) => request<Status>(`/regions/${regionId}`, 'DELETE');
-export const exportUrl = (regionId: string) => `${API_BASE}/regions/${regionId}/export`;
+/** 导出成 Markdown。Windows 和安卓由外壳问存到哪里；别处就是一次普通下载，Mac 应用会接手。 */
+export async function exportRegion(regionId: string): Promise<void> {
+  const path = `/regions/${regionId}/export`;
+  if (!tellNative) return window.location.assign(`${API_BASE}${path}`);
+  const response = await open(path, {});
+  if (!response.ok) throw await failure(response, '导出失败');
+  const name = response.headers.get('content-disposition')?.split("UTF-8''")[1] ?? '';
+  tellNative({ kind: 'save', name: decodeURIComponent(name) || '导出.md', text: await response.text() });
+}
 
 export const getNodes = (regionId: string) => request<ConversationNode[]>(`/regions/${regionId}/nodes`);
 export const createChild = (parentNodeId: string, title: string, forkMessageId?: string) =>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { errorText, getStorage, saveModelSettings, testModelSettings } from '../../shared/api';
 import { CopyButton } from '../../shared/CopyButton';
 import { Modal } from '../../shared/Modal';
+import { noMenuBar, onPhone, tellShell } from '../../shared/shell';
 import { THEMES, applyTheme, readTheme } from '../../shared/theme';
 import type { ModelSettings, ModelSettingsInput } from '../../shared/types';
 import { PRESETS } from './presets';
@@ -34,8 +35,16 @@ function StorageNote() {
   return (
     <section className="storage-note">
       <h3>数据</h3>
-      <p className="panel-description">对话只存在这台电脑的这个文件里，删掉应用也不会丢。想留底，用菜单「文件」里的「备份对话」。</p>
-      <p className="storage-path"><code>{database}</code><CopyButton text={() => database} label="复制路径" /></p>
+      <p className="panel-description">{onPhone
+        ? '对话只存在这台手机的应用里。卸载应用会一起删掉，卸载或换手机之前先备份。'
+        : `对话只存在这台电脑的这个文件里，删掉应用也不会丢。${noMenuBar ? '' : '想留底，用菜单「文件」里的「备份对话」。'}`}</p>
+      {noMenuBar && (
+        <div className="preset-row">
+          <button type="button" className="button secondary" onClick={() => tellShell({ kind: 'backup' })}>备份对话…</button>
+          <button type="button" className="button secondary" onClick={() => tellShell({ kind: 'restore' })}>从备份恢复…</button>
+        </div>
+      )}
+      {!onPhone && <p className="storage-path"><code>{database}</code><CopyButton text={() => database} label="复制路径" /></p>}
     </section>
   );
 }
@@ -123,7 +132,7 @@ function ModelForm({ settings, onSaved }: { settings: ModelSettings; onSaved: (s
       ) : (
         <fieldset className="field-group" disabled={settings.locked || busy}>
           <div className="preset-row">
-            {PRESETS.map((item) => (
+            {PRESETS.filter((item) => !onPhone || item.id !== 'ollama').map((item) => (
               <button
                 type="button"
                 key={item.id}
@@ -152,7 +161,7 @@ function ModelForm({ settings, onSaved }: { settings: ModelSettings; onSaved: (s
             />
           </label>
           <p className="panel-description">
-            密钥只存在这台电脑你的用户目录里，不会再显示出来。
+            密钥只存在{onPhone ? '这台手机的应用里' : '这台电脑你的用户目录里'}，不会再显示出来。
             提问、相关的上文和知识卡会发给上面这个地址，费用由那家服务商收取。
           </p>
         </fieldset>

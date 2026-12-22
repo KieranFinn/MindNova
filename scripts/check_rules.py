@@ -16,7 +16,7 @@ from typing import Callable, Iterator
 MAX_LINES = 400
 # 旧数据迁移是一次性代码，拆开反而更难核对
 LONG_FILES = {"backend/infra/migration.py"}
-SKIPPED_DIRS = {"node_modules", ".venv", "__pycache__", "dist", "archive", "artifacts", "test-results", "playwright-report"}
+SKIPPED_DIRS = {"node_modules", ".venv", "__pycache__", "dist", "archive", "artifacts", "build", "test-results", "playwright-report"}
 
 COLOR = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgb|hsl)a?\(|:\s*(?:white|black)\b")
 Z_INDEX = re.compile(r"z-?index:\s*-?\d", re.IGNORECASE)
@@ -74,8 +74,8 @@ def matches(files: Iterator[tuple[str, str]], pattern: re.Pattern[str], message:
 
 
 def file_length(root: Path) -> Iterator[Finding]:
-    for folder in ("backend", "desktop", "frontend/src", "frontend/tests", "frontend/e2e", "scripts"):
-        for name, text in sources(root, folder, ".py", ".ts", ".tsx", ".css", ".swift", ".c"):
+    for folder in ("backend", "desktop", "windows", "android", "frontend/src", "frontend/tests", "frontend/e2e", "scripts"):
+        for name, text in sources(root, folder, ".py", ".ts", ".tsx", ".css", ".swift", ".c", ".cs", ".kt"):
             lines = text.count("\n") + 1
             if lines > MAX_LINES and name not in LONG_FILES:
                 yield name, lines, f"文件超过 {MAX_LINES} 行，按职责拆开"
@@ -103,7 +103,7 @@ def dom(root: Path) -> Iterator[Finding]:
 
 
 def network(root: Path) -> Iterator[Finding]:
-    return matches(frontend(root, ".ts", ".tsx"), re.compile(r"\bfetch\("), "请求只能从 shared/api.ts 发", {"frontend/src/shared/api.ts"})
+    return matches(frontend(root, ".ts", ".tsx"), re.compile(r"\bfetch\("), "请求只能从 shared/api.ts 发", {"frontend/src/shared/transport.ts"})
 
 
 def enter_key(root: Path) -> Iterator[Finding]:
@@ -161,7 +161,7 @@ def architecture(root: Path) -> Iterator[Finding]:
 def secrets(root: Path) -> Iterator[Finding]:
     """密钥不进项目文件夹。只报位置，不把内容打出来。"""
     pattern = re.compile(r"\b(?:sk|ds)-[A-Za-z0-9_-]{20,}")
-    for name, text in sources(root, ".", ".py", ".ts", ".tsx", ".md", ".json", ".yml", ".example", ".sh", ".swift", ".html"):
+    for name, text in sources(root, ".", ".py", ".ts", ".tsx", ".md", ".json", ".yml", ".example", ".sh", ".swift", ".html", ".cs", ".kt", ".kts", ".ps1"):
         for match in pattern.finditer(text):
             yield name, text.count("\n", 0, match.start()) + 1, "像是真实密钥，请移走并作废"
 

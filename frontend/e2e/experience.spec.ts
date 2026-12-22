@@ -157,7 +157,7 @@ test('区域可以导出成 Markdown，主题刷新后保留', async ({ page }) 
   await createRegion(page, '导出 与 主题');
   await send(page, '要导出的问题');
   const download = page.waitForEvent('download');
-  await page.getByRole('link', { name: '导出区域 导出 与 主题' }).click();
+  await page.getByRole('button', { name: '导出区域 导出 与 主题' }).click();
   expect((await download).suggestedFilename()).toBe('导出 与 主题.md');
 
   await page.getByRole('button', { name: /^设置/ }).click();

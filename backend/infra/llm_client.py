@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 from typing import AsyncIterator
 
 from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI, BadRequestError, Timeout
@@ -11,6 +12,7 @@ from domain.model_settings import ModelSettings, origin_of
 from domain.ports import LLMClient, LLMError
 from infra.thinking_filter import ThinkingFilter
 
+logger = logging.getLogger(__name__)
 _INTERRUPTED = "和模型的连接中途断了，回答不完整，请重试"
 # 官方文档写明支持“只输出 JSON”的服务，2026-12-22 核对；别家不确定，不传这个参数
 _JSON_MODE = {"https://api.deepseek.com", "https://api.openai.com"}
@@ -173,6 +175,8 @@ def _readable(error: APIConnectionError | APIStatusError, model: str) -> LLMErro
     if isinstance(error, APITimeoutError):
         return LLMError("llm_timeout", "模型太久没有回应，请稍后重试")
     if isinstance(error, APIConnectionError):
+        # 是断网、网址不对还是证书有问题，日志里要看得出来
+        logger.warning("Cannot reach model: %s: %s", type(error.__cause__).__name__, error.__cause__)
         return LLMError("llm_unreachable", "连不上模型服务，请检查网络和「设置」里的接口地址")
     status = error.status_code
     if status in (401, 403):

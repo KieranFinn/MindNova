@@ -19,6 +19,9 @@ interface ComposerProps {
   onOpenSettings: () => void;
 }
 
+/** 手机键盘没有 Shift+回车，回车就用来换行，发送点按钮。 */
+const TOUCH = window.matchMedia('(hover: none)').matches;
+
 export const Composer = memo(function Composer({
   value, generating, error, retryable, settingsError, offline, focusRequest,
   onChange, onSend, onCancel, onRetry, onOpenSettings,
@@ -46,11 +49,11 @@ export const Composer = memo(function Composer({
           aria-label="输入消息"
           value={value}
           rows={2}
-          placeholder={generating ? '回答生成中，可以先写下一个问题' : '输入一个问题，Enter 发送，Shift + Enter 换行'}
+          placeholder={generating ? '回答生成中，可以先写下一个问题' : TOUCH ? '输入一个问题' : '输入一个问题，Enter 发送，Shift + Enter 换行'}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
             const key = event.nativeEvent;
-            if (isSubmitKey(key)) {
+            if (!TOUCH && isSubmitKey(key)) {
               event.preventDefault();
               if (!generating) onSend();
             } else if (key.key === 'Escape' && generating && !isComposingKey(key)) {

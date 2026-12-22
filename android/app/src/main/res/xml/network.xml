@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 一律加密；密钥和对话不会明文发出去 -->
+<network-security-config><base-config cleartextTrafficPermitted="false" /></network-security-config>

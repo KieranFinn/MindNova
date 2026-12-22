@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import { ErrorBoundary } from './shared/ErrorBoundary';
+import { markShell } from './shared/shell';
 import { applyTheme, readTheme } from './shared/theme';
 import './styles/tokens.css';
 import './styles/base.css';
@@ -12,6 +13,7 @@ import './styles/tools.css';
 import './styles/dialog.css';
 
 // 画第一帧之前就换好主题，不会先闪一下白
+markShell();
 applyTheme(readTheme());
 
 const crashed = (

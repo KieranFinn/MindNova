@@ -2,6 +2,7 @@ name: 回归检查
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
@@ -58,3 +59,83 @@ jobs:
             frontend/artifacts/
             frontend/test-results/
           if-no-files-found: ignore
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.6'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+        working-directory: frontend
+      - name: 准备安装包工具
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6")) { choco install innosetup -y --no-progress }
+      - run: ./windows/build.ps1
+      - name: 装上以后从头走到尾
+        run: |
+          Start-Process build/DeepMind-Query-Windows.exe '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
+          node frontend/apps/check.mjs windows "$env:LOCALAPPDATA\Programs\DeepMind Query\DeepMind Query.exe" shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows
+          path: |
+            build/DeepMind-Query-Windows.exe
+            shots/
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+      - uses: actions/cache@v4
+        id: wheels
+        with:
+          path: build/android/wheels
+          key: wheels-${{ hashFiles('android/wheels.sh', 'backend/requirements-lock.txt') }}
+      - if: steps.wheels.outputs.cache-hit != 'true'
+        run: bash android/wheels.sh
+      - run: npm ci && npm run build
+        working-directory: frontend
+      - run: python scripts/package_common.py build/android --android
+      - run: gradle --no-daemon assembleDebug assembleRelease
+        working-directory: android
+      - name: 允许模拟器用硬件加速
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: 装进模拟器从头走到尾
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          script: node frontend/apps/check.mjs android android/app/build/outputs/apk/debug/app-debug.apk shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android
+          path: |
+            android/app/build/outputs/apk/release/
+            shots/

@@ -18,7 +18,7 @@ import { NodeTree } from './features/region/NodeTree';
 import { RegionList } from './features/region/RegionList';
 import { SettingsDialog } from './features/settings/SettingsDialog';
 import { useModelSettings } from './features/settings/useModelSettings';
-import { errorText, exportUrl } from './shared/api';
+import { errorText, exportRegion } from './shared/api';
 import { tellShell, useShellCommands, useWindowDrag, type ShellCommand } from './shared/shell';
 import { useAppStore } from './shared/store';
 import { quote, shortTitle } from './shared/text';
@@ -125,13 +125,30 @@ export default function App() {
     if (back && back !== activeNodeId && nodes[back]) openNode(back);
   });
 
+  const exportFile = useEvent(async (regionId: string) => {
+    try {
+      await exportRegion(regionId);
+    } catch (error) {
+      setNotice(errorText(error, '导出失败'));
+    }
+  });
+  /** 安卓的返回键：先收起盖在上面的东西，再回到父节点，都没有了才离开应用。 */
+  const goBack = () => {
+    if (deletion) setDeletion(null);
+    else if (settingsOpen) setSettingsOpen(false);
+    else if (drawer) setDrawer(null);
+    else if (activeNode?.parentId) openNode(activeNode.parentId);
+    else tellShell({ kind: 'leave' });
+  };
   useShellCommands(useEvent((command: ShellCommand) => {
     if (command === 'settings') setSettingsOpen(true);
     else if (command === 'new-region') {
       setDrawer('left');
       setCreateRequest((count) => count + 1);
     } else if (command === 'export') {
-      if (activeRegionId) window.location.assign(exportUrl(activeRegionId));
+      if (activeRegionId) void exportFile(activeRegionId);
+    } else if (command === 'back') {
+      goBack();
     } else showPanel(command === 'panel-graph' ? 'graph' : command === 'panel-knowledge' ? 'knowledge' : 'report');
   }));
   useWindowDrag();
@@ -177,6 +194,7 @@ export default function App() {
           }}
           onRename={workspace.renameRegion}
           onDelete={(region) => setDeletion({ type: 'region', region })}
+          onExport={(region) => void exportFile(region.id)}
           onReport={() => showPanel('report')}
         />
         {activeRegion && (

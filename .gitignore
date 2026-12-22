@@ -34,3 +34,13 @@ yarn-error.log*
 # OS
 .DS_Store
 Thumbs.db
+
+# 打包产物
+/build/
+windows/bin/
+windows/obj/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.jks

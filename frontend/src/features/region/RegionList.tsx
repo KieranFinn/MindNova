@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { exportUrl } from '../../shared/api';
 import { regionColor } from '../../shared/color';
 import { relativeTime } from '../../shared/time';
 import type { Region } from '../../shared/types';
@@ -19,12 +18,13 @@ export interface RegionListProps {
   onCreate: (name: string) => Promise<void>;
   onRename: (region: Region, name: string) => Promise<void>;
   onDelete: (region: Region) => void;
+  onExport: (region: Region) => void;
   onReport: () => void;
 }
 
 export function RegionList({
   regions, activeRegionId, loading, error, reporting, createRequest,
-  onRetry, onSelect, onCreate, onRename, onDelete, onReport,
+  onRetry, onSelect, onCreate, onRename, onDelete, onExport, onReport,
 }: RegionListProps) {
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
@@ -77,7 +77,7 @@ export function RegionList({
                 </button>
                 <div className="row-actions">
                   <button aria-label={`重命名区域 ${region.name}`} onClick={() => setEditingId(region.id)}>改名</button>
-                  <a aria-label={`导出区域 ${region.name}`} href={exportUrl(region.id)} download title="导出成 Markdown 文件">导出</a>
+                  <button aria-label={`导出区域 ${region.name}`} title="导出成 Markdown 文件" onClick={() => onExport(region)}>导出</button>
                   <button aria-label={`删除区域 ${region.name}`} onClick={() => onDelete(region)}>删除</button>
                 </div>
               </>

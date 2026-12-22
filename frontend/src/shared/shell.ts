@@ -1,22 +1,37 @@
 import { useEffect } from 'react';
+import { nativeShell, tellNative } from './transport.ts';
 
 /**
- * 和应用窗口打交道的唯一地方，另一头在 desktop/Sources/MainWindow.swift。
- * 开发时在浏览器里打开没有这个窗口，这里就什么都不做。
+ * 和应用外壳打交道的唯一地方。另一头：Mac 是 desktop/Sources/MainWindow.swift，
+ * Windows 是 windows/MainForm.cs，安卓是 android 里的 MainActivity.kt。
+ * 开发时在浏览器里打开没有外壳，这里就什么都不做。
  */
 type ShellMessage =
   | { kind: 'drag' }
+  | { kind: 'backup' }
+  | { kind: 'leave' }
+  | { kind: 'restore' }
   | { kind: 'theme'; background: string; dark: boolean }
   | { kind: 'title'; text: string };
 
+/** 让样式知道自己在哪种外壳里，画第一帧之前调用。 */
+export function markShell(): void {
+  if (nativeShell) document.documentElement.dataset.shell = nativeShell;
+}
+
 /** 菜单栏里需要界面来做的事。 */
-export type ShellCommand = 'settings' | 'new-region' | 'export' | 'panel-graph' | 'panel-knowledge' | 'panel-report';
+export type ShellCommand = 'settings' | 'new-region' | 'export' | 'panel-graph' | 'panel-knowledge' | 'panel-report' | 'back';
+
+/** 没有菜单栏的系统，备份和恢复放在设置里。 */
+export const noMenuBar = Boolean(tellNative);
+export const onPhone = nativeShell === 'android';
 
 interface ShellWindow {
   webkit?: { messageHandlers?: { shell?: { postMessage: (message: ShellMessage) => void } } };
 }
 
 export function tellShell(message: ShellMessage): void {
+  if (tellNative) return tellNative(message);
   (window as ShellWindow).webkit?.messageHandlers?.shell?.postMessage(message);
 }
 
@@ -33,16 +48,31 @@ export function useWindowDrag(): void {
       tellShell({ kind: 'drag' });
     };
     // 只在应用里接管；浏览器里标题文字照常可以选中
-    if (!document.documentElement.dataset.shell) return;
+    if (!document.documentElement.dataset.shell || tellNative) return;
     window.addEventListener('mousedown', press);
     return () => window.removeEventListener('mousedown', press);
   }, []);
 }
 
+const SHORTCUTS: Partial<Record<string, ShellCommand>> = {
+  ',': 'settings', n: 'new-region', e: 'export', 1: 'panel-graph', 2: 'panel-knowledge', 3: 'panel-report',
+};
+
 export function useShellCommands(onCommand: (command: ShellCommand) => void): void {
   useEffect(() => {
     const listen = (event: Event) => onCommand((event as CustomEvent<ShellCommand>).detail);
+    // Windows 没有菜单栏，快捷键由界面直接响应，和 Mac 的一一对应
+    const shortcut = (event: KeyboardEvent) => {
+      const command = nativeShell === 'windows' && event.ctrlKey && !event.shiftKey && !event.altKey && SHORTCUTS[event.key];
+      if (!command) return;
+      event.preventDefault();
+      onCommand(command);
+    };
     window.addEventListener('shell', listen);
-    return () => window.removeEventListener('shell', listen);
+    window.addEventListener('keydown', shortcut);
+    return () => {
+      window.removeEventListener('shell', listen);
+      window.removeEventListener('keydown', shortcut);
+    };
   }, [onCommand]);
 }

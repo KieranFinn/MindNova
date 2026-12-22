@@ -63,8 +63,11 @@ export async function regionId(page: Page, name: string) {
 
 export async function selectRegion(page: Page, name: string) {
   await openRegions(page);
-  await page.locator('.region-select').filter({ hasText: name }).click();
-  await expect(page.locator('.region-row.active')).toContainText(name);
+  // 列表按最近活动排序，别的区域刚好回答完时会换位置，点空了就再点一次
+  await expect(async () => {
+    await page.locator('.region-select').filter({ hasText: name }).click();
+    await expect(page.locator('.region-row.active')).toContainText(name, { timeout: 1500 });
+  }).toPass();
 }
 
 /** 用鼠标拖选一段正文，和人手操作一样。 */

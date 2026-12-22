@@ -100,20 +100,26 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.3'
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: wheels
         with:
           path: build/android/wheels
           key: wheels-${{ hashFiles('android/wheels.sh', 'backend/requirements-lock.txt') }}
       - if: steps.wheels.outputs.cache-hit != 'true'
         run: bash android/wheels.sh
+      # 编译要好几分钟，编完马上存起来，后面的步骤没过也不用重编
+      - if: steps.wheels.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/android/wheels
+          key: ${{ steps.wheels.outputs.cache-primary-key }}
       - run: npm ci && npm run build
         working-directory: frontend
       - run: python scripts/package_common.py build/android --android

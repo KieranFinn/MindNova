@@ -83,8 +83,15 @@ async function openAndroid() {
   return { page: await view.page(), saveBackup, openBackup, close: async () => { adb('shell', 'am', 'force-stop', PACKAGE); await device.close(); } };
 }
 
+let current = '打开应用';
+/** 在 GitHub 上直接显示在结果页，不用翻日志。 */
+const report = (error) => {
+  if (process.env.CI) console.log(`::error title=${current}::${error.message.replace(/\x1b\[[0-9;]*m/g, '').slice(0, 900).replace(/\n/g, '%0A')}`);
+};
+
 async function step(name, work) {
   const start = Date.now();
+  current = name;
   await work();
   console.log(`✓ ${name}（${Date.now() - start} 毫秒）`);
 }
@@ -92,6 +99,7 @@ async function step(name, work) {
 const phone = platform === 'android';
 const { page, close, saveBackup, openBackup } = await (phone ? openAndroid() : openWindows()).catch((error) => {
   console.log(`✗ 应用没打开：${error.message}`);
+  report(error);
   process.exit(1);
 });
 page.setDefaultTimeout(30_000);
@@ -140,7 +148,8 @@ try {
         if (now) window.lengths.add(now);
       }).observe(document.body, { subtree: true, childList: true, characterData: true });
     });
-    await send(`能量去哪了？${'再说细一点。'.repeat(40)}`);
+    // 回答要够长：慢的机器会把挨得近的几次更新合成一次画出来
+    await send(`能量去哪了？${'再说细一点。'.repeat(300)}`);
     const steps = await page.evaluate(() => window.lengths.size);
     if (steps < 4) throw new Error(`应该逐段出现，只看到 ${steps} 次变化`);
   });
@@ -178,6 +187,9 @@ try {
   });
   if (phone) {
     await step('返回键：先收起盖着的，再回父节点', async () => {
+      // 键盘开着时，返回键按系统的规矩先收键盘
+      await page.evaluate(() => document.activeElement?.blur());
+      await until('键盘收起', () => adb('shell', 'dumpsys', 'input_method').includes('mInputShown=false'), 15_000);
       await press('打开区域栏');
       await soon(page.locator('.left-sidebar')).toHaveClass(/drawer-open/);
       adb('shell', 'input', 'keyevent', 'BACK');
@@ -232,6 +244,8 @@ try {
     await page.getByRole('textbox', { name: '区域名称' }).fill('备份之后建的');
     await press('创建区域');
     await soon(names.filter({ hasText: '备份之后建的' })).toHaveCount(1);
+    // 新区域打开之后侧栏会自己收起，等它收完再去打开
+    await soon(page.locator('.breadcrumbs .current')).toHaveText('备份之后建的');
     await drawer('打开区域栏');
     await page.getByRole('button', { name: /^设置/ }).click();
     await press('从备份恢复…');
@@ -245,6 +259,7 @@ try {
   process.exit(0);
 } catch (error) {
   console.log(`✗ ${error.message}\n${problems.join('\n')}`);
+  report(error);
   await picture('失败').catch(() => undefined);
   console.log(await page.evaluate(() => document.body.innerText.slice(-600)).catch(() => '读不到页面'));
   process.exit(1);

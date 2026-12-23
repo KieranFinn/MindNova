@@ -1,8 +1,31 @@
-# DeepMind Query
+<h1 align="center"><img src="docs/images/banner.png" width="100%" alt="DeepMind Query：一个问题，两条独立路径"></h1>
+
+<p align="center">
+  <a href="https://github.com/KieranFinn/DeepMind_Query/releases/latest/download/DeepMind-Query-Windows.exe"><img src="docs/images/button-windows.png" height="40" alt="下载 Windows 版"></a>&nbsp;
+  <a href="https://github.com/KieranFinn/DeepMind_Query/releases/latest/download/DeepMind-Query-Android.apk"><img src="docs/images/button-android.png" height="40" alt="下载安卓版"></a>&nbsp;
+  <a href="#安装"><img src="docs/images/button-mac.png" height="40" alt="Mac 版安装方法"></a>&nbsp;
+  <a href="docs/demo.mp4"><img src="docs/images/button-video.png" height="40" alt="看完整演示"></a>
+</p>
 
 和 AI 对话的学习工具。对话可以从任意一句回答分叉，走过的路会画成图；走得够远之后，还能回头分析自己是怎么一步步想明白的。
 
-![对话、分支和图谱](docs/screenshot.png)
+<p align="center">
+  <a href="docs/demo.mp4"><img src="docs/images/demo.webp" width="100%" alt="演示：提问，选中一句话分叉，从图谱回到起点再走一条路，生成报告"></a>
+  <br><sub>画面是真实界面，其中的回答是为演示写好的内容。点画面看高清版。</sub>
+</p>
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/images/branch.png" alt="选中回答里的一句话，点“就这句分支”"></td>
+    <td width="33%"><img src="docs/images/graph.png" alt="七个节点的分支图谱，粗线是走到当前节点的路"></td>
+    <td width="33%"><img src="docs/images/report.png" alt="报告里的盲点和下一步可以问的问题"></td>
+  </tr>
+  <tr>
+    <td valign="top"><b>从一句话分叉</b><br>选中想深究的一句，接着问。新分支记得来时的路，不和别的分支互相干扰。</td>
+    <td valign="top"><b>走过的路画成图</b><br>点任何一个节点就能回去，再换个方向走。</td>
+    <td valign="top"><b>回头看自己怎么想的</b><br>报告讲你的思路和盲点，结论能点回原话。</td>
+  </tr>
+</table>
 
 有 Mac、Windows 和安卓三个版本，对话只存在你自己的设备上。为什么这样设计、改代码要守什么规矩，都在 [DESIGN.md](DESIGN.md)。
 

@@ -243,7 +243,6 @@ class EventBus(Protocol):
 # 适配器：由基础设施层实现
 class SQLiteGraphRepository(GraphRepository): ...
 class MinimaxLLMClient(LLMClient): ...
-class CompatLLMClient(LLMClient): ...
 class InMemoryEventBus(EventBus): ...  # 单机内存实现，无需外部依赖
 ```
 
@@ -316,8 +315,7 @@ modules/llm/
 │   └── prompt_service.py     # 提示词模板管理
 ├── infrastructure/
 │   ├── providers/
-│   │   ├── minimax.py
-│   │   └── compat.py
+│   │   └── minimax.py
 │   ├── cache/
 │   │   └── sqlite_cache.py
 │   └── prompts/
@@ -684,7 +682,7 @@ scripts/migration/
 ### 13.2 待决策事项
 
 - [ ] 是否引入 sqlite-vec 扩展做知识点语义匹配？
-- [ ] 是否保留 MiniMax 作为默认模型，还是迁移到 Compat/OpenAI？
+- [ ] 是否保留 MiniMax 作为默认模型，还是迁移到 OpenAI？
 
 ---
 

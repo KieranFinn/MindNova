@@ -55,7 +55,6 @@ API_KEY_NAME = os.getenv("API_KEY_NAME", "X-API-Key")
 |----------|-------------|----------|
 | `API_KEY` | Primary API key for authentication | Yes |
 | `API_KEY_NAME` | Header name for API key (default: `X-API-Key`) | No |
-| `COMPAT_API_KEY` | Compat API key for LLM calls | Yes (if using Other models) |
 | `MINIMAX_API_KEY` | MiniMax API key for LLM calls | Yes (if using MiniMax models) |
 
 **Reference:** `backend/main.py` (line 13-14), `backend/services/llm_service.py`

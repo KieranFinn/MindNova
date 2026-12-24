@@ -58,7 +58,6 @@ DeepMind_Query/
 | 变量 | 说明 | 默认值 |
 |------|------|--------|
 | `MINIMAX_API_KEY` | MiniMax API Key（用于 MiniMax-* 模型） | - |
-| `COMPAT_API_KEY` | Compat API Key（用于 other-* 模型） | - |
 | `DEFAULT_LLM_MODEL` | 默认 LLM 模型 | `MiniMax-M2.7` |
 | `API_KEY` | API 认证密钥（可选，设置后所有请求需要此密钥） | - |
 | `CORS_ORIGINS` | CORS 白名单（逗号分隔） | `http://localhost:5173,...` |
@@ -145,7 +144,7 @@ npm run dev
 
 - **后端**: FastAPI, Pydantic, httpx, SSE, SQLite
 - **前端**: React 18, React Flow, Zustand, Tailwind CSS, TypeScript, dagre
-- **LLM**: MiniMax Compat API (默认模型 MiniMax-M2.7)
+- **LLM**: MiniMax API (默认模型 MiniMax-M2.7)
 - **数据库**: SQLite
 
 ## 安全特性

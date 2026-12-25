@@ -188,7 +188,7 @@ function Canvas({
         maxZoom={1.8}
         proOptions={{ hideAttribution: true }}
       >
-        <Background gap={22} size={1.5} />
+        <Background gap={24} size={1.5} />
         <Controls showInteractive={false} orientation="horizontal" />
         {miniMap && <MiniMap pannable zoomable />}
       </ReactFlow>

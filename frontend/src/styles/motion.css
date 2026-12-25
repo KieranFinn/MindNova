@@ -11,11 +11,11 @@
 /* ── 等待：一个圆，一句话 ── */
 
 .waiting { color: var(--accent); font-style: normal; }
-.waiting::before { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; content: ""; animation: breathe var(--breath) ease-in-out infinite; }
+.waiting::before { display: inline-block; width: 6px; height: 6px; margin-right: var(--s-8); border-radius: 50%; background: currentColor; vertical-align: 1px; content: ""; animation: breathe var(--breath) ease-in-out infinite; }
 .tree-count.waiting, .capsule-time.waiting { color: var(--accent); }
 
 /* 晚一点才出现，等得短就看不到它，不会闪一下 */
-.thinking { display: flex; align-items: center; gap: 11px; margin: 0; padding: 10px 2px; color: var(--muted); font-size: 13px; animation: fade-in var(--t-move) ease .16s backwards; }
+.thinking { display: flex; align-items: center; gap: var(--s-12); margin: 0; padding: var(--s-8) var(--s-2); color: var(--muted); font-size: var(--f-13); animation: fade-in var(--t-move) ease .16s backwards; }
 .thinking i { flex: 0 0 auto; width: 13px; height: 13px; border: 2px solid var(--accent); border-radius: 50%; animation: breathe var(--breath) ease-in-out infinite; }
 .welcome-panel > .thinking { margin: auto; }
 
@@ -26,13 +26,13 @@
 .modal:has(.thinking) .button { animation: none; }
 
 /* BigBang：圆随进度长大，写好了就散开，报告出来 */
-.bigbang { display: grid; justify-items: center; gap: 14px; padding: 30px 0 22px; animation: fade-in var(--t-move) ease; }
+.bigbang { display: grid; justify-items: center; gap: var(--s-16); padding: var(--s-32) 0 var(--s-24); animation: fade-in var(--t-move) ease; }
 .bigbang i { width: 72px; height: 72px; border: 2px solid var(--accent); border-radius: 50%; transition: transform calc(var(--t-move) * 3) var(--ease); }
 .bigbang:not(.done) i { animation: breathe var(--breath) ease-in-out infinite; }
-.bigbang p { margin: 0; color: var(--ink-soft); font-size: 13px; text-align: center; }
-.bigbang p span { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+.bigbang p { margin: 0; color: var(--ink-soft); font-size: var(--f-13); text-align: center; }
+.bigbang p span { display: block; margin-top: var(--s-2); color: var(--muted); font-size: var(--f-12); }
 .bigbang.done { height: 0; padding: 0; }
-.bigbang.done i { margin-top: 30px; animation: open-up calc(var(--t-move) * 2) var(--ease) forwards; }
+.bigbang.done i { margin-top: var(--s-32); animation: open-up calc(var(--t-move) * 2) var(--ease) forwards; }
 @keyframes open-up { to { opacity: 0; transform: scale(4.5); } }
 .report-content.arriving { animation: fade-in calc(var(--t-move) * 2) ease backwards; }
 
@@ -54,7 +54,7 @@
 
 /* 向上抽象：线从主题往下，连到每个起点 */
 .converge { position: relative; }
-.converge.found .root-preview { margin-top: 38px; }
+.converge.found .root-preview { margin-top: var(--s-32); }
 .converge.found .root-topics { justify-content: center; }
 .converge .root-topics span { background: var(--card); }
 .converge-threads { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; animation: fade-in var(--t-move) ease; }
@@ -77,7 +77,7 @@
 /* ── 列表和面板 ── */
 
 .tool-tabs { position: relative; }
-.tool-tabs::before { position: absolute; top: 0; bottom: 0; left: 0; width: 54px; border-radius: 8px; background: var(--accent-soft); content: ""; transform: translateX(calc(var(--tab) * 58px)); transition: transform var(--t-move) var(--ease); }
+.tool-tabs::before { position: absolute; top: 0; bottom: 0; left: 0; width: 54px; border-radius: var(--r-10); background: var(--accent-soft); content: ""; transform: translateX(calc(var(--tab) * 58px)); transition: transform var(--t-move) var(--ease); }
 .tool-tabs button { position: relative; width: 54px; padding-right: 0; padding-left: 0; }
 .tool-tabs button.active, .tool-tabs button.active:hover { background: transparent; }
 .tool-body { display: flex; flex: 1; flex-direction: column; min-height: 0; animation: fade-in var(--t-quick) ease; }
@@ -87,7 +87,7 @@
 .region-row.leaving, .capsule-row.leaving, .knowledge-card.leaving { pointer-events: none; animation: fade-out var(--t-move) ease forwards; }
 .tree-row.entering { animation: row-open var(--t-move) var(--ease); }
 .tree-row.leaving { overflow: hidden; pointer-events: none; animation: row-open var(--t-move) var(--ease) reverse forwards; }
-@keyframes row-open { from { height: 0; min-height: 0; margin: 0; opacity: 0; } to { height: 34px; min-height: 0; } }
+@keyframes row-open { from { height: 0; min-height: 0; margin: 0; opacity: 0; } to { height: 32px; min-height: 0; } }
 .collapse-button span { display: inline-block; transition: transform var(--t-quick) var(--ease); }
 .collapse-button.folded span { transform: rotate(-90deg); }
 .tree-action { transition: opacity var(--t-quick); }
@@ -96,7 +96,7 @@
 
 .message.arriving, .message.streaming, .suggestion-list, .branch-form, .create-region-form, .confirm-link { animation: fade-in var(--t-move) ease; }
 /* 正在写的地方留一个圆 */
-.streaming .markdown > :last-child::after { display: inline-block; width: 7px; height: 7px; margin-left: 5px; border-radius: 50%; background: var(--accent); content: ""; animation: breathe var(--breath) ease-in-out infinite; }
+.streaming .markdown > :last-child::after { display: inline-block; width: 7px; height: 7px; margin-left: var(--s-4); border-radius: 50%; background: var(--accent); content: ""; animation: breathe var(--breath) ease-in-out infinite; }
 .composer textarea { transition: border-color var(--t-quick); }
 
 /* 换主题：颜色慢慢化过去，不闪 */

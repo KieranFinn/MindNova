@@ -12,8 +12,9 @@ const liftedBy = (node: Topic, parentId: string) =>
 export interface Point { x: number; y: number }
 export interface Size { width: number; height: number }
 
-export const NODE_SIZE: Size = { width: 168, height: 66 };
-export const GAP = { x: 26, y: 46 };
+/** 节点、间隔和背景的点都落在 8 的格子上，排出来才对得齐。 */
+export const NODE_SIZE: Size = { width: 168, height: 64 };
+export const GAP = { x: 24, y: 48 };
 const STEP = { x: NODE_SIZE.width + GAP.x, y: NODE_SIZE.height + GAP.y };
 export const THREE_COLUMN_WIDTH = 2 * STEP.x + NODE_SIZE.width;
 

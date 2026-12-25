@@ -21,6 +21,10 @@ CASES = [
     ("colors", "frontend/src/styles/tools.css", ".a { color: #0d6b5f; }"),
     ("colors", "frontend/src/a.tsx", "const s = { background: 'rgba(0, 0, 0, .5)' };"),
     ("colors", "frontend/src/a.css", ".a { background: white; }"),
+    ("ruler", "frontend/src/a.css", ".a { padding: var(--s-8) 13px; }"),
+    ("ruler", "frontend/src/a.css", ".a { margin: 0 -14px; }"),
+    ("ruler", "frontend/src/a.css", ".a { font-size: 14px }"),
+    ("ruler", "frontend/src/a.css", ".a { width: 40px; border-radius: 9px; }"),
     ("layers", "frontend/src/a.css", ".a { z-index: 100; }"),
     ("layers", "frontend/src/a.tsx", "const s = { zIndex: 3 };"),
     ("types", "frontend/src/a.ts", "const x: any = 1;"),
@@ -36,7 +40,7 @@ CASES = [
 CLEAN = [
     ("backend/infra/a.py", "from app.config import settings\nfrom domain.node import Node\nimport sqlalchemy"),
     ("backend/web/a.py", "from app.deps import get_db\nfrom fastapi import Depends"),
-    ("frontend/src/a.css", "/* #fff */ .a { color: var(--ink); z-index: var(--z-toast); white-space: nowrap; }"),
+    ("frontend/src/a.css", "/* #fff */ .a { color: var(--ink); z-index: var(--z-toast); white-space: nowrap; width: 40px; padding: 0 var(--s-8) 1px; }"),
     ("frontend/src/a.ts", "// any fetch( document.\nconst many: string = 'https://example.com/#any';"),
     ("frontend/src/b.tsx", "useEffect(() => { load(); }, [load]);\nconst go = () => getFollowUps(a, b);"),
 ]

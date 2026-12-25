@@ -164,7 +164,10 @@ test('灵感胶囊：手机上按住再拖，直接划是滚动', async ({ brows
   await touch('touchEnd');
   await expect(page.locator('.capsule-ghost')).toHaveCount(0);
 
-  await touch('touchStart', from.x + 60, from.y + 16);
+  await page.waitForTimeout(500); // 划完列表还在惯性滚动，停稳了再按
+  await pill(page, own('手机上的念头')).scrollIntoViewIfNeeded();
+  const again = (await pill(page, own('手机上的念头')).boundingBox())!;
+  await touch('touchStart', again.x + 60, again.y + 16);
   await expect(page.locator('.capsule-ghost')).toBeVisible();
   // 拖到一半，后台那条刚好答完，列表本来要重排：手里的不能掉
   release();
@@ -185,7 +188,7 @@ test('灵感胶囊：手机上按住再拖，直接划是滚动', async ({ brows
 test('系统关掉动画的人：拖动、弹窗、抽象、报告照样都能用', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
-  await createRegion(page, '梯度下降');
+  await createRegion(page, own('梯度下降'));
   for (const question of ['一', '二', '三']) await send(page, question);
   await note(page, own('安静的念头'));
   await pickUp(page, own('安静的念头'));

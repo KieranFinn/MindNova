@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="icon_background">#050506</color>
+    <color name="icon_background">#06090b</color>
     <color name="accent">#0D6B5F</color>
     <color name="paper">#F7FAF8</color>
     <style name="App" parent="android:Theme.Material.Light.NoActionBar">

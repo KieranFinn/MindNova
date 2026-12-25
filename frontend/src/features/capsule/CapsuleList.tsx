@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { errorText } from '../../shared/api';
 import { isSubmitKey } from '../../shared/keyboard';
 import { relativeTime } from '../../shared/time';
@@ -29,11 +29,16 @@ export function CapsuleList({ capsules, activeNodeId, generating, drag, onAsk, o
   const [question, setQuestion] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const list = useRef<HTMLUListElement>(null);
+  const list = useRef<HTMLUListElement | null>(null);
   // 手机上拖到一半列表重排，浏览器会把这次拖动取消掉
   const shown = usePresence(useFrozen(capsules, Boolean(drag.held)), idOf, LEAVE_MS);
   const full = capsules.length >= LIMIT;
   useFlip(list);
+  const { guard } = drag;
+  const attach = useCallback((element: HTMLUListElement | null) => {
+    list.current = element;
+    guard(element);
+  }, [guard]);
 
   async function submit() {
     if (busy || !question.trim()) return;
@@ -72,7 +77,7 @@ export function CapsuleList({ capsules, activeNodeId, generating, drag, onAsk, o
       {error && <p className="error-text" role="alert">{error}</p>}
       {!capsules.length && <p className="empty-note">临时聊几句，不属于任何区域。想清楚了，再拖进区域变成节点。</p>}
       {full && <p className="empty-note">满了。再记一条，最下面那条就会消失。</p>}
-      <ul className="capsule-list" ref={list}>
+      <ul className="capsule-list" ref={attach}>
         {shown.map(({ item: capsule, leaving, entering }, index) => {
           const held = drag.held?.capsule.id === capsule.id || drag.takenId === capsule.id;
           return (

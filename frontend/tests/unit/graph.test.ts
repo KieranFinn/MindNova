@@ -183,8 +183,8 @@ test('正在拖动的节点不会被别处的刷新拽回去', () => {
 });
 
 test('窄栏的三个同级节点都在画布内，切换选择不会裁掉两端', () => {
-  const peers = [{ x: 0, y: 0 }, { x: 194, y: 0 }, { x: 388, y: 0 }];
-  const points = [{ x: 194, y: -112 }, ...peers];
+  const peers = [{ x: 0, y: 0 }, { x: 192, y: 0 }, { x: 384, y: 0 }];
+  const points = [{ x: 192, y: -112 }, ...peers];
   for (const width of [270, 290, 320, 330, 355]) {
     const panel = { width, height: 560 };
     for (const focus of points) {

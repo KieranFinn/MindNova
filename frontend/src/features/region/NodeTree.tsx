@@ -69,7 +69,7 @@ export const NodeTree = memo(function NodeTree({
               'tree-row', node.id === activeNodeId && 'active', node.virtual && 'virtual',
               entering && 'entering', leaving && 'leaving',
             ].filter(Boolean).join(' ')}
-            style={{ paddingLeft: `${6 + Math.min(level, MAX_INDENT) * 14}px` }}
+            style={{ paddingLeft: `${Math.min(level, MAX_INDENT) * 16}px` }}
             data-testid={`tree-node-${node.id}`}
             data-selected={node.id === activeNodeId}
             aria-hidden={leaving || undefined}

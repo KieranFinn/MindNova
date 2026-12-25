@@ -90,6 +90,18 @@ def colors(root: Path) -> Iterator[Finding]:
     return matches(frontend(root, ".css", ".ts", ".tsx"), COLOR, "颜色只能写在 styles/tokens.css，这里用 var(--名字)", tokens)
 
 
+RULED = re.compile(r"(?<![\w-])(?:(?:padding|margin)(?:-(?:top|right|bottom|left))?|(?:row-|column-)?gap|font-size|border-radius):\s*([^;{}]+)")
+
+
+def ruler(root: Path) -> Iterator[Finding]:
+    """间距、字号、圆角只用 tokens.css 里的那几档。1 像素的细线除外。"""
+    for name, text in frontend(root, ".css"):
+        code = without_comments(text)
+        for match in RULED.finditer(code):
+            if not name.endswith("/tokens.css") and re.search(r"(?<![\w.-])-?(?!1px\b)[\d.]+px\b", match.group(1)):
+                yield name, code.count("\n", 0, match.start()) + 1, "间距、字号、圆角只用 tokens.css 里的 --s-…、--f-…、--r-…"
+
+
 def shadowed(root: Path) -> Iterator[Finding]:
     """组件里写的样式变量，名字不能和 tokens.css 里的一样，否则里面用到那个颜色的地方全都失效。"""
     tokens = set(re.findall(r"--[\w-]+(?=:)", "".join(text for name, text in frontend(root, ".css") if name.endswith("/tokens.css"))))
@@ -177,7 +189,7 @@ def secrets(root: Path) -> Iterator[Finding]:
 
 
 RULES: list[Callable[[Path], Iterator[Finding]]] = [
-    file_length, architecture, colors, shadowed, layers, types, dom, network, enter_key, paid_effects, events, secrets,
+    file_length, architecture, colors, shadowed, ruler, layers, types, dom, network, enter_key, paid_effects, events, secrets,
 ]
 
 

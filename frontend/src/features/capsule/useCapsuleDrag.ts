@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MutableRefObject, type PointerEvent as Press, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject, type PointerEvent as Press, type RefObject } from 'react';
 import { calm } from '../../shared/motion';
 import type { ConversationNode } from '../../shared/types';
 import { useEvent } from '../../shared/useEvent';
@@ -24,6 +24,8 @@ export interface CapsuleDrag {
   absorbedBy: string | null;
   ghost: RefObject<HTMLDivElement>;
   grab: (capsule: ConversationNode, event: Press<HTMLElement>) => void;
+  /** 胶囊列表要挂上它：拿起来以后，手指移动就不再是滚动列表。 */
+  guard: (list: HTMLElement | null) => void;
   /** 刚拖过，这一下点击不算“打开”。 */
   justDragged: () => boolean;
   enter: (spot: Spot, element: HTMLElement) => void;
@@ -53,6 +55,8 @@ export function useCapsuleDrag(
   const pointer = useRef<Point>({ x: 0, y: 0 });
   const over = useRef<{ spot: Spot; element: HTMLElement } | null>(null);
   const dragged = useRef(false);
+  const holding = useRef(false);
+  const guarded = useRef<AbortController | null>(null);
   const stop = useRef<() => void>(() => undefined);
 
   useEffect(() => () => stop.current(), []);
@@ -61,6 +65,15 @@ export function useCapsuleDrag(
     const timer = setTimeout(() => setAbsorbedBy(null), ABSORB_MS);
     return () => clearTimeout(timer);
   }, [absorbedBy]);
+
+  // 踩过：按下之后才登记，浏览器已经决定了可以直接滚动，拦不住，胶囊会从手里掉下去。所以列表一出现就登记好
+  const guard = useCallback((list: HTMLElement | null) => {
+    guarded.current?.abort();
+    guarded.current = new AbortController();
+    list?.addEventListener('touchmove', (touch) => { if (holding.current) touch.preventDefault(); }, {
+      signal: guarded.current.signal, passive: false,
+    });
+  }, []);
 
   const grab = useEvent((capsule: ConversationNode, event: Press<HTMLElement>) => {
     if (event.button !== 0 || held) return;
@@ -100,11 +113,13 @@ export function useCapsuleDrag(
       cancelAnimationFrame(frame);
       listeners.abort();
       over.current = null;
+      holding.current = false;
       stop.current = () => undefined;
       setHeld(null);
     };
     const lift = () => {
       lifted = true;
+      holding.current = true;
       dragged.current = true;
       setHeld({ capsule, phase: 'held', over: null, size });
       frame = requestAnimationFrame(animate);
@@ -156,8 +171,8 @@ export function useCapsuleDrag(
       over.current = null;
       void release();
     }, { signal, capture: true });
-    // 拿起来以后，手指移动就不再是滚动页面
-    window.addEventListener('touchmove', (touch) => { if (lifted) touch.preventDefault(); }, { signal, passive: false });
+    // 按得久了，手机会想弹出菜单
+    if (byTouch) window.addEventListener('contextmenu', (menu) => menu.preventDefault(), { signal });
   });
 
   const enter = useEvent((spot: Spot, element: HTMLElement) => {
@@ -174,5 +189,5 @@ export function useCapsuleDrag(
   });
   const justDragged = useEvent(() => dragged.current);
 
-  return { held, takenId, absorbedBy, ghost, grab, justDragged, enter, leave };
+  return { held, takenId, absorbedBy, ghost, guard, grab, justDragged, enter, leave };
 }

@@ -1,47 +1,46 @@
 /* 灵感胶囊：左栏里的临时对话，拖出去就变成节点 */
 .region-section { max-height: 40%; }
 /* 窗口再矮，也给探索路径留三行 */
-.tree-section { min-height: 170px; }
-.capsule-section { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 118px; max-height: 32%; padding: 12px 14px 8px; border-top: 1px solid var(--line); }
-.capsule-mark { flex: 0 0 auto; width: 15px; height: 15px; }
-.capsule-input { display: flex; flex: 0 0 auto; align-items: center; gap: 7px; padding: 0 4px 0 11px; border: 1px solid var(--line-strong); border-radius: 18px; background: var(--card); color: var(--muted); transition: border-color var(--t-quick), box-shadow var(--t-move); }
+.tree-section { min-height: 168px; }
+.capsule-section { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 120px; max-height: 32%; padding: var(--s-16) var(--s-16) var(--s-8); border-top: 1px solid var(--line); }
+.capsule-mark { flex: 0 0 auto; width: 16px; height: 16px; }
+.capsule-input { display: flex; flex: 0 0 auto; align-items: center; gap: var(--s-8); height: 36px; padding: 0 var(--s-4) 0 var(--s-12); border: 1px solid var(--line-strong); border-radius: var(--r-full); background: var(--card); color: var(--muted); transition: border-color var(--t-quick), box-shadow var(--t-move); }
 .capsule-input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); color: var(--accent); }
-.capsule-input input { flex: 1; padding: 8px 0; border: 0; background: transparent; outline: none; color: var(--ink); }
-.capsule-input .text-button { border-radius: 14px; color: var(--accent); }
-.capsule-section .empty-note { flex: 0 0 auto; margin: 0; padding: 7px 4px 0; }
-.capsule-list { flex: 0 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; margin: 7px -6px 0; padding: 0; list-style: none; }
+.capsule-input input { flex: 1; padding: 0; border: 0; background: transparent; outline: none; color: var(--ink); }
+.capsule-input .text-button { border-radius: var(--r-full); color: var(--accent); }
+.capsule-section .empty-note { flex: 0 0 auto; margin: 0; padding: var(--s-8) 0 0; }
+.capsule-list { flex: 0 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; margin: var(--s-8) calc(-1 * var(--s-8)) 0; padding: 0; list-style: none; }
 
-.capsule-row { position: relative; display: flex; align-items: center; margin: 2px 6px; padding-right: 3px; border: 1px solid transparent; border-radius: 17px; transition: background-color var(--t-move), border-color var(--t-move); }
+.capsule-row { position: relative; display: flex; align-items: center; margin: 0 0 var(--s-2); padding-right: var(--s-4); border-radius: var(--r-full); transition: background-color var(--t-quick); }
 .capsule-row:hover { background: var(--soft); }
 .capsule-row.active { background: var(--accent-soft); color: var(--accent); }
-.capsule { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: 32px; padding: 0 6px 0 9px; border-radius: 17px; font-size: 13px; text-align: left; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.capsule { display: flex; flex: 1; align-items: center; gap: var(--s-8); min-width: 0; height: 32px; padding: 0 var(--s-8); border-radius: var(--r-full); font-size: var(--f-13); text-align: left; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .capsule .capsule-mark { color: var(--accent); }
 .capsule-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .capsule-row.active .capsule-title { font-weight: 650; }
-.capsule-time { flex: 0 0 auto; color: var(--muted); font-size: 12px; }
+.capsule-time { flex: 0 0 auto; color: var(--muted); font-size: var(--f-12); }
 .capsule-row:hover .tree-action, .capsule-row.active .tree-action { width: 22px; opacity: 1; }
 /* 排在队尾、再来一条就会消失的那条，先淡下去 */
 .capsule-row.last-in-line { opacity: .5; }
 /* 拿走以后留个空位，没放成还飞回这里 */
-.capsule-row.held { border: 1px dashed var(--line-strong); background: transparent; }
+.capsule-row.held { outline: 1px dashed var(--line-strong); outline-offset: -1px; background: transparent; }
 .capsule-row.held > * { opacity: 0; }
 
 /* 手里的那颗。位置由 useCapsuleDrag 每帧写在外层，这里只管样子 */
 .app-shell.dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; }
 .app-shell.dragging .capsule { cursor: grabbing; }
 .capsule-ghost { position: fixed; z-index: var(--z-drag); top: 0; left: 0; pointer-events: none; will-change: transform; }
-.capsule-ghost-body { display: flex; align-items: center; gap: 9px; overflow: hidden; padding: 0 14px; border: 1px solid var(--accent); border-radius: 34px; background: var(--card); box-shadow: 0 10px 26px -10px var(--shadow); color: var(--ink); transition: width var(--t-quick) var(--ease), height var(--t-quick) var(--ease), transform var(--t-move) var(--ease), opacity var(--t-quick); }
+.capsule-ghost-body { display: flex; align-items: center; gap: var(--s-8); overflow: hidden; padding: 0 var(--s-16); border: 1px solid var(--accent); border-radius: var(--r-full); background: var(--card); box-shadow: 0 10px 26px -10px var(--shadow); color: var(--ink); transition: width var(--t-quick) var(--ease), height var(--t-quick) var(--ease), transform var(--t-move) var(--ease), opacity var(--t-quick); }
 .capsule-ghost-body .capsule-mark { color: var(--accent); }
 .capsule-ghost-body > span { display: grid; min-width: 0; }
-.capsule-ghost-body strong { overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.capsule-ghost-body small { display: none; color: var(--ink-soft); font-size: 10px; line-height: 1.2; }
-.capsule-ghost.as-node .capsule-ghost-body { gap: 7px; padding: 0 10px; }
-.capsule-ghost.as-node .capsule-ghost-body strong { display: -webkit-box; font-size: 12px; line-height: 1.15; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.capsule-ghost-body strong { overflow: hidden; font-size: var(--f-13); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.capsule-ghost-body small { display: none; color: var(--ink-soft); font-size: var(--f-12); line-height: 1.2; }
+.capsule-ghost.as-node .capsule-ghost-body { gap: var(--s-8); padding: 0 var(--s-8); }
+.capsule-ghost.as-node .capsule-ghost-body strong { display: -webkit-box; font-size: var(--f-12); line-height: 1.15; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .capsule-ghost.as-node .capsule-ghost-body small { display: block; }
 .capsule-ghost.landing.as-seed .capsule-ghost-body { opacity: 0; transform: scale(.2); }
 
 /* 能放的区域描出边来，经过的那个亮起来 */
-.region-list { margin: 0 -14px; padding: 2px 8px; }
 .region-list.receiving .row-actions { visibility: hidden; }
 .region-list.receiving .region-row { box-shadow: inset 0 0 0 1px var(--line-strong); }
 .region-list.receiving .region-row.over { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
@@ -52,4 +51,3 @@
 .graph-section.receiving .graph-canvas { box-shadow: inset 0 0 0 1px var(--line-strong); }
 .graph-section.receiving.over .graph-canvas { box-shadow: inset 0 0 0 2px var(--accent); }
 
-@media (hover: none) { .capsule-row .tree-action { width: 26px; opacity: 1; } }

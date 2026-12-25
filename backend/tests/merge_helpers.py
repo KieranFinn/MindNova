@@ -50,6 +50,7 @@ async def everything() -> dict[str, list[str]]:
     async for session in app.dependency_overrides[get_db]():
         return {
             name: sorted(map(str, (await session.execute(text(f"SELECT * FROM {name}"))).all())) for name in Base.metadata.tables
+            if name != "operation_requests"  # 花过钱就要登记，没做成也一样
         }
     raise AssertionError
 

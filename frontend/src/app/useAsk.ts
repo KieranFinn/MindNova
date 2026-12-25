@@ -1,12 +1,12 @@
 import { useRef } from 'react';
 import { shortTitle } from '../shared/text';
-import type { ConversationNode } from '../shared/types';
+import type { Anchor, ConversationNode } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
-import type { Anchor, useWorkspace } from './useWorkspace';
+import type { Workspace } from './useWorkspace';
 
 interface AskOptions {
   nodes: Record<string, ConversationNode>;
-  addChild: ReturnType<typeof useWorkspace>['addChild'];
+  addChild: Workspace['addChild'];
   openNode: (nodeId: string) => void;
   send: (nodeId: string, content: string, requestId?: string) => Promise<void>;
   /** 分支没建成：停掉它的提问，把问题还到原来那个节点的输入框。 */

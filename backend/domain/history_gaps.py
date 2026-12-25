@@ -34,6 +34,8 @@ class _Known:
     cards: dict[str, str] = field(default_factory=dict)
     reports: set[str] = field(default_factory=set)
     positions: dict[str, tuple[float, float]] = field(default_factory=dict)
+    # 放在独立区的节点
+    aside: set[str] = field(default_factory=set)
     # 还没消解的融合：编号对应它的结果和来源
     merges: dict[str, tuple[str, list[str]]] = field(default_factory=dict)
 
@@ -70,10 +72,13 @@ class _Known:
             self.positions.update({item["nodeId"]: (item["x"], item["y"]) for item in data["positions"]})
         elif step.kind == "tidy":
             self.positions.clear()
+        elif step.kind == "placement":
+            (self.aside.add if data["to"] == "independent" else self.aside.discard)(node)
         elif step.kind == "delete":
             for key in data["nodes"]:
                 self.titles.pop(key, None)
                 self.virtual.discard(key)
+                self.aside.discard(key)
                 self.positions.pop(key, None)
             self.cards = {card: owner for card, owner in self.cards.items() if owner not in data["nodes"]}
 
@@ -203,6 +208,9 @@ def _changes(now: RegionNow, known: _Known, at: datetime) -> list[Step]:
         before = known.titles.get(node.id)
         if before is not None and before != node.title:
             found.append(_step(now, "rename", at, node.id, before=before, title=node.title))
+    aside = {node.id for node in now.nodes if node.placement == "independent"}
+    found += [_step(now, "placement", at, key, to="independent" if key in aside else "main")
+              for key in sorted(aside ^ (known.aside & present))]
     if known.name is not None and known.name != now.region.name:
         found.append(_step(now, "rename_region", at, before=known.name, name=now.region.name))
     saved = {item.node_id: (item.x, item.y) for item in now.positions if item.node_id in present}

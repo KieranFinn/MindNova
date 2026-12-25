@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addRoot, artifact, composer, createRegion, currentTitle, regionId, selectTreeNode, send } from './helpers';
+import { addRoot, artifact, changesThings, composer, createRegion, currentTitle, regionId, selectTreeNode, send } from './helpers';
 
 const node = (page: Page, title: string) => page.locator('.graph-canvas .react-flow__node').filter({ has: page.getByText(title, { exact: true }) });
 const zones = (page: Page) => page.locator('[data-zone]');
@@ -41,7 +41,7 @@ async function twoTopics(page: Page, name: string) {
 function watchWrites(page: Page) {
   const sent: string[] = [];
   page.on('request', (request) => {
-    if (request.method() !== 'GET') sent.push(new URL(request.url()).pathname.replace(/[0-9a-f-]{36}/g, '*').replace('/api/v1/', ''));
+    if (changesThings(request)) sent.push(new URL(request.url()).pathname.replace(/[0-9a-f-]{36}/g, '*').replace('/api/v1/', ''));
   });
   return sent;
 }
@@ -84,7 +84,7 @@ test('融合：拖上去停一秒，挑几条，下面长出新节点；原来�
   await expect(page.locator('.react-flow__edge.active-path')).toHaveCount(2);
   await page.screenshot({ path: artifact('融合.png') });
   await send(page, '接着往下想');
-  await expect(page.locator('.receipt').last()).toHaveText('依据：融合摘要');
+  await expect(page.locator('.receipt').last()).toHaveText(/^依据：融合摘要。估算用了 \d+ \/ 16,000$/);
 
   await page.getByRole('region', { name: '融合摘要' }).getByRole('button', { name: /小批量 #1/ }).click();
   await expect(currentTitle(page)).toHaveText('小批量');
@@ -223,4 +223,37 @@ test('融合：手机和键盘不用拖，寻找联系里也能直接融合', as
   await page.locator('.graph-actions').getByRole('button', { name: '寻找联系' }).click();
   await page.getByRole('region', { name: '寻找联系' }).getByRole('button', { name: '融合这两个' }).click();
   await expect(dialog(page, '融合').getByRole('checkbox').first()).toBeVisible();
+});
+
+test('融合：写好的那一刻断了线，或者刚好按了停止，都照做成的算，不再花一次钱', async ({ page }) => {
+  await twoTopics(page, '断线');
+  let paid = 0;
+  page.on('request', (request) => { paid += Number(request.url().endsWith('/merges/apply')); });
+  await page.route('**/merges/apply', async (route) => {
+    await route.fetch(); // 引擎做完、存好了，回应丢在路上
+    await route.abort('connectionreset');
+  }, { times: 1 });
+  await carry(page, '断线', '小批量');
+  await dropOn(page, 'merge');
+  await (await pickBoth(page)).click();
+  await expect(currentTitle(page)).toHaveText('断线与小批量');
+  await expect(page.getByRole('region', { name: '融合摘要' })).toBeVisible();
+  expect(paid).toBe(1);
+
+  await page.getByRole('button', { name: '消解融合' }).click();
+  await expect(node(page, '断线与小批量')).toHaveCount(1);
+  await page.waitForTimeout(400);
+  let saved = false;
+  await page.route('**/merges/apply', async (route) => {
+    await route.fetch();
+    saved = true; // 回应一直不给，等人按停止
+  }, { times: 1 });
+  await carry(page, '断线', '小批量');
+  await dropOn(page, 'merge');
+  await (await pickBoth(page)).click();
+  await expect.poll(() => saved).toBe(true);
+  await page.getByRole('button', { name: '停止', exact: true }).click();
+  await expect(node(page, '断线与小批量')).toHaveCount(2);
+  await expect(dialog(page, '融合')).toHaveCount(0);
+  expect(paid).toBe(2);
 });

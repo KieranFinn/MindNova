@@ -8,13 +8,13 @@
     "第 30 步：方案里写“原样发送应被拒绝”，后来用户决定允许，所以这里只核对“补全不等于发送”。",
     "第 52 步换一个新库再跑一遍，由命令的 --times 2 来做，不写在案例里。"
   ],
-  "featureIds": ["region", "node", "chat", "stream", "branch", "memory", "roots", "abstract", "virtual", "knowledge", "bigbang", "capsule", "graph", "replay", "rel_local", "backup", "restart"],
+  "featureIds": ["region", "node", "chat", "stream", "branch", "memory", "roots", "abstract", "virtual", "knowledge", "bigbang", "capsule", "graph", "aside", "context_bar", "replay", "rel_local", "backup", "restart"],
   "requires": [
     "region.create@1", "region.select@1", "region.rename@1", "region.delete@1", "region.addRoot@1", "region.export@1",
     "node.select@1", "node.rename@1", "node.delete@1", "chat.send@1", "chat.start@1", "chat.stop@1", "chat.retry@1", "chat.repeat@1",
     "branch.create@1", "abstract.preview@1", "abstract.cancel@1", "abstract.apply@1", "virtual.fill@1", "virtual.confirm@1",
     "knowledge.extract@1", "knowledge.search@1", "knowledge.delete@1", "report.generate@1", "report.jump@1",
-    "capsule.create@1", "capsule.cancelDrag@1", "capsule.adopt@1", "graph.move@1", "graph.zoom@1", "graph.tidy@1",
+    "capsule.create@1", "capsule.cancelDrag@1", "capsule.adopt@1", "graph.move@1", "graph.zoom@1", "graph.tidy@1", "graph.place@1", "context.estimate@1",
     "relations.preview@1", "relations.jump@1", "relations.close@1", "replay.open@1", "replay.seek@1", "replay.play@1", "replay.close@1",
     "storage.backup@1", "storage.restore@1", "app.restart@1", "page.reload@1", "test.fault@1", "test.reached@1", "test.checkpoint@1"
   ],
@@ -22,7 +22,7 @@
   "modelModes": ["fake"],
   "fixture": "empty-v1",
   "seed": 271828,
-  "limits": { "wallMs": 600000, "maxActions": 100, "maxLogicalCalls": 24, "maxExternalCalls": 0 },
+  "limits": { "wallMs": 600000, "maxActions": 110, "maxLogicalCalls": 24, "maxExternalCalls": 0 },
   "steps": [
     { "id": "A01", "type": "test.checkpoint", "note": "全新的库，什么都没有", "preconditions": [
       { "check": "db.count", "args": { "table": "regions", "equals": 0 } }, { "check": "db.count", "args": { "table": "messages", "equals": 0 } }, { "check": "db.count", "args": { "table": "region_steps", "equals": 0 } }
@@ -65,6 +65,7 @@
     { "id": "A24", "type": "chat.send", "target": { "$ref": "node.x" }, "input": { "text": "异区 DENY_OTHER_REGION" } },
     { "id": "A25", "type": "region.select", "target": { "$ref": "region.r" } },
     { "id": "A25b", "type": "node.select", "target": { "$ref": "node.c" } },
+    { "id": "A25d", "type": "context.estimate", "note": "发之前先看一眼：说会带什么，就真的带什么", "target": { "$ref": "node.c" }, "input": { "text": "再检验可见范围" } },
     { "id": "A25c", "type": "chat.send", "target": { "$ref": "node.c" }, "input": { "text": "再检验可见范围" }, "expect": [{ "check": "model.sees", "args": { "all": ["ALLOW_ROOT1", "ALLOW_B1", "ALLOW_C1"], "none": ["DENY_ROOT2", "DENY_B2", "DENY_SIBLING", "DENY_OTHER_REGION"] } }] },
     { "id": "A26", "type": "abstract.preview", "target": { "$ref": "region.r" }, "input": { "parent": "优化方法" } },
     { "id": "A27", "type": "abstract.cancel", "note": "看过不采用，图谱一点不变", "target": { "$ref": "region.r" } },
@@ -86,6 +87,7 @@
     { "id": "A38", "type": "capsule.adopt", "target": { "$ref": "node.k" }, "input": { "region": { "$ref": "region.r" }, "x": 0.5, "y": 0.86, "place": [120, 340] } },
     { "id": "A39", "type": "graph.move", "target": { "$ref": "node.j" }, "input": { "region": { "$ref": "region.r" }, "dx": 24, "dy": 90 } },
     { "id": "A39b", "type": "graph.move", "note": "连着拖两下，时间轴上算一步", "target": { "$ref": "node.k" }, "input": { "region": { "$ref": "region.r" }, "dx": -30, "dy": 40 } },
+    { "id": "A39c", "type": "graph.place", "note": "放到独立区，只改放在哪", "target": { "$ref": "node.k" }, "input": { "to": "independent" } },
     { "id": "A40", "type": "graph.zoom", "note": "缩放不存东西" },
     { "id": "A40b", "type": "graph.tidy", "target": { "$ref": "region.r" } },
     { "id": "A41", "type": "region.rename", "target": { "$ref": "region.r" }, "input": { "name": "优化研究" } },

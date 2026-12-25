@@ -7,11 +7,11 @@ import { shortTitle } from '../shared/text';
 import type { ConversationNode } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
 import type { useCapsules } from './useCapsules';
-import type { useWorkspace } from './useWorkspace';
+import type { Workspace } from './useWorkspace';
 
 interface CapsuleFlowOptions {
   box: Pick<ReturnType<typeof useCapsules>, 'add' | 'adopt'>;
-  workspace: ReturnType<typeof useWorkspace>;
+  workspace: Workspace;
   openCapsule: (capsuleId: string) => void;
   /** 打开着的胶囊没了，回到区域里。 */
   leaveCapsule: (capsuleId: string) => void;

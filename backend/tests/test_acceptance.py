@@ -20,7 +20,7 @@ from infra.repositories import (
 )
 from infra.unit_of_work import SQLAlchemyUnitOfWork
 from services.analysis_service import AnalysisService
-from services.context_manager import ContextManager, ContextWindowConfig, MessageSummarizer
+from services.context_manager import ContextManager, ContextWindowConfig
 from services.conversation_service import ConversationService
 from services.errors import (
     ConflictError,
@@ -28,6 +28,7 @@ from services.errors import (
     InvalidReferenceError,
 )
 from services.node_service import NodeService
+from services.node_summaries import MessageSummarizer
 from infra.db import DBNode
 from tests.conftest import history_for
 

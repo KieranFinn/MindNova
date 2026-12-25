@@ -1,4 +1,5 @@
-import { memo, useEffect, useRef } from 'react';
+import { memo, useCallback, useEffect, useRef } from 'react';
+import { Hint, useHint } from '../../shared/Hint';
 import { isCompletionKey, isComposingKey, isSubmitKey } from '../../shared/keyboard';
 
 interface ComposerProps {
@@ -27,11 +28,16 @@ export const Composer = memo(function Composer({
   value, suggestedQuestion, generating, error, retryable, settingsError, offline, focusRequest,
   onChange, onSend, onCancel, onRetry, onOpenSettings,
 }: ComposerProps) {
-  const input = useRef<HTMLTextAreaElement>(null);
+  const input = useRef<HTMLTextAreaElement | null>(null);
   // 虚影不算草稿，只有明确补全后才写进当前节点。
   const suggestion = generating ? null : suggestedQuestion?.trim();
   const ghost = !value && suggestion;
   const canSend = !generating && !!value.trim();
+  const [teachKeys, watchKeys] = useHint<HTMLTextAreaElement>('composer.keys', !TOUCH && !value && !ghost && !generating);
+  const attach = useCallback((element: HTMLTextAreaElement | null) => {
+    input.current = element;
+    watchKeys(element);
+  }, [watchKeys]);
   function complete() {
     if (!ghost) return;
     onChange(ghost);
@@ -55,12 +61,12 @@ export const Composer = memo(function Composer({
       )}
       <div className="composer-row">
         <textarea
-          ref={input}
+          ref={attach}
           aria-label="输入消息"
           className={ghost ? 'question-preview' : undefined}
           value={value}
           rows={2}
-          placeholder={ghost || (generating ? '回答生成中，可以先写下一个问题' : TOUCH ? '输入一个问题' : '输入一个问题，Enter 发送，Shift + Enter 换行')}
+          placeholder={ghost || (generating ? '回答生成中，可以先写下一个问题' : TOUCH || !teachKeys ? '输入一个问题' : '输入一个问题，Enter 发送，Shift + Enter 换行')}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
             const key = event.nativeEvent;
@@ -96,18 +102,16 @@ export const Composer = memo(function Composer({
         )}
       </div>
       {ghost && (
-        <div className="composer-hint composer-suggestion" role="status">
+        <Hint id="composer.fill" className="composer-hint composer-suggestion">
           {TOUCH ? '点“补全”填进来，直接发送或改一改都行。' : '按 Tab 或 Enter 填进来，再按 Enter 发送，也可以先改一改。'}
-        </div>
+        </Hint>
       )}
-      <div className="composer-hint">
-        {offline ? (
-          <>
-            现在是离线演示，回答只是占位内容。
-            <button type="button" className="text-button" onClick={onOpenSettings}>接入真正的模型</button>
-          </>
-        ) : '完整的回答才会保存成可以分叉、可以分析的来源'}
-      </div>
+      {offline ? (
+        <div className="composer-hint">
+          现在是离线演示，回答只是占位内容。
+          <button type="button" className="text-button" onClick={onOpenSettings}>接入真正的模型</button>
+        </div>
+      ) : <Hint id="composer.sources" className="composer-hint">完整的回答才会保存成可以分叉、可以分析的来源</Hint>}
     </div>
   );
 });

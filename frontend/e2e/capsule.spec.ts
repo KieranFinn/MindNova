@@ -131,8 +131,8 @@ test('灵感胶囊：不想拖也能放进当前区域，能删，删掉后回�
   await expect(currentTitle(page)).toHaveText(own('猫为什么呼噜'));
 });
 
-test('灵感胶囊：手机上按住再拖，直接划是滚动', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, baseURL: 'http://127.0.0.1:5173' });
+test('灵感胶囊：手机上按住再拖，直接划是滚动', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, baseURL });
   const page = await context.newPage();
   await page.goto('/');
   await createRegion(page, own('手机胶囊'));

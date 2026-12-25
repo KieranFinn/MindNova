@@ -1,11 +1,14 @@
 from dataclasses import dataclass, replace
 from datetime import datetime
+from typing import Literal
 
 from domain.datetime_utils import utc_now
 from domain.link import Link
 
 TITLE_LIMIT = 20  # 新建和改名的上限
 LEGACY_TITLE_LIMIT = 100  # V1 允许到 100 个字符，读旧数据时不能因此打不开
+# 画在图谱的主图里，还是先放到旁边的独立区。只管放在哪，别的都不影响
+Placement = Literal["main", "independent"]
 
 
 def checked_title(title: str) -> str:
@@ -38,6 +41,7 @@ class Node:
     merge_id: str | None = None
     # 正在参与哪次融合：只能看，消解了才能继续
     locked_by: str | None = None
+    placement: Placement = "main"
 
     def __post_init__(self):
         if not self.id or not self.id.strip():

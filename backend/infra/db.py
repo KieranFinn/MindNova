@@ -183,6 +183,28 @@ class DBMergeMember(Base):
     role = Column(String(8), nullable=False)
 
 
+class DBOperation(Base):
+    """会花钱的请求做到了哪一步。不存发出去的内容，只存一个认得出“换了内容”的指纹。"""
+
+    __tablename__ = "operation_requests"
+    request_id = Column(String(64), primary_key=True)
+    region_id = Column(String, nullable=False, index=True)
+    action = Column(String(24), nullable=False)
+    fingerprint = Column(String(64), nullable=False)
+    state = Column(String(16), nullable=False)
+    result_id = Column(String(64), nullable=True)
+    error_code = Column(String(40), nullable=True)
+    created_at = Column(DateTime, nullable=False)
+
+
+class DBPlacement(Base):
+    """放在图谱独立区里的节点。不在这张表里的都在主图上。"""
+
+    __tablename__ = "node_placements"
+    node_id = Column(String, primary_key=True)
+    region_id = Column(String, nullable=False, index=True)
+
+
 class DBStep(Base):
     __tablename__ = "region_steps"
     # 序号只增不减，删过区域也不会被重新用上
@@ -221,7 +243,11 @@ async def init_db(engine_to_init: AsyncEngine | None = None) -> None:
             text("UPDATE messages SET status = 'interrupted' WHERE status = 'generating'")
         )
         await conn.execute(text("DELETE FROM generations"))
-        # 没有演化记录的旧版本删掉区域时，不会顺手删掉这些
+        # 上次正做到一半就退出了：说不清模型收没收费，如实写成未知，不替人重发
+        await conn.execute(text("UPDATE operation_requests SET state = 'unknown' WHERE state = 'running'"))
+        await conn.execute(text("DELETE FROM operation_requests WHERE created_at < datetime('now', '-30 days')"))
+        # 旧版本不认识的几张表，它删节点、删区域时不会顺手清掉
+        await conn.execute(text("DELETE FROM node_placements WHERE node_id NOT IN (SELECT id FROM nodes)"))
         await conn.execute(text("DELETE FROM region_steps WHERE region_id NOT IN (SELECT id FROM regions)"))
     async with target.connect() as conn:
         await conn.execute(text("PRAGMA journal_mode = WAL"))

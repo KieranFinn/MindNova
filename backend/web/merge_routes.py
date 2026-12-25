@@ -3,21 +3,17 @@ from typing import Awaitable, TypeVar
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from app.deps import get_merge_service, get_node_service, merge_drafts
+from app.deps import get_merge_service, get_node_service, get_operations, merge_drafts
 from domain.evidence import Evidence
 from domain.merge import Section
 from domain.ports import LLMError
+from services.merge_drafts import MergeDraft
 from services.merge_service import MergeService, MergeView
 from services.node_service import NodeService
+from services.operations import Operations, Settle
 from web.errors import http_error
-from web.schemas import (
-    ExtendRequest,
-    MergePreviewRequest,
-    MergePreviewResponse,
-    MergeRequest,
-    MergeResponse,
-    NodeResponse,
-)
+from web.schemas.merging import ExtendRequest, MergePreviewRequest, MergePreviewResponse, MergeRequest, MergeResponse
+from web.schemas.structure import NodeResponse
 
 router = APIRouter(prefix="/api/v1")
 T = TypeVar("T")
@@ -25,9 +21,23 @@ T = TypeVar("T")
 
 @router.post("/regions/{region_id}/merges/preview", response_model=MergePreviewResponse)
 async def preview_merge(
-    region_id: str, req: MergePreviewRequest, request: Request, service: MergeService = Depends(get_merge_service),
+    region_id: str, req: MergePreviewRequest, request: Request,
+    service: MergeService = Depends(get_merge_service), operations: Operations = Depends(get_operations),
 ):
-    draft, quotes = await _run(request, service.preview(region_id, req.source_ids, req.mode == "model", merge_drafts))
+    """在本机摘录不花钱，也就不登记；请模型提炼的，登记之后调用一次。"""
+    async def work(settle: Settle) -> MergeDraft:
+        made = await service.preview(region_id, req.source_ids, True, merge_drafts)
+        await settle(made.id)
+        return made
+
+    async def recall(draft_id: str | None) -> MergeDraft:
+        return merge_drafts.recall(region_id, draft_id)
+
+    if req.mode == "model":
+        draft = await _run(request, operations.run(req.request_id, region_id, "merge_points", {"sources": req.source_ids}, work, recall))
+    else:
+        draft = await _run(request, service.preview(region_id, req.source_ids, False, merge_drafts))
+    quotes = await service.quotes_of(draft)
     return MergePreviewResponse(
         draft_id=draft.id,
         options=[{**option.__dict__, "quotes": quotes[option.id]} for option in draft.options],
@@ -37,25 +47,18 @@ async def preview_merge(
 
 @router.post("/regions/{region_id}/merges/apply", response_model=MergeResponse)
 async def apply_merge(
-    region_id: str, req: MergeRequest, request: Request, service: MergeService = Depends(get_merge_service),
+    region_id: str, req: MergeRequest, request: Request,
+    service: MergeService = Depends(get_merge_service), operations: Operations = Depends(get_operations),
 ):
     """这里会调用一次模型。同一个编号再来一次，只把已有的结果还回去，不会再花钱。"""
-    try:
-        done = await service.find(region_id, req.id)
-        if done:
-            return _merge(done)
-        draft = merge_drafts.find(region_id, req.draft_id)
-        if draft.busy:
-            raise HTTPException(409, "正在融合，请稍等")
-    except ValueError as error:
-        raise http_error(error)
-    draft.busy = True
-    try:
-        view = await _run(request, service.apply(draft, req.selected_ids, req.question.strip(), req.id, req.node_id))
-        merge_drafts.drop(draft)
-        return _merge(view)
-    finally:
-        draft.busy = False
+    async def work(settle: Settle) -> MergeView:
+        with merge_drafts.using(region_id, req.draft_id) as draft:
+            return await service.apply(draft, req.selected_ids, req.question.strip(), req.id, req.node_id, settle)
+
+    asked = {"node": req.node_id, "draft": req.draft_id, "selected": sorted(req.selected_ids), "question": req.question.strip()}
+    return _merge(await _run(request, operations.run(
+        req.id, region_id, "merge", asked, work, lambda merge_id: service.get(region_id, merge_id or req.id),
+    )))
 
 
 @router.get("/regions/{region_id}/merges/{merge_id}", response_model=MergeResponse)

@@ -7,10 +7,10 @@ import type { ConversationNode } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
 import type { Deletion } from './Deletion';
 import type { useCapsules } from './useCapsules';
-import type { useWorkspace } from './useWorkspace';
+import type { Workspace } from './useWorkspace';
 
 interface DeletionOptions {
-  workspace: ReturnType<typeof useWorkspace>;
+  workspace: Workspace;
   capsuleBox: Pick<ReturnType<typeof useCapsules>, 'remove'>;
   chat: Pick<ReturnType<typeof useMessageStream>, 'forget'>;
   dropDrafts: (nodeIds: Iterable<string>) => void;

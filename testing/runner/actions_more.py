@@ -1,6 +1,5 @@
-"""知识、报告、灵感胶囊、图谱、寻找联系、融合、回放，以及测试自己的开关。"""
+"""知识、报告、灵感胶囊、图谱、寻找联系、融合。"""
 
-import subprocess
 from typing import Any
 
 from testing.drivers.http_driver import Refused
@@ -8,7 +7,6 @@ from testing.oracles.compare import NONEMPTY
 from testing.runner.actions import answered, new
 from testing.runner.registry import Step, action
 from testing.runner.run import Run
-from testing.runner.sandbox import PYTHON, ROOT
 
 
 # ── 知识和报告 ──
@@ -28,6 +26,7 @@ class Extract:
         expected = step.data.get("fresh", 1)
         if len(fresh) != expected:
             raise ValueError(f"应当新增 {expected} 张，实际 {len(fresh)} 张")
+        run.world.pay("knowledge", run.world.nodes[step.target]["region"])
         run.world.know(step.target, run.n(step.data["source"]), fresh)
 
 
@@ -65,6 +64,7 @@ class Report:
         return {"reportId": run.api.call("GET", f"/regions/{step.real}/analysis/bigbang")["id"]}
 
     def settle(run: Run, step: Step, result: dict[str, Any]):
+        run.world.pay("report", step.target)
         run.world.report(step.target, run.n(result["reportId"]))
         report = run.api.call("GET", f"/regions/{run.b.of(step.target)}/analysis/bigbang")
         nodes = {key: node for key, node in run.world.nodes.items() if node["region"] == step.target and not node["virtual"]}
@@ -151,6 +151,32 @@ class Move:
         if list(places) != [step.target]:
             raise ValueError(f"挪的是 {step.target}，存下的却是 {list(places)}")
         run.world.move(run.n(step.data["region"]), places)
+
+
+@action("graph.place")
+class Place:
+    def api(run: Run, step: Step):
+        run.api.call("PUT", f"/nodes/{step.real}/placement", {"placement": step.data["to"]})
+
+    def settle(run: Run, step: Step, result: dict[str, Any]):
+        run.world.place(step.target, step.data["to"])
+
+
+@action("context.estimate", drivers=("api",))
+class Estimate:
+    """发之前先看一眼。零次调用、一点不改，由统一的核对来保证；这里只对它说的话。"""
+
+    def api(run: Run, step: Step):
+        return {"estimate": run.api.call("POST", f"/nodes/{step.real}/context/estimate", {"question": step.data["text"]})}
+
+    def settle(run: Run, step: Step, result: dict[str, Any]):
+        said = {(run.n(part["nodeId"]), part["kind"]): part["count"] for part in result["estimate"]["parts"] if part["kind"] in ("own", "source")}
+        done = {key: [item for item in run.world.messages.get(key, []) if item["status"] == "completed"] for key in run.world.nodes}
+        wanted = {(key, "source"): sum(item["seq"] <= last for item in done[key]) for key, last in run.world.visible(step.target)}
+        wanted[(step.target, "own")] = len(done[step.target])
+        wanted = {key: count for key, count in wanted.items() if count}
+        if said != wanted:
+            raise ValueError(f"应当说会带 {wanted}，实际说 {said}")
 
 
 @action("graph.zoom", drivers=("ui",))
@@ -242,6 +268,7 @@ class MergeApply:
 
     def settle(run: Run, step: Step, result: dict[str, Any]):
         node = run.n(result["nodeId"])
+        run.world.pay("merge", run.world.nodes[run.draft["sources"][0]]["region"])
         run.world.merge(run.n(result["mergeId"]), node, NONEMPTY, run.draft["sources"])
         run.focus(node)
 
@@ -265,119 +292,3 @@ class Extend:
         node = run.n(result["nodeId"])
         run.world.extend(step.target, node, step.data["title"], run.n(step.data["anchorId"]), run.n(step.data["referenceId"]))
         run.focus(node)
-
-
-# ── 回放和存取 ──
-
-@action("replay.open", drivers=("ui",))
-class ReplayOpen:
-    pass
-
-
-@action("replay.seek", drivers=("ui",))
-class ReplaySeek:
-    """停在某一步做完之后：图上有哪些节点，要和小账本当时的样子一样；删掉的正文不能再出现。"""
-
-    def ui(run: Run, step: Step):
-        count = len(run.folded(step.target))
-        index = run.marks[step.data["after"]][step.target] - 1 if "after" in step.data else count - 1
-        return {**run.page.act("replay.seek", None, index=index), "index": index}
-
-    def settle(run: Run, step: Step, result: dict[str, Any]):
-        shown = sorted(run.n(node) for node in result["nodes"])
-        wanted = sorted(run.folded(step.target)[result["index"]]["nodes"])
-        if shown != wanted:
-            raise ValueError(f"第 {result['index'] + 1} 步应有 {wanted}，实际 {shown}")
-        if leaked := [text for text in step.data.get("without", []) if text in result["text"]]:
-            raise ValueError(f"删掉的正文又出现了：{leaked}")
-
-
-@action("replay.play", drivers=("ui",))
-class ReplayPlay:
-    pass
-
-
-@action("replay.close", drivers=("ui",))
-class ReplayClose:
-    pass
-
-
-@action("page.reload", drivers=("ui",))
-class Reload:
-    pass
-
-
-@action("region.export", drivers=("api",))
-class Export:
-    def api(run: Run, step: Step):
-        return {"text": run.api.call("GET", f"/regions/{step.real}/export")}
-
-    def settle(run: Run, step: Step, result: dict[str, Any]):
-        run.journal.keep("export.md", result["text"].encode())
-        if lost := [text for text in step.data.get("has", []) if text not in result["text"]]:
-            raise ValueError(f"导出里缺了：{lost}")
-        if leaked := [text for text in step.data.get("without", []) if text in result["text"]]:
-            raise ValueError(f"导出里不该有：{leaked}")
-
-
-def backup(run: Run, *arguments: str) -> None:
-    subprocess.run(
-        [str(PYTHON), "-m", "app.backup", *arguments], cwd=ROOT / "backend", env=run.box.environment(), check=True, capture_output=True, timeout=30,
-    )
-
-
-@action("storage.backup", drivers=("runner",))
-class Backup:
-    def api(run: Run, step: Step):
-        target = run.box.path("snapshots", f"{step.data['name']}.db")
-        backup(run, "--to", str(target))
-        run.remember(step.data["name"], target)
-
-
-@action("storage.restore", drivers=("runner",), page=False)
-class Restore:
-    """停下引擎，用备份换回去，再启动。小账本也回到备份那一刻。"""
-
-    def api(run: Run, step: Step):
-        run.engine.stop()
-        backup(run, "--restore", str(run.box.path("snapshots", f"{step.data['name']}.db")))
-        run.engine.start()
-
-    def settle(run: Run, step: Step, result: dict[str, Any]):
-        run.recall(step.data["name"])
-
-
-@action("app.restart", drivers=("runner",), page=False)
-class Restart:
-    def api(run: Run, step: Step):
-        run.engine.stop()
-        run.engine.start()
-
-
-# ── 测试自己的开关 ──
-
-@action("test.fault", drivers=("runner",), pending=True)
-class Arm:
-    def api(run: Run, step: Step):
-        run.engine.control("POST", "fault", step.data)
-
-
-@action("test.reached", drivers=("runner",), pending=True)
-class Reached:
-    def api(run: Run, step: Step):
-        if not run.engine.control("GET", f"reached?name={step.data['name']}&wait={step.seconds}", timeout=step.seconds + 5)["reached"]:
-            raise TimeoutError(f"没有走到 {step.data['name']}")
-
-
-@action("test.open", drivers=("runner",), pending=True)
-class Open:
-    def api(run: Run, step: Step):
-        run.engine.control("POST", "open", {"name": step.data["name"]})
-
-
-@action("test.checkpoint", drivers=("runner",))
-class Checkpoint:
-    """什么都不做，只是把该核对的都核对一遍，包括回放的每一帧。"""
-
-    def settle(run: Run, step: Step, result: dict[str, Any]):
-        run.whole = True

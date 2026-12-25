@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import type { Anchor } from '../../app/useWorkspace';
 import { errorText, getFollowUps } from '../../shared/api';
 import { Thinking } from '../../shared/Thinking';
+import type { Anchor } from '../../shared/types';
 
 interface FollowUpsProps {
   anchor: Anchor;

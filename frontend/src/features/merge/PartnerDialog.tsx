@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Hint } from '../../shared/Hint';
 import { Modal } from '../../shared/Modal';
 import type { ConversationNode } from '../../shared/types';
 import type { MeetAction } from './meeting';
@@ -20,7 +21,7 @@ export function PartnerDialog({ node, nodes, why, onChoose, onClose }: PartnerDi
     <Modal title={`把「${node.title}」和另一个节点放在一起`} onClose={onClose}>
       {own ? <p>{own}。</p> : (
         <>
-          <p>融合会从两边各挑几条，长出一个新节点。延伸是从对方的回答继续，参考「{node.title}」的一句话。</p>
+          <Hint id="merge.partner">融合会从两边各挑几条，长出一个新节点。延伸是从对方的回答继续，参考「{node.title}」的一句话。</Hint>
           <fieldset className="merge-side merge-partners">
             <legend>选另一个节点</legend>
             {nodes.filter((other) => other.id !== node.id).map((other) => {

@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { Hint, useTip } from '../../shared/Hint';
 import { isSubmitKey } from '../../shared/keyboard';
 import { relativeTime } from '../../shared/time';
 import type { ConversationNode } from '../../shared/types';
@@ -38,6 +39,8 @@ export function CapsuleList({ capsules, activeNodeId, generating, drag, onAsk, o
     guard(element);
   }, [guard]);
 
+  const tip = useTip();
+
   async function submit() {
     const text = question.trim();
     if (!text) return;
@@ -66,7 +69,7 @@ export function CapsuleList({ capsules, activeNodeId, generating, drag, onAsk, o
         />
         <button type="button" className="text-button" disabled={!question.trim()} onClick={() => void submit()}>问</button>
       </div>
-      {!capsules.length && <p className="empty-note">临时聊几句，不属于任何区域。想清楚了，再拖进区域变成节点。</p>}
+      {!capsules.length && <Hint id="capsule.what" className="empty-note">临时聊几句，不属于任何区域。想清楚了，再拖进区域变成节点。</Hint>}
       {full && <p className="empty-note">满了。再记一条，最下面那条就会消失。</p>}
       <ul className="capsule-list" ref={attach}>
         {shown.map(({ item: capsule, leaving, entering }, index) => {
@@ -83,7 +86,7 @@ export function CapsuleList({ capsules, activeNodeId, generating, drag, onAsk, o
               <button
                 type="button"
                 className="capsule"
-                title={`${capsule.title}（可以拖进区域）`}
+                title={`${capsule.title}${tip('（可以拖进区域）') ?? ''}`}
                 disabled={leaving}
                 onPointerDown={(event) => drag.grab(capsule, event)}
                 onClick={() => { if (!drag.justDragged()) onOpen(capsule.id); }}

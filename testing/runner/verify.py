@@ -58,7 +58,10 @@ def _calls(run: Run, step: Step, expected: dict[str, int]) -> list[Mismatch]:
 
     run.waiting += [call for call in seen["calls"] if call["task"] == "chat"]
     if run.talks:
-        texts = {run.b.names[row["id"]]: row["content"] for row in read(run.box.database)["messages"] if row["id"] in run.b.names}
+        rows = read(run.box.database)["messages"]
+        texts = {run.b.names[row["id"]]: row["content"] for row in rows if row["id"] in run.b.names}
+        asked = {run.b.names.get(row["id"]): row["request_id"] for row in rows}
+        receipts = {row["request_id"]: json.loads(row["context_trace"]) for row in rows if row["context_trace"]}
         merges = {run.b.names[row["id"]]: row["content"] for row in read(run.box.database).get("merges", []) if row["id"] in run.b.names}
         for node, question, text, whole in run.talks:
             call = next((item for item in run.waiting if item["messages"][-1]["content"].endswith(text)), None)
@@ -67,7 +70,7 @@ def _calls(run: Run, step: Step, expected: dict[str, int]) -> list[Mismatch]:
                 continue
             run.waiting.remove(call)
             opening = [merges[name] for name in run.world.openings(node)]
-            found += context.check(run.world, call, node, question, texts, opening, whole)
+            found += context.check(run.world, call, node, question, texts, opening, whole, receipts.get(asked[question]))
     run.talks = []
     return found
 

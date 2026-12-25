@@ -82,6 +82,10 @@ export const graph = {
     });
     return { positions: sent.positions };
   },
+  async 'graph.place'(ui, { to }) {
+    await toGraph(ui);
+    await ui.saved('PUT', /\/placement$/, () => button(graphOf(ui.page), to === 'main' ? '放回图谱' : '放到独立区').click());
+  },
   async 'graph.zoom'(ui, { direction = 'in' }) {
     await toGraph(ui);
     const view = graphOf(ui.page).locator('.react-flow__viewport');

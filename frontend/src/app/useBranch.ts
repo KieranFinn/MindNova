@@ -1,10 +1,11 @@
 import { quote, shortTitle } from '../shared/text';
 import { useEvent } from '../shared/useEvent';
+import type { Anchor } from '../shared/types';
 import type { useComposer } from './useComposer';
-import type { Anchor, useWorkspace } from './useWorkspace';
+import type { Workspace } from './useWorkspace';
 
 interface BranchOptions {
-  addChild: ReturnType<typeof useWorkspace>['addChild'];
+  addChild: Workspace['addChild'];
   composer: Pick<ReturnType<typeof useComposer>, 'setDraft' | 'dropDrafts' | 'focus'>;
   openNode: (nodeId: string) => void;
 }

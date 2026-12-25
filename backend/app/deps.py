@@ -20,6 +20,7 @@ from infra.repositories import (
     MessageRepository,
     NodeRepository,
     NodeSummaryRepository,
+    OperationRepository,
     RegionRepository,
     ReportRepository,
 )
@@ -30,14 +31,18 @@ from services.activity_service import ActivityService
 from services.abstraction_drafts import AbstractionDrafts
 from services.analysis_service import AnalysisService
 from services.capsule_service import CapsuleService
-from services.context_manager import ContextManager, ContextWindowConfig, MessageSummarizer
+from services.context_estimate import ContextEstimator
+from services.context_manager import ContextManager, ContextWindowConfig
 from services.conversation_service import ConversationService
+from services.drafts import Drafts
 from services.export_service import ExportService
 from services.history_service import HistoryService
 from services.layout_service import LayoutService
 from services.merge_drafts import MergeDrafts
 from services.merge_service import MergeService
 from services.node_service import NodeService
+from services.node_summaries import MessageSummarizer
+from services.operations import LiveOperations, Operations
 from services.region_service import RegionService
 from services.relation_service import RelationService
 from services.settings_service import SettingsService
@@ -46,6 +51,8 @@ from services.update_service import UpdateService
 
 abstraction_drafts = AbstractionDrafts()
 merge_drafts = MergeDrafts()
+follow_up_results: Drafts[list[str]] = Drafts()
+live_operations = LiveOperations()
 
 
 def get_settings_store() -> ModelSettingsStore:
@@ -174,6 +181,11 @@ async def get_capsule_service(
     )
 
 
+async def get_operations(db: AsyncSession = Depends(get_db)) -> Operations:
+    """和业务服务共用一个数据库会话，“做成了”才能和结果一起存。"""
+    return Operations(OperationRepository(db), SQLAlchemyUnitOfWork(db), live_operations)
+
+
 async def get_relation_service(db: AsyncSession = Depends(get_db)) -> RelationService:
     """没有模型，也没有提交的能力：它只能看。"""
     return RelationService(RegionRepository(db), NodeRepository(db), MessageRepository(db))
@@ -215,6 +227,11 @@ async def get_conversation_service(
         unit_of_work=unit_of_work,
         context_manager=_context_manager(db, llm_client, unit_of_work),
     )
+
+
+async def get_context_estimator(db: AsyncSession = Depends(get_db)) -> ContextEstimator:
+    """只看不写，所以给它的模型是离线替身：就算写错了，也不会花钱。"""
+    return ContextEstimator(_context_manager(db, client_for(ModelSettings("fake", "", "")), SQLAlchemyUnitOfWork(db)))
 
 
 async def get_layout_service(

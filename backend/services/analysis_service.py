@@ -23,7 +23,7 @@ from domain.region_snapshot import build_snapshot
 from domain.report_content import InvalidReport, clean_report
 from services import prompts
 from services.ask_json import BAD_FORMAT, ask_json
-from services.context_manager import CharTokenEstimator, ContextManager
+from services.context_manager import ContextManager
 from services.errors import (
     AnalysisValidationError,
     ConflictError,
@@ -31,6 +31,8 @@ from services.errors import (
     NotFoundError,
     assert_unlocked,
 )
+from services.operations import Settle, unregistered
+from services.tokens import CharTokenEstimator
 
 DEFAULT_REPORT_TOKENS = 24000
 # 太少看不出是怎么走过来的，模型只能硬凑。界面里的同名常量要一起改
@@ -112,7 +114,7 @@ class AnalysisService:
             raise AnalysisValidationError(BAD_FORMAT)
         return list(dict.fromkeys(cleaned))[:5]
 
-    async def extract_knowledge(self, node_id: str, message_id: str) -> list[KnowledgeCard]:
+    async def extract_knowledge(self, node_id: str, message_id: str, settle: Settle = unregistered) -> list[KnowledgeCard]:
         source = await self._completed_assistant(node_id, message_id)
         node = await self.node_repo.get_by_id(node_id)
         assert node is not None
@@ -166,6 +168,7 @@ class AnalysisService:
         try:
             for card in fresh:
                 await self.knowledge_repo.save(card)
+            await settle(None)
             await self.unit_of_work.commit()
         except RepositoryIntegrityError:
             await self.unit_of_work.rollback()
@@ -202,7 +205,7 @@ class AnalysisService:
         # 待探索的建议还不属于用户走过的路径。
         return [node for node in await self.node_repo.get_by_region(region_id) if not node.virtual]
 
-    async def generate_bigbang(self, region_id: str) -> BigBangReport:
+    async def generate_bigbang(self, region_id: str, settle: Settle = unregistered) -> BigBangReport:
         nodes = await self._report_nodes(region_id)
         if not nodes:
             raise NotFoundError("区域不存在，可能已被删除")
@@ -224,6 +227,7 @@ class AnalysisService:
         report = BigBangReport(str(uuid.uuid4()), region_id, content, False, utc_now())
         await self.history.record(region_id, "report", report=report.id)
         await self.report_repo.save(report)
+        await settle(report.id)
         await self.unit_of_work.commit()
         return report
 
@@ -231,6 +235,12 @@ class AnalysisService:
         if not await self._report_nodes(region_id):
             raise NotFoundError("区域不存在，可能已被删除")
         return await self.report_repo.latest(region_id)
+
+    async def report(self, region_id: str, report_id: str | None) -> BigBangReport:
+        found = next((item for item in await self.report_repo.list_by_region(region_id) if item.id == report_id), None)
+        if found is None:
+            raise NotFoundError("这份报告不在了")
+        return found
 
     async def describe_report(self, report: BigBangReport) -> ReportView:
         nodes = {node.id: node for node in await self._report_nodes(report.region_id)}
@@ -248,6 +258,12 @@ class AnalysisService:
             for message in messages.values()
         )
         return ReportView(report, sources, new_rounds)
+
+    async def region_of(self, node_id: str) -> str:
+        node = await self.node_repo.get_by_id(node_id)
+        if node is None:
+            raise NotFoundError("节点不存在，可能已被删除")
+        return node.region_id
 
     async def _completed_assistant(self, node_id: str, message_id: str) -> Message:
         if await self.node_repo.get_by_id(node_id) is None:

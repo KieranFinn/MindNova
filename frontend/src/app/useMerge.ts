@@ -9,10 +9,10 @@ import { useAppStore } from '../shared/store';
 import type { ConversationNode, Merge } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
 import { newMerged, type NodeMap } from './drawn';
-import type { useWorkspace } from './useWorkspace';
+import type { Workspace } from './useWorkspace';
 
 interface MergeOptions {
-  workspace: ReturnType<typeof useWorkspace>;
+  workspace: Workspace;
   activeNodeId: string | null;
   generating: Set<string>;
   openNode: (nodeId: string) => void;
@@ -33,7 +33,7 @@ const WRITING = 'writing';
  * 点了生成，新节点马上长出来，摘要写好再填进去；没写成就收回去，挑好的都还在。
  */
 export function useMerge({ workspace, activeNodeId, generating, openNode, visit, putDraft, onError }: MergeOptions) {
-  const { nodes: saved, refresh, release } = workspace;
+  const { nodes: saved, refresh, release, place } = workspace;
   const [partnerFor, setPartnerFor] = useState<ConversationNode | null>(null);
   const [session, setSession] = useState<MergeSession | null>(null);
   const [extending, setExtending] = useState<[ConversationNode, ConversationNode] | null>(null);
@@ -152,7 +152,11 @@ export function useMerge({ workspace, activeNodeId, generating, openNode, visit,
     if (!mergeId) return undefined;
     // 有没有消解以图上为准：别的窗口也可能消解
     const active = list.some((other) => other.lockedBy === mergeId);
-    return { kind: 'born', merge: merges[mergeId] && { ...merges[mergeId], active }, onVisit: visit, onDissolve: () => void release(mergeId) };
+    const from = node.sources.filter((source) => source.kind === 'merge' && nodes[source.sourceId]).map((source) => source.sourceId);
+    return {
+      kind: 'born', merge: merges[mergeId] && { ...merges[mergeId], active }, onVisit: visit, onDissolve: () => void release(mergeId),
+      aside: from.length > 0 && from.every((id) => nodes[id].placement === 'independent'), onPlace: (to) => place(from, to),
+    };
   }
 
   return {

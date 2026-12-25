@@ -10,7 +10,11 @@ class InvalidReferenceError(ValueError):
 
 
 class ConflictError(ValueError):
-    pass
+    """现在不能这么做。code 给程序判断，文字直接给人看。"""
+
+    def __init__(self, message: str, code: str | None = None):
+        super().__init__(message)
+        self.code = code
 
 
 class ContextBudgetExceeded(ValueError):

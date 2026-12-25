@@ -1,15 +1,17 @@
-import { memo, useMemo, useState, type MutableRefObject } from 'react';
+import { memo, useCallback, useMemo, useState, type MutableRefObject } from 'react';
 import { errorText } from '../../shared/api';
+import { Hint, useTip } from '../../shared/Hint';
 import { Linger } from '../../shared/Linger';
-import type { ConversationNode, LayoutPosition } from '../../shared/types';
+import type { ConversationNode, LayoutPosition, Placement } from '../../shared/types';
 import { useEvent } from '../../shared/useEvent';
 import { RootActions, type RootAction } from '../region/RootActions';
 import { Relations, type RelationsProps } from '../relations/Relations';
 import type { Search } from '../relations/useRelations';
 import type { MeetRules } from '../merge/useMeet';
 import type { CapsuleDrag } from '../capsule/useCapsuleDrag';
+import { asideRoot } from './aside';
 import { GraphView, type Locate } from './GraphView';
-import { ancestorPath } from './layout';
+import { ancestorPath, type Point } from './layout';
 
 interface GraphCanvasProps {
   regionId: string;
@@ -34,20 +36,36 @@ interface GraphCanvasProps {
   onSelect: (nodeId: string) => void;
   onMove: (position: LayoutPosition) => Promise<void>;
   onTidy: () => Promise<void>;
+  onPlace: (nodeIds: string[], to: Placement, at?: Point) => void;
 }
 
 /** 节点多到一屏看不全，才需要小地图。 */
 const CROWDED = 20;
+const FOLDED = 'mindnova_aside_folded_';
 
 export const GraphCanvas = memo(function GraphCanvas({
   regionId, nodes, positions, activeNodeId, generating, landedId, unfolding, drop, locate, relations,
-  onRootAction, onFindRelations, onVisit, onCloseRelations, meet, onPartner, onReplay, onSelect, onMove, onTidy,
+  onRootAction, onFindRelations, onVisit, onCloseRelations, meet, onPartner, onReplay, onSelect, onMove, onTidy, onPlace,
 }: GraphCanvasProps) {
   const [full, setFull] = useState(false);
   const [error, setError] = useState('');
   const nodeCount = Object.keys(nodes).length;
   const here = activeNodeId && nodes[activeNodeId] ? activeNodeId : null;
   const steps = useMemo(() => ancestorPath(nodes, activeNodeId).length, [nodes, activeNodeId]);
+  const tip = useTip();
+
+  // 独立区可以收起。正在看的就在里面时，总是展开
+  const [folded, setFolded] = useState(() => localStorage.getItem(FOLDED + regionId) === '1');
+  const fold = useCallback((next: boolean) => {
+    localStorage.setItem(FOLDED + regionId, next ? '1' : '0');
+    setFolded(next);
+  }, [regionId]);
+  const away = useMemo(() => new Set(Object.keys(nodes).filter((id) => asideRoot(nodes, id))), [nodes]);
+  const home = here && asideRoot(nodes, here);
+  const hiding = folded && away.size > 0 && !home;
+  const drawn = useMemo(
+    () => (hiding ? Object.fromEntries(Object.entries(nodes).filter(([id]) => !away.has(id))) : nodes), [hiding, nodes, away],
+  );
 
   const attempt = async (work: () => Promise<void>) => {
     setError('');
@@ -78,20 +96,28 @@ export const GraphCanvas = memo(function GraphCanvas({
         <span>分支图谱</span>
         <span>
           <button className="small-button" onClick={() => void attempt(onTidy)}>重新整理</button>
-          {nodeCount > 0 && <button className="small-button" title="从头看这个区域是怎么一步步长成这样的" onClick={onReplay}>回放</button>}
+          {nodeCount > 0 && <button className="small-button" title={tip('从头看这个区域是怎么一步步长成这样的')} onClick={onReplay}>回放</button>}
           <button className="small-button" onClick={() => setFull(!full)}>{full ? '退出全屏' : '全屏'}</button>
         </span>
       </div>
       {nodeCount > 0 && (
         <div className="graph-actions">
           <RootActions onOpen={onRootAction} />
-          <button className="small-button" disabled={!here} title="把当前节点和另一个放在一起，长出新节点" onClick={onPartner}>⋎ 融合</button>
+          <button className="small-button" disabled={!here} title={tip('把当前节点和另一个放在一起，长出新节点')} onClick={onPartner}>⋎ 融合</button>
           <button
             className="small-button"
-            title="在这个区域里，找找谁和当前节点说到了同样的东西"
+            title={tip('在这个区域里，找找谁和当前节点说到了同样的东西')}
             onClick={() => onFindRelations(here)}
           >
             寻找联系
+          </button>
+          <button
+            className="small-button"
+            disabled={!here || Boolean(nodes[here].virtual)}
+            title={tip('单独摆在右边。归属、连线和能看到的对话都不变')}
+            onClick={() => onPlace([home ?? here!], home ? 'main' : 'independent')}
+          >
+            {home ? '放回图谱' : '放到独立区'}
           </button>
         </div>
       )}
@@ -103,7 +129,7 @@ export const GraphCanvas = memo(function GraphCanvas({
       >
         <GraphView
           scene={regionId}
-          nodes={nodes}
+          nodes={drawn}
           positions={positions}
           activeNodeId={activeNodeId}
           generating={generating}
@@ -114,8 +140,13 @@ export const GraphCanvas = memo(function GraphCanvas({
           covered={relations.search && (full ? 'right' : 'bottom')}
           onSelect={select}
           onMove={move}
+          onPlace={(nodeId, to, at) => onPlace([nodeId], to, at)}
+          onFold={() => fold(true)}
           meet={meet}
         />
+        {hiding && (
+          <button type="button" className="aside-tab" aria-expanded="false" onClick={() => fold(false)}>独立区 {away.size} ▸</button>
+        )}
         <Linger duration={320}>
           {relations.search && (
             <Relations
@@ -134,9 +165,15 @@ export const GraphCanvas = memo(function GraphCanvas({
           )}
         </Linger>
       </div>
-      <p className="graph-help">
-        {drop ? '松手，它就变成这里的一个独立起点。' : `点一下切换过去，双击放大。拖动可以自己摆，拖到另一个节点上停一下，可以融合。${steps ? `亮着的是你走到这里的路，共 ${steps} 步。` : ''}`}
-      </p>
+      <div className="graph-help">
+        {drop ? <Hint id="graph.drop">松手，它就变成这里的一个独立起点。</Hint> : (
+          <>
+            <Hint id="graph.moves">点一下切换过去，双击放大。拖动可以自己摆，拖到另一个节点上停一下，可以融合。</Hint>
+            {steps > 0 && <Hint id="graph.path">亮着的是你走到这里的路，共 {steps} 步。</Hint>}
+            {away.size > 0 && !hiding && <Hint id="graph.aside">独立区里的只是先放一边，还能照常打开。拖出来就回到图谱。</Hint>}
+          </>
+        )}
+      </div>
     </section>
   );
 });

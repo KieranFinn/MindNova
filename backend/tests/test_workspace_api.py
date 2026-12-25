@@ -19,7 +19,11 @@ async def test_every_answer_keeps_a_receipt_of_what_the_model_saw(client):
     region = await new_region(client)
     root = region["rootNodeId"]
     first = await ask(client, root, "第一问")
-    assert first["context"] == {"ownMessages": 0, "inheritedMessages": 0, "summarizedNodes": [], "knowledgeIds": [], "mergeIds": []}
+    used = first["context"].pop("used")
+    assert 0 < used < first["context"].pop("limit")
+    assert first["context"] == {
+        "ownMessages": 0, "inheritedMessages": 0, "summarizedNodes": [], "knowledgeIds": [], "mergeIds": [], "shortened": [],
+    }
     child = (await client.post(f"/api/v1/nodes/{root}/children", json={"title": "分支", "fork_message_id": first["id"]})).json()
     await ask(client, root, "第二问")
     answer = await ask(client, child["id"], "分支里的问题")

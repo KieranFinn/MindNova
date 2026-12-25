@@ -125,7 +125,7 @@ def dom(root: Path) -> Iterator[Finding]:
 
 
 def network(root: Path) -> Iterator[Finding]:
-    return matches(frontend(root, ".ts", ".tsx"), re.compile(r"\bfetch\("), "请求只能从 shared/api.ts 发", {"frontend/src/shared/transport.ts"})
+    return matches(frontend(root, ".ts", ".tsx"), re.compile(r"\bfetch\("), "请求只能从 shared/api/ 发", {"frontend/src/shared/transport.ts"})
 
 
 def enter_key(root: Path) -> Iterator[Finding]:

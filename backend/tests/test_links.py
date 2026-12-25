@@ -13,7 +13,8 @@ from infra.db import init_db
 from infra.llm_client import FakeLLMClient
 from infra.repositories import KnowledgeRepository, MessageRepository, NodeRepository, NodeSummaryRepository
 from infra.unit_of_work import SQLAlchemyUnitOfWork
-from services.context_manager import ContextManager, ContextWindowConfig, MessageSummarizer
+from services.context_manager import ContextManager, ContextWindowConfig
+from services.node_summaries import MessageSummarizer
 from tests.http_helpers import ask, new_region
 
 START = datetime(2026, 1, 1)

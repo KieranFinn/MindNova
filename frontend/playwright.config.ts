@@ -3,6 +3,9 @@ import path from 'node:path';
 
 const databasePath = path.resolve(process.cwd(), '../data/e2e.db');
 const modelSettingsPath = path.resolve(process.cwd(), '../data/e2e-model.json');
+// 和 scripts/dev.py 用的端口错开：开着网页调试版也能跑测试
+const pagePort = process.env.E2E_PAGE_PORT ?? '5273';
+const enginePort = process.env.E2E_ENGINE_PORT ?? '8100';
 
 // 没设语言环境的 Linux 上，浏览器认不出中文文件名，下载下来都叫 download
 if (process.platform === 'linux') process.env.LC_ALL ||= 'C.UTF-8';
@@ -16,7 +19,7 @@ export default defineConfig({
   workers: process.env.CI ? 2 : 4,
   projects: [
     { name: 'first-run', testMatch: 'first-run.spec.ts' },
-    { name: 'main', testMatch: ['workbench.spec.ts', 'experience.spec.ts', 'replay.spec.ts', 'capsule.spec.ts', 'instant.spec.ts', 'relations.spec.ts', 'merge.spec.ts', 'update.spec.ts'], dependencies: ['first-run'] },
+    { name: 'main', testMatch: ['workbench.spec.ts', 'experience.spec.ts', 'replay.spec.ts', 'capsule.spec.ts', 'instant.spec.ts', 'relations.spec.ts', 'merge.spec.ts', 'update.spec.ts', 'hints.spec.ts', 'context.spec.ts', 'aside.spec.ts'], dependencies: ['first-run'] },
     // 会改动全局的模型设置，等别人都跑完再跑
     { name: 'settings', testMatch: 'model-settings.spec.ts', dependencies: ['main'] },
     // 测快慢要独占电脑，和别的测试一起跑就量不准
@@ -24,7 +27,7 @@ export default defineConfig({
   ],
   reporter: [['list']],
   use: {
-    baseURL: 'http://127.0.0.1:5173',
+    baseURL: `http://127.0.0.1:${pagePort}`,
     // 预装了别的浏览器的机器，从外面告诉它在哪
     launchOptions: { executablePath: process.env.MINDNOVA_CHROMIUM || undefined },
     viewport: { width: 1440, height: 960 },
@@ -34,8 +37,8 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: '../backend/.venv/bin/uvicorn app.main:app --app-dir ../backend --host 127.0.0.1 --port 8000',
-      url: 'http://127.0.0.1:8000/health',
+      command: `../backend/.venv/bin/uvicorn app.main:app --app-dir ../backend --host 127.0.0.1 --port ${enginePort}`,
+      url: `http://127.0.0.1:${enginePort}/health`,
       timeout: 120_000,
       reuseExistingServer: false,
       env: {
@@ -47,8 +50,9 @@ export default defineConfig({
       },
     },
     {
-      command: 'npm run dev -- --port 5173',
-      url: 'http://127.0.0.1:5173',
+      command: `npm run dev -- --port ${pagePort} --strictPort`,
+      url: `http://127.0.0.1:${pagePort}`,
+      env: { ENGINE_PORT: enginePort },
       timeout: 120_000,
       reuseExistingServer: false,
     },

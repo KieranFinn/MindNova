@@ -4,7 +4,7 @@ from app.deps import get_database_path, get_settings_service
 from domain.model_settings import ModelSettings
 from services.settings_service import SettingsService
 from web.errors import http_error
-from web.schemas import ConnectionCheckResponse, ModelSettingsRequest, ModelSettingsResponse, StorageResponse
+from web.schemas.settings import ConnectionCheckResponse, ModelSettingsRequest, ModelSettingsResponse, StorageResponse
 
 router = APIRouter(prefix="/api/v1/settings")
 

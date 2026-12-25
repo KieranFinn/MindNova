@@ -78,3 +78,6 @@ export function useShellCommands(onCommand: (command: ShellCommand) => void): vo
     };
   }, [onCommand]);
 }
+
+/** 窗口正露着，没有最小化、也没有切到别的标签页。 */
+export const windowShown = (): boolean => !document.hidden;

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { receiptText } from '../../src/features/conversation/receipt.ts';
 import { threadItems } from '../../src/features/conversation/thread.ts';
-import type { Message, StreamState } from '../../src/shared/types.ts';
+import type { Message, StreamState } from '../../src/shared/types/index.ts';
 
 const message = (id: string, role: Message['role'], requestId: string | null, status: Message['status'] = 'completed'): Message => ({
   id, role, requestId, status, nodeId: 'n', content: id, createdAt: '', seq: 1, context: null,

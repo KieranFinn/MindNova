@@ -154,11 +154,15 @@ async def test_choices_are_checked_on_the_server(client):
     draft = await preview(client, region, a, b)
     forbid("没选对就不该花钱")
     one_side = [option["id"] for option in draft["options"] if option["nodeId"] == a]
-    path, base = f"/regions/{region}/merges/apply", {"id": new_id(), "nodeId": new_id(), "draftId": draft["draftId"]}
-    await call(client, "POST", path, 422, **base, selectedIds=one_side)
-    await call(client, "POST", path, 422, **base, selectedIds=["a1", "b9"])
-    await call(client, "POST", path, 409, **{**base, "draftId": "没有"}, selectedIds=["a1", "b1"])
-    await call(client, "POST", path, 422, **{**base, "id": "不是编号"}, selectedIds=["a1", "b1"])
+    path = f"/regions/{region}/merges/apply"
+
+    def order(**more) -> dict:
+        return {"id": new_id(), "nodeId": new_id(), "draftId": draft["draftId"], "selectedIds": ["a1", "b1"], **more}
+
+    await call(client, "POST", path, 422, **order(selectedIds=one_side))
+    await call(client, "POST", path, 422, **order(selectedIds=["a1", "b9"]))
+    await call(client, "POST", path, 409, **order(draftId="没有"))
+    await call(client, "POST", path, 422, **order(id="不是编号"))
 
 
 async def test_the_same_request_never_pays_twice(client):
@@ -239,4 +243,4 @@ async def test_drafts_expire(client, monkeypatch):
     now[0] = 15 * 60 + 1
     answer = await call(client, "POST", f"/regions/{region}/merges/apply", 409, id=new_id(), nodeId=new_id(),
                         draftId=draft["draftId"], selectedIds=pick(draft, "步长", "梯度噪声"))
-    assert "过期" in answer["detail"]
+    assert answer["detail"]["code"] == "draft_expired" and "过期" in answer["detail"]["message"]

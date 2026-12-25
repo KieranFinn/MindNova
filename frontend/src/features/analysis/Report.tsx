@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { Anchor } from '../../app/useWorkspace';
-import type { NodeDensity, Region, ReportSource } from '../../shared/types';
+import type { Anchor, NodeDensity, Region, ReportSource } from '../../shared/types';
+import { Hint } from '../../shared/Hint';
 import { BigBang } from './BigBang';
 import { EMPTY_REPORT, type ReportState } from './useReports';
 
@@ -51,7 +51,7 @@ export function Report({
         <span>BigBang 报告</span>
         <button className="icon-button" onClick={onClose} aria-label="关闭报告">×</button>
       </div>
-      <p className="panel-description">不分析你知道了什么，而是看你是怎么一步步走到这里的。每条结论都能点回原话。</p>
+      <Hint id="report.what" className="panel-description">不分析你知道了什么，而是看你是怎么一步步走到这里的。每条结论都能点回原话。</Hint>
       {generating ? (
         <button className="button secondary full-width" onClick={() => onCancel(region.id)}>停止生成</button>
       ) : (
@@ -68,9 +68,9 @@ export function Report({
         <div className="notice-banner">报告之后又多了 {report.newRounds} 轮对话，重新生成才会包含它们。</div>
       )}
       {!report && !generating && (
-        <div className="empty-panel">{loading ? '正在读取最近一份报告…' : rounds < MIN_ROUNDS
-          ? `聊满 ${MIN_ROUNDS} 轮就能生成，还差 ${MIN_ROUNDS - rounds} 轮。几个分支加起来算。`
-          : '还没有报告。生成时可以继续聊天，不会被打断。'}</div>
+        <div className="empty-panel">{loading ? '正在读取最近一份报告…' : rounds < MIN_ROUNDS ? (
+          <>聊满 {MIN_ROUNDS} 轮就能生成，还差 {MIN_ROUNDS - rounds} 轮。<Hint id="report.counting" inline>几个分支加起来算。</Hint></>
+        ) : '还没有报告。'}</div>
       )}
       {report && (
         <ReportBody

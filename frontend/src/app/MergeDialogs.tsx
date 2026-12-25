@@ -3,12 +3,12 @@ import { MergeDialog } from '../features/merge/MergeDialog';
 import { PartnerDialog } from '../features/merge/PartnerDialog';
 import { Linger } from '../shared/Linger';
 import type { useMerge } from './useMerge';
-import type { useWorkspace } from './useWorkspace';
+import type { Workspace } from './useWorkspace';
 
 interface MergeDialogsProps {
   merging: ReturnType<typeof useMerge>;
   offline: boolean;
-  onExtend: ReturnType<typeof useWorkspace>['extend'];
+  onExtend: Workspace['extend'];
   /** 新分支建好的那一刻：草稿放进去，打开它。 */
   onExtended: (nodeId: string, draft: string, saved: Promise<boolean>) => void;
 }

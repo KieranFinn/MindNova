@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Hint } from '../../shared/Hint';
 import { Modal } from '../../shared/Modal';
 import { Thinking } from '../../shared/Thinking';
 import type { ConversationNode, MergeOption } from '../../shared/types';
@@ -59,7 +60,7 @@ export function MergeDialog({ session, offline, onPick, onQuestion, onLoad, onGe
       <div className="merge-body" role="tabpanel">
         {tab !== DRAFT ? <SourceTalk key={tab} nodeId={tab} spot={spot} /> : (
           <>
-            <p>从两边各挑几条想带走的。没挑的不会带进新节点，原来两个节点都留着。</p>
+            <Hint id="merge.pick">从两边各挑几条想带走的。没挑的不会带进新节点，原来两个节点都留着。</Hint>
             {!loading && options.length > 0 && (
               <div className="merge-ask">
                 <button className="text-button branch-button" onClick={() => onLoad(true)}>请模型提炼要点</button>

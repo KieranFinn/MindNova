@@ -26,6 +26,7 @@
 | `POST /regions/{region_id}/abstract/apply` | 传 `{"draftId": "..."}` 采用预览，返回新起点，不再调用模型。预览失效或起点变化返回 409 |
 | `POST /nodes/{node_id}/confirm` | 用户确认待探索的节点仍与父主题相关。至少需要一轮完整问答。返回转实的节点 |
 | `PATCH /nodes/{node_id}` | 改标题 |
+| `PUT /nodes/{node_id}/placement` | 放到图谱的独立区，或者放回来。`{"placement": "independent"}` 或 `"main"`。只改放在哪，正在融合的来源也可以；没确认的、灵感胶囊返回 409 |
 | `DELETE /nodes/{node_id}` | 删除节点和它下面的整棵子树。最后一个起点不能单独删 |
 
 所有 `parentId` 为空的节点都是起点，区域的 `rootNodeId` 是默认入口。节点的 `abstractionReason` 保存共同主题的依据，`virtual` 表示待探索，`suggestedQuestion` 是输入框里的预设提问，抽象时由模型写好，最多 100 字。新建区域、分支、同级起点和灵感胶囊时，都可以带上 `id`（标准写法的小写 UUID），后台照着建；区域还可以带 `rootNodeId`。不带就由后台起。编号已经用过的返回 409（区域返回 400），格式不对的返回 422。抽象预览里的 `nodeIds` 是采用之后各节点的编号，先是上层，后面依次是建议的方向。
@@ -33,6 +34,8 @@
 抽象生成的父子关系没有分叉回答，不继承对方对话。
 
 节点的 `sources` 是连到它的线，每条 `{"sourceId", "kind", "through"}`。`kind` 是 `branch`（分支）、`lift`（抽象归拢）、`merge`（融合）或 `related`（只是有关）。`through` 是模型看得到来处的哪条回答为止，为空就是看不到。`parentId` 只表示归在谁名下。
+
+节点的 `placement` 是 `main` 或 `independent`，只表示画在哪，它下面的分支跟着一起画过去。
 
 节点的 `mergeId` 是它由哪次融合长出来的，`lockedBy` 是它正作为来源参与哪次融合。`lockedBy` 不为空时只能看：提问、分支、改名、删除和知识卡的改动都返回 409（改名和删除沿用旧约定，返回 400）。
 
@@ -47,8 +50,8 @@
 | `POST /regions/{region_id}/extensions` | 延伸：从 `targetId` 的 `forkMessageId` 分出去，另连一条 `related` 线到 `sourceId`。`{"id", "sourceId", "targetId", "forkMessageId", "title"}`，返回新节点，不调模型 |
 
 - 预览返回 `{draftId, options, sources}`。每个选项是 `{"id", "nodeId", "kind", "text", "quotes"}`，`kind` 是 `excerpt` 原话、`knowledge` 知识卡，或者模型提炼的 `question`、`conclusion`、`method`、`limit`、`open`。`quotes` 和寻找联系的原话字段一样。`sources` 写明两边各有几轮、读了几轮。
-- 草稿只在内存里，一刻钟后过期。`selectedIds` 两边都要有，否则返回 422。只把选中的文字和 `question` 发给模型。
-- `id` 和 `nodeId` 由界面起。同一个 `id` 再来一次，直接返回已有的结果，不会再调用模型。连接断开就停止；已经在保存的会存完。
+- 草稿只在内存里，一刻钟后过期，再用返回 409，`draft_expired`。`selectedIds` 两边都要有，否则返回 422。只把选中的文字和 `question` 发给模型。
+- `id` 和 `nodeId` 由界面起。`id` 也是请求编号，见“会花钱的请求”。连接断开就停止；已经在保存的会存完。
 - 两个来源要在同一个区域、已确认、各有至少一轮完整问答、没在回答、没在别的融合里，否则返回 409。打开之后来源又变了，也返回 409。
 - 融合返回 `{"id", "resultId", "active", "question", "sources", "sections", "disputes"}`。`sections` 是摘要，`disputes` 是两边对不上的说法，每段带 `quotes`。来源删掉以后，它的 `title` 是 `null`，指向它的原话不再列。
 - 正在融合的节点（来源和结果）不能删除，要先消解。
@@ -91,7 +94,7 @@
 
 ## 演化记录
 
-演化记录的 `kind` 有这几种：`start` 建立区域、`root` 添加同级、`capsule` 放进灵感胶囊、`branch` 分支、`merge` 融合、`dissolve` 消解、`extend` 延伸、`abstract` 抽象、`confirm` 确认关联、`rename` 节点改名、`delete` 删节点、`ask` 提问、`knowledge` 记知识、`forget` 删知识、`report` 生成报告、`move` 拖动、`tidy` 重新整理、`rename_region` 区域改名。`data` 是重做这一步需要的内容，从头依次重做，就得到任何一刻的图谱。`inferred` 为真表示那时没有记录，是推算的。`texts` 是问题开头（最多 200 字）、知识或报告概览里现在还在的部分。连着拖动的几下合成一步。
+演化记录的 `kind` 有这几种：`start` 建立区域、`root` 添加同级、`capsule` 放进灵感胶囊、`branch` 分支、`merge` 融合、`dissolve` 消解、`extend` 延伸、`abstract` 抽象、`confirm` 确认关联、`rename` 节点改名、`delete` 删节点、`ask` 提问、`knowledge` 记知识、`forget` 删知识、`report` 生成报告、`move` 拖动、`tidy` 重新整理、`placement` 放到独立区或放回来、`rename_region` 区域改名。`data` 是重做这一步需要的内容，从头依次重做，就得到任何一刻的图谱。`inferred` 为真表示那时没有记录，是推算的。`texts` 是问题开头（最多 200 字）、知识或报告概览里现在还在的部分。连着拖动的几下合成一步。
 
 `fork_message_id` 必须是父节点里一条完整的回答。不传时取父节点最后一条完整回答；父节点还没有回答，就建一个不继承内容的分支。
 
@@ -136,10 +139,20 @@ data: {"code": "llm_interrupted", "message": "给人看的说明"}
 小票 `context`：
 
 ```json
-{"ownMessages": 4, "inheritedMessages": 2, "summarizedNodes": ["根"], "knowledgeIds": ["..."], "mergeIds": ["..."]}
+{"ownMessages": 4, "inheritedMessages": 2, "summarizedNodes": ["根"], "knowledgeIds": ["..."], "mergeIds": ["..."], "used": 1240, "limit": 16000, "shortened": []}
 ```
 
-依次是：带上的本节点消息数、祖先消息数、用了摘要的节点标题、带上的知识卡、带上的融合摘要。旧消息没有小票，值为 `null`。
+依次是：带上的本节点消息数、祖先消息数、用了摘要的节点标题、带上的知识卡、带上的融合摘要、估算用了多少、上限、较早内容没能全带上的节点标题。旧消息没有小票，值为 `null`；1.6 以前的小票没有后三项，`used` 和 `limit` 是 `null`，不代表零。
+
+`POST /nodes/{node_id}/context/estimate` 在发送之前估一次，请求 `{"question"}`，返回 `{"used", "limit", "missing", "parts"}`。不调用模型，不写任何东西。`missing` 大于零表示一定要带的都放不下，还差这么多。`parts` 每项是 `{"kind", "tokens", "count", "nodeId", "title", "through", "seq", "ready"}`，`kind` 有：
+
+| `kind` | 含义 |
+|---|---|
+| `question`、`opening` | 这个问题、融合摘要。一定带 |
+| `own`、`source` | 本节点、来源路径的原文。`through` 和 `seq` 是看得到来处的哪条回答为止 |
+| `knowledge` | 相关的知识卡 |
+| `summary` | 较早 `count` 条的摘要。`ready` 为 `false` 时还没写好，发送时会多调用一次模型，`tokens` 是猜的 |
+| `left_out` | 较早 `count` 条放不下，或者摘要也没放全 |
 
 ## 图谱位置
 
@@ -178,6 +191,24 @@ data: {"code": "llm_interrupted", "message": "给人看的说明"}
 
 除了 `overview` 和 `stats`，每一项都带 `source_ids`，是真实的消息 ID。返回值里另有 `sources`，说明每个来源在哪个节点、第几条。`newRounds` 是报告之后新增的轮数，`stale` 表示之后删除了节点、添加了同级起点或采用了抽象。
 
+## 会花钱的请求
+
+抽象预览、追问建议、提取知识、区域报告、融合提炼（`mode: "model"`）和生成融合节点，都先登记一笔，再去调用模型。请求里可以带上界面起的 `requestId`（标准写法的小写 UUID）；融合用它自己的 `id`。不带就由后台起。
+
+| 接口 | 作用 |
+|---|---|
+| `GET /operations/{request_id}` | 这一次做到了哪一步。`{"requestId", "regionId", "action", "state", "resultId", "errorCode", "createdAt"}` |
+| `POST /operations/{request_id}/cancel` | 停下，马上断开模型。返回它现在真正的状态：已经存好的停不掉，是 `committed` |
+
+| `state` | 含义 | 同一个编号再来一次 |
+|---|---|---|
+| `running` | 正在做 | 409，`operation_running` |
+| `committed` | 做成了，和结果是同一次提交写下的 | 把已有的结果还回来，不碰模型。预览过期了返回 409，`preview_expired` |
+| `failed`、`cancelled` | 明确没做成，什么都没留下 | 重新做 |
+| `unknown` | 做到一半程序退出了，不知道模型有没有收费 | 409，`outcome_unknown`。要再来，换一个编号 |
+
+同一个编号换了内容，返回 409，`request_reused`。登记里只有编号、种类、状态和内容的指纹，没有发出去的文字。删除区域时一起删，超过 30 天的启动时清掉。提问不走这里，它用消息自己的 `request_id`。
+
 ## 设置
 
 | 接口 | 作用 |
@@ -195,7 +226,7 @@ data: {"code": "llm_interrupted", "message": "给人看的说明"}
 |---|---|
 | 400 | 旧接口（区域和节点的增删改）的各种错误 |
 | 404 | 不存在，可能已被删除 |
-| 409 | 现在不能做，例如正在生成、回答还没完成 |
+| 409 | 现在不能做，例如正在生成、回答还没完成。需要程序分辨的带 `code`：`{"code", "message"}` |
 | 422 | 内容不对，例如太长、引用了别处的消息 |
 | 502 | 模型服务出错 |
 

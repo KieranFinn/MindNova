@@ -7,7 +7,7 @@ from app.deps import get_relation_service
 from domain.relation_search import Stopped
 from services.relation_service import Proposal, RelationService
 from web.errors import http_error
-from web.schemas import RelationPreviewRequest, RelationPreviewResponse
+from web.schemas.relations import RelationPreviewRequest, RelationPreviewResponse
 
 router = APIRouter(prefix="/api/v1")
 

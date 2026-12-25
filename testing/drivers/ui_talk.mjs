@@ -189,6 +189,12 @@ export const talk = {
     await ui.page.locator('.message.highlighted').waitFor();
     return { messageId: (await ui.look()).highlighted };
   },
+  async 'test.loseReply'(ui, { path }) {
+    await ui.page.route((url) => url.pathname.endsWith(path), async (route) => {
+      await route.fetch();
+      await route.abort('connectionreset');
+    }, { times: 1 });
+  },
   async 'page.reload'(ui) {
     await ui.page.reload();
     await ui.page.locator('.breadcrumbs button.current, .empty-note').first().waitFor();

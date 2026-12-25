@@ -8,6 +8,7 @@
     "CORE-BRANCH-001": { "suites": ["smoke"], "risk": "P0" },
     "CORE-JOURNEY-001": { "suites": ["regression"], "risk": "P0" },
     "FAULT-STREAM-001": { "suites": ["regression"], "risk": "P0" },
-    "FAULT-SAVE-001": { "suites": ["regression"], "risk": "P0" }
+    "FAULT-SAVE-001": { "suites": ["regression"], "risk": "P0" },
+    "FAULT-REPLY-001": { "suites": ["regression"], "risk": "P0" }
   }
 }

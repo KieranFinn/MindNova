@@ -1,8 +1,8 @@
 import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { Hint } from '../../shared/Hint';
 import { play } from '../../shared/motion';
 import { Thinking } from '../../shared/Thinking';
-import type { Anchor } from '../../app/useWorkspace';
-import type { ConversationNode, Message, StreamState } from '../../shared/types';
+import type { Anchor, ConversationNode, Message, StreamState } from '../../shared/types';
 import { Markdown } from './Markdown';
 import { MessageItem, type MessageActions } from './MessageItem';
 import { SelectionToolbar } from './SelectionToolbar';
@@ -102,12 +102,10 @@ export const MessageList = memo(function MessageList({
           <div className="empty-conversation">
             <h2>{node.virtual || node.abstractionReason ? node.title : '从一个新问题开始'}</h2>
             {node.virtual ? (
-              <p>可以直接问下方的问题，也可以改成你想问的。收到完整回答后，再确认这个主题是否与上层有关。确认后，图谱中的虚线就会变成实线。</p>
-            ) : (
-              <p>{node.abstractionReason || (node.sources.some((source) => source.through)
-                ? '这里是独立的分支。模型看得到来源路径上的内容，但它们不会复制成这里的聊天气泡，之后聊的也不会影响别的分支。'
-                : '每条完整的回答，都可以从那里分出一条新的路径。')}</p>
-            )}
+              <Hint id="talk.virtual">可以直接问下方的问题，也可以改成你想问的。收到完整回答后，再确认这个主题是否与上层有关。确认后，图谱中的虚线就会变成实线。</Hint>
+            ) : node.abstractionReason ? <p>{node.abstractionReason}</p> : node.sources.some((source) => source.through) ? (
+              <Hint id="talk.branch">这里是独立的分支。模型看得到来源路径上的内容，但它们不会复制成这里的聊天气泡，之后聊的也不会影响别的分支。</Hint>
+            ) : <Hint id="talk.first">每条完整的回答，都可以从那里分出一条新的路径。</Hint>}
           </div>
         )}
         {items.map(({ message, retryRequestId }) => (

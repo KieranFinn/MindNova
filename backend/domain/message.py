@@ -27,6 +27,11 @@ class ContextTrace:
     knowledge_ids: tuple[str, ...] = ()
     # 带上了哪几次融合的摘要
     merge_ids: tuple[str, ...] = ()
+    # 估算占了多少、上限多少。以前的小票没有记，就是空，不能当成零
+    used: int | None = None
+    limit: int | None = None
+    # 较早内容没能全带上的节点：连摘要也放不下，或者摘要只放得下一部分
+    shortened: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

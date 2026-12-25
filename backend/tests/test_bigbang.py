@@ -20,8 +20,10 @@ from infra.repositories import (
 )
 from infra.unit_of_work import SQLAlchemyUnitOfWork
 from services.analysis_service import AnalysisService
-from services.context_manager import CharTokenEstimator, ContextManager, MessageSummarizer
+from services.context_manager import ContextManager
 from services.errors import AnalysisValidationError, ConflictError
+from services.node_summaries import MessageSummarizer
+from services.tokens import CharTokenEstimator
 from tests.conftest import history_for
 
 START = datetime(2026, 1, 1)

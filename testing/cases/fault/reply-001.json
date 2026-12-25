@@ -1,0 +1,22 @@
+{
+  "schemaVersion": "1.0",
+  "caseId": "FAULT-REPLY-001",
+  "title": "引擎做完了、回应却丢了：结果照样出来，不再花第二次钱",
+  "featureIds": ["knowledge", "abstract", "paid"],
+  "requires": ["region.create@1", "chat.send@1", "knowledge.extract@1", "abstract.preview@1", "abstract.apply@1", "test.loseReply@1", "test.checkpoint@1"],
+  "platforms": ["browser", "api"],
+  "modelModes": ["fake"],
+  "fixture": "empty-v1",
+  "seed": 1,
+  "limits": { "wallMs": 90000, "maxActions": 20, "maxLogicalCalls": 4, "maxExternalCalls": 0 },
+  "steps": [
+    { "id": "A01", "type": "region.create", "input": { "name": "梯度下降" }, "bind": { "region.r": "result.regionId", "node.a": "result.rootNodeId" } },
+    { "id": "A02", "type": "chat.send", "target": { "$ref": "node.a" }, "input": { "text": "步长怎么选" }, "bind": { "message.a1": "result.answerId" } },
+    { "id": "A03", "type": "test.loseReply", "input": { "path": "/knowledge" } },
+    { "id": "A04", "type": "knowledge.extract", "target": { "$ref": "node.a" }, "input": { "source": { "$ref": "message.a1" } }, "allows": ["ERR_CONNECTION_RESET"] },
+    { "id": "A05", "type": "test.loseReply", "input": { "path": "/abstract" } },
+    { "id": "A06", "type": "abstract.preview", "target": { "$ref": "region.r" }, "input": { "parent": "优化方法" }, "allows": ["ERR_CONNECTION_RESET"] },
+    { "id": "A07", "type": "abstract.apply", "target": { "$ref": "region.r" } },
+    { "id": "A08", "type": "test.checkpoint" }
+  ]
+}

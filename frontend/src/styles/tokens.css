@@ -7,6 +7,7 @@
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 
   /* 层级从低到高。对话框用浏览器的 dialog，天然在最上面 */
+  --z-under: -1;
   --z-popover: 10;
   --z-scrim: 20;
   --z-drawer: 30;

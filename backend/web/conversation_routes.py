@@ -4,10 +4,11 @@ from contextlib import aclosing
 from fastapi import APIRouter, Depends
 from sse_starlette.sse import EventSourceResponse
 
-from app.deps import get_conversation_service
+from app.deps import get_context_estimator, get_conversation_service
+from services.context_estimate import ContextEstimator
 from services.conversation_service import ConversationEvent, ConversationService
 from web.errors import http_error, stream_error
-from web.schemas import ContextTraceResponse, MessageRequest, MessageResponse
+from web.schemas.talk import ContextTraceResponse, EstimateRequest, EstimateResponse, MessageRequest, MessageResponse
 
 router = APIRouter(prefix="/api/v1")
 
@@ -28,6 +29,15 @@ async def get_request(
 ):
     try:
         return await service.get_request(node_id, request_id)
+    except ValueError as error:
+        raise http_error(error)
+
+
+@router.post("/nodes/{node_id}/context/estimate", response_model=EstimateResponse)
+async def estimate_context(node_id: str, req: EstimateRequest, service: ContextEstimator = Depends(get_context_estimator)):
+    """这一问会带上什么、约占多少。不调模型，也不写任何东西。"""
+    try:
+        return await service.estimate(node_id, req.question)
     except ValueError as error:
         raise http_error(error)
 

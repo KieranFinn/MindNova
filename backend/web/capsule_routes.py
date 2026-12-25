@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends
 from app.deps import get_capsule_service
 from services.capsule_service import CapsuleService
 from web.errors import http_error
-from web.schemas import AdoptCapsuleRequest, NewNodeRequest, NodeResponse
+from web.schemas.structure import AdoptCapsuleRequest, NewNodeRequest, NodeResponse
 
 router = APIRouter(prefix="/api/v1/capsules")
 

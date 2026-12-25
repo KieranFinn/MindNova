@@ -1,4 +1,4 @@
-import type { AbstractionPreview, ConversationNode, Region } from '../shared/types.ts';
+import type { AbstractionPreview, ConversationNode, Region } from '../shared/types';
 
 /** 点下去就先画出来的样子，和后台将要建的一样；后台建好、下次再读时换成它的。 */
 
@@ -10,7 +10,7 @@ export function newNode(id: string, regionId: string, title: string, more: Parti
   return {
     id, regionId, title: title.trim(), parentId: null, sources: [], legacyUnanchored: false, virtual: false,
     suggestedQuestion: null, abstractionReason: null, depth: 0, createdAt: now(), lastActiveAt: null,
-    rounds: 0, knowledgeCount: 0, mergeId: null, lockedBy: null, ...more,
+    rounds: 0, knowledgeCount: 0, mergeId: null, lockedBy: null, placement: 'main', ...more,
   };
 }
 

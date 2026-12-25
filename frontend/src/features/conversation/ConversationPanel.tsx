@@ -1,12 +1,14 @@
 import { useMemo } from 'react';
-import type { ConversationNode, Message, StreamState } from '../../shared/types';
+import { Hint } from '../../shared/Hint';
+import type { Anchor, ConversationNode, Message, StreamState } from '../../shared/types';
 import { Thinking } from '../../shared/Thinking';
 import { ancestorPath } from '../graph/layout';
 import { HeldBar, MergeCard, type MergeSide } from '../merge/MergeCard';
 import { Composer } from './Composer';
+import { ContextBar } from './ContextBar';
 import { MessageList, type Highlight } from './MessageList';
 import type { MessageActions } from './MessageItem';
-import type { Anchor } from '../../app/useWorkspace';
+import { useEstimate } from './useEstimate';
 
 const SETTINGS_ERRORS = new Set(['llm_not_configured', 'llm_auth_failed', 'llm_no_balance', 'llm_model_not_found']);
 
@@ -81,7 +83,10 @@ export function ConversationPanel(props: ConversationPanelProps) {
 
       {capsule && (
         <div className="source-banner">
-          <span>临时对话，不属于任何区域。{capsule.regionName ? '想留下，就拖进区域。' : '想留下，先建一个区域，再拖进去。'}</span>
+          <span>
+            临时对话，不属于任何区域。
+            <Hint id="capsule.keep" inline>{capsule.regionName ? '想留下，就拖进区域。' : '想留下，先建一个区域，再拖进去。'}</Hint>
+          </span>
           {capsule.regionName && <button onClick={capsule.onAdopt}>放进「{capsule.regionName}」→</button>}
         </div>
       )}
@@ -129,6 +134,9 @@ export function ConversationPanel(props: ConversationPanelProps) {
         <ConfirmLink key={node.id} parentTitle={parent.title} onConfirm={() => props.onConfirmVirtual(node)} />
       )}
       {held && <HeldBar {...merge} />}
+      {!held && merge?.kind !== 'writing' && !props.loading && (
+        <Load key={`load-${node.id}`} nodeId={node.id} question={props.draft} messages={props.messages} onNavigate={onNavigate} />
+      )}
       {!held && merge?.kind !== 'writing' && <Composer
         value={props.draft}
         suggestedQuestion={exploring && !answered ? node.suggestedQuestion : null}
@@ -155,4 +163,13 @@ function ConfirmLink({ parentTitle, onConfirm }: { parentTitle: string; onConfir
       <button type="button" className="button primary" onClick={onConfirm}>确认关联</button>
     </div>
   );
+}
+
+/** 单独一块：算好了只重画这一行，不连累整段对话。 */
+function Load({ nodeId, question, messages, onNavigate }: {
+  nodeId: string; question: string; messages: Message[]; onNavigate: (nodeId: string, messageId?: string) => void;
+}) {
+  const last = messages[messages.length - 1];
+  const estimate = useEstimate(nodeId, question.trim(), `${messages.length}:${last?.id}:${last?.status}`);
+  return estimate && <ContextBar estimate={estimate} onNavigate={onNavigate} />;
 }

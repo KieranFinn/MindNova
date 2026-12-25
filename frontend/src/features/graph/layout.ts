@@ -3,7 +3,7 @@ import type { ConversationNode, LayoutPosition } from '../../shared/types';
 /** 画图要用到的那几项。回放时的节点没有别的信息，也就不必编。 */
 export type Topic = Pick<ConversationNode,
   'id' | 'parentId' | 'sources' | 'virtual' | 'abstractionReason'
-  | 'title' | 'createdAt' | 'rounds' | 'knowledgeCount' | 'lockedBy'>;
+  | 'title' | 'createdAt' | 'rounds' | 'knowledgeCount' | 'lockedBy' | 'placement'>;
 
 /** 是抽象时归拢到它下面的，不是从它分出去的。 */
 const liftedBy = (node: Topic, parentId: string) =>

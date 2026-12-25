@@ -1,7 +1,6 @@
 import { useEffect, useState, type RefObject } from 'react';
-import type { Anchor } from '../../app/useWorkspace';
 import { CopyButton } from '../../shared/CopyButton';
-import type { Message } from '../../shared/types';
+import type { Anchor, Message } from '../../shared/types';
 
 interface SelectionToolbarProps {
   /** 工具条相对它定位，所以会跟着内容一起滚动。 */

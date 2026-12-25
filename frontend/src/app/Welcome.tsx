@@ -1,3 +1,4 @@
+import { Hint } from '../shared/Hint';
 import { Thinking } from '../shared/Thinking';
 
 interface WelcomeProps {
@@ -24,7 +25,7 @@ export function Welcome({ loading, error, hasRegions, onOpenRegions, onRetry }: 
     <main className="welcome-panel">
       <div className="welcome-content">
         <h1>一个问题，<br /><em>两条独立路径。</em></h1>
-        <p>从任何一条完整回答分叉，新分支记得来时的路，却不会和别的分支互相干扰。走得够远之后，再回头看看自己是怎么走过来的。</p>
+        <Hint id="welcome.about">从任何一条完整回答分叉，新分支记得来时的路，却不会和别的分支互相干扰。走得够远之后，再回头看看自己是怎么走过来的。</Hint>
         <button className="button primary" onClick={onOpenRegions}>
           {hasRegions ? '选择研究区域' : '创建第一个研究区域'}
         </button>

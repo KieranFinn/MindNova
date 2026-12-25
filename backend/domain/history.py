@@ -12,7 +12,7 @@ StepKind = Literal[
     "root", "capsule", "branch", "abstract", "confirm", "rename", "delete",
     "merge", "dissolve", "extend",
     "ask", "knowledge", "forget", "report",
-    "move", "tidy",
+    "move", "tidy", "placement",
 ]
 
 

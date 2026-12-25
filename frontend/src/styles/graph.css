@@ -1,7 +1,9 @@
 /* 图谱：走过的路亮着，没走的退到后面，当前节点像刚炸开的光 */
 .graph-canvas { position: relative; flex: 1; min-height: 240px; overflow: hidden; border-radius: var(--r-16); background: radial-gradient(circle at 50% 30%, var(--bg), var(--side)); box-shadow: inset 0 0 0 1px var(--line); }
 .graph-place { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.graph-help { margin: var(--s-12) 0 0; color: var(--muted); font-size: var(--f-12); line-height: 1.6; }
+.graph-help { color: var(--muted); font-size: var(--f-12); line-height: 1.6; }
+.graph-help p { margin: 0; }
+.graph-help p:first-child { margin-top: var(--s-12); }
 .graph-full { position: fixed; z-index: var(--z-full); inset: 0; background: var(--side); }
 .react-flow {
   --xy-background-color: transparent;
@@ -62,6 +64,17 @@
 .graph-canvas.compact .graph-node strong { font-size: var(--f-18); line-height: 1.1; }
 .graph-canvas.compact .graph-node-meta { font-size: var(--f-15); line-height: 1.1; white-space: nowrap; }
 .graph-actions { display: flex; flex-wrap: wrap; margin: 0 0 var(--s-8) calc(-1 * var(--s-8)); }
+
+/* 独立区：实线的框，铺在节点下面。虚线留给还没确认的方向 */
+.react-flow__viewport-portal { position: absolute; z-index: var(--z-under); }
+.aside-area { position: absolute; border: 1px solid var(--line); border-radius: var(--r-16); background: var(--soft); pointer-events: none; }
+.aside-head { padding: var(--s-12) var(--s-24); color: var(--muted); font-size: var(--f-13); font-weight: 650; pointer-events: auto; }
+button.aside-head:hover { color: var(--accent); }
+.graph-canvas.compact .aside-head { font-size: var(--f-18); line-height: 1; }
+.aside-tab { position: absolute; top: 12px; right: 12px; padding: var(--s-4) var(--s-12); border: 1px solid var(--line); border-radius: var(--r-full); background: var(--card); color: var(--ink-soft); font-size: var(--f-12); }
+.aside-tab:hover { border-color: var(--accent); color: var(--accent); }
+/* 连到独立区的线退到后面，走到那条路上才亮 */
+.react-flow__edge.across:not(.active-path) { opacity: .45; }
 
 .react-flow__edge-path { stroke-linecap: round; }
 .react-flow__edge.active-path .react-flow__edge-path { stroke: var(--accent); stroke-width: 2.5; }

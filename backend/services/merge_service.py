@@ -37,6 +37,7 @@ from services import prompts
 from services.ask_json import BAD_FORMAT, ask_json
 from services.errors import AnalysisValidationError, ConflictError, InvalidReferenceError, NotFoundError
 from services.merge_drafts import MergeDraft, MergeDrafts
+from services.operations import Settle, unregistered
 
 _CHANGED = "打开之后，来源又有了变化。请关掉重新打开，再挑一次"
 
@@ -82,7 +83,7 @@ class MergeService:
         self.history = history
         self.unit_of_work = unit_of_work
 
-    async def preview(self, region_id: str, source_ids: list[str], use_model: bool, drafts: MergeDrafts) -> tuple[MergeDraft, dict[str, list[Evidence]]]:
+    async def preview(self, region_id: str, source_ids: list[str], use_model: bool, drafts: MergeDrafts) -> MergeDraft:
         sources = await self._sources(region_id, source_ids)
         turns = {node.id: (len(sources.turns[node.id]),) * 2 for node in sources.nodes}
         if use_model:
@@ -103,12 +104,15 @@ class MergeService:
                 for option in local_options(node.id, side, sources.turns[node.id], [card for card in cards if card.node_id == node.id])
             ]
         first, second = sources.nodes
-        draft = drafts.keep(MergeDraft(region_id, (first.id, second.id), sources.revision, options, turns))
-        return draft, await self._evidence({option.id: option.quotes for option in options}, [first.id, second.id])
+        draft = MergeDraft(region_id, (first.id, second.id), sources.revision, options, turns)
+        return drafts.keep(region_id, draft.id, draft)
+
+    async def quotes_of(self, draft: MergeDraft) -> dict[str, list[Evidence]]:
+        return await self._evidence({option.id: option.quotes for option in draft.options}, list(draft.source_ids))
 
     async def apply(
         self, draft: MergeDraft, selected_ids: list[str], question: str,
-        merge_id: str, node_id: str,
+        merge_id: str, node_id: str, settle: Settle = unregistered,
     ) -> MergeView:
         chosen = [option for option in draft.options if option.id in selected_ids]
         if len(chosen) != len(set(selected_ids)):
@@ -130,10 +134,10 @@ class MergeService:
         )
         # 到这里钱已经花了，人这时按停止也要存完，不能存一半
         with CancelScope(shield=True):
-            await self._save(merge, title, draft.revision)
+            await self._save(merge, title, draft.revision, settle)
             return await self.describe(merge)
 
-    async def _save(self, merge: Merge, title: str, revision: str) -> None:
+    async def _save(self, merge: Merge, title: str, revision: str, settle: Settle) -> None:
         try:
             # 模型写的时候不锁库。现在先拿到写锁，再核对来源还是不是打开时的样子
             if await self.region_repo.get_by_id(merge.region_id, for_update=True) is None:
@@ -149,6 +153,7 @@ class MergeService:
             await self.node_repo.save(node)
             await self.merge_repo.save(merge)
             await self.report_repo.mark_region_stale(merge.region_id)
+            await settle(merge.id)
             await self.unit_of_work.commit()
         except RepositoryIntegrityError as error:
             await self.unit_of_work.rollback()
@@ -157,15 +162,11 @@ class MergeService:
             await self.unit_of_work.rollback()
             raise
 
-    async def find(self, region_id: str, merge_id: str) -> MergeView | None:
-        merge = await self.merge_repo.get(merge_id)
-        return await self.describe(merge) if merge and merge.region_id == region_id else None
-
     async def get(self, region_id: str, merge_id: str) -> MergeView:
-        view = await self.find(region_id, merge_id)
-        if view is None:
+        merge = await self.merge_repo.get(merge_id)
+        if merge is None or merge.region_id != region_id:
             raise NotFoundError("这次融合不存在，可能已被删除")
-        return view
+        return await self.describe(merge)
 
     async def dissolve(self, region_id: str, merge_id: str) -> MergeView:
         """放开两个来源。融合出来的节点和它后面聊的，全都留着。"""

@@ -10,6 +10,7 @@ FILE = ROOT / "testing" / "coverage" / "obligations.json"
 PLACES = {
     "backend": (ROOT / "backend" / "tests", "backend"), "browser": (ROOT / "frontend" / "e2e", "browser"),
     "unit": (ROOT / "frontend" / "tests" / "unit", "unit"), "native": (ROOT / "desktop" / "Tests", "native"),
+    "runner": (ROOT / "testing" / "tests", "runner"),
 }
 
 

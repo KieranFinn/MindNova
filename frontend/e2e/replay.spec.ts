@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { artifact, branchLast, composer, createRegion, currentTitle, regionId, selectTreeNode, send } from './helpers';
+import { artifact, branchLast, changesThings, composer, createRegion, currentTitle, regionId, selectTreeNode, send } from './helpers';
 
 /** 图上每个节点的标题、位置和样子。 */
 const drawn = (page: Page, where: string) => page.locator(`${where} .react-flow__node`).evaluateAll((nodes) => nodes.map((node) => ({
@@ -49,7 +49,7 @@ test('回放：每一步都能重现，删掉的分支也会再长出来，走�
   expect(live).toHaveLength(5);
 
   const writes: string[] = [];
-  page.on('request', (request) => { if (request.method() !== 'GET') writes.push(request.url()); });
+  page.on('request', (request) => { if (changesThings(request)) writes.push(request.url()); });
   await openReplay(page);
   await expect(steps(page)).toHaveText([
     '建立区域「梯度下降」，从这里出发',

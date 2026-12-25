@@ -7,7 +7,7 @@ import { isMerging, whyNot } from '../../src/features/merge/eligible.ts';
 import { nodeUnder, zoneAt, zonesFor, type Box } from '../../src/features/merge/meeting.ts';
 import { buildFrames } from '../../src/features/replay/frames.ts';
 import { ready, settled, track } from '../../src/shared/pending.ts';
-import type { ConversationNode, TimelineStep } from '../../src/shared/types.ts';
+import type { ConversationNode, TimelineStep } from '../../src/shared/types/index.ts';
 
 const canvas = { width: 400, height: 600 };
 const target: Box = { x: 150, y: 200, width: 104, height: 40 };

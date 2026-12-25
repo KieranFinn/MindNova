@@ -19,7 +19,7 @@ def http_error(error: Exception, legacy: bool = False) -> HTTPException:
     if isinstance(error, NotFoundError):
         return HTTPException(404, str(error))
     if isinstance(error, ConflictError):
-        return HTTPException(409, str(error))
+        return HTTPException(409, {"code": error.code, "message": str(error)} if error.code else str(error))
     return HTTPException(422, str(error))
 
 
@@ -30,7 +30,7 @@ def stream_error(error: Exception, fallback: str) -> dict[str, str]:
     elif isinstance(error, ContextBudgetExceeded):
         code = "context_budget_exceeded"
     elif isinstance(error, ConflictError):
-        code = "conflict"
+        code = error.code or "conflict"
     elif isinstance(error, AnalysisValidationError):
         code = "invalid_report"
     elif isinstance(error, SQLAlchemyError):

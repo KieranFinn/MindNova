@@ -8,8 +8,9 @@ from infra.event_bus import InMemoryEventBus
 from infra.llm_client import FakeLLMClient
 from infra.repositories import GenerationRepository, MessageRepository, NodeRepository, NodeSummaryRepository
 from infra.unit_of_work import SQLAlchemyUnitOfWork
-from services.context_manager import ContextManager, ContextWindowConfig, MessageSummarizer
+from services.context_manager import ContextManager, ContextWindowConfig
 from services.conversation_service import ConversationService
+from services.node_summaries import MessageSummarizer
 from services.region_service import RegionService
 from tests.conftest import history_for
 

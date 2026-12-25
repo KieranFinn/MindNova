@@ -1,20 +1,17 @@
 import json
+import uuid
 
 from fastapi import APIRouter, Depends, Query
 from sse_starlette.sse import EventSourceResponse
 
-from app.deps import get_analysis_service
+from app.deps import follow_up_results, get_analysis_service, get_operations
 from domain.knowledge_search import KnowledgeMatch
 from domain.ports import LLMError
 from services.analysis_service import AnalysisService, ReportView
+from services.operations import Operations, Settle
 from web.errors import http_error, stream_error
-from web.schemas import (
-    AnalysisRequest,
-    FollowUpsResponse,
-    KnowledgeResponse,
-    ReportResponse,
-    SourceResponse,
-)
+from web.schemas.analysis import AnalysisRequest, FollowUpsResponse, KnowledgeResponse, ReportResponse, SourceResponse
+from web.schemas.base import PaidRequest
 
 router = APIRouter(prefix="/api/v1")
 
@@ -24,9 +21,21 @@ async def follow_ups(
     node_id: str,
     req: AnalysisRequest,
     service: AnalysisService = Depends(get_analysis_service),
+    operations: Operations = Depends(get_operations),
 ):
     try:
-        return FollowUpsResponse(questions=await service.follow_ups(node_id, req.message_id))
+        region_id = await service.region_of(node_id)
+
+        async def work(settle: Settle) -> list[str]:
+            questions, key = await service.follow_ups(node_id, req.message_id), str(uuid.uuid4())
+            await settle(key)
+            return follow_up_results.keep(region_id, key, questions)
+
+        async def recall(key: str | None) -> list[str]:
+            return follow_up_results.recall(region_id, key)
+
+        asked = {"node": node_id, "message": req.message_id}
+        return FollowUpsResponse(questions=await operations.run(req.request_id, region_id, "follow_ups", asked, work, recall))
     except (ValueError, LLMError) as error:
         raise http_error(error)
 
@@ -54,9 +63,13 @@ async def extract_knowledge(
     node_id: str,
     req: AnalysisRequest,
     service: AnalysisService = Depends(get_analysis_service),
+    operations: Operations = Depends(get_operations),
 ):
     try:
-        return await service.extract_knowledge(node_id, req.message_id)
+        return await operations.run(
+            req.request_id, await service.region_of(node_id), "knowledge", {"node": node_id, "message": req.message_id},
+            lambda settle: service.extract_knowledge(node_id, req.message_id, settle), lambda _: service.list_knowledge(node_id),
+        )
     except (ValueError, LLMError) as error:
         raise http_error(error)
 
@@ -84,12 +97,20 @@ async def get_bigbang(region_id: str, service: AnalysisService = Depends(get_ana
 
 
 @router.post("/regions/{region_id}/analysis/bigbang")
-async def generate_bigbang(region_id: str, service: AnalysisService = Depends(get_analysis_service)):
+async def generate_bigbang(
+    region_id: str,
+    req: PaidRequest | None = None,
+    service: AnalysisService = Depends(get_analysis_service),
+    operations: Operations = Depends(get_operations),
+):
     async def event_generator():
         yield _progress("snapshot", 20)
         try:
             yield _progress("model", 55)
-            report = await service.generate_bigbang(region_id)
+            report = await operations.run(
+                req and req.request_id, region_id, "report", {},
+                lambda settle: service.generate_bigbang(region_id, settle), lambda report_id: service.report(region_id, report_id),
+            )
             response = _report_response(await service.describe_report(report))
             yield _progress("saved", 100)
             yield {"event": "report", "data": response.model_dump_json(by_alias=True)}

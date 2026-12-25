@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { errorText, getMessages, previewMerge } from '../../shared/api';
+import { Hint } from '../../shared/Hint';
 import { Modal } from '../../shared/Modal';
 import { Thinking } from '../../shared/Thinking';
 import { quote, shortTitle } from '../../shared/text';
@@ -75,7 +76,7 @@ export function ExtendDialog({ source, target, onSwap, onExtend, onClose }: Exte
       )}
       {answers && (
         <label className="merge-draft">
-          <span>会放进新分支的输入框，你改好再发送</span>
+          <span>首问草稿<Hint id="extend.draft" inline>：会放进新分支的输入框，你改好再发送</Hint></span>
           <textarea rows={2} value={draft} placeholder="选上面的一句，或者直接写你想问的" onChange={(event) => setDraft(event.target.value)} />
         </label>
       )}

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Hint } from '../../shared/Hint';
 import { useLeaving } from '../../shared/Linger';
 import { Thinking } from '../../shared/Thinking';
 import type { ConversationNode, Evidence, Proposal, RelationPreview } from '../../shared/types';
@@ -59,7 +60,7 @@ function Found({ preview, focus, stale, nodes, onFind, onVisit, onMerge, why }: 
       )}
       {items.length > 0 ? (
         <>
-          <p className="panel-description">两边的原话里有相同的说法，可能有关。点原话，就能跳到它在的地方。</p>
+          <Hint id="relations.what" className="panel-description">两边的原话里有相同的说法，可能有关。点原话，就能跳到它在的地方。</Hint>
           <ul className="relation-list">
             {(all ? items : items.slice(0, first)).map((item) => (
               <Card key={item.id} item={item} nodes={nodes} paired={!focus} onVisit={onVisit} onMerge={onMerge} why={why} />
@@ -72,8 +73,9 @@ function Found({ preview, focus, stale, nodes, onFind, onVisit, onMerge, why }: 
       ) : (
         <div className="empty-panel">
           {silent ? '这个节点还没有完整的问答，没有原话可以比。'
-            : preview.coverage.eligible < 2 ? '聊过的节点还不到两个，没有可以比的。'
-              : '没有找到可靠的线索。现在只认得出相同的说法，意思相近、用词不同的还找不到。'}
+            : preview.coverage.eligible < 2 ? '聊过的节点还不到两个，没有可以比的。' : (
+              <>没有找到可靠的线索。<Hint id="relations.limits" inline>现在只认得出相同的说法，意思相近、用词不同的还找不到。</Hint></>
+            )}
         </div>
       )}
       <p className="panel-description relations-coverage">{coverageText(preview.coverage)}</p>

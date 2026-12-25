@@ -1,15 +1,15 @@
-import type { ConversationNode, Evidence, Merge, MergeSection } from '../../shared/types';
+import type { ConversationNode, Evidence, Merge, MergeSection, Placement } from '../../shared/types';
 
 /** 当前节点和融合的关系：正在写、由融合长出来、正作为来源被占着。 */
 export type MergeSide =
   | { kind: 'writing'; count: number; onStop: () => void }
-  | { kind: 'born'; merge?: Merge; onVisit: (nodeId: string, messageId?: string, quote?: string) => void; onDissolve: () => void }
+  | { kind: 'born'; merge?: Merge; aside: boolean; onVisit: (nodeId: string, messageId?: string, quote?: string) => void; onDissolve: () => void; onPlace: (to: Placement) => void }
   | { kind: 'held'; result?: ConversationNode; writing?: boolean; onOpen: (nodeId: string) => void; onRelease: () => void };
 
 const DISSOLVE = '放开两个来源，让它们能继续聊。这个节点和后面聊的都留着';
 
 /** 新节点的开头：从两段对话里挑出来的内容，每一段都点得回原话。 */
-export function MergeCard({ merge, onVisit, onDissolve }: Omit<Extract<MergeSide, { kind: 'born' }>, 'kind' | 'merge'> & { merge: Merge }) {
+export function MergeCard({ merge, aside, onVisit, onDissolve, onPlace }: Omit<Extract<MergeSide, { kind: 'born' }>, 'kind' | 'merge'> & { merge: Merge }) {
   const titles = new Map(merge.sources.map((source) => [source.nodeId, source.title]));
   const cite = (quotes: Evidence[]) => quotes.length > 0 && (
     <span className="citations">
@@ -32,6 +32,9 @@ export function MergeCard({ merge, onVisit, onDissolve }: Omit<Extract<MergeSide
         {merge.sources.map((source) => (source.title === null ? <span key={source.nodeId}>已删除的来源</span> : (
           <button className="node-chip" key={source.nodeId} onClick={() => onVisit(source.nodeId)}>{source.title}</button>
         )))}
+        {merge.sources.some((source) => source.title !== null) && (
+          <button className="text-button" onClick={() => onPlace(aside ? 'main' : 'independent')}>{aside ? '来源放回图谱' : '来源放到独立区'}</button>
+        )}
         {merge.active && <button className="text-button" title={DISSOLVE} onClick={onDissolve}>消解融合</button>}
       </footer>
     </section>

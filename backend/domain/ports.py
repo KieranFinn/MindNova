@@ -6,8 +6,9 @@ from domain.history import MessageOutline, Step, StepKind
 from domain.merge import Merge
 from domain.message import Message
 from domain.model_settings import ModelSettings
-from domain.node import Node
+from domain.node import Node, Placement
 from domain.node_summary import NodeSummary
+from domain.operation import Operation, State
 from domain.region import Region
 from domain.update import Release
 
@@ -83,6 +84,8 @@ class NodeRepository(Protocol):
 
     async def move(self, node_id: str, region_id: str, at: datetime) -> None: ...
 
+    async def place(self, node: Node, placement: Placement) -> None: ...
+
     async def touch(self, node_id: str, at: datetime) -> None: ...
 
     async def delete_many(self, node_ids: list[str]) -> None: ...
@@ -146,6 +149,18 @@ class MergeRepository(Protocol):
         ...
 
     async def dissolve(self, merge_id: str, at: datetime) -> None: ...
+
+
+class OperationRepository(Protocol):
+    async def get(self, request_id: str) -> Operation | None: ...
+
+    async def start(self, operation: Operation) -> None:
+        """登记成“正在做”。上次明确没做成的可以重来；还在做、做成了、说不清的，报 RepositoryIntegrityError。"""
+        ...
+
+    async def finish(self, request_id: str, state: State, *, result_id: str | None = None, error_code: str | None = None) -> None:
+        """写下结局，由调用方提交。只改还在“正在做”的，写过的结局不会再变。"""
+        ...
 
 
 class LayoutRepository(Protocol):

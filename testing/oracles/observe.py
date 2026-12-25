@@ -47,6 +47,7 @@ def project(tables: Tables, names: Bindings) -> dict[str, Any]:
         lines.setdefault(row["target_id"], []).append([name(row["source_id"]), row["kind"], name(row["through"])])
     held = {row["node_id"]: name(row["merge_id"]) for row in tables.get("merge_members", [])}
     born = {row["result_id"]: name(row["id"]) for row in tables.get("merges", [])}
+    aside = {row["node_id"] for row in tables.get("node_placements", [])}
     messages: dict[str, list[dict[str, Any]]] = {}
     for row in sorted(tables["messages"], key=lambda row: (row["node_id"], row["seq"])):
         messages.setdefault(name(row["node_id"]), []).append({
@@ -60,7 +61,7 @@ def project(tables: Tables, names: Bindings) -> dict[str, Any]:
                 "region": name(row["region_id"]), "title": row["title"], "parent": name(row["parent_id"]), "fork": name(row["fork_message_id"]),
                 "depth": row["depth"], "virtual": bool(row["virtual"]), "asks": row["suggested_question"],
                 "lifted": bool(row["abstraction_reason"]), "sources": sorted(lines.get(row["id"], []), key=str),
-                "lockedBy": held.get(row["id"]), "mergeId": born.get(row["id"]),
+                "lockedBy": held.get(row["id"]), "mergeId": born.get(row["id"]), "placement": "independent" if row["id"] in aside else "main",
             }
             for row in tables["nodes"]
         },
@@ -72,6 +73,7 @@ def project(tables: Tables, names: Bindings) -> dict[str, Any]:
         "reports": {name(row["id"]): {"region": name(row["region_id"]), "stale": bool(row["stale"])} for row in tables["reports"]},
         "layout": {f'{name(row["region_id"])}/{name(row["node_id"])}': [round(row["x"], 2), round(row["y"], 2)] for row in tables["node_layouts"]},
         "generating": sorted(name(row["node_id"]) for row in tables["generations"]),
+        "paid": [[row["action"], name(row["region_id"]), row["state"]] for row in tables.get("operation_requests", [])],
     }
 
 
@@ -87,7 +89,9 @@ def dangling(tables: Tables) -> list[str]:
     found += ["一条线跨了区域" for row in tables["links"] if nodes.get(row["source_id"]) != nodes.get(row["target_id"])]
     found += ["一条线的截止位置不在来源节点里" for row in tables["links"] if row["through"] and said.get(row["through"]) != row["source_id"]]
     found += ["一张知识卡没有来处" for row in tables["knowledge_cards"] if row["source_message_id"] not in said or row["node_id"] not in nodes]
+    found += ["独立区里放着不在的节点" for row in tables.get("node_placements", []) if row["node_id"] not in nodes]
     found += ["一个位置指着不在的节点" for row in tables["node_layouts"] if row["node_id"] not in nodes]
     found += ["一份报告的区域不在了" for row in tables["reports"] if row["region_id"] not in regions]
     found += ["一步记录的区域不在了" for row in tables["region_steps"] if row["region_id"] not in regions]
+    found += ["一笔付费登记的区域不在了" for row in tables.get("operation_requests", []) if row["region_id"] not in regions]
     return found

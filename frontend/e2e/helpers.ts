@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, type Request } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 
@@ -28,6 +28,9 @@ export async function createRegion(page: Page, name: string) {
   await page.getByRole('button', { name: '创建区域', exact: true }).click();
   await expect(currentTitle(page)).toHaveText(name);
 }
+
+/** 会改动数据或者花钱的请求。估算只是看一眼，用 POST 是因为问题可能很长。 */
+export const changesThings = (request: Request) => request.method() !== 'GET' && !request.url().endsWith('/context/estimate');
 
 export async function send(page: Page, content: string, expected = '离线回答') {
   await composer(page).fill(content);

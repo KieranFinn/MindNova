@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Hint } from '../../shared/Hint';
 import { usePresence } from '../../shared/usePresence';
 import { Thinking } from '../../shared/Thinking';
 import { deleteKnowledge, errorText, extractKnowledge, getKnowledge } from '../../shared/api';
@@ -52,7 +53,7 @@ export function KnowledgeCards({ nodeId, nodes, sourceMessageId, onNavigate, onC
   return (
     <section className="analysis-section">
       <div className="section-heading"><span>知识卡</span><span className="count-badge">{cards.length}</span></div>
-      <p className="panel-description">只显示当前分支看得到的知识。提问时，相关的卡片会自动带给模型。</p>
+      <Hint id="knowledge.what" className="panel-description">只显示当前分支看得到的知识。提问时，相关的卡片会自动带给模型。</Hint>
       <form className="knowledge-search" onSubmit={(event) => {
         event.preventDefault();
         void search(query);
@@ -87,7 +88,9 @@ export function KnowledgeCards({ nodeId, nodes, sourceMessageId, onNavigate, onC
       {error && <div className="inline-error" role="alert"><span>{error}</span></div>}
       {!busy && !cards.length && (
         <div className="empty-panel">
-          {query ? '当前分支没有匹配的知识卡。' : '还没有知识卡。点一条完整回答下面的「知识卡」，就能从那里提取。'}
+          {query ? '当前分支没有匹配的知识卡。' : (
+            <>还没有知识卡。<Hint id="knowledge.from" inline>点一条完整回答下面的「知识卡」，就能从那里提取。</Hint></>
+          )}
         </div>
       )}
       <div className="knowledge-list">

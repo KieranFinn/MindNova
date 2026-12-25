@@ -27,8 +27,9 @@ from infra.repositories import (
 )
 from infra.unit_of_work import SQLAlchemyUnitOfWork
 from services.analysis_service import AnalysisService
-from services.context_manager import BuiltContext, ContextManager, MessageSummarizer
+from services.context_manager import BuiltContext, ContextManager
 from services.conversation_service import ConversationService
+from services.node_summaries import MessageSummarizer
 from tests.conftest import history_for
 
 

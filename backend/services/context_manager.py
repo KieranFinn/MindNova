@@ -1,35 +1,15 @@
-import logging
-import uuid
 from dataclasses import dataclass
-from typing import Protocol
 
-from domain.context_window import (
-    WindowLimits,
-    base_summary,
-    covering_summary,
-    digest,
-    fold_boundary,
-    plan_recent,
-)
-from domain.datetime_utils import utc_now
+from domain.context_window import WindowLimits, plan_recent
 from domain.knowledge_search import rank_knowledge
 from domain.link import visible_sources
 from domain.message import ContextTrace, LLMMessage, Message, format_messages
 from domain.node import Node
-from domain.node_summary import NodeSummary
-from domain.ports import (
-    KnowledgeRepository,
-    LLMClient,
-    MergeRepository,
-    MessageRepository,
-    NodeRepository,
-    NodeSummaryRepository,
-    UnitOfWork,
-)
+from domain.ports import KnowledgeRepository, MergeRepository, MessageRepository, NodeRepository, NodeSummaryRepository, UnitOfWork
 from services import prompts
 from services.errors import ContextBudgetExceeded, InvalidReferenceError
-
-logger = logging.getLogger(__name__)
+from services.node_summaries import MessageSummarizer, NodeSummaries
+from services.tokens import CharTokenEstimator, TokenEstimator
 
 Segment = tuple[Node, list[Message]]
 
@@ -39,30 +19,6 @@ KNOWLEDGE_SHARE = 0.10
 KNOWLEDGE_LIMIT = 5
 KNOWLEDGE_MIN_SCORE = 0.3
 MIN_BLOCK_TOKENS = 20
-
-
-class TokenEstimator(Protocol):
-    def estimate(self, text: str) -> int: ...
-
-    def estimate_messages(self, messages: list[LLMMessage]) -> int: ...
-
-
-class CharTokenEstimator:
-    def estimate(self, text: str) -> int:
-        if not text:
-            return 0
-        total = 0.0
-        for ch in text:
-            if "\u4e00" <= ch <= "\u9fff" or "\u3040" <= ch <= "\u309f" or "\u30a0" <= ch <= "\u30ff" or "\uac00" <= ch <= "\ud7af":
-                total += 1.0
-            elif ch.isascii() and (ch.isalnum() or ch.isspace()):
-                total += 0.25
-            else:
-                total += 0.5
-        return max(1, int(total))
-
-    def estimate_messages(self, messages: list[LLMMessage]) -> int:
-        return sum(self.estimate(message["content"]) + 3 for message in messages)
 
 
 @dataclass(frozen=True)
@@ -83,24 +39,22 @@ class BuiltContext:
     trace: ContextTrace
 
 
-class MessageSummarizer:
-    def __init__(self, llm_client: LLMClient):
-        self.llm_client = llm_client
+@dataclass(frozen=True)
+class ContextPlan:
+    """这一问打算带上什么。算的时候只看不写，也不调模型。"""
 
-    async def summarize(self, messages: list[Message], previous_summary: str | None = None) -> str:
-        conversation = "\n".join(
-            f"{'用户' if message.role == 'user' else 'AI'}: {message.content}"
-            for message in messages
-        )
-        chunks: list[str] = []
-        async for chunk in self.llm_client.chat_stream(
-            [
-                {"role": "system", "content": prompts.SUMMARY_SYSTEM},
-                {"role": "user", "content": prompts.summary_user(conversation, previous_summary)},
-            ]
-        ):
-            chunks.append(chunk)
-        return "".join(chunks).strip()
+    # 看得到的，来处在前，自己在最后
+    segments: list[Segment]
+    # 各来处带原文的那些。比看得到的少，前面的就要靠摘要
+    recent: list[list[Message]]
+    # 融合节点开头的摘要：节点编号 → （文字，融合编号）
+    openings: dict[str, tuple[str, str]]
+    knowledge: str | None
+    knowledge_ids: tuple[str, ...]
+    # 还剩多少可以给摘要
+    spare: int
+    # 问题和融合摘要是一定要带的，它们自己就放不下时，还差多少
+    missing: int = 0
 
 
 class ContextManager:
@@ -123,14 +77,12 @@ class ContextManager:
         merge_repo: MergeRepository | None = None,
     ):
         self.message_repo = message_repo
-        self.summary_repo = summary_repo
-        self.summarizer = summarizer
-        self.unit_of_work = unit_of_work
         self.node_repo = node_repo
         self.config = config or ContextWindowConfig(max_context_messages=10)
         self.token_estimator = token_estimator or CharTokenEstimator()
         self.knowledge_repo = knowledge_repo
         self.merge_repo = merge_repo
+        self.summaries = NodeSummaries(summary_repo, summarizer, unit_of_work, self.cost)
 
     async def visible_messages(self, node_id: str) -> list[Message]:
         return [message for _, messages in await self._visible_segments(node_id) for message in messages]
@@ -140,7 +92,7 @@ class ContextManager:
 
     def assert_fits(self, content: str, opening: int = 0) -> None:
         """落库之前先看本轮输入自己放不放得下，放不下就明确拒绝。opening 是一定要带的融合摘要。"""
-        if self._cost_text("user", content) + opening > self.config.max_context_tokens:
+        if self.cost_text("user", content) + opening > self.config.max_context_tokens:
             raise ContextBudgetExceeded(
                 f"这条消息太长，超过了 {self.config.max_context_tokens} token 的上下文上限，请拆开再发"
             )
@@ -155,7 +107,7 @@ class ContextManager:
             path = [item for item, _ in visible_sources(nodes, node_id)]
         except ValueError:
             return 0  # 来历不全的旧节点，到真正提问时再说明原因
-        return sum(self._cost_text("system", text) for text, _ in (await self._openings(path)).values())
+        return sum(self.cost_text("system", text) for text, _ in (await self._openings(path)).values())
 
     async def _openings(self, path: list[Node]) -> dict[str, tuple[str, str]]:
         """路上由融合长出来的节点，开头各有一段摘要。返回节点对应的（摘要，融合编号）。"""
@@ -167,76 +119,83 @@ class ContextManager:
     async def build_context(self, node_id: str, current_message_id: str | None = None) -> list[LLMMessage]:
         return (await self.build(node_id, current_message_id)).messages
 
-    async def build(self, node_id: str, current_message_id: str | None = None) -> BuiltContext:
+    async def plan(self, node_id: str, question: str | None = None, before: int | None = None) -> ContextPlan:
+        """before 是这一问在本节点里的位置，只算它前面的；不给就是还没发出去。"""
         segments = await self._visible_segments(node_id)
-        current: Message | None = None
-        if current_message_id is not None:
+        if before is not None:
             node, messages = segments[-1]
-            current = next((item for item in messages if item.id == current_message_id), None)
-            if current is None:
-                raise InvalidReferenceError("Current message is not on this node")
-            segments[-1] = (node, [item for item in messages if item.seq < current.seq])
+            segments[-1] = (node, [item for item in messages if item.seq < before])
 
         openings = await self._openings([node for node, _ in segments])
-        available = self.config.max_context_tokens - (self._cost(current) if current else 0)
-        available -= sum(self._cost_text("system", text) for text, _ in openings.values())
+        available = self.config.max_context_tokens - (self.cost_text("user", question) if question else 0)
+        available -= sum(self.cost_text("system", text) for text, _ in openings.values())
         if available < 0:
-            raise ContextBudgetExceeded("Current message exceeds the context token budget")
+            return ContextPlan(segments, [[] for _ in segments], openings, None, (), 0, -available)
 
-        histories = [messages for _, messages in segments]
-        recent = self._choose_recent(histories, available)
-        support = available - sum(self._cost(message) for messages in recent for message in messages)
-
-        knowledge, knowledge_ids = await self._knowledge_text(segments, recent, current, support)
+        recent = self._choose_recent([messages for _, messages in segments], available)
+        spare = available - sum(self.cost(message) for messages in recent for message in messages)
+        knowledge, knowledge_ids = await self._knowledge_text(segments, recent, question, spare)
         if knowledge:
-            support -= self._cost_text("system", knowledge)
-        summaries, summarized = await self._summary_texts(segments, recent, support)
+            spare -= self.cost_text("system", knowledge)
+        return ContextPlan(segments, recent, openings, knowledge, knowledge_ids, spare)
+
+    async def build(self, node_id: str, current_message_id: str | None = None) -> BuiltContext:
+        current = await self.message_repo.get_by_id(current_message_id) if current_message_id else None
+        if current_message_id and (current is None or current.node_id != node_id):
+            raise InvalidReferenceError("Current message is not on this node")
+        plan = await self.plan(node_id, current.content if current else None, current.seq if current else None)
+        if plan.missing:
+            raise ContextBudgetExceeded("Current message exceeds the context token budget")
+        summaries, summarized, shortened = await self._summary_texts(plan)
 
         context: list[LLMMessage] = []
-        for index, messages in enumerate(recent):
-            if opening := openings.get(segments[index][0].id):
+        for (node, _), messages, summary in zip(plan.segments, plan.recent, summaries):
+            if opening := plan.openings.get(node.id):
                 context.append(LLMMessage(role="system", content=opening[0]))
-            if summaries[index]:
-                context.append(LLMMessage(role="system", content=summaries[index]))
+            if summary:
+                context.append(LLMMessage(role="system", content=summary))
             context.extend(format_messages(messages))
-        if knowledge:
-            context.append(LLMMessage(role="system", content=knowledge))
+        if plan.knowledge:
+            context.append(LLMMessage(role="system", content=plan.knowledge))
         if current:
             context.extend(format_messages([current]))
         return BuiltContext(
             context,
             ContextTrace(
-                own_messages=len(recent[-1]),
-                inherited_messages=sum(len(messages) for messages in recent[:-1]),
+                own_messages=len(plan.recent[-1]),
+                inherited_messages=sum(len(messages) for messages in plan.recent[:-1]),
                 summarized_nodes=summarized,
-                knowledge_ids=knowledge_ids,
-                merge_ids=tuple(merge_id for _, merge_id in openings.values()),
+                knowledge_ids=plan.knowledge_ids,
+                merge_ids=tuple(merge_id for _, merge_id in plan.openings.values()),
+                used=self.token_estimator.estimate_messages(context),
+                limit=self.config.max_context_tokens,
+                shortened=shortened,
             ),
         )
 
-    def _cost(self, message: Message) -> int:
-        return self._cost_text(message.role, message.content)
+    def cost(self, message: Message) -> int:
+        return self.cost_text(message.role, message.content)
 
-    def _cost_text(self, role: str, content: str) -> int:
+    def cost_text(self, role: str, content: str) -> int:
         return self.token_estimator.estimate_messages([{"role": role, "content": content}])  # type: ignore[list-item]
 
     def _choose_recent(self, histories: list[list[Message]], available: int) -> list[list[Message]]:
         limit = self.config.max_context_messages
-        everything = sum(self._cost(message) for messages in histories for message in messages)
+        everything = sum(self.cost(message) for messages in histories for message in messages)
         if everything <= available and all(len(messages) <= limit for messages in histories):
             return histories
         # 有内容放不下，就给摘要和知识留出空间，不让它们被原文挤掉
         reserved = min(int(self.config.max_context_tokens * SUPPORT_SHARE), available // 2)
-        return plan_recent(histories, WindowLimits(limit, available - reserved), self._cost)
+        return plan_recent(histories, WindowLimits(limit, available - reserved), self.cost)
 
     async def _knowledge_text(
         self,
         segments: list[Segment],
         recent: list[list[Message]],
-        current: Message | None,
+        question: str | None,
         budget: int,
     ) -> tuple[str | None, tuple[str, ...]]:
-        if self.knowledge_repo is None or current is None:
+        if self.knowledge_repo is None or question is None:
             return None, ()
         visible = {message.id for _, messages in segments for message in messages}
         in_window = {message.id for messages in recent for message in messages}
@@ -248,79 +207,51 @@ class ContextManager:
         ]
         matches = [
             match
-            for match in rank_knowledge(candidates, current.content, KNOWLEDGE_LIMIT)
+            for match in rank_knowledge(candidates, question, KNOWLEDGE_LIMIT)
             if match.score >= KNOWLEDGE_MIN_SCORE
         ]
         limit = min(budget, int(self.config.max_context_tokens * KNOWLEDGE_SHARE))
         while matches:
             text = prompts.knowledge_block([match.card.content for match in matches])
-            if self._cost_text("system", text) <= limit:
+            if self.cost_text("system", text) <= limit:
                 return text, tuple(match.card.id for match in matches)
             matches.pop()
         return None, ()
 
-    async def _summary_texts(
-        self, segments: list[Segment], recent: list[list[Message]], budget: int
-    ) -> tuple[list[str | None], tuple[str, ...]]:
-        texts: list[str | None] = [None] * len(segments)
+    async def _summary_texts(self, plan: ContextPlan) -> tuple[list[str | None], tuple[str, ...], tuple[str, ...]]:
+        """各来处的摘要、带了谁的摘要、谁的较早内容没能全带上。"""
+        texts: list[str | None] = [None] * len(plan.segments)
         summarized: list[str] = []
+        shortened: list[str] = []
+        budget = plan.spare
         # 从近到远分预算：离当前节点越近的摘要越有用
-        for index in range(len(segments) - 1, -1, -1):
-            node, visible = segments[index]
-            kept = recent[index]
-            if len(kept) == len(visible) or budget < MIN_BLOCK_TOKENS:
+        for index in range(len(plan.segments) - 1, -1, -1):
+            node, visible = plan.segments[index]
+            kept = plan.recent[index]
+            if len(kept) == len(visible):
                 continue
-            text = self._fit(prompts.summary_block(node.title, await self._summarize(node, visible, kept)), budget)
+            if budget < MIN_BLOCK_TOKENS:
+                shortened.append(node.title)
+                continue
+            full = prompts.summary_block(node.title, await self.summaries.get(node, visible, kept))
+            text = self.fit(full, budget)
+            if text != full:
+                shortened.append(node.title)
             if not text:
                 continue
             texts[index] = text
             summarized.append(node.title)
-            budget -= self._cost_text("system", text)
-        return texts, tuple(reversed(summarized))
+            budget -= self.cost_text("system", text)
+        return texts, tuple(reversed(summarized)), tuple(reversed(shortened))
 
-    async def _summarize(self, node: Node, visible: list[Message], kept: list[Message]) -> str:
-        omitted = visible[: len(visible) - len(kept)]
-        upto, anchor = omitted[-1].seq, visible[-1].seq
-        saved = await self.summary_repo.list_by_node(node.id)
-        ready = covering_summary(saved, upto, anchor)
-        if ready:
-            return ready.content
-
-        base = base_summary(saved, upto)
-        covered = base.through_seq if base else 0
-        boundary = fold_boundary(visible, kept, self._cost)
-        pending = [message for message in visible if covered < message.seq <= boundary]
-        try:
-            text = (await self.summarizer.summarize(pending, base.content if base else None)).strip()
-        except Exception as error:
-            # 只记类型，不记正文
-            logger.warning("Summary failed for node %s: %s", node.id, type(error).__name__)
-            text = ""
-        if not text:
-            missing = digest([message for message in omitted if message.seq > covered])
-            return "\n".join(part for part in (base.content if base else "", missing) if part)
-
-        await self.summary_repo.save(
-            NodeSummary(
-                id=str(uuid.uuid4()),
-                node_id=node.id,
-                content=text,
-                message_count=sum(message.seq <= boundary for message in visible),
-                through_seq=boundary,
-                created_at=utc_now(),
-            )
-        )
-        await self.unit_of_work.commit()
-        return text
-
-    def _fit(self, text: str, budget: int) -> str | None:
+    def fit(self, text: str, budget: int) -> str | None:
         """把一段文字截到预算以内，截断处用省略号标出来。"""
-        if self._cost_text("system", text) <= budget:
+        if self.cost_text("system", text) <= budget:
             return text
         low, high = 0, len(text)
         while low < high:
             middle = (low + high + 1) // 2
-            if self._cost_text("system", text[:middle] + "…") <= budget:
+            if self.cost_text("system", text[:middle] + "…") <= budget:
                 low = middle
             else:
                 high = middle - 1

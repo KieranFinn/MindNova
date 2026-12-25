@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { askedBy, buildFrames, stayOn, toneOf } from '../../src/features/replay/frames.ts';
 import { dayLabel } from '../../src/shared/time.ts';
-import type { TimelineStep } from '../../src/shared/types.ts';
+import type { TimelineStep } from '../../src/shared/types/index.ts';
 
 type Kind = TimelineStep['kind'];
 type DataOf<K extends Kind> = Extract<TimelineStep, { kind: K }>['data'];
@@ -122,4 +122,18 @@ test('时间轴上今年的日期不写年份', () => {
   const now = new Date(2026, 11, 25).getTime();
   assert.equal(dayLabel(new Date(2026, 1, 3).toISOString(), now), '2月3日');
   assert.equal(dayLabel(new Date(2025, 11, 31).toISOString(), now), '2025年12月31日');
+});
+
+test('放到独立区、放回来，回放里也看得到；删掉之后不留痕迹', () => {
+  const frames = buildFrames([
+    start,
+    step('branch', 'a', { title: '学习率', parent: 'r', fork: null }),
+    step('placement', 'a', { to: 'independent' }),
+    step('placement', 'a', { to: 'main' }),
+    step('placement', 'a', { to: 'independent' }),
+    step('delete', 'a', { title: '学习率', nodes: ['a'] }),
+  ]);
+  assert.deepEqual(frames.map((frame) => frame.nodes.a?.placement), [undefined, 'main', 'independent', 'main', 'independent', undefined]);
+  assert.deepEqual(frames.slice(2, 4).map((frame) => frame.headline), ['把「学习率」放到独立区', '把「学习率」放回图谱']);
+  assert.equal(toneOf(frames[2].step), 'minor');
 });

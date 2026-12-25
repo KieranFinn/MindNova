@@ -28,7 +28,11 @@ def _load_trace(text: str | None) -> ContextTrace | None:
         inherited_messages=data["inherited_messages"],
         summarized_nodes=tuple(data["summarized_nodes"]),
         knowledge_ids=tuple(data["knowledge_ids"]),
-        merge_ids=tuple(data.get("merge_ids", ())),  # 以前的小票没有这一项
+        # 以前的小票没有下面几项
+        merge_ids=tuple(data.get("merge_ids", ())),
+        used=data.get("used"),
+        limit=data.get("limit"),
+        shortened=tuple(data.get("shortened", ())),
     )
 
 

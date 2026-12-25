@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { errorText, previewAbstraction } from '../../shared/api';
+import { Hint } from '../../shared/Hint';
 import { Modal } from '../../shared/Modal';
 import type { AbstractionPreview, ConversationNode, Region } from '../../shared/types';
 import { Converge } from './Converge';
@@ -37,7 +38,7 @@ export function RootDialog({ action, region, nodes, offline, onAdd, onAdopt, onC
   if (action === 'peer') {
     return (
       <Modal title="添加同级起点" onClose={onClose}>
-        <p>在「{region.name}」中开启一段独立对话，与现有起点并列。</p>
+        <Hint id="root.peer">在「{region.name}」中开启一段独立对话，与现有起点并列。</Hint>
         <NameForm
           className="add-root-form" label="同级主题" placeholder="输入新主题，最多 20 个字"
           submitLabel="创建起点" buttonClass="button primary"
@@ -68,9 +69,9 @@ export function RootDialog({ action, region, nodes, offline, onAdd, onAdopt, onC
   return (
     <Modal title="抽象父主题" busy={busy} onClose={onClose}>
       {!preview && (
-        <p>{titles.length === 1
+        <Hint id="abstract.what">{titles.length === 1
           ? '尝试找出更上层的主题，并建议 1～2 个同级方向。虚线表示这些方向还需要你探索。'
-          : '寻找能涵盖全部起点的共同主题。找不到明确联系时，起点会保持并列。'}</p>
+          : '寻找能涵盖全部起点的共同主题。找不到明确联系时，起点会保持并列。'}</Hint>
       )}
       <Converge titles={titles} preview={preview} searching={busy && !preview} />
       {!preview && <p className="muted">{offline

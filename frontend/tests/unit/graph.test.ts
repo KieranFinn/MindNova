@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { arrange, asideRoot, contains } from '../../src/features/graph/aside.ts';
 import { NODE_SIZE, ancestorPath, placeNodes, subtreeIds, treeLayout, type Point } from '../../src/features/graph/layout.ts';
 import { graphClass, reconcile } from '../../src/features/graph/reconcile.ts';
 import { chooseViewport, focusViewport, isInView } from '../../src/features/graph/viewport.ts';
-import type { ConversationNode, Source } from '../../src/shared/types.ts';
+import type { ConversationNode, Source } from '../../src/shared/types/index.ts';
 
 const from = (sourceId: string, kind: Source['kind'] = 'lift', through: string | null = null): Source[] => [{ sourceId, kind, through }];
 const node = (id: string, parentId: string | null = null, order = 0): ConversationNode => ({
   id, parentId, regionId: 'r', sources: parentId ? from(parentId) : [], legacyUnanchored: false, title: id, depth: 0,
   createdAt: `2026-01-01T00:00:${String(order).padStart(2, '0')}Z`, lastActiveAt: null, rounds: 0, knowledgeCount: 0,
+  mergeId: null, lockedBy: null, placement: 'main',
 });
 
 const sample = [node('root'), node('b', 'root', 1), node('d', 'root', 2), node('c', 'b', 3), node('e', 'b', 4)];
@@ -211,4 +213,48 @@ test('小树整棵显示，大树以当前节点为中心且字看得清', () =>
   const edge = chooseViewport(wide, wide[11], panel);
   assert.equal(isInView(wide[11], edge, panel), true);
   assert.ok(centerOf(wide[11], edge) > panel.width / 2 + 40);
+});
+
+const aside = (item: ConversationNode): ConversationNode => ({ ...item, placement: 'independent' });
+const byId = (nodes: ConversationNode[]) => Object.fromEntries(nodes.map((item) => [item.id, item]));
+
+test('独立区：放到一边的连同它下面的，另排在右边的框里；主图和没有它们时一模一样', () => {
+  const nodes = sample.map((item) => (item.id === 'b' ? aside(item) : item));
+  const { places, area, inside } = arrange(nodes, []);
+  assert.deepEqual([...inside].sort(), ['b', 'c', 'e'], '下面的跟着一起走');
+  assert.equal(places.size, sample.length);
+  assertNoOverlap([...places.values()]);
+  const main = placeNodes(sample.filter((item) => !inside.has(item.id)), []);
+  main.forEach((point, id) => assert.deepEqual(places.get(id), point));
+  for (const [id, point] of places) assert.equal(contains(area!, point), inside.has(id), id);
+  assert.ok(area!.x > Math.max(...[...main.values()].map((point) => point.x + NODE_SIZE.width)));
+  assert.equal(asideRoot(byId(nodes), 'c'), 'b');
+  assert.equal(asideRoot(byId(nodes), 'd'), null);
+});
+
+test('独立区：放得再多也往下排，不会拉成一长条；一个都没有时没有框', () => {
+  assert.equal(arrange(sample, []).area, null);
+  const many = Array.from({ length: 11 }, (_, index) => aside(node(`x${index}`, null, index)));
+  const { places, area } = arrange([node('root'), ...many], []);
+  assertNoOverlap([...places.values()]);
+  assert.ok(area!.width < 4 * NODE_SIZE.width && area!.height > 3 * NODE_SIZE.height);
+  // 全都放到一边也画得出来
+  assert.equal(arrange(many, []).places.size, many.length);
+});
+
+test('独立区：以前拖过的位置只在主图里算数，放回来时还在原处', () => {
+  const saved = [{ nodeId: 'b', x: 900, y: 900 }];
+  const back = arrange(sample, saved).places.get('b');
+  assert.deepEqual(back, { x: 900, y: 900 });
+  const away = arrange(sample.map((item) => (item.id === 'b' ? aside(item) : item)), saved);
+  assert.ok(contains(away.area!, away.places.get('b')!));
+});
+
+test('独立区：随机的树、随机放几个，都不重叠，都在该在的地方', () => {
+  for (let seed = 1; seed <= 25; seed += 1) {
+    const nodes = randomTree(4 + seed, seed).map((item, index) => ((index * seed) % 5 === 1 ? aside(item) : item));
+    const { places, area, inside } = arrange(nodes, []);
+    assertNoOverlap([...places.values()]);
+    nodes.forEach((item) => assert.equal(Boolean(area && contains(area, places.get(item.id)!)), inside.has(item.id)));
+  }
 });

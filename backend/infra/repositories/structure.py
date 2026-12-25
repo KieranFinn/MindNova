@@ -9,9 +9,9 @@ from sqlalchemy import ColumnElement, delete, insert, literal_column, or_, selec
 
 from domain.analysis import LayoutPosition
 from domain.link import Link
-from domain.node import Node
+from domain.node import Node, Placement
 from domain.region import Region
-from infra.db import DBLayout, DBLink, DBMerge, DBMergeMember, DBNode, DBRegion
+from infra.db import DBLayout, DBLink, DBMerge, DBMergeMember, DBNode, DBOperation, DBPlacement, DBRegion
 from infra.repositories.base import SQLiteRepository
 
 
@@ -54,6 +54,7 @@ class RegionRepository(SQLiteRepository):
         await self._flush()
 
     async def delete(self, region_id: str) -> None:
+        await self.db.execute(delete(DBOperation).where(DBOperation.region_id == region_id))
         await self.db.execute(delete(DBRegion).where(DBRegion.id == region_id))
         await self._flush()
 
@@ -71,7 +72,7 @@ class RegionRepository(SQLiteRepository):
 
 
 # 节点上的这几项记在别的表里
-_ELSEWHERE = {"sources", "merge_id", "locked_by"}
+_ELSEWHERE = {"sources", "merge_id", "locked_by", "placement"}
 
 
 class NodeRepository(SQLiteRepository):
@@ -104,7 +105,8 @@ class NodeRepository(SQLiteRepository):
         if row is None:
             return None
         links = await self._links(DBLink.target_id == node_id)
-        return self._to_domain(row, links, *await self._merges(DBMerge.result_id == node_id, DBMergeMember.node_id == node_id))
+        merges = await self._merges(DBMerge.result_id == node_id, DBMergeMember.node_id == node_id)
+        return self._to_domain(row, links, *merges, await self._aside(DBPlacement.node_id == node_id))
 
     async def get_by_region(self, region_id: str) -> list[Node]:
         result = await self.db.execute(
@@ -112,7 +114,8 @@ class NodeRepository(SQLiteRepository):
         )
         links = await self._links(DBLink.region_id == region_id)
         merges = await self._merges(DBMerge.region_id == region_id, DBMergeMember.region_id == region_id)
-        return [self._to_domain(row, links, *merges) for row in result.scalars().all()]
+        aside = await self._aside(DBPlacement.region_id == region_id)
+        return [self._to_domain(row, links, *merges, aside) for row in result.scalars().all()]
 
     async def _merges(self, results: ColumnElement[bool], members: ColumnElement[bool]) -> tuple[dict[str, str], dict[str, str]]:
         """哪些节点是融合长出来的，哪些正作为来源被占着。各自对应融合的编号。"""
@@ -121,6 +124,16 @@ class NodeRepository(SQLiteRepository):
             select(DBMergeMember.node_id, DBMergeMember.merge_id).where(members, DBMergeMember.role == "source")
         )
         return {row[0]: row[1] for row in born.all()}, {row[0]: row[1] for row in held.all()}
+
+    async def _aside(self, condition: ColumnElement[bool]) -> set[str]:
+        rows = await self.db.execute(select(DBPlacement.node_id).where(condition))
+        return set(rows.scalars().all())
+
+    async def place(self, node: Node, placement: Placement) -> None:
+        await self.db.execute(delete(DBPlacement).where(DBPlacement.node_id == node.id))
+        if placement == "independent":
+            await self.db.execute(insert(DBPlacement), [{"node_id": node.id, "region_id": node.region_id}])
+        await self._flush()
 
     async def update_title(self, node: Node) -> None:
         await self.db.execute(update(DBNode).where(DBNode.id == node.id).values(title=node.title))
@@ -159,6 +172,7 @@ class NodeRepository(SQLiteRepository):
             await self.db.execute(delete(DBLink).where(or_(DBLink.source_id.in_(node_ids), DBLink.target_id.in_(node_ids))))
             await self.db.execute(delete(DBMerge).where(DBMerge.result_id.in_(node_ids)))
             await self.db.execute(delete(DBMergeMember).where(DBMergeMember.node_id.in_(node_ids)))
+            await self.db.execute(delete(DBPlacement).where(DBPlacement.node_id.in_(node_ids)))
             await self.db.execute(delete(DBNode).where(DBNode.id.in_(node_ids)))
             await self._flush()
 
@@ -166,7 +180,9 @@ class NodeRepository(SQLiteRepository):
         await self.delete_many([node_id])
 
     @staticmethod
-    def _to_domain(row: DBNode, links: dict[str, tuple[Link, ...]], born: dict[str, str], held: dict[str, str]) -> Node:
+    def _to_domain(
+        row: DBNode, links: dict[str, tuple[Link, ...]], born: dict[str, str], held: dict[str, str], aside: set[str],
+    ) -> Node:
         return Node(
             id=row.id,
             region_id=row.region_id,
@@ -182,6 +198,7 @@ class NodeRepository(SQLiteRepository):
             sources=links.get(row.id, ()),
             merge_id=born.get(row.id),
             locked_by=held.get(row.id),
+            placement="independent" if row.id in aside else "main",
             last_active_at=row.last_active_at,
         )
 

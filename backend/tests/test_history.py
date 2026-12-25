@@ -227,7 +227,7 @@ async def test_random_use_never_drifts_from_the_real_tree(client, seed):
         nodes = (await client.get(f"{url}/nodes")).json()
         node = dice.choice(nodes)
         path = f"/api/v1/nodes/{node['id']}"
-        action = dice.choice(["ask", "ask", "child", "root", "rename", "delete", "abstract", "confirm", "card", "forget", "move", "tidy", "report", "stop", "capsule", "merge", "merge", "dissolve", "extend"])
+        action = dice.choice(["ask", "ask", "child", "root", "rename", "delete", "abstract", "confirm", "card", "forget", "move", "tidy", "report", "stop", "capsule", "merge", "merge", "dissolve", "extend", "place", "place"])
         if action == "ask" and node["lockedBy"]:
             await client.post(f"{path}/messages?stream=v2", json={"content": "只能看的，问不进去"})
         elif action == "ask":
@@ -276,6 +276,8 @@ async def test_random_use_never_drifts_from_the_real_tree(client, seed):
                     "id": str(uuid.uuid4()), "nodeId": str(uuid.uuid4()), "draftId": draft.json()["draftId"], "selectedIds": ["a1", "b1"],
                 })
                 assert merged.status_code == 200, merged.text
+        elif action == "place":
+            await client.put(f"{path}/placement", json={"placement": dice.choice(["main", "independent"])})
         elif action == "dissolve":
             for item in nodes:
                 if item["lockedBy"]:

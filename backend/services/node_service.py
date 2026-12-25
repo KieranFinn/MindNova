@@ -5,7 +5,7 @@ from domain.abstraction import Abstraction
 from domain.capsule import CAPSULES
 from domain.datetime_utils import utc_now
 from domain.link import Link
-from domain.node import Node, checked_title
+from domain.node import Node, Placement, checked_title
 from domain.ports import (
     GenerationRepository,
     History,
@@ -219,6 +219,22 @@ class NodeService:
         await self.node_repo.update_title(updated)
         await self.unit_of_work.commit()
         return updated
+
+    async def place(self, node_id: str, placement: Placement) -> Node:
+        """放到图谱旁边的独立区，或者放回来。只改放在哪，正在融合、只能看的也可以。"""
+        node = await self.node_repo.get_by_id(node_id, for_update=True)
+        if node is None:
+            raise NotFoundError("节点不存在，可能已被删除")
+        if node.region_id == CAPSULES:
+            raise ConflictError("灵感胶囊还不在图谱上，先放进一个区域")
+        if node.virtual:
+            raise ConflictError("待探索的方向还没确认，不能单独放")
+        if node.placement == placement:
+            return node
+        await self.history.record(node.region_id, "placement", node_id, to=placement)
+        await self.node_repo.place(node, placement)
+        await self.unit_of_work.commit()
+        return replace(node, placement=placement)
 
     def subtree_ids(self, nodes: list[Node], root_id: str) -> list[str]:
         children: dict[str | None, list[str]] = {}

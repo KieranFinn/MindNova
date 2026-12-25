@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addRoot, artifact, branchLast, createRegion, currentTitle, regionId, selectTreeNode, send } from './helpers';
+import { addRoot, artifact, branchLast, changesThings, createRegion, currentTitle, regionId, selectTreeNode, send } from './helpers';
 
 const panel = (page: Page) => page.getByRole('region', { name: '寻找联系' });
 const find = (page: Page) => page.locator('.graph-section').getByRole('button', { name: '寻找联系', exact: true });
@@ -37,7 +37,7 @@ test('寻找联系：点下去就列出双方原话，跳过去再关掉，一�
   const before = await saved(page, '找联系');
   const seat = await viewport(page);
   const sent: string[] = [];
-  page.on('request', (request) => { if (request.method() !== 'GET') sent.push(new URL(request.url()).pathname); });
+  page.on('request', (request) => { if (changesThings(request)) sent.push(new URL(request.url()).pathname); });
 
   await find(page).click();
   await expect(panel(page).getByRole('heading', { level: 4 })).toHaveText(['小批量']);

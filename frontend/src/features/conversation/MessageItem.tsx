@@ -1,7 +1,6 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
-import type { Anchor } from '../../app/useWorkspace';
 import { CopyButton } from '../../shared/CopyButton';
-import type { Message } from '../../shared/types';
+import type { Anchor, Message } from '../../shared/types';
 import { FollowUps } from '../analysis/FollowUps';
 import { BranchForm } from './BranchForm';
 import { markRange, rangeOf } from './locate';

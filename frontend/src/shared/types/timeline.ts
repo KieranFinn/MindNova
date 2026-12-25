@@ -1,0 +1,42 @@
+import type { LayoutPosition, Placement } from './structure';
+
+/** 问过的一句，和当时有没有答完。 */
+export interface Asked {
+  question: string;
+  answer: string | null;
+  status: 'completed' | 'interrupted';
+}
+
+interface StepBase {
+  seq: number;
+  at: string;
+  /** 那时还没有记录，按现有内容推算出来的。 */
+  inferred: boolean;
+  /** 问题、知识或报告概览里现在还在的部分；删掉的就没有了。 */
+  texts: string[];
+}
+
+/** 演化记录里的一步。 */
+export type TimelineStep = StepBase & (
+  | { kind: 'start'; nodeId: string; data: { title: string; name: string } }
+  | { kind: 'root'; nodeId: string; data: { title: string } }
+  | { kind: 'capsule'; nodeId: string; data: { title: string; asked: Asked[]; position: LayoutPosition | null } }
+  | { kind: 'branch'; nodeId: string; data: { title: string; parent: string; fork: string | null } }
+  | {
+    kind: 'abstract'; nodeId: string;
+    data: { title: string; reason: string; children: string[]; suggestions: Array<{ id: string; title: string }> };
+  }
+  | { kind: 'merge'; nodeId: string; data: { title: string; merge: string; sources: string[] } }
+  | { kind: 'dissolve'; nodeId: string; data: { merge: string; sources: string[] } }
+  | { kind: 'extend'; nodeId: string; data: { title: string; parent: string; fork: string | null; reference: string } }
+  | { kind: 'confirm'; nodeId: string; data: { title: string } }
+  | { kind: 'rename'; nodeId: string; data: { before: string; title: string } }
+  | { kind: 'delete'; nodeId: string; data: { title: string; nodes: string[] } }
+  | { kind: 'ask'; nodeId: string; data: Asked }
+  | { kind: 'knowledge' | 'forget'; nodeId: string; data: { cards: string[] } }
+  | { kind: 'report'; nodeId: null; data: { report: string } }
+  | { kind: 'move'; nodeId: null; data: { positions: LayoutPosition[] } }
+  | { kind: 'tidy'; nodeId: null; data: Record<string, never> }
+  | { kind: 'placement'; nodeId: string; data: { to: Placement } }
+  | { kind: 'rename_region'; nodeId: null; data: { before: string; name: string } }
+);

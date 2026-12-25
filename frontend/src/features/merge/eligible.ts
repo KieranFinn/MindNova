@@ -1,4 +1,4 @@
-import type { ConversationNode } from '../../shared/types.ts';
+import type { ConversationNode } from '../../shared/types';
 
 type Nodes = Record<string, ConversationNode>;
 

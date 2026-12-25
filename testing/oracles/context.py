@@ -26,8 +26,18 @@ def allowed(world: World, node: str, question: str) -> list[tuple[str, str]]:
     return [*seen, *own, ("user", question)]
 
 
-def check(world: World, call: dict[str, Any], node: str, question: str, texts: dict[str, str], openings: list[str], whole: bool) -> list[Mismatch]:
-    """texts 是消息名字对应的原文，openings 是融合摘要的原文。whole 表示内容不多，应当一句不少全带上。"""
+def tokens(messages: list[dict[str, str]]) -> int:
+    """照设计文档自己估一遍：汉字算 1，英文、数字和空白算四分之一，别的算一半，每条再加 3。"""
+    def size(text: str) -> int:
+        total = sum(1.0 if "\u4e00" <= ch <= "\u9fff" else 0.25 if ch.isascii() and (ch.isalnum() or ch.isspace()) else 0.5 for ch in text)
+        return max(1, int(total)) if text else 0
+    return sum(size(item["content"]) + 3 for item in messages)
+
+
+def check(
+    world: World, call: dict[str, Any], node: str, question: str, texts: dict[str, str], openings: list[str], whole: bool, receipt: dict[str, Any] | None = None,
+) -> list[Mismatch]:
+    """texts 是消息名字对应的原文，openings 是融合摘要的原文。whole 表示内容不多，应当一句不少全带上。receipt 是存下的小票。"""
     expected = allowed(world, node, question)
     said = [(item["role"], item["content"]) for item in call["messages"] if item["role"] != "system"]
     system = [item["content"] for item in call["messages"] if item["role"] == "system"]
@@ -45,4 +55,6 @@ def check(world: World, call: dict[str, Any], node: str, question: str, texts: d
         found.append(Mismatch("context.leak", "不该看到却发出去了", sorted(may), sorted(leaked)))
     if whole and (lost := may - got):
         found.append(Mismatch("context.lost", "该看到却没有带上", sorted(may), sorted(lost)))
+    if receipt and receipt.get("used") != (sent := tokens(call["messages"])):
+        found.append(Mismatch("context.receipt", "小票上的用量", sent, receipt.get("used")))
     return found

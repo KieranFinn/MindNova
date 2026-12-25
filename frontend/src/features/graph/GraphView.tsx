@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import {
-  Background, Controls, MiniMap, ReactFlow, ReactFlowProvider, applyNodeChanges, useReactFlow, useStore,
+  Background, Controls, MiniMap, ReactFlow, ReactFlowProvider, ViewportPortal, applyNodeChanges, useReactFlow, useStore,
   type Edge, type NodeChange,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { calm } from '../../shared/motion';
 import { MeetZones } from '../merge/MeetZones';
 import { useMeet, type MeetRules } from '../merge/useMeet';
-import type { LayoutPosition } from '../../shared/types';
+import type { LayoutPosition, Placement } from '../../shared/types';
+import { arrange, asideRoot, contains } from './aside';
 import { GraphNode, type TopicNode } from './GraphNode';
-import { NODE_SIZE, ancestorPath, clearSpot, placeNodes, type Point, type Size, type Topic } from './layout';
+import { NODE_SIZE, ancestorPath, clearSpot, type Point, type Size, type Topic } from './layout';
 import { graphClass, reconcile } from './reconcile';
 import { EMPTY_STAGE, advance, growsFrom, isBusy, settle } from './stage';
 import { useGlide } from './useGlide';
@@ -39,6 +40,10 @@ interface GraphViewProps {
   covered?: Covered | null;
   /** 不给就不能拖动。 */
   onMove?: (position: LayoutPosition) => void;
+  /** 拖进独立区，或者从那里拖出来。at 是在主图上放手的地方。 */
+  onPlace?: (nodeId: string, to: Placement, at?: Point) => void;
+  /** 收起独立区。 */
+  onFold?: () => void;
   locate?: MutableRefObject<Locate | null>;
   /** 拖到另一个节点上能做什么。不给就只是拖动。 */
   meet?: MeetRules;
@@ -58,7 +63,7 @@ export function GraphView(props: GraphViewProps) {
 
 function Canvas({
   scene, cast = scene, nodes, positions, activeNodeId, generating = NONE, landedId = null,
-  unfolding = false, miniMap = false, glide = GLIDE, covered = null, onSelect, onMove, locate, meet,
+  unfolding = false, miniMap = false, glide = GLIDE, covered = null, onSelect, onMove, onPlace, onFold, locate, meet,
 }: GraphViewProps) {
   const [flowNodes, setFlowNodes] = useState<TopicNode[]>([]);
   const flow = useReactFlow();
@@ -84,9 +89,9 @@ function Canvas({
 
   // 加一，就从手松开的地方滑回原位
   const [returns, setReturns] = useState(0);
-  const placed = useMemo(() => {
+  const { places: placed, area, inside } = useMemo(() => {
     void returns;
-    return placeNodes(Object.values(nodes), positions);
+    return arrange(Object.values(nodes), positions);
   }, [nodes, positions, returns]);
   const { shown, place } = useGlide(placed, {
     births: stage.births, parentOf: (id) => (nodes[id] ? growsFrom(nodes[id], nodes) : null), duration: glide,
@@ -140,16 +145,17 @@ function Canvas({
     return Object.values(all).flatMap((node) => node.sources.filter(({ sourceId }) => all[sourceId]).map(({ sourceId, kind }) => {
       const onPath = path.has(node.id) && path.has(sourceId);
       const leaving = !nodes[node.id] || !nodes[sourceId];
+      const across = inside.has(node.id) !== inside.has(sourceId);
       return {
         id: `${sourceId}-${node.id}`,
         source: sourceId,
         target: node.id,
-        className: `${graphClass(onPath, node.virtual, leaving)}${stage.solid.has(node.id) ? ' solidifying' : ''}${kind === 'related' ? ' related' : ''}`,
+        className: `${graphClass(onPath, node.virtual, leaving)}${stage.solid.has(node.id) ? ' solidifying' : ''}${kind === 'related' ? ' related' : ''}${across ? ' across' : ''}`,
         // 亮着的线在别的线上面，但都在节点下面，不压住字
         zIndex: onPath ? 0 : -1,
       };
     }));
-  }, [nodes, path, stage]);
+  }, [nodes, path, stage, inside]);
 
   // 换区域、节点增减、画布大小变了，或者刚整理过：重新决定看哪里。只是换当前节点：看不见时才挪过去
   const nodeCount = placed.size;
@@ -158,13 +164,16 @@ function Canvas({
     if (!width || !height || !nodeCount) return;
     const size = { width, height };
     const focus = activeNodeId ? placed.get(activeNodeId) : undefined;
-    const view = `${scene}:${nodeCount}:${width}x${height}`;
+    const view = `${scene}:${nodeCount}:${inside.size}:${width}x${height}`;
     const tidied = viewed.current.moved && !moved;
     viewed.current.moved = moved;
     if (viewed.current.view !== view || tidied) {
       const duration = viewed.current.cast === cast && !calm() ? glide : 0;
       viewed.current = { cast, view, moved };
-      void flow.setViewport(chooseViewport([...placed.values()], focus, size), { duration, interpolate: 'linear' });
+      // 主图不会因为旁边放了东西就缩得看不清；正看着独立区时，主图的边也还露着
+      const beside = Boolean(activeNodeId && inside.has(activeNodeId));
+      const near = [...placed].filter(([id]) => beside || !inside.has(id) || inside.size === placed.size).map(([, point]) => point);
+      void flow.setViewport(chooseViewport(near, focus, size), { duration, interpolate: 'linear' });
       return;
     }
     const move = (viewport: Viewport) => void flow.setViewport(viewport, { duration: calm() ? 0 : GLIDE });
@@ -175,7 +184,7 @@ function Canvas({
     // 中途自己点开了别的节点，就以它为准
     if (back?.view === view && back.nodeId === activeNodeId) move(back.viewport);
     else if (focus && !isInView(focus, flow.getViewport(), open)) move(focusViewport(focus, open, flow.getZoom()));
-  }, [flow, scene, cast, nodeCount, width, height, activeNodeId, placed, moved, glide, covered]);
+  }, [flow, scene, cast, nodeCount, width, height, activeNodeId, placed, inside, moved, glide, covered]);
 
   useEffect(() => {
     if (!locate) return;
@@ -190,6 +199,21 @@ function Canvas({
     };
     return () => { locate.current = null; };
   }, [locate, flow, placed]);
+
+  /** 放手：在主图里就记下位置；进出独立区就换地方；独立区里由程序排，回到原位。 */
+  function drop(id: string, at: Point) {
+    const within = Boolean(area && contains(area, at));
+    const wasInside = inside.has(id);
+    if (!within && !wasInside) {
+      place(id, at);
+      onMove?.({ nodeId: id, x: at.x, y: at.y });
+    } else if (within === wasInside || nodes[id]?.virtual || (wasInside && asideRoot(nodes, id) !== id)) {
+      goBack(id);
+    } else {
+      place(id, at);
+      onPlace?.(id, within ? 'independent' : 'main', within ? undefined : at);
+    }
+  }
 
   const onNodesChange = useCallback((changes: NodeChange<TopicNode>[]) => {
     // 只接受移动和尺寸；选中由当前节点决定，节点也不能在这里被按键删掉
@@ -220,8 +244,7 @@ function Canvas({
           const outcome = stop(event as unknown as MouseEvent | TouchEvent);
           if (outcome === 'back') goBack(node.id);
           if (outcome !== 'free') return;
-          place(node.id, node.position);
-          onMove?.({ nodeId: node.id, x: node.position.x, y: node.position.y });
+          drop(node.id, { x: node.position.x, y: node.position.y });
         }}
         nodesDraggable={Boolean(onMove)}
         nodesConnectable={false}
@@ -238,6 +261,15 @@ function Canvas({
         <Background gap={24} size={1.5} />
         <Controls showInteractive={false} orientation="horizontal" />
         {miniMap && <MiniMap pannable zoomable />}
+        {area && (
+          <ViewportPortal>
+            <div className="aside-area" style={{ transform: `translate(${area.x}px, ${area.y}px)`, width: area.width, height: area.height }}>
+              {onFold
+                ? <button type="button" className="aside-head" aria-expanded="true" onClick={onFold}>独立区 {inside.size} ▾</button>
+                : <span className="aside-head">独立区 {inside.size}</span>}
+            </div>
+          </ViewportPortal>
+        )}
       </ReactFlow>
       {meeting?.open && <MeetZones meeting={meeting} />}
     </div>

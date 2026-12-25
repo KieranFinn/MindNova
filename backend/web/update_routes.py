@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends
 from app.deps import get_update_service
 from services.update_service import UpdateService
 from web.errors import http_error
-from web.schemas import UpdateStatusResponse
+from web.schemas.settings import UpdateStatusResponse
 
 router = APIRouter(prefix="/api/v1/update")
 

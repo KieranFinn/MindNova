@@ -201,6 +201,7 @@ class Preview:
 
     def settle(run: Run, step: Step, result: dict[str, Any]):
         run.draft = result
+        run.world.pay("abstract", step.target)
         wanted = step.data.get("parent")
         if wanted and result["parent"] != wanted:
             raise ValueError(f"上层主题应为「{wanted}」，实际是「{result['parent']}」")

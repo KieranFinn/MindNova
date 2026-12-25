@@ -11,6 +11,8 @@ from testing.oracles.compare import NONEMPTY, Say
 
 CAPSULES = "capsules"
 CAPSULE_LIMIT = 20
+# 应用默认的上下文上限
+LIMIT = 16000
 
 
 class World:
@@ -23,6 +25,8 @@ class World:
         self.layout: dict[str, list[float]] = {}
         self.merges: dict[str, dict[str, Any]] = {}
         self.queue: list[str] = []
+        # 花过的每一笔：做什么、哪个区域、最后怎样
+        self.paid: list[list[str]] = []
         self.steps: list[dict[str, Any]] = []
         self.frames: dict[str, list[dict[str, Any]]] = {}
 
@@ -41,6 +45,7 @@ class World:
         self._erase([node for node, item in self.nodes.items() if item["region"] == region])
         self.reports = {key: item for key, item in self.reports.items() if item["region"] != region}
         self.merges = {key: item for key, item in self.merges.items() if item["region"] != region}
+        self.paid = [item for item in self.paid if item[1] != region]
         self.steps = [step for step in self.steps if step["region"] != region]
         self.frames.pop(region, None)
         del self.regions[region]
@@ -159,7 +164,12 @@ class World:
         )
         return {
             "own_messages": own, "inherited_messages": inherited, "summarized_nodes": [], "knowledge_ids": [], "merge_ids": self.openings(node),
+            # 具体多少，由 context.check 拿真正发出去的内容去对
+            "used": Say("大于零", lambda value: isinstance(value, int) and value > 0), "limit": LIMIT, "shortened": [],
         }
+
+    def pay(self, action: str, region: str, state: str = "committed") -> None:
+        self.paid.append([action, region, state])
 
     # ── 知识、报告、位置 ──
 
@@ -181,6 +191,11 @@ class World:
         for node, place in places.items():
             self.layout[f"{region}/{node}"] = place
         self._step(region, "move", None, positions=[{"nodeId": node, "x": place[0], "y": place[1]} for node, place in places.items()])
+
+    def place(self, node: str, to: str) -> None:
+        if self.nodes[node]["placement"] != to:
+            self.nodes[node]["placement"] = to
+            self._step(self.nodes[node]["region"], "placement", node, to=to)
 
     def tidy(self, region: str) -> None:
         kept = {key: place for key, place in self.layout.items() if not key.startswith(f"{region}/")}
@@ -241,14 +256,14 @@ class World:
             "regions": self.regions,
             "nodes": {key: {**item, "sources": sorted(item["sources"], key=str)} for key, item in self.nodes.items()},
             "messages": {key: item for key, item in self.messages.items() if item}, "cards": self.cards, "reports": self.reports,
-            "layout": self.layout, "generating": [],
+            "layout": self.layout, "generating": [], "paid": self.paid,
         }
 
     def graph(self, region: str) -> dict[str, Any]:
         """这个区域的图谱现在该是什么样，用来和回放的每一帧对照。"""
         return {
             key: {
-                "title": item["title"], "parentId": item["parent"], "virtual": item["virtual"], "lockedBy": item["lockedBy"],
+                "title": item["title"], "parentId": item["parent"], "virtual": item["virtual"], "lockedBy": item["lockedBy"], "placement": item["placement"],
                 "rounds": sum(m["role"] == "assistant" and m["status"] == "completed" for m in self.messages.get(key, [])),
                 "knowledgeCount": sum(card["node"] == key for card in self.cards.values()), "sources": sorted(item["sources"], key=str),
             }
@@ -258,7 +273,7 @@ class World:
     def _node(self, node: str, region: str, title: Any, parent: str | None = None, **more: Any) -> None:
         self.nodes[node] = {
             "region": region, "title": title, "parent": parent, "fork": None, "depth": self.nodes[parent]["depth"] + 1 if parent else 0,
-            "virtual": False, "asks": None, "lifted": False, "sources": [], "lockedBy": None, "mergeId": None, **more,
+            "virtual": False, "asks": None, "lifted": False, "sources": [], "lockedBy": None, "mergeId": None, "placement": "main", **more,
         }
 
     def _erase(self, gone: list[str]) -> None:

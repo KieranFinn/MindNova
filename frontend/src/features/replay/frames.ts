@@ -21,14 +21,14 @@ const TONES: Record<TimelineStep['kind'], StepTone> = {
   ask: 'talk',
   knowledge: 'gain', report: 'gain',
   delete: 'cut', forget: 'cut',
-  rename: 'minor', rename_region: 'minor', dissolve: 'minor', move: 'minor', tidy: 'minor',
+  rename: 'minor', rename_region: 'minor', dissolve: 'minor', move: 'minor', tidy: 'minor', placement: 'minor',
 };
 
 export const toneOf = (step: TimelineStep): StepTone => TONES[step.kind];
 
 const topic = (id: string, title: string, createdAt: string, more: Partial<Topic> = {}): Topic => ({
   id, title, createdAt, parentId: null, sources: [],
-  virtual: false, abstractionReason: null, rounds: 0, knowledgeCount: 0, lockedBy: null, ...more,
+  virtual: false, abstractionReason: null, rounds: 0, knowledgeCount: 0, lockedBy: null, placement: 'main', ...more,
 });
 
 /** 从第一步开始依次重做，得到每一步之后的样子。和现在的区域无关，所以删掉的分支也会再长出来。 */
@@ -140,6 +140,9 @@ export function buildFrames(steps: TimelineStep[]): Frame[] {
       case 'tidy':
         positions = [];
         return '重新整理图谱';
+      case 'placement':
+        change(step.nodeId, { placement: step.data.to });
+        return `把${named(step.nodeId)}${step.data.to === 'independent' ? '放到独立区' : '放回图谱'}`;
       case 'rename_region':
         regionName = step.data.name;
         return `区域「${step.data.before}」改名为「${step.data.name}」`;

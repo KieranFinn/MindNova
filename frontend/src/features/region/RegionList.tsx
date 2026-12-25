@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { regionColor } from '../../shared/color';
+import { Hint } from '../../shared/Hint';
 import { relativeTime } from '../../shared/time';
 import type { Region } from '../../shared/types';
 import { useFlip } from '../../shared/useFlip';
@@ -77,7 +78,7 @@ export function RegionList({
       {loading && !regions.length && <div className="panel-state">正在加载区域…</div>}
       {error && <div className="panel-state error-text">{error}<button className="text-button" onClick={onRetry}>重试</button></div>}
       {!loading && !error && !regions.length && (
-        <p className="empty-note">一个区域就是一个研究主题。建好之后，直接在里面提问。</p>
+        <Hint id="region.what" className="empty-note">一个区域就是一个研究主题。建好之后，直接在里面提问。</Hint>
       )}
       <div className={`region-list ${holding ? 'receiving' : ''}`} ref={list}>
         {shown.map(({ item: region, leaving, entering }) => (

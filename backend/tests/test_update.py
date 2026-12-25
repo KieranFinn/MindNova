@@ -82,6 +82,7 @@ async def finished(service: UpdateService):
 @pytest.mark.parametrize(("candidate", "current", "newer"), [
     ("1.10", "1.9", True), ("2", "1.9.9", True), ("1.0.1", "1.0", True),
     ("1.0", "1", False), ("1.9", "1.10", False), ("1.1", "1.1", False),
+    ("1.1.001", "1.1", True), ("1.1.010", "1.1.009", True), ("1.2", "1.1.099", True), ("1.1", "1.1.001", False),
     ("最新", "1.0", False), ("2.0-beta", "1.0", False), ("2.0", "", False),
 ])
 def test_versions_are_compared_as_numbers(candidate, current, newer):

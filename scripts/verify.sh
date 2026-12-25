@@ -18,6 +18,8 @@ check() {
 }
 
 check 规矩检查 'python3 scripts/check_rules.py'
+check 测试系统自测 'backend/.venv/bin/python -m pytest -q -p no:cacheprovider -c backend/pytest.ini --rootdir . testing/tests'
+check 固定案例 'python3 scripts/test_system.py run --suite regression'
 check 后端测试 'cd backend && .venv/bin/python -m pytest -q -p no:cacheprovider'
 check 前端单元测试 'cd frontend && npm run --silent test:unit'
 check 做成应用再走一遍 'bash desktop/test.sh'
@@ -27,7 +29,7 @@ FAILED=0
 for index in "${!PIDS[@]}"; do
   name="${NAMES[$index]}"
   if wait "${PIDS[$index]}"; then
-    summary="$(grep -E '条规矩|[0-9]+ passed|ℹ pass|应用检查全部通过' "$LOGS/$name" | tail -1 | sed 's/^[[:space:]]*//')"
+    summary="$(grep -E '条规矩|[0-9]+ passed|ℹ pass|^# pass|全部通过：案例|应用检查全部通过' "$LOGS/$name" | tail -1 | sed 's/^[[:space:]]*//')"
     printf '✓ %s  %s\n' "$name" "$summary"
   else
     FAILED=1

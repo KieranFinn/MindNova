@@ -188,6 +188,7 @@ bash desktop/build.sh
 | `frontend/` | 界面 |
 | `backend/` | 引擎：`domain` 概念和规则，`services` 业务步骤，`infra` 数据库和模型，`web` 接口 |
 | `scripts/verify.sh` | 一次跑完全部检查 |
+| `scripts/test_system.py` | 自动化测试：照案例操作，逐步核对，给出报告。用法见 [docs/testing.md](docs/testing.md) |
 | `scripts/verify_clean.sh` | 复制一份干净的源码，从零安装再检查，需要联网 |
 | `docs/API.md` | 接口说明，以及 V1 数据怎么对应过来 |
 | `docs/archive/` | 三代项目的旧文档 |

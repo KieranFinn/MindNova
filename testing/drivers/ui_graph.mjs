@@ -1,0 +1,190 @@
+// 抽象、图谱、灵感胶囊、寻找联系、融合和回放：在界面上怎么做。
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const graphOf = (page) => page.locator('.graph-section');
+const nodeOf = (page, id) => graphOf(page).locator(`.react-flow__node[data-id="${id}"]`);
+const pillOf = (page, id) => page.locator(`.capsule-row[data-flip="${id}"]`);
+const replayOf = (page) => page.getByRole('dialog', { name: '演化回放' });
+const middle = (box) => [box.x + box.width / 2, box.y + box.height / 2];
+
+async function toGraph({ page }) {
+  const tab = button(page, '图谱');
+  if (await tab.isVisible()) await tab.click();
+}
+
+/** 找到图上的一个节点，量出它的中间。有一半在画布外面时，和人一样，先点“适应画面”再说。 */
+export async function spot(ui, id) {
+  await toGraph(ui);
+  const node = nodeOf(ui.page, id);
+  const canvas = await graphOf(ui.page).locator('.graph-canvas').boundingBox();
+  const seen = ([x, y]) => x > canvas.x && x < canvas.x + canvas.width && y > canvas.y && y < canvas.y + canvas.height;
+  const at = middle(await ui.still(node));
+  if (seen(at)) return at;
+  await graphOf(ui.page).locator('.react-flow__controls-fitview').click();
+  await ui.page.waitForTimeout(80);
+  const again = middle(await ui.still(node));
+  if (!seen(again)) throw new Error('这个节点一直在画布外面');
+  return again;
+}
+
+/** 按住一样东西，一步步挪过去。拖的时候会经过别的节点，走快点，免得被当成要融合。 */
+async function drag(page, from, to, steps = 8) {
+  await page.mouse.move(...from);
+  await page.mouse.down();
+  await page.mouse.move(from[0] + 6, from[1] + 3, { steps: 2 });
+  await page.mouse.move(...to, { steps });
+}
+
+async function pickUp(ui, id) {
+  const { page } = ui;
+  const pill = pillOf(page, id);
+  await ui.still(pill);
+  await pill.locator('.capsule').hover();
+  await page.mouse.down();
+  const box = await pill.boundingBox();
+  await page.mouse.move(box.x + 70, box.y - 6, { steps: 4 });
+  await page.locator('.capsule-ghost').waitFor();
+}
+
+/** 拖到另一个节点上停住，等落区展开，再放进去。 */
+async function meet(ui, from, to, zone) {
+  const { page } = ui;
+  await spot(ui, from);
+  const end = await spot(ui, to); // 量第二个时画面可能又缩放过，所以第一个再量一次
+  await drag(page, await spot(ui, from), end);
+  const place = page.locator(`[data-zone="${zone}"]`);
+  await place.waitFor();
+  await page.mouse.move(...middle(await place.boundingBox()), { steps: 6 });
+  await page.mouse.up();
+}
+
+export const graph = {
+  async 'abstract.preview'(ui) {
+    await toGraph(ui);
+    await button(graphOf(ui.page), '抽象').click();
+    const { body } = await ui.saved('POST', /\/abstract$/, () => button(ui.page, '开始抽象').click());
+    await ui.page.locator('.abstraction-result').waitFor();
+    return body;
+  },
+  async 'abstract.cancel'(ui) {
+    const dialog = ui.page.getByRole('dialog', { name: '抽象父主题' });
+    await dialog.getByRole('button', { name: /^(取消|关闭)$/ }).last().click();
+    await dialog.waitFor({ state: 'detached' });
+  },
+  async 'abstract.apply'(ui) {
+    const { body } = await ui.saved('POST', /\/abstract\/apply$/, () => button(ui.page, '采用抽象').click());
+    return { parentId: body.id };
+  },
+  async 'graph.move'(ui, { dx, dy }, id) {
+    const from = await spot(ui, id);
+    const { sent } = await ui.saved('PUT', /\/layout$/, async () => {
+      await drag(ui.page, from, [from[0] + dx, from[1] + dy]);
+      await ui.page.mouse.up();
+    });
+    return { positions: sent.positions };
+  },
+  async 'graph.zoom'(ui, { direction = 'in' }) {
+    await toGraph(ui);
+    const view = graphOf(ui.page).locator('.react-flow__viewport');
+    const before = await view.evaluate((element) => element.style.transform);
+    await graphOf(ui.page).locator(`.react-flow__controls-zoom${direction}`).click();
+    await ui.until('画面缩放', async () => (await view.evaluate((element) => element.style.transform)) !== before);
+  },
+  async 'graph.tidy'(ui) {
+    await toGraph(ui);
+    await ui.saved('DELETE', /\/layout$/, () => button(ui.page, '重新整理').click());
+  },
+  async 'capsule.create'(ui, { text }) {
+    const box = ui.page.getByRole('region', { name: '灵感胶囊' }).getByRole('textbox', { name: '新的灵感' });
+    const asked = ui.page.waitForRequest((item) => item.method() === 'POST' && item.url().includes('/messages?stream=v2'));
+    asked.catch(() => undefined);
+    await box.fill(text);
+    const { body } = await ui.saved('POST', /^\/capsules$/, () => box.press('Enter'));
+    const request = await asked;
+    await (await request.response()).finished();
+    await ui.until('回答收尾', async () => !(await ui.look()).streaming);
+    return { capsuleId: body.id, title: body.title, requestId: request.postDataJSON().request_id };
+  },
+  async 'capsule.cancelDrag'(ui, { how = 'escape' }, id) {
+    await pickUp(ui, id);
+    await ui.page.mouse.move(700, 400, { steps: 6 });
+    if (how === 'escape') await ui.page.keyboard.press('Escape');
+    await ui.page.mouse.up();
+    await ui.page.locator('.capsule-ghost').waitFor({ state: 'detached' });
+    await pillOf(ui.page, id).locator('.capsule-title').waitFor();
+  },
+  async 'capsule.adopt'(ui, { x = 0.5, y = 0.8 }, id) {
+    await toGraph(ui);
+    await pickUp(ui, id);
+    const canvas = await graphOf(ui.page).locator('.graph-canvas').boundingBox();
+    const { sent } = await ui.saved('POST', /\/adopt$/, async () => {
+      await ui.page.mouse.move(canvas.x + canvas.width * x, canvas.y + canvas.height * y, { steps: 12 });
+      await ui.page.locator('.capsule-ghost.as-node').waitFor();
+      await ui.page.mouse.up();
+    });
+    return { place: sent.x === undefined ? null : [sent.x, sent.y] };
+  },
+  async 'capsule.delete'(ui, _, id) {
+    await pillOf(ui.page, id).getByRole('button', { name: /^删除灵感胶囊/ }).click();
+    await ui.saved('DELETE', /^\/capsules\/[^/]+$/, () => button(ui.page, '确认删除').click());
+  },
+  async 'relations.preview'(ui) {
+    await toGraph(ui);
+    const { body } = await ui.saved('POST', /\/relations\/preview$/, () => button(graphOf(ui.page), '寻找联系').click());
+    await ui.page.locator('.relations-coverage').waitFor();
+    return body;
+  },
+  async 'relations.jump'(ui) {
+    await ui.page.getByRole('region', { name: '寻找联系' }).locator('.relation-quote').first().click();
+    await ui.page.locator('.message.highlighted').waitFor();
+    return { messageId: (await ui.look()).highlighted };
+  },
+  async 'relations.close'(ui) {
+    await button(ui.page, '关闭寻找联系').click();
+    await ui.page.getByRole('region', { name: '寻找联系' }).waitFor({ state: 'detached' });
+  },
+  async 'merge.preview'(ui, { targetId }, id) {
+    const { body } = await ui.saved('POST', /\/merges\/preview$/, () => meet(ui, id, targetId, 'merge'));
+    return body;
+  },
+  async 'merge.choose'(ui, { texts, question = '' }) {
+    const dialog = ui.page.getByRole('dialog', { name: '融合' });
+    for (const text of texts) await dialog.locator('.merge-option').filter({ hasText: text }).getByRole('checkbox').check();
+    if (question) await dialog.getByRole('textbox', { name: '想用它们弄清什么' }).fill(question);
+  },
+  async 'merge.apply'(ui) {
+    const { sent, body } = await ui.saved('POST', /\/merges\/apply$/, () => button(ui.page, '生成融合节点').click());
+    await ui.page.getByRole('region', { name: '融合摘要' }).waitFor();
+    return { mergeId: body.id, nodeId: body.resultId, selected: sent.selectedIds };
+  },
+  async 'merge.dissolve'(ui) {
+    await ui.saved('POST', /\/dissolve$/, () => button(ui.page, '消解融合').click());
+  },
+  async 'replay.open'(ui) {
+    await toGraph(ui);
+    const { body } = await ui.saved('GET', /\/timeline$/, () => button(ui.page, '回放').click());
+    await button(replayOf(ui.page), '暂停').click();
+    return { steps: body.length };
+  },
+  async 'replay.seek'(ui, { index }) {
+    const replay = replayOf(ui.page);
+    await replay.getByRole('slider', { name: '时间轴' }).fill(String(index));
+    await ui.until('停在这一步', async () => (await replay.locator('.timeline-where strong').textContent()) === String(index + 1));
+    await ui.page.waitForTimeout(400); // 离开的节点淡出去之后再数
+    return {
+      nodes: await replay.locator('.react-flow__node:not(.leaving)').evaluateAll((items) => items.map((item) => item.dataset.id).sort()),
+      text: await replay.innerText(),
+    };
+  },
+  async 'replay.play'(ui) {
+    const replay = replayOf(ui.page);
+    const at = await replay.getByRole('slider', { name: '时间轴' }).inputValue();
+    await replay.getByRole('button', { name: /^(播放|重新播放)$/ }).click();
+    await ui.until('放起来', async () => (await replay.getByRole('slider', { name: '时间轴' }).inputValue()) !== at);
+    await button(replay, '暂停').click();
+  },
+  async 'replay.close'(ui, { how = 'escape' }) {
+    if (how === 'escape') await ui.page.keyboard.press('Escape');
+    else await button(replayOf(ui.page), '退出回放').click();
+    await replayOf(ui.page).waitFor({ state: 'detached' });
+  },
+};

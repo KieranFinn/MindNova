@@ -51,6 +51,8 @@ jobs:
         working-directory: frontend
       - run: npm run test:e2e
         working-directory: frontend
+      - run: backend/.venv/bin/python -m pytest -q -c backend/pytest.ini --rootdir . testing/tests
+      - run: python scripts/test_system.py run --suite regression --root "$RUNNER_TEMP/mindnova-tests"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -58,6 +60,7 @@ jobs:
           path: |
             frontend/artifacts/
             frontend/test-results/
+            ${{ runner.temp }}/mindnova-tests/*/report.*
           if-no-files-found: ignore
 
   windows:

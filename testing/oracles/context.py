@@ -1,0 +1,48 @@
+"""模型到底看到了什么：拿真正发出去的内容，和这条路上本来该看到的逐句对照。"""
+
+import re
+from typing import Any
+
+from testing.oracles.compare import Mismatch
+from testing.oracles.world import World
+
+# 埋在合成内容里的记号，例如 ALLOW_ROOT1、DENY_SIBLING。在哪出现过、不该在哪出现，一查就知道
+CANARY = re.compile(r"\b[A-Z]{3,}_[A-Z0-9_]*[A-Z0-9]\b")
+
+
+def canaries(*texts: str) -> set[str]:
+    return {mark for text in texts for mark in CANARY.findall(text)}
+
+
+def allowed(world: World, node: str, question: str) -> list[tuple[str, str]]:
+    """（谁说的，消息名字），按先后。只算到这一问为止，后来才聊的看不到。"""
+    asked = next(item["seq"] for item in world.messages[node] if item["id"] == question)
+    seen = [
+        (item["role"], item["id"])
+        for source, last in world.visible(node) for item in world.messages.get(source, [])
+        if item["status"] == "completed" and item["seq"] <= last
+    ]
+    own = [(item["role"], item["id"]) for item in world.messages[node] if item["status"] == "completed" and item["seq"] < asked]
+    return [*seen, *own, ("user", question)]
+
+
+def check(world: World, call: dict[str, Any], node: str, question: str, texts: dict[str, str], openings: list[str], whole: bool) -> list[Mismatch]:
+    """texts 是消息名字对应的原文，openings 是融合摘要的原文。whole 表示内容不多，应当一句不少全带上。"""
+    expected = allowed(world, node, question)
+    said = [(item["role"], item["content"]) for item in call["messages"] if item["role"] != "system"]
+    system = [item["content"] for item in call["messages"] if item["role"] == "system"]
+    found: list[Mismatch] = []
+    right = [(role, texts[key]) for role, key in expected]
+    if whole and said != right:
+        index = next((i for i, pair in enumerate(zip(right, said)) if pair[0] != pair[1]), min(len(right), len(said)))
+        found.append(Mismatch(
+            "context.exact", f"发给模型的第 {index + 1} 条（共应有 {len(right)} 条，实有 {len(said)} 条）",
+            expected[index] if index < len(expected) else "没有了", said[index][1][:60] if index < len(said) else "没有了",
+        ))
+    may = canaries(*(text for _, text in right), *openings)
+    got = canaries(*(text for _, text in said), *system)
+    if leaked := got - may:
+        found.append(Mismatch("context.leak", "不该看到却发出去了", sorted(may), sorted(leaked)))
+    if whole and (lost := may - got):
+        found.append(Mismatch("context.lost", "该看到却没有带上", sorted(may), sorted(lost)))
+    return found

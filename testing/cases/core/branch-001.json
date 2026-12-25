@@ -1,0 +1,47 @@
+{
+  "schemaVersion": "1.0",
+  "caseId": "CORE-BRANCH-001",
+  "title": "从第一条回答分支，回到父节点补问，再到分支提问",
+  "featureIds": ["region", "chat", "branch", "context", "timeline"],
+  "requires": ["region.create@1", "chat.send@1", "branch.create@1", "node.select@1", "test.checkpoint@1"],
+  "platforms": ["browser", "api"],
+  "modelModes": ["fake", "replay"],
+  "fixture": "empty-v1",
+  "seed": 271828,
+  "limits": { "wallMs": 120000, "maxActions": 10, "maxLogicalCalls": 3, "maxExternalCalls": 0 },
+  "steps": [
+    {
+      "id": "A01", "type": "region.create", "input": { "name": "梯度下降" },
+      "preconditions": [{ "check": "db.count", "args": { "table": "regions", "equals": 0 } }],
+      "bind": { "region.r": "result.regionId", "node.root": "result.rootNodeId" },
+      "expect": [
+        { "check": "api.region_exists", "args": { "region": { "$ref": "region.r" } } },
+        { "check": "history.append", "args": { "region": { "$ref": "region.r" }, "kinds": ["start"] } }
+      ]
+    },
+    {
+      "id": "A02", "type": "chat.send", "target": { "$ref": "node.root" }, "input": { "text": "步长怎么选 ALLOW_ROOT1" },
+      "preconditions": [{ "check": "generation.idle", "args": { "node": { "$ref": "node.root" } } }],
+      "bind": { "request.q1": "result.requestId", "message.u1": "result.userId", "message.a1": "result.answerId" },
+      "expect": [{ "check": "history.append", "args": { "kinds": ["ask"] } }]
+    },
+    {
+      "id": "A03", "type": "branch.create", "target": { "$ref": "node.root" },
+      "input": { "title": "学习率", "anchorId": { "$ref": "message.a1" } },
+      "preconditions": [{ "check": "message.completed_assistant", "args": { "message": { "$ref": "message.a1" } } }],
+      "bind": { "node.b": "result.nodeId" },
+      "expect": [
+        { "check": "graph.branch", "args": { "child": { "$ref": "node.b" }, "parent": { "$ref": "node.root" }, "through": { "$ref": "message.a1" } } },
+        { "check": "history.append", "args": { "kinds": ["branch"] } }
+      ]
+    },
+    { "id": "A04", "type": "node.select", "target": { "$ref": "node.root" } },
+    { "id": "A05", "type": "chat.send", "target": { "$ref": "node.root" }, "input": { "text": "另一个观点 DENY_ROOT2" } },
+    { "id": "A06", "type": "node.select", "target": { "$ref": "node.b" }, "input": { "from": "graph" } },
+    {
+      "id": "A07", "type": "chat.send", "target": { "$ref": "node.b" }, "input": { "text": "在这里怎么衰减 ALLOW_B1" },
+      "expect": [{ "check": "model.sees", "args": { "all": ["ALLOW_ROOT1", "ALLOW_B1"], "none": ["DENY_ROOT2"] } }]
+    },
+    { "id": "A08", "type": "test.checkpoint" }
+  ]
+}

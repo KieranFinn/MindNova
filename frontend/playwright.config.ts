@@ -4,6 +4,9 @@ import path from 'node:path';
 const databasePath = path.resolve(process.cwd(), '../data/e2e.db');
 const modelSettingsPath = path.resolve(process.cwd(), '../data/e2e-model.json');
 
+// 没设语言环境的 Linux 上，浏览器认不出中文文件名，下载下来都叫 download
+if (process.platform === 'linux') process.env.LC_ALL ||= 'C.UTF-8';
+
 export default defineConfig({
   testDir: './e2e',
   timeout: 45_000,
@@ -22,6 +25,8 @@ export default defineConfig({
   reporter: [['list']],
   use: {
     baseURL: 'http://127.0.0.1:5173',
+    // 预装了别的浏览器的机器，从外面告诉它在哪
+    launchOptions: { executablePath: process.env.MINDNOVA_CHROMIUM || undefined },
     viewport: { width: 1440, height: 960 },
     actionTimeout: 12_000,
     screenshot: 'only-on-failure',

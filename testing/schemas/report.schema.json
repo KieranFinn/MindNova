@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "测试报告",
+  "type": "object",
+  "required": ["schemaVersion", "runId", "overall", "app", "environment", "plan", "scenarios", "actions", "model", "cases", "tasks", "failures", "cleanup"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": "1.0" },
+    "runId": { "type": "string" },
+    "overall": { "enum": ["passed", "failed", "incomplete", "cancelled"] },
+    "startedAt": { "type": "string" },
+    "finishedAt": { "type": "string" },
+    "durationMs": { "type": "integer", "minimum": 0 },
+    "app": { "type": "object" },
+    "environment": { "type": "object" },
+    "plan": { "type": "object" },
+    "scenarios": { "$ref": "#/$defs/counts" },
+    "actions": { "$ref": "#/$defs/counts" },
+    "coverage": { "type": "object" },
+    "model": {
+      "type": "object",
+      "required": ["logicalCalls", "physicalCalls", "externalCalls", "cost"],
+      "properties": { "externalCalls": { "type": "integer", "minimum": 0 }, "logicalCalls": { "type": "integer" }, "physicalCalls": { "type": "integer" }, "cost": { "type": "object" } }
+    },
+    "performance": { "type": "object" },
+    "cases": { "type": "array", "items": { "type": "object" } },
+    "tasks": { "type": "array", "items": { "type": "object" } },
+    "failures": {
+      "type": "array",
+      "items": { "type": "object", "required": ["caseId", "actionId", "checkId", "layer", "rerun"], "properties": { "caseId": { "type": "string" }, "rerun": { "type": "string" } } }
+    },
+    "comparison": { "type": "object" },
+    "cleanup": { "type": "object", "required": ["status"], "properties": { "status": { "enum": ["passed", "failed"] } } }
+  },
+  "$defs": {
+    "counts": {
+      "type": "object",
+      "required": ["planned", "passed", "failed", "skipped", "unverified"],
+      "additionalProperties": false,
+      "properties": {
+        "planned": { "type": "integer", "minimum": 0 }, "passed": { "type": "integer", "minimum": 0 }, "failed": { "type": "integer", "minimum": 0 },
+        "skipped": { "type": "integer", "minimum": 0 }, "unverified": { "type": "integer", "minimum": 0 }, "notApplicable": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

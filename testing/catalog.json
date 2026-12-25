@@ -1,0 +1,13 @@
+{
+  "suites": {
+    "smoke": { "note": "改完代码先跑这个，几秒", "tasks": [] },
+    "regression": { "note": "全部固定案例，接口和浏览器都跑", "includes": ["smoke"], "tasks": [] },
+    "full-offline": { "note": "固定案例，加上现有的全部检查和这台电脑能跑的原生自测。不联网，不花钱", "includes": ["regression"], "tasks": ["rules", "runner", "backend", "unit", "browser", "native"] }
+  },
+  "cases": {
+    "CORE-BRANCH-001": { "suites": ["smoke"], "risk": "P0" },
+    "CORE-JOURNEY-001": { "suites": ["regression"], "risk": "P0" },
+    "FAULT-STREAM-001": { "suites": ["regression"], "risk": "P0" },
+    "FAULT-SAVE-001": { "suites": ["regression"], "risk": "P0" }
+  }
+}

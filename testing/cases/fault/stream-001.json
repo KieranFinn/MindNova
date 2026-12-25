@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "1.0",
+  "caseId": "FAULT-STREAM-001",
+  "title": "没开口就断、说到一半断、什么都没说：都不假装完成，重试不多一条",
+  "featureIds": ["chat", "stream", "timeline"],
+  "requires": ["region.create@1", "chat.send@1", "chat.retry@1", "test.fault@1", "test.checkpoint@1"],
+  "platforms": ["browser", "api"],
+  "modelModes": ["fake"],
+  "fixture": "empty-v1",
+  "seed": 1,
+  "limits": { "wallMs": 90000, "maxActions": 20, "maxLogicalCalls": 8, "maxExternalCalls": 0 },
+  "steps": [
+    { "id": "A01", "type": "region.create", "input": { "name": "断线" }, "bind": { "region.r": "result.regionId", "node.a": "result.rootNodeId" } },
+    { "id": "A02", "type": "test.fault", "note": "第一个字都没来就断了", "input": { "point": "model.start", "action": "error", "task": "chat", "code": "llm_unreachable" } },
+    { "id": "A03", "type": "chat.send", "target": { "$ref": "node.a" }, "input": { "text": "没开口就断 ALLOW_ONE", "outcome": "interrupted" }, "bind": { "request.q1": "result.requestId" } },
+    { "id": "A04", "type": "chat.retry", "target": { "$ref": "node.a" }, "input": { "text": "没开口就断 ALLOW_ONE", "requestId": { "$ref": "request.q1" } } },
+    { "id": "A05", "type": "test.fault", "note": "说了两段就断", "input": { "point": "model.chunk", "action": "error", "after": 2, "task": "chat" } },
+    { "id": "A06", "type": "chat.send", "target": { "$ref": "node.a" }, "input": { "text": "说到一半断 ALLOW_TWO", "outcome": "interrupted" }, "bind": { "request.q2": "result.requestId", "message.half": "result.answerId" } },
+    { "id": "A07", "type": "chat.retry", "target": { "$ref": "node.a" }, "input": { "text": "说到一半断 ALLOW_TWO", "requestId": { "$ref": "request.q2" } } },
+    { "id": "A08", "type": "test.fault", "note": "限流", "input": { "point": "model.start", "action": "error", "task": "chat", "code": "llm_rate_limited" } },
+    { "id": "A09", "type": "chat.send", "target": { "$ref": "node.a" }, "input": { "text": "请求太频繁", "outcome": "interrupted" } },
+    { "id": "A10", "type": "chat.send", "note": "出过错之后照样能问；没答完的问题还带着，没有回答就不编一个", "target": { "$ref": "node.a" }, "input": { "text": "之后照样能问" } },
+    { "id": "A11", "type": "test.checkpoint" }
+  ]
+}

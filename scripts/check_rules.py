@@ -74,8 +74,8 @@ def matches(files: Iterator[tuple[str, str]], pattern: re.Pattern[str], message:
 
 
 def file_length(root: Path) -> Iterator[Finding]:
-    for folder in ("backend", "desktop", "windows", "android", "frontend/src", "frontend/tests", "frontend/e2e", "scripts"):
-        for name, text in sources(root, folder, ".py", ".ts", ".tsx", ".css", ".swift", ".c", ".cs", ".kt"):
+    for folder in ("backend", "desktop", "windows", "android", "frontend/src", "frontend/tests", "frontend/e2e", "scripts", "testing"):
+        for name, text in sources(root, folder, ".py", ".ts", ".tsx", ".mjs", ".css", ".swift", ".c", ".cs", ".kt"):
             lines = text.count("\n") + 1
             if lines > MAX_LINES and name not in LONG_FILES:
                 yield name, lines, f"文件超过 {MAX_LINES} 行，按职责拆开"

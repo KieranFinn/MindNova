@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "1.0",
+  "caseId": "FAULT-SAVE-001",
+  "title": "写不进去的时候：不留半个节点，不假装存好，马上再来一次就行",
+  "featureIds": ["region", "node", "branch", "timeline"],
+  "requires": ["region.create@1", "region.addRoot@1", "chat.send@1", "branch.create@1", "node.rename@1", "test.fault@1", "test.checkpoint@1"],
+  "platforms": ["browser", "api"],
+  "modelModes": ["fake"],
+  "fixture": "empty-v1",
+  "seed": 1,
+  "limits": { "wallMs": 90000, "maxActions": 20, "maxLogicalCalls": 3, "maxExternalCalls": 0 },
+  "steps": [
+    { "id": "A01", "type": "region.create", "input": { "name": "写不进去" }, "bind": { "region.r": "result.regionId", "node.a": "result.rootNodeId" } },
+    { "id": "A02", "type": "chat.send", "target": { "$ref": "node.a" }, "input": { "text": "先聊一轮" }, "bind": { "message.a1": "result.answerId" } },
+    { "id": "A03", "type": "test.fault", "note": "记演化记录时写不进去", "input": { "point": "db.history", "action": "error", "task": "branch" } },
+    { "id": "A04", "type": "branch.create", "target": { "$ref": "node.a" }, "input": { "title": "建不成的分支", "anchorId": { "$ref": "message.a1" } }, "refused": 500, "allows": ["500"] },
+    { "id": "A05", "type": "branch.create", "target": { "$ref": "node.a" }, "input": { "title": "再来一次", "anchorId": { "$ref": "message.a1" } }, "bind": { "node.b": "result.nodeId" } },
+    { "id": "A06", "type": "test.fault", "note": "最后提交时写不进去", "input": { "point": "db.commit", "action": "error" } },
+    { "id": "A07", "type": "region.addRoot", "target": { "$ref": "region.r" }, "input": { "title": "建不成的起点" }, "refused": 500, "allows": ["500"] },
+    { "id": "A08", "type": "region.addRoot", "target": { "$ref": "region.r" }, "input": { "title": "起点" } },
+    { "id": "A09", "type": "test.checkpoint" }
+  ]
+}

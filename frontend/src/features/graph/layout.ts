@@ -2,8 +2,12 @@ import type { ConversationNode, LayoutPosition } from '../../shared/types';
 
 /** 画图要用到的那几项。回放时的节点没有别的信息，也就不必编。 */
 export type Topic = Pick<ConversationNode,
-  'id' | 'parentId' | 'forkMessageId' | 'legacyUnanchored' | 'virtual' | 'abstractionReason'
+  'id' | 'parentId' | 'sources' | 'virtual' | 'abstractionReason'
   | 'title' | 'createdAt' | 'rounds' | 'knowledgeCount'>;
+
+/** 是抽象时归拢到它下面的，不是从它分出去的。 */
+const liftedBy = (node: Topic, parentId: string) =>
+  node.sources.some((source) => source.sourceId === parentId && source.kind === 'lift');
 
 export interface Point { x: number; y: number }
 export interface Size { width: number; height: number }
@@ -70,7 +74,7 @@ export function placeNodes(nodes: Topic[], saved: LayoutPosition[]): Map<string,
       let point = placed.get(node.id);
       if (!point) {
         const prior = node.abstractionReason
-          ? (children.get(node.id) ?? []).filter((child) => !child.forkMessageId && !child.legacyUnanchored)
+          ? (children.get(node.id) ?? []).filter((child) => liftedBy(child, node.id))
           : [];
         if (prior.length) {
           const below = arrangeRoots(prior);

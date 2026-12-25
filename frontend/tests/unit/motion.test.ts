@@ -7,7 +7,7 @@ import { EMPTY_STAGE, advance, isBusy, settle } from '../../src/features/graph/s
 import { mergePresent, type Present } from '../../src/shared/usePresence.ts';
 
 const topic = (id: string, parentId: string | null = null, more: Partial<Topic> = {}): Topic => ({
-  id, parentId, title: id, createdAt: '2026-01-01T00:00:00Z', forkMessageId: null, legacyUnanchored: false,
+  id, parentId, title: id, createdAt: '2026-01-01T00:00:00Z', sources: [],
   virtual: false, abstractionReason: null, rounds: 0, knowledgeCount: 0, ...more,
 });
 const cast = (...nodes: Topic[]) => Object.fromEntries(nodes.map((node) => [node.id, node]));

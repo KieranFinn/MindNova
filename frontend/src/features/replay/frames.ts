@@ -27,7 +27,7 @@ const TONES: Record<TimelineStep['kind'], StepTone> = {
 export const toneOf = (step: TimelineStep): StepTone => TONES[step.kind];
 
 const topic = (id: string, title: string, createdAt: string, more: Partial<Topic> = {}): Topic => ({
-  id, title, createdAt, parentId: null, forkMessageId: null, legacyUnanchored: false,
+  id, title, createdAt, parentId: null, sources: [],
   virtual: false, abstractionReason: null, rounds: 0, knowledgeCount: 0, ...more,
 });
 
@@ -67,16 +67,19 @@ export function buildFrames(steps: TimelineStep[]): Frame[] {
         return `把灵感胶囊「${title}」放进来${done.length ? `，带着 ${done.length} 轮对话` : ''}`;
       }
       case 'branch':
-        add(topic(step.nodeId, step.data.title, step.at, { parentId: step.data.parent, forkMessageId: step.data.fork }));
+        add(topic(step.nodeId, step.data.title, step.at, {
+          parentId: step.data.parent, sources: [{ sourceId: step.data.parent, kind: 'branch', through: step.data.fork }],
+        }));
         return nodes[step.data.parent]
           ? `从${named(step.data.parent)}分出「${step.data.title}」` : `分出「${step.data.title}」`;
       case 'abstract': {
         const { title, reason, children, suggestions } = step.data;
         const below = children.map(named).join('');
-        children.forEach((id) => change(id, { parentId: step.nodeId }));
+        const lifted = { parentId: step.nodeId, sources: [{ sourceId: step.nodeId, kind: 'lift' as const, through: null }] };
+        children.forEach((id) => change(id, { ...lifted, sources: [...(nodes[id]?.sources ?? []), ...lifted.sources] }));
         add(
           topic(step.nodeId, title, step.at, { abstractionReason: reason }),
-          ...suggestions.map((item) => topic(item.id, item.title, step.at, { parentId: step.nodeId, virtual: true })),
+          ...suggestions.map((item) => topic(item.id, item.title, step.at, { ...lifted, virtual: true })),
         );
         return `往上抽象：把${below}归到「${title}」下面`;
       }

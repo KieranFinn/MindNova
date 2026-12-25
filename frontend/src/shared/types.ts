@@ -8,11 +8,20 @@ export interface Region {
   lastActiveAt: string | null;
 }
 
+/** 一条线的来处。branch 分支，lift 抽象时归到上层，merge 几段对话汇过来，related 只是有关。 */
+export interface Source {
+  sourceId: string;
+  kind: 'branch' | 'lift' | 'merge' | 'related';
+  /** 模型看得到来处的对话，截止到这条回答；空就是看不到。 */
+  through: string | null;
+}
+
 export interface ConversationNode {
   id: string;
   regionId: string;
+  /** 归在谁名下，决定左边的树和删除时跟谁走。图上连着谁，看 sources。 */
   parentId: string | null;
-  forkMessageId: string | null;
+  sources: Source[];
   legacyUnanchored: boolean;
   virtual?: boolean;
   suggestedQuestion?: string | null;

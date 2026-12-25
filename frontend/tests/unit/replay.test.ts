@@ -49,6 +49,14 @@ test('每一步都还原成当时的样子，之前的画面不会被后来的�
   assert.equal(frames[10].regionName, '最优化');
 });
 
+test('线也跟着重现：分支带着分叉的那句，归到上层的不带', () => {
+  const frames = buildFrames(story);
+  assert.deepEqual(frames[2].nodes.a.sources, [{ sourceId: 'r', kind: 'branch', through: 'q1-答' }]);
+  assert.deepEqual(frames[6].nodes.r.sources, [{ sourceId: 't', kind: 'lift', through: null }]);
+  assert.deepEqual(frames[6].nodes.s.sources, [{ sourceId: 't', kind: 'lift', through: null }]);
+  assert.deepEqual(frames[6].nodes.a.sources, frames[2].nodes.a.sources);
+});
+
 test('一句话说清每一步，用当时的名字', () => {
   assert.deepEqual(buildFrames(story).map((frame) => frame.headline), [
     '建立区域「梯度下降」，从这里出发',

@@ -1,14 +1,17 @@
-"""区域、节点、图谱坐标。"""
+"""区域、节点和它们之间的线、图谱坐标。"""
 
 import math
+from collections import defaultdict
 from datetime import datetime
+from typing import Iterable
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import ColumnElement, delete, insert, literal_column, or_, select, update
 
 from domain.analysis import LayoutPosition
+from domain.link import Link
 from domain.node import Node
 from domain.region import Region
-from infra.db import DBLayout, DBNode, DBRegion
+from infra.db import DBLayout, DBLink, DBNode, DBRegion
 from infra.repositories.base import SQLiteRepository
 
 
@@ -69,27 +72,48 @@ class RegionRepository(SQLiteRepository):
 
 class NodeRepository(SQLiteRepository):
     async def save(self, node: Node) -> None:
-        self.db.add(DBNode(**node.__dict__))
+        self.db.add(DBNode(**{key: value for key, value in node.__dict__.items() if key != "sources"}))
         await self._flush()
+        await self._connect(node.region_id, node.sources)
+
+    async def _connect(self, region_id: str, links: Iterable[Link]) -> None:
+        rows = [{"region_id": region_id, **link.__dict__} for link in links]
+        if rows:
+            await self.db.execute(insert(DBLink), rows)
+
+    async def _links(self, condition: ColumnElement[bool]) -> dict[str, tuple[Link, ...]]:
+        """按目标分好组的线，先连的在前。"""
+        rows = await self.db.execute(
+            select(DBLink.source_id, DBLink.target_id, DBLink.kind, DBLink.through)
+            .where(condition).order_by(literal_column("links.rowid"))
+        )
+        groups: defaultdict[str, list[Link]] = defaultdict(list)
+        for row in rows.all():
+            groups[row.target_id].append(Link(*row))
+        return {key: tuple(links) for key, links in groups.items()}
 
     async def get_by_id(self, node_id: str, *, for_update: bool = False) -> Node | None:
         if for_update:
             await self.db.execute(update(DBNode).where(DBNode.id == node_id).values(depth=DBNode.depth))
         result = await self.db.execute(select(DBNode).where(DBNode.id == node_id))
         row = result.scalar_one_or_none()
-        return self._to_domain(row) if row else None
+        return self._to_domain(row, await self._links(DBLink.target_id == node_id)) if row else None
 
     async def get_by_region(self, region_id: str) -> list[Node]:
         result = await self.db.execute(
             select(DBNode).where(DBNode.region_id == region_id).order_by(DBNode.created_at, DBNode.id)
         )
-        return [self._to_domain(row) for row in result.scalars().all()]
+        links = await self._links(DBLink.region_id == region_id)
+        return [self._to_domain(row, links) for row in result.scalars().all()]
 
     async def update_title(self, node: Node) -> None:
         await self.db.execute(update(DBNode).where(DBNode.id == node.id).values(title=node.title))
         await self._flush()
 
     async def attach_roots(self, region_id: str, parent_id: str) -> None:
+        """全部起点归到新的上层名下。对话各是各的，所以线上不带对话。"""
+        roots = await self.db.execute(select(DBNode.id).where(DBNode.region_id == region_id, DBNode.parent_id.is_(None)))
+        await self._connect(region_id, [Link(parent_id, root_id, "lift") for root_id in roots.scalars().all()])
         await self.db.execute(
             update(DBNode).where(DBNode.region_id == region_id, DBNode.parent_id.is_(None))
             .values(parent_id=parent_id)
@@ -116,6 +140,7 @@ class NodeRepository(SQLiteRepository):
 
     async def delete_many(self, node_ids: list[str]) -> None:
         if node_ids:
+            await self.db.execute(delete(DBLink).where(or_(DBLink.source_id.in_(node_ids), DBLink.target_id.in_(node_ids))))
             await self.db.execute(delete(DBNode).where(DBNode.id.in_(node_ids)))
             await self._flush()
 
@@ -123,7 +148,7 @@ class NodeRepository(SQLiteRepository):
         await self.delete_many([node_id])
 
     @staticmethod
-    def _to_domain(row: DBNode) -> Node:
+    def _to_domain(row: DBNode, links: dict[str, tuple[Link, ...]]) -> Node:
         return Node(
             id=row.id,
             region_id=row.region_id,
@@ -136,6 +161,7 @@ class NodeRepository(SQLiteRepository):
             virtual=bool(row.virtual),
             suggested_question=row.suggested_question,
             abstraction_reason=row.abstraction_reason,
+            sources=links.get(row.id, ()),
             last_active_at=row.last_active_at,
         )
 

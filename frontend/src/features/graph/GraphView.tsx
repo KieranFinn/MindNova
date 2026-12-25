@@ -109,12 +109,16 @@ function Canvas({
 
   const edges = useMemo<Edge[]>(() => {
     const all: Record<string, Topic> = { ...stage.leaving, ...nodes };
-    return Object.values(all).filter((node) => node.parentId && all[node.parentId]).map((node) => ({
-      id: `${node.parentId}-${node.id}`,
-      source: node.parentId!,
-      target: node.id,
-      className: `${graphClass(path.has(node.id), node.virtual, !nodes[node.id])}${stage.solid.has(node.id) ? ' solidifying' : ''}`,
-      zIndex: path.has(node.id) ? 1 : 0,
+    return Object.values(all).flatMap((node) => node.sources.filter(({ sourceId }) => all[sourceId]).map(({ sourceId }) => {
+      const onPath = path.has(node.id) && path.has(sourceId);
+      const leaving = !nodes[node.id] || !nodes[sourceId];
+      return {
+        id: `${sourceId}-${node.id}`,
+        source: sourceId,
+        target: node.id,
+        className: `${graphClass(onPath, node.virtual, leaving)}${stage.solid.has(node.id) ? ' solidifying' : ''}`,
+        zIndex: onPath ? 1 : 0,
+      };
     }));
   }, [nodes, path, stage]);
 

@@ -88,10 +88,11 @@ def _rounds(messages: list[Message]) -> int:
 
 
 def _origin(node: Node, by_id: dict[str, Message], titles: dict[str, str]) -> list[str]:
-    source = by_id.get(node.fork_message_id or "")
-    if source is None:
+    found = [by_id[link.through] for link in node.sources if link.through in by_id]
+    if not found:
         return []
-    return [f"*从「{titles[source.node_id]}」第 {source.seq} 条回答分叉*", ""]
+    places = "、".join(f"「{titles[source.node_id]}」第 {source.seq} 条回答" for source in found)
+    return [f"*从{places}分叉*" if len(found) == 1 else f"*由{places}汇成*", ""]
 
 
 def _message(message: Message) -> list[str]:

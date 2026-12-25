@@ -19,8 +19,8 @@ from infra.db import (
     DBNode,
     DBNodeSummary,
     DBRegion,
-    ensure_abstraction_columns,
 )
+from infra.upgrade import ensure_abstraction_columns
 
 
 V1_TABLES = ("regions", "nodes", "edges", "messages", "knowledge_points", "llm_cache")

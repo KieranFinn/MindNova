@@ -40,6 +40,8 @@ export function ConversationPanel(props: ConversationPanelProps) {
   const { node, nodes, stream, capsule, onNavigate } = props;
   const path = useMemo(() => (nodes[node.id] ? ancestorPath(nodes, node.id) : [node]), [node, nodes]);
   const parent = node.parentId ? nodes[node.parentId] : undefined;
+  // 从上级的哪句回答分出来的；抽象归拢的没有
+  const through = node.sources.find((source) => source.sourceId === node.parentId)?.through;
   const answered = node.virtual && props.messages.some((item) => item.role === 'assistant' && item.status === 'completed');
   const exploring = node.virtual && !props.loading && !props.loadError
     && stream?.status !== 'generating' && !props.messages.some((item) => item.status === 'generating');
@@ -77,13 +79,13 @@ export function ConversationPanel(props: ConversationPanelProps) {
           {capsule.regionName && <button onClick={() => void capsule.onAdopt().catch(() => undefined)}>放进「{capsule.regionName}」→</button>}
         </div>
       )}
-      {parent && node.forkMessageId && (
+      {parent && through && (
         <div className="source-banner">
           <span>来源：{parent.title} 的回答</span>
-          <button onClick={() => onNavigate(parent.id, node.forkMessageId ?? undefined)}>回到来源回答 ↑</button>
+          <button onClick={() => onNavigate(parent.id, through)}>回到来源回答 ↑</button>
         </div>
       )}
-      {parent && !node.virtual && !node.forkMessageId && !node.legacyUnanchored && (
+      {parent && !node.virtual && !through && !node.legacyUnanchored && (
         <div className="source-banner">
           <span>这里的对话与上层主题相互独立。</span>
           <button onClick={() => onNavigate(parent.id)}>回到上层 ↑</button>

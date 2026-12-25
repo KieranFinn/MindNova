@@ -44,6 +44,12 @@ class RegionListResponse(_ApiModel):
     regions: list[RegionResponse]
 
 
+class SourceResponse(_ApiModel):
+    source_id: str
+    kind: str
+    through: str | None
+
+
 class NodeResponse(_ApiModel):
     id: str
     region_id: str
@@ -53,6 +59,7 @@ class NodeResponse(_ApiModel):
     virtual: bool
     suggested_question: str | None
     abstraction_reason: str | None
+    sources: list[SourceResponse]
     title: str
     depth: int
     created_at: UtcTime

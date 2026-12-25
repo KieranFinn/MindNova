@@ -13,6 +13,7 @@ from domain.context_window import (
 )
 from domain.datetime_utils import utc_now
 from domain.knowledge_search import rank_knowledge
+from domain.link import visible_sources
 from domain.message import ContextTrace, LLMMessage, Message, format_messages
 from domain.node import Node
 from domain.node_summary import NodeSummary
@@ -299,32 +300,23 @@ class ContextManager:
         return text[:low] + "…" if low else None
 
     async def _visible_segments(self, node_id: str) -> list[Segment]:
-        chain: list[Node] = []
-        current = await self.node_repo.get_by_id(node_id)
-        visited: set[str] = set()
-        while current:
-            if current.id in visited:
-                raise InvalidReferenceError("Node ancestry contains a cycle")
-            visited.add(current.id)
-            chain.append(current)
-            if not current.parent_id:
-                break
-            current = await self.node_repo.get_by_id(current.parent_id)
-        if not chain or chain[-1].parent_id is not None:
+        """沿着带对话的线往上找，来处在前，自己在最后。"""
+        target = await self.node_repo.get_by_id(node_id)
+        if target is None:
             raise InvalidReferenceError("Node ancestry is incomplete")
+        nodes = {node.id: node for node in await self.node_repo.get_by_region(target.region_id)}
+        try:
+            visible = visible_sources(nodes, node_id)
+        except ValueError as error:
+            raise InvalidReferenceError(str(error)) from error
 
         segments: list[Segment] = []
-        child: Node | None = None
-        for node in chain:
+        for node, anchors in visible:
             messages = [m for m in await self.message_repo.get_by_node(node.id) if m.status == "completed"]
-            if child is not None:
-                if not child.fork_message_id or child.legacy_unanchored:
-                    break
-                anchor = await self.message_repo.get_by_id(child.fork_message_id)
-                if anchor is None or anchor.node_id != node.id or anchor.status != "completed":
+            if anchors is not None:
+                seen = [message.seq for message in messages if message.id in anchors]
+                if len(seen) != len(anchors):
                     raise InvalidReferenceError("Fork anchor is not visible")
-                messages = [message for message in messages if message.seq <= anchor.seq]
+                messages = [message for message in messages if message.seq <= max(seen)]
             segments.append((node, messages))
-            child = node
-        segments.reverse()
         return segments

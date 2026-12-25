@@ -86,8 +86,8 @@ def _header(ordered: Sequence[Node], rows: Sequence[_Row], alias_of: dict[str, s
         "【路径树】",
     ]
     for index, node in enumerate(ordered, start=1):
-        source = alias_of.get(node.fork_message_id or "")
-        origin = f"，从 {source} 这条回答分叉" if source else ""
+        found = [alias_of[link.through] for link in node.sources if link.through in alias_of]
+        origin = f"，从 {found[0]} 这条回答分叉" if len(found) == 1 else f"，由 {'、'.join(found)} 几条回答汇成" if found else ""
         lines.append(f"{'  ' * node.depth}- n{index}「{node.title}」{rounds.get(node.id, 0)} 轮{origin}")
     return "\n".join(lines)
 

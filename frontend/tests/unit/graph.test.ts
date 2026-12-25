@@ -3,10 +3,11 @@ import test from 'node:test';
 import { NODE_SIZE, ancestorPath, placeNodes, subtreeIds, treeLayout, type Point } from '../../src/features/graph/layout.ts';
 import { graphClass, reconcile } from '../../src/features/graph/reconcile.ts';
 import { chooseViewport, focusViewport, isInView } from '../../src/features/graph/viewport.ts';
-import type { ConversationNode } from '../../src/shared/types.ts';
+import type { ConversationNode, Source } from '../../src/shared/types.ts';
 
+const from = (sourceId: string, kind: Source['kind'] = 'lift', through: string | null = null): Source[] => [{ sourceId, kind, through }];
 const node = (id: string, parentId: string | null = null, order = 0): ConversationNode => ({
-  id, parentId, regionId: 'r', forkMessageId: null, legacyUnanchored: false, title: id, depth: 0,
+  id, parentId, regionId: 'r', sources: parentId ? from(parentId) : [], legacyUnanchored: false, title: id, depth: 0,
   createdAt: `2026-01-01T00:00:${String(order).padStart(2, '0')}Z`, lastActiveAt: null, rounds: 0, knowledgeCount: 0,
 });
 
@@ -92,7 +93,7 @@ test('多起点抽象后，上层居中于所有原起点上方，手动坐标�
   const peers = [node('甲'), node('乙', null, 1), node('丙', null, 2)];
   const saved = [{ nodeId: '乙', x: -420, y: -240 }, { nodeId: '丙', x: 700, y: 300 }];
   const before = placeNodes(peers, saved);
-  const after = placeNodes([...peers.map((item) => ({ ...item, parentId: '上层' })), abstraction('上层')], saved);
+  const after = placeNodes([...peers.map((item) => ({ ...item, parentId: '上层', sources: from('上层') })), abstraction('上层')], saved);
   before.forEach((point, id) => assert.deepEqual(after.get(id), point));
   assert.deepEqual(after.get('上层'), { x: 140, y: -352 });
 });
@@ -125,7 +126,7 @@ test('同时生成的两个候选保持接口顺序，首次提问后不会交�
 });
 
 test('从抽象主题继续向下分支，整齐排列时父节点仍居中', () => {
-  const nodes = [abstraction('top'), node('origin', 'top'), { ...node('next', 'top', 1), forkMessageId: 'answer' }];
+  const nodes = [abstraction('top'), node('origin', 'top'), { ...node('next', 'top', 1), sources: from('top', 'branch', 'answer') }];
   const points = placeNodes(nodes, []);
   assert.equal(points.get('top')!.x, (points.get('origin')!.x + points.get('next')!.x) / 2);
   assertNoOverlap([...points.values()]);
@@ -135,7 +136,7 @@ test('拖动普通分支、旧版节点或另有手动位置的原起点，都�
   const root = abstraction('root', null, 1);
   const child = node('child', 'root');
   const saved = [{ nodeId: 'child', x: 600, y: 350 }];
-  for (const item of [{ ...child, forkMessageId: 'answer' }, { ...child, legacyUnanchored: true }]) {
+  for (const item of [{ ...child, sources: from(child.parentId!, 'branch', 'answer') }, { ...child, sources: from(child.parentId!, 'branch') }]) {
     assert.deepEqual(placeNodes([root, item], saved).get('root'), { x: 0, y: 0 });
   }
   assert.deepEqual(placeNodes([node('root'), child], saved).get('root'), { x: 0, y: 0 });

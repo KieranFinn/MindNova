@@ -1,0 +1,28 @@
+/* 寻找联系：盖在图谱下半边的清单，图还在上面。全屏时放到右边。盖多少和 graph/viewport.ts 里的 uncovered 一致 */
+.graph-place { overflow: hidden; border-radius: var(--r-16); }
+.relations { position: absolute; z-index: var(--z-popover); inset: 40% 0 0; display: flex; flex-direction: column; padding: var(--s-12) var(--s-12) 0; border: 1px solid var(--line); border-radius: var(--r-16); background: var(--card); box-shadow: 0 -8px 24px -16px var(--shadow); }
+.graph-full .relations { inset: 0 0 0 auto; width: 400px; }
+.relations > .section-heading > span { min-width: 0; overflow-wrap: anywhere; }
+.relations-body { flex: 1; overflow-y: auto; min-height: 0; margin: 0 calc(-1 * var(--s-12)); padding: 0 var(--s-12) var(--s-16); }
+.relations-body > .panel-description { margin: 0 0 var(--s-12); }
+.relations-body > .notice-banner { margin-bottom: var(--s-8); }
+.relations-body > .relations-coverage { margin: var(--s-12) 0 var(--s-4); }
+.relations-body > .text-button { margin-left: calc(-1 * var(--s-8)); color: var(--accent); }
+
+.relation-list { display: grid; gap: var(--s-24); margin: 0; padding: 0; list-style: none; }
+.relation-card h4 { margin: 0; font-size: var(--f-15); font-weight: 650; overflow-wrap: anywhere; }
+.relation-card > p { margin: var(--s-2) 0 var(--s-8); color: var(--muted); font-size: var(--f-12); }
+.relation-pair { display: grid; gap: var(--s-4); margin-bottom: var(--s-8); }
+.relation-quote { padding: var(--s-8) var(--s-12); border-radius: var(--r-10); background: var(--soft); text-align: left; transition: background-color var(--t-quick); }
+.relation-quote:hover { background: var(--accent-soft); }
+.relation-quote > span { display: block; margin-bottom: var(--s-2); color: var(--muted); font-size: var(--f-12); }
+.relation-quote:hover > span { color: var(--accent); }
+.relation-quote q { quotes: none; font-size: var(--f-13); line-height: 1.7; overflow-wrap: anywhere; }
+.relation-quote mark { border-radius: var(--s-2); background: var(--mark); color: inherit; }
+
+/* 跳过来的那一句 */
+::highlight(evidence) { background-color: var(--mark); }
+
+/* 右栏收成抽屉时，看完原话从这里回到清单 */
+.back-to-relations { position: fixed; z-index: var(--z-popover); right: var(--s-16); bottom: 132px; box-shadow: 0 6px 18px -8px var(--shadow); }
+@media (min-width: 1100px) { .back-to-relations { display: none; } }

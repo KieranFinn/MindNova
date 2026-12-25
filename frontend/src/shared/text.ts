@@ -10,6 +10,35 @@ export const quote = (text: string) =>
 /** Markdown 会把单个换行并成空格；行尾加两个空格，换行就保住了。 */
 export const hardBreaks = (text: string) => text.replace(/([^\n])\n(?!\n)/g, '$1  \n');
 
+/**
+ * 统一全角半角和大小写再比，和后台的规则一样。at 是每个字在原文里的位置，末尾多一项是原文的长度。
+ * 给了 keep，就只留下符合的字。
+ */
+export function flatten(text: string, keep?: RegExp): { flat: string; at: number[] } {
+  let flat = '';
+  const at: number[] = [];
+  let index = 0;
+  for (const character of text) {
+    for (const item of character.normalize('NFKC').toLowerCase()) {
+      if (keep && !keep.test(item)) continue;
+      flat += item;
+      for (let unit = 0; unit < item.length; unit += 1) at.push(index);
+    }
+    index += character.length;
+  }
+  at.push(text.length);
+  return { flat, at };
+}
+
+/** 一个词出现的所有位置。 */
+export function findWord(text: string, word: string): Array<[number, number]> {
+  const found: Array<[number, number]> = [];
+  for (let start = text.indexOf(word); word && start >= 0; start = text.indexOf(word, start + word.length)) {
+    found.push([start, start + word.length]);
+  }
+  return found;
+}
+
 const CODE = /(```[\s\S]*?(?:```|$)|`[^`\n]*`)/g;
 
 /**

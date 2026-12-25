@@ -240,3 +240,55 @@ class UpdateStatusResponse(_ApiModel):
     notes: str = ""
     progress: int = 0
     message: str | None = None
+
+
+class RelationPreviewRequest(_ApiModel):
+    # 不给就看整个区域
+    focus_id: str | None = Field(None, min_length=1, max_length=64)
+    mode: Literal["local"] = "local"
+    limit: int | None = Field(None, ge=1, le=50)
+
+
+class EvidenceResponse(_ApiModel):
+    node_id: str
+    message_id: str
+    seq: int
+    role: str
+    start: int
+    end: int
+    revision: str
+    quote: str
+
+
+class _Evidences(_ApiModel):
+    from_: list[EvidenceResponse] = Field(alias="from")
+    to: list[EvidenceResponse]
+
+
+class ProposalResponse(_ApiModel):
+    id: str
+    from_id: str
+    to_id: str
+    kind: str
+    method: str
+    rank_score: float
+    words: list[str]
+    reason: str
+    evidence: _Evidences
+
+
+class _Coverage(_ApiModel):
+    eligible: int
+    skipped: int
+    complete: bool
+    unconfirmed: int
+    unanswered: int
+    left_out_questions: int
+    connected: int
+
+
+class RelationPreviewResponse(_ApiModel):
+    revision: str
+    coverage: _Coverage
+    total: int
+    items: list[ProposalResponse]

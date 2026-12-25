@@ -36,6 +36,7 @@ from services.history_service import HistoryService
 from services.layout_service import LayoutService
 from services.node_service import NodeService
 from services.region_service import RegionService
+from services.relation_service import RelationService
 from services.settings_service import SettingsService
 from services.update_service import UpdateService
 
@@ -165,6 +166,11 @@ async def get_capsule_service(
         history,
         SQLAlchemyUnitOfWork(db),
     )
+
+
+async def get_relation_service(db: AsyncSession = Depends(get_db)) -> RelationService:
+    """没有模型，也没有提交的能力：它只能看。"""
+    return RelationService(RegionRepository(db), NodeRepository(db), MessageRepository(db))
 
 
 async def get_conversation_service(

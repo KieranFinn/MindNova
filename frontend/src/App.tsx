@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { DeletionDialog } from './app/Deletion';
 import { Notice, Scrim } from './app/Overlay';
 import { Sidebar } from './app/Sidebar';
@@ -9,6 +9,7 @@ import { useCapsuleFlow } from './app/useCapsuleFlow';
 import { useCapsules } from './app/useCapsules';
 import { useComposer } from './app/useComposer';
 import { useDeletion } from './app/useDeletion';
+import { useNavigation } from './app/useNavigation';
 import { useWorkspace, type Anchor } from './app/useWorkspace';
 import { Welcome } from './app/Welcome';
 import { KnowledgeCards } from './features/analysis/KnowledgeCards';
@@ -17,12 +18,12 @@ import { useReports } from './features/analysis/useReports';
 import { CapsuleGhost } from './features/capsule/CapsuleGhost';
 import { CapsuleList } from './features/capsule/CapsuleList';
 import { ConversationPanel } from './features/conversation/ConversationPanel';
-import type { Highlight } from './features/conversation/MessageList';
 import { useMessageStream } from './features/conversation/useMessageStream';
 import { GraphCanvas } from './features/graph/GraphCanvas';
 import { NodeTree } from './features/region/NodeTree';
 import { RegionList } from './features/region/RegionList';
 import { RootDialog, type RootAction } from './features/region/RootActions';
+import { useRelations } from './features/relations/useRelations';
 import { Replay } from './features/replay/Replay';
 import { SettingsDialog } from './features/settings/SettingsDialog';
 import { useModelSettings } from './features/settings/useModelSettings';
@@ -40,38 +41,27 @@ const NO_MESSAGES: Message[] = [];
 
 /** 只负责把各块拼起来：数据在各个 use… 里，画面在 features 里。 */
 export default function App() {
-  const { activeRegionId, activeNodeId, panel, selectNode, selectCapsule, selectPanel } = useAppStore();
+  const { activeRegionId, activeNodeId, panel, selectNode, selectPanel } = useAppStore();
   const [drawer, setDrawer] = useState<'left' | 'right' | null>(null);
-  const [highlight, setHighlight] = useState<Highlight | null>(null);
   const [knowledgeSource, setKnowledgeSource] = useState<Message | null>(null);
   const [rootAction, setRootAction] = useState<RootAction | null>(null);
   const [replaying, setReplaying] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [createRequest, setCreateRequest] = useState(0);
-  // 打开报告之前所在的节点：顺着引用逛了一圈之后，关掉报告能回到原处
-  const beforeReport = useRef<string | null>(null);
   const composer = useComposer();
   const { settings, setSettings } = useModelSettings();
   const update = useUpdate();
   const { reports, loadReport, generateReport, cancelReport } = useReports();
 
-  const openNode = useEvent((nodeId: string, messageId?: string) => {
-    selectNode(nodeId);
-    setHighlight(messageId ? { messageId, at: Date.now() } : null);
+  const { highlight, openNode, openCapsule, visit, setOut, comeBack } = useNavigation((nodeId) => {
     setDrawer(null);
-    beforeReport.current = null;
     void chat.loadMessages(nodeId);
-  });
-  const openCapsule = useEvent((capsuleId: string) => {
-    selectCapsule(capsuleId);
-    setHighlight(null);
-    setDrawer(null);
-    void chat.loadMessages(capsuleId);
   });
   const workspace = useWorkspace(openNode, setNotice);
   const { capsules, ...capsuleBox } = useCapsules(setNotice);
   const { regions, nodes } = workspace;
+  const relations = useRelations(activeRegionId, nodes);
   const chat = useMessageStream({
     onSettled: useEvent(() => {
       void workspace.refresh();
@@ -145,7 +135,7 @@ export default function App() {
   const reloadMessages = useEvent(() => { if (activeNodeId) void chat.loadMessages(activeNodeId); });
 
   const showPanel = useEvent((next: PanelSelection) => {
-    if (next === 'report' && panel !== 'report') beforeReport.current = activeNodeId;
+    if (next === 'report' && panel !== 'report') setOut();
     selectPanel(next);
     setDrawer('right');
   });
@@ -153,16 +143,19 @@ export default function App() {
     setKnowledgeSource(message);
     showPanel('knowledge');
   });
-  const openFromReport = useEvent((nodeId: string, messageId?: string) => {
-    const back = beforeReport.current;
-    openNode(nodeId, messageId);
-    beforeReport.current = back;
-  });
   const closeReport = useEvent(() => {
-    const back = beforeReport.current;
     selectPanel('graph');
     setDrawer(null);
-    if (back && back !== activeNodeId && nodes[back]) openNode(back);
+    comeBack((nodeId) => nodeId in nodes);
+  });
+  const findRelations = useEvent((focusId: string | null) => {
+    // 清单里点“重新找”“看整个区域”不算重新出发
+    if (!relations.search || (focusId && focusId !== relations.search.focusId)) setOut();
+    void relations.find(focusId);
+  });
+  const closeRelations = useEvent(() => {
+    relations.close();
+    comeBack((nodeId) => nodeId in nodes);
   });
 
   const exportFile = useEvent(async (regionId: string) => {
@@ -194,6 +187,7 @@ export default function App() {
       closing(replaying, () => setReplaying(false)),
       closing(settingsOpen, () => setSettingsOpen(false)),
       closing(drawer, () => setDrawer(null)),
+      closing(relations.search, closeRelations),
       closing(activeNode?.parentId, () => openNode(activeNode!.parentId!)),
       closing(capsule && homeNode(), () => openNode(homeNode()!)),
     ],
@@ -308,6 +302,10 @@ export default function App() {
             unfolding={workspace.unfoldingId === activeRegion.id}
             drop={drag.held?.phase === 'held' ? { enter: drag.enter, leave: drag.leave, over: drag.held.over?.kind === 'graph' } : null}
             locate={capsuleFlow.locate}
+            relations={relations}
+            onFindRelations={findRelations}
+            onCloseRelations={closeRelations}
+            onVisit={visit}
             onRootAction={setRootAction}
             onReplay={openReplay}
             onSelect={selectPath}
@@ -335,7 +333,7 @@ export default function App() {
             onLoad={loadReport}
             onGenerate={generateReport}
             onCancel={cancelReport}
-            onNavigate={openFromReport}
+            onNavigate={visit}
             onAsk={ask}
             onDraft={addToDraft}
             onClose={closeReport}
@@ -343,6 +341,7 @@ export default function App() {
         )}
       </ToolsPanel>
 
+      {relations.search && !drawer && <button className="button primary back-to-relations" onClick={() => showPanel('graph')}>回到比较</button>}
       <Linger>{drawer && <Scrim onClose={() => setDrawer(null)} />}</Linger>
       <Linger>{notice && <Notice text={notice} onClose={() => setNotice('')} />}</Linger>
       <Linger>

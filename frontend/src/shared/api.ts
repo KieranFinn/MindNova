@@ -11,6 +11,7 @@ import type {
   ModelSettings,
   ModelSettingsInput,
   Region,
+  RelationPreview,
   TimelineStep,
   UpdateStatus,
 } from './types';
@@ -60,8 +61,8 @@ async function open(path: string, init: RequestInit): Promise<Response> {
   }
 }
 
-async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
-  const response = await open(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+async function request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
+  const response = await open(path, { method, body: body === undefined ? undefined : JSON.stringify(body), signal });
   if (!response.ok) throw await failure(response, '请求失败');
   return response.json() as Promise<T>;
 }
@@ -124,6 +125,10 @@ export const saveLayout = (regionId: string, positions: LayoutPosition[]) =>
     .then((data) => data.positions);
 export const resetLayout = (regionId: string) =>
   track(request<{ positions: LayoutPosition[] }>(`/regions/${regionId}/layout`, 'DELETE'), [`${regionId}/layout`]);
+
+/** 寻找联系：在本机比对原话，不调模型，也不改动任何东西。 */
+export const findRelations = (regionId: string, focusId: string | null, signal: AbortSignal) =>
+  request<RelationPreview>(`/regions/${regionId}/relations/preview`, 'POST', { focusId, mode: 'local', limit: 50 }, signal);
 
 export const getTimeline = (regionId: string) => request<TimelineStep[]>(`/regions/${regionId}/timeline`);
 

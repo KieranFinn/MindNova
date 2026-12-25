@@ -17,6 +17,7 @@
 | `DELETE /regions/{region_id}` | 删除区域和它的全部内容 |
 | `GET /regions/{region_id}/export` | 导出成 Markdown 文件：路径树、对话、知识、最近的报告 |
 | `GET /regions/{region_id}/timeline` | 演化记录，按先后排好。每步 `{"seq", "kind", "at", "nodeId", "data", "inferred", "texts"}`，字段见下 |
+| `POST /regions/{region_id}/relations/preview` | 寻找联系：在本机比对原话，不调模型，不写任何东西。字段见下 |
 | `GET /regions/{region_id}/nodes` | 区域里的全部节点，带轮数 `rounds` 和知识数 `knowledgeCount` |
 | `POST /regions/{region_id}/nodes` | 旧接口，必须带 `parent_id`。新代码用下面这个 |
 | `POST /nodes/{parent_node_id}/children` | 从一句回答分叉。`{"title", "fork_message_id"}` |
@@ -32,6 +33,31 @@
 抽象生成的父子关系没有分叉回答，不继承对方对话。
 
 节点的 `sources` 是连到它的线，每条 `{"sourceId", "kind", "through"}`。`kind` 是 `branch`（分支）、`lift`（抽象归拢）、`merge`（汇合）或 `related`（只是有关）。`through` 是模型看得到来处的哪条回答为止，为空就是看不到。`parentId` 只表示归在谁名下。
+
+### 寻找联系
+
+`POST /regions/{region_id}/relations/preview`，请求 `{"focusId", "mode": "local", "limit"}`。`focusId` 是出发的节点，不传就看整个区域。`limit` 最多 50，不传时单个节点给 3 条、整个区域给 20 条。节点不在这个区域返回 422，区域或节点不存在返回 404。连接断开就停止计算。
+
+```json
+{
+  "revision": "2f0c…",
+  "coverage": {"eligible": 4, "skipped": 1, "complete": true, "unconfirmed": 1, "unanswered": 0, "leftOutQuestions": 0, "connected": 1},
+  "total": 1,
+  "items": [{
+    "id": "A:B", "fromId": "A", "toId": "B", "kind": "candidate", "method": "terms-v1", "rankScore": 0.083,
+    "words": ["反复越过"], "reason": "两边都说到「反复越过」",
+    "evidence": {
+      "from": [{"nodeId": "A", "messageId": "a2", "seq": 2, "role": "assistant", "start": 5, "end": 9, "revision": "9b1e…", "quote": "步长太大会反复越过最低点。"}],
+      "to": [{"nodeId": "B", "messageId": "b2", "seq": 2, "role": "assistant", "start": 14, "end": 18, "revision": "77ac…", "quote": "比例项太强就会超调，数值反复越过目标。"}]
+    }
+  }]
+}
+```
+
+- `from` 和 `to` 一一对应，最多两处，来自不同的问答。`start`、`end` 是相同的说法在消息原文里占的位置，按字数算（表情符号算一个字），不含 `end`；`quote` 是它所在的整句。
+- `rankScore` 只用来排先后，不是可信度。`total` 是一共找到几条，不受 `limit` 影响。
+- `coverage`：`eligible` 有完整问答、参加了比较的节点数；`skipped` 没参加的，等于 `unconfirmed`（没确认）加 `unanswered`（没有完整问答）；`leftOutQuestions` 参加的节点里没得到完整回答的提问数；`connected` 对话本来就和出发的节点连着、没有再列的节点数。
+- `revision` 随节点标题、是否确认和消息内容变化，拖动位置不影响。
 
 ## 灵感胶囊
 

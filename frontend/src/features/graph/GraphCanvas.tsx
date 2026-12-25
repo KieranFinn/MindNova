@@ -1,8 +1,11 @@
 import { memo, useMemo, useState, type MutableRefObject } from 'react';
 import { errorText } from '../../shared/api';
+import { Linger } from '../../shared/Linger';
 import type { ConversationNode, LayoutPosition } from '../../shared/types';
 import { useEvent } from '../../shared/useEvent';
 import { RootActions, type RootAction } from '../region/RootActions';
+import { Relations, type RelationsProps } from '../relations/Relations';
+import type { Search } from '../relations/useRelations';
 import type { CapsuleDrag } from '../capsule/useCapsuleDrag';
 import { GraphView, type Locate } from './GraphView';
 import { ancestorPath } from './layout';
@@ -19,6 +22,10 @@ interface GraphCanvasProps {
   drop: Pick<CapsuleDrag, 'enter' | 'leave'> & { over: boolean } | null;
   locate: MutableRefObject<Locate | null>;
   onRootAction: (action: RootAction) => void;
+  relations: { search: Search | null; stale: boolean };
+  onFindRelations: RelationsProps['onFind'];
+  onVisit: RelationsProps['onVisit'];
+  onCloseRelations: () => void;
   onReplay: () => void;
   onSelect: (nodeId: string) => void;
   onMove: (position: LayoutPosition) => Promise<void>;
@@ -29,7 +36,8 @@ interface GraphCanvasProps {
 const CROWDED = 20;
 
 export const GraphCanvas = memo(function GraphCanvas({
-  regionId, nodes, positions, activeNodeId, generating, landedId, unfolding, drop, locate, onRootAction, onReplay, onSelect, onMove, onTidy,
+  regionId, nodes, positions, activeNodeId, generating, landedId, unfolding, drop, locate, relations,
+  onRootAction, onFindRelations, onVisit, onCloseRelations, onReplay, onSelect, onMove, onTidy,
 }: GraphCanvasProps) {
   const [full, setFull] = useState(false);
   const [error, setError] = useState('');
@@ -55,15 +63,25 @@ export const GraphCanvas = memo(function GraphCanvas({
       className={['graph-section', full && 'graph-full', drop && 'receiving', drop?.over && 'over'].filter(Boolean).join(' ')}
       data-region-id={regionId}
       onKeyDown={(event) => {
-        if (event.key !== 'Escape' || !full) return;
+        if (event.key !== 'Escape' || (!full && !relations.search)) return;
         event.preventDefault();
-        setFull(false);
+        if (relations.search) onCloseRelations();
+        else setFull(false);
       }}
     >
       <div className="section-heading">
         <span>分支图谱</span>
         <span>
           {nodeCount > 0 && <RootActions onOpen={onRootAction} />}
+          {nodeCount > 0 && (
+            <button
+              className="small-button"
+              title="在这个区域里，找找谁和当前节点说到了同样的东西"
+              onClick={() => onFindRelations(activeNodeId && nodes[activeNodeId] ? activeNodeId : null)}
+            >
+              寻找联系
+            </button>
+          )}
           <button className="small-button" onClick={() => void attempt(onTidy)}>重新整理</button>
           {nodeCount > 0 && <button className="small-button" title="从头看这个区域是怎么一步步长成这样的" onClick={onReplay}>回放</button>}
           <button className="small-button" onClick={() => setFull(!full)}>{full ? '退出全屏' : '全屏'}</button>
@@ -84,10 +102,26 @@ export const GraphCanvas = memo(function GraphCanvas({
           landedId={landedId}
           unfolding={unfolding}
           locate={locate}
-          miniMap={full && nodeCount > CROWDED}
+          miniMap={full && nodeCount > CROWDED && !relations.search}
+          covered={relations.search && (full ? 'right' : 'bottom')}
           onSelect={select}
           onMove={move}
         />
+        <Linger duration={320}>
+          {relations.search && (
+            <Relations
+              {...relations}
+              search={relations.search}
+              nodes={nodes}
+              onFind={onFindRelations}
+              onVisit={(...spot) => {
+                setFull(false);
+                onVisit(...spot);
+              }}
+              onClose={onCloseRelations}
+            />
+          )}
+        </Linger>
       </div>
       <p className="graph-help">
         {drop ? '松手，它就变成这里的一个独立起点。' : `点一下切换过去，双击放大，拖动可以自己摆。${steps ? `亮着的是你走到这里的路，共 ${steps} 步。` : ''}`}

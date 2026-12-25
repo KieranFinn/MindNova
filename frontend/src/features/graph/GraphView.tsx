@@ -11,7 +11,7 @@ import { NODE_SIZE, ancestorPath, clearSpot, placeNodes, type Point, type Size, 
 import { graphClass, reconcile } from './reconcile';
 import { EMPTY_STAGE, advance, isBusy, settle } from './stage';
 import { useGlide } from './useGlide';
-import { chooseViewport, focusViewport, isInView } from './viewport';
+import { chooseViewport, focusViewport, isInView, uncovered, type Covered, type Viewport } from './viewport';
 
 /** 屏幕上的一点对应图谱里的哪个空位，以及落下后在屏幕上占的那一块。 */
 export type Locate = (x: number, y: number) => { place: Point; rect: Point & Size };
@@ -33,6 +33,8 @@ interface GraphViewProps {
   /** 位置变化时滑过去要多久，毫秒。 */
   glide?: number;
   onSelect: (nodeId: string) => void;
+  /** 哪一边被清单盖住了。盖着的时候只在露出来的地方看，拿掉以后回到原来的视角。 */
+  covered?: Covered | null;
   /** 不给就不能拖动。 */
   onMove?: (position: LayoutPosition) => void;
   locate?: MutableRefObject<Locate | null>;
@@ -52,7 +54,7 @@ export function GraphView(props: GraphViewProps) {
 
 function Canvas({
   scene, cast = scene, nodes, positions, activeNodeId, generating = NONE, landedId = null,
-  unfolding = false, miniMap = false, glide = GLIDE, onSelect, onMove, locate,
+  unfolding = false, miniMap = false, glide = GLIDE, covered = null, onSelect, onMove, locate,
 }: GraphViewProps) {
   const [flowNodes, setFlowNodes] = useState<TopicNode[]>([]);
   const flow = useReactFlow();
@@ -60,6 +62,7 @@ function Canvas({
   const height = useStore((state) => state.height);
   const compact = useStore((state) => state.transform[2] < 0.76);
   const viewed = useRef({ cast: '', view: '' });
+  const before = useRef<{ view: string; nodeId: string | null; viewport: Viewport } | null>(null);
 
   // 画出来之前就要知道谁是新来的，否则第一帧会先闪一下
   const [stored, setStage] = useState(EMPTY_STAGE);
@@ -133,10 +136,17 @@ function Canvas({
       const duration = viewed.current.cast === cast && !calm() ? glide : 0;
       viewed.current = { cast, view };
       void flow.setViewport(chooseViewport([...placed.values()], focus, size), { duration, interpolate: 'linear' });
-    } else if (focus && !isInView(focus, flow.getViewport(), size)) {
-      void flow.setViewport(focusViewport(focus, size, flow.getZoom()), { duration: calm() ? 0 : GLIDE });
+      return;
     }
-  }, [flow, scene, cast, nodeCount, width, height, activeNodeId, placed, glide]);
+    const move = (viewport: Viewport) => void flow.setViewport(viewport, { duration: calm() ? 0 : GLIDE });
+    const open = uncovered(size, covered);
+    if (covered) before.current ??= { view, nodeId: activeNodeId, viewport: flow.getViewport() };
+    const back = covered ? null : before.current;
+    if (!covered) before.current = null;
+    // 中途自己点开了别的节点，就以它为准
+    if (back?.view === view && back.nodeId === activeNodeId) move(back.viewport);
+    else if (focus && !isInView(focus, flow.getViewport(), open)) move(focusViewport(focus, open, flow.getZoom()));
+  }, [flow, scene, cast, nodeCount, width, height, activeNodeId, placed, glide, covered]);
 
   useEffect(() => {
     if (!locate) return;

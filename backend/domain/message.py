@@ -5,6 +5,9 @@ from typing import Literal, TypedDict
 MessageRole = Literal["user", "assistant", "system"]
 MessageStatus = Literal["generating", "completed", "interrupted", "failed"]
 
+# 离线演示的回答都以这句结尾。它只是把问题重复一遍，不能拿来说明两个节点有关
+OFFLINE_NOTE = "这是离线演示的占位内容，不是大模型的回答。在「设置」里接入模型后，就能得到真正的回答。"
+
 
 class LLMMessage(TypedDict):
     role: MessageRole

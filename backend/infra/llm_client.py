@@ -8,7 +8,7 @@ from openai.types.chat import ChatCompletionChunk
 
 from app.config import settings
 from domain.abstraction import title_key
-from domain.message import LLMMessage
+from domain.message import OFFLINE_NOTE, LLMMessage
 from domain.model_settings import ModelSettings, origin_of
 from domain.ports import LLMClient, LLMError
 from infra.thinking_filter import ThinkingFilter
@@ -56,10 +56,7 @@ class FakeLLMClient:
             return self.response
         if "摘要助手" in system:
             return f"离线摘要：原文共 {len(prompt)} 字，接入模型后会生成真正的摘要。"
-        return (
-            f"离线回答：{prompt}\n\n"
-            "这是离线演示的占位内容，不是大模型的回答。在「设置」里接入模型后，就能得到真正的回答。"
-        )
+        return f"离线回答：{prompt}\n\n{OFFLINE_NOTE}"
 
     @staticmethod
     def _abstraction(titles: list[str]) -> dict[str, object]:

@@ -50,6 +50,15 @@ export function isInView(point: Point, viewport: Viewport, size: Size): boolean 
     && top + NODE_SIZE.height * viewport.zoom <= size.height;
 }
 
+/** 清单从哪一边盖上来。盖多少，和 relations.css 里写的一致。 */
+export type Covered = 'bottom' | 'right';
+
+/** 没被盖住的那一块。 */
+export const uncovered = ({ width, height }: Size, covered: Covered | null): Size => ({
+  width: covered === 'right' ? Math.max(NODE_SIZE.width, width - 400) : width,
+  height: covered === 'bottom' ? height * 0.4 : height,
+});
+
 /** 双击聚焦：把节点放到正中间。 */
 export const focusViewport = (point: Point, size: Size, zoom = 1.1): Viewport => ({
   x: size.width / 2 - (point.x + NODE_SIZE.width / 2) * zoom,

@@ -1,9 +1,10 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useRef, useState } from 'react';
 import type { Anchor } from '../../app/useWorkspace';
 import { CopyButton } from '../../shared/CopyButton';
 import type { Message } from '../../shared/types';
 import { FollowUps } from '../analysis/FollowUps';
 import { BranchForm } from './BranchForm';
+import { markRange, rangeOf } from './locate';
 import { Markdown } from './Markdown';
 import { receiptText } from './receipt';
 import { isPending } from './useMessageStream';
@@ -22,19 +23,28 @@ interface MessageItemProps extends MessageActions {
   retryRequestId: string | null;
   /** 从引用跳过来的时刻；每次跳转都不同，所以同一条点两次也会再闪一下。 */
   highlightedAt: number | null;
+  highlightedQuote?: string;
 }
 
 export const MessageItem = memo(function MessageItem({
-  message, canBranch, retryRequestId, highlightedAt, onBranch, onAsk, onKnowledge, onRetry,
+  message, canBranch, retryRequestId, highlightedAt, highlightedQuote, onBranch, onAsk, onKnowledge, onRetry,
 }: MessageItemProps) {
   const [branching, setBranching] = useState(false);
   const article = useRef<HTMLElement>(null);
+  // 能指到具体哪一句，就只标那一句，整条消息不闪
+  const [exact, setExact] = useState(false);
   const complete = message.role === 'assistant' && message.status === 'completed';
   const anchor = { nodeId: message.nodeId, messageId: message.id };
 
-  useEffect(() => {
-    if (highlightedAt) article.current?.scrollIntoView({ block: 'center' });
-  }, [highlightedAt]);
+  useLayoutEffect(() => {
+    if (!highlightedAt || !article.current) return;
+    const range = highlightedQuote ? rangeOf(article.current, highlightedQuote) : null;
+    const spot = range?.startContainer.parentElement ?? article.current;
+    spot.scrollIntoView({ block: 'center' });
+    const unmark = range && markRange(range);
+    setExact(Boolean(unmark));
+    return unmark ?? undefined;
+  }, [highlightedAt, highlightedQuote]);
 
   return (
     <article
@@ -43,7 +53,7 @@ export const MessageItem = memo(function MessageItem({
       data-status={message.status}
       className={`message ${message.role} ${highlightedAt ? 'highlighted' : ''} ${isPending(message) ? 'arriving' : ''}`}
     >
-      {highlightedAt && <span key={highlightedAt} className="highlight-flash" />}
+      {highlightedAt && !exact && <span key={highlightedAt} className="highlight-flash" />}
       <div className="message-meta">
         <span>{message.role === 'user' ? '你' : 'MindNova'}</span>
         {message.seq > 0 && <span>#{message.seq}</span>}

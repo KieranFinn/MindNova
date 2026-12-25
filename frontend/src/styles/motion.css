@@ -49,6 +49,17 @@
 .graph-canvas.unfold { animation: unfold calc(var(--t-move) * 1.6) var(--ease); }
 @keyframes unfold { from { clip-path: inset(0 0 100% 0 round 16px); } to { clip-path: inset(0 0 0 0 round 16px); } }
 
+/* 寻找联系：清单从边上滑出来，关掉再滑回去 */
+.relations { animation: slide-up var(--t-move) var(--ease); }
+.graph-full .relations { animation-name: slide-left; }
+.relations.leaving { pointer-events: none; animation: slide-down var(--t-move) var(--ease) forwards; }
+.graph-full .relations.leaving { animation-name: slide-right; }
+.relations-body, .back-to-relations { animation: fade-in var(--t-quick) ease; }
+@keyframes slide-up { from { transform: translateY(100%); } }
+@keyframes slide-left { from { transform: translateX(100%); } }
+@keyframes slide-down { to { transform: translateY(100%); } }
+@keyframes slide-right { to { transform: translateX(100%); } }
+
 /* 由虚转实：虚线的缺口合上 */
 .solidifying .node-outline rect, .react-flow__edge.solidifying .react-flow__edge-path { stroke-dasharray: 10 0; animation: close-gap var(--t-move) var(--ease); }
 @keyframes close-gap { from { stroke-dasharray: 5 5; } }

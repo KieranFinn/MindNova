@@ -10,6 +10,8 @@ import { threadItems } from './thread';
 
 export interface Highlight {
   messageId: string;
+  /** 具体是哪一句；没有就只指到整条消息。 */
+  quote?: string;
   at: number;
 }
 
@@ -110,6 +112,7 @@ export const MessageList = memo(function MessageList({
             canBranch={canBranch}
             retryRequestId={retryRequestId}
             highlightedAt={highlight?.messageId === message.id ? highlight.at : null}
+            highlightedQuote={highlight?.messageId === message.id ? highlight.quote : undefined}
             {...actions}
           />
         ))}

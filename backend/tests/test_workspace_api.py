@@ -15,6 +15,7 @@ from domain.model_settings import ModelSettings
 from infra.db import get_db, init_db
 from infra.llm_client import FakeLLMClient, UnconfiguredLLMClient
 from infra.settings_store import FileModelSettingsStore
+from services.region_service import RegionService
 from tests.http_helpers import post_and_hang_up
 
 SECRET = "test-secret-value"
@@ -290,3 +291,19 @@ async def test_deleting_a_branch_while_it_is_answering_leaves_nothing_behind(cli
 async def ask_offline(client, node_id):
     app.dependency_overrides[get_llm_client] = lambda: FakeLLMClient(chunk_delay=0)
     return await ask(client, node_id, "删除之后继续问")
+
+
+async def test_listing_nodes_survives_a_node_created_meanwhile(client, monkeypatch):
+    """先数完轮数、再读节点，中间刚好有新节点：列表照样读得出来。"""
+    region = await new_region(client)
+    counted = RegionService.node_stats
+
+    async def count_then_create(self, region_id):
+        stats = await counted(self, region_id)
+        await client.post(f"/api/v1/regions/{region_id}/nodes", json={"title": "刚建的", "parent_id": region["rootNodeId"]})
+        return stats
+
+    monkeypatch.setattr(RegionService, "node_stats", count_then_create)
+    response = await client.get(f"/api/v1/regions/{region['id']}/nodes")
+    assert response.status_code == 200
+    assert response.json()[-1]["rounds"] == 0

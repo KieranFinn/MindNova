@@ -16,6 +16,8 @@ export default defineConfig({
     { name: 'main', testMatch: ['workbench.spec.ts', 'experience.spec.ts', 'update.spec.ts'], dependencies: ['first-run'] },
     // 会改动全局的模型设置，等别人都跑完再跑
     { name: 'settings', testMatch: 'model-settings.spec.ts', dependencies: ['main'] },
+    // 测快慢要独占电脑，和别的测试一起跑就量不准
+    { name: 'speed', testMatch: 'speed.spec.ts', dependencies: ['settings'] },
   ],
   reporter: [['list']],
   use: {

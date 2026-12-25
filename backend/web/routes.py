@@ -88,8 +88,9 @@ async def list_nodes(region_id: str, service: RegionService = Depends(get_region
     return [
         NodeResponse.model_validate({
             **node.__dict__,
-            "rounds": stats[node.id].rounds,
-            "knowledge_count": stats[node.id].knowledge,
+            # 数完之后才新建的节点还没有统计，当作刚开始
+            "rounds": stats[node.id].rounds if node.id in stats else 0,
+            "knowledge_count": stats[node.id].knowledge if node.id in stats else 0,
         })
         for node in await service.list_nodes_by_region(region_id)
     ]

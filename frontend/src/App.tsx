@@ -69,8 +69,8 @@ export default function App() {
     setDrawer(null);
     void chat.loadMessages(capsuleId);
   });
-  const workspace = useWorkspace(openNode);
-  const { capsules, ...capsuleBox } = useCapsules();
+  const workspace = useWorkspace(openNode, setNotice);
+  const { capsules, ...capsuleBox } = useCapsules(setNotice);
   const { regions, nodes } = workspace;
   const chat = useMessageStream({
     onSettled: useEvent(() => {
@@ -79,7 +79,14 @@ export default function App() {
     }),
     onRejected: composer.giveBack,
   });
-  const ask = useAsk({ nodes, addChild: workspace.addChild, openNode, send: chat.send });
+  const ask = useAsk({
+    nodes, addChild: workspace.addChild, openNode, send: chat.send,
+    onFailed: (childId, anchor, question) => {
+      chat.forget([childId]);
+      composer.dropDrafts([childId]);
+      composer.giveBack(anchor.nodeId, question);
+    },
+  });
 
   const activeRegion = regions.find((region) => region.id === activeRegionId);
   const capsule = capsules.find((item) => item.id === activeNodeId);
@@ -93,26 +100,33 @@ export default function App() {
     if (nodes[nodeId]?.virtual) composer.focus();
   });
 
+  /** 离开灵感胶囊时回到区域里上次停的地方。 */
+  const homeNode = () => {
+    const last = activeRegion && rememberedNode(activeRegion.id);
+    return last && nodes[last] ? last : activeRegion?.rootNodeId ?? null;
+  };
+  const leaveCapsule = useEvent((capsuleId: string) => {
+    if (useAppStore.getState().activeNodeId !== capsuleId) return;
+    const home = homeNode();
+    if (home) openNode(home);
+    else selectNode(null);
+  });
   const { drag, ...capsuleFlow } = useCapsuleFlow({
-    box: capsuleBox, workspace, openCapsule, send: chat.send, onError: setNotice,
+    box: capsuleBox, workspace, openCapsule, leaveCapsule, send: chat.send, forget: chat.forget,
   });
   // 拿起胶囊时右栏先换成图谱，才有地方放
   const shownPanel = drag.held && activeRegion ? 'graph' : panel;
 
-  const branch = useEvent(async (anchor: Anchor, title: string, draft?: string) => {
-    const child = await workspace.addChild(anchor, title);
+  const branch = useEvent((anchor: Anchor, title: string, draft?: string) => {
+    const added = workspace.addChild(anchor, title);
+    if (!added) return;
+    const { child, saved } = added;
     if (draft) composer.setDraft(child.id, draft);
-    if (useAppStore.getState().activeRegionId !== child.regionId) return;
     openNode(child.id);
     composer.focus();
+    void saved.then((ok) => { if (!ok) composer.dropDrafts([child.id]); });
   });
-  const branchText = useEvent(async (anchor: Anchor, text: string) => {
-    try {
-      await branch(anchor, shortTitle(text), quote(text));
-    } catch (error) {
-      setNotice(errorText(error, '分支创建失败'));
-    }
-  });
+  const branchText = useEvent((anchor: Anchor, text: string) => branch(anchor, shortTitle(text), quote(text)));
   const addToDraft = useEvent((text: string) => {
     composer.add(text);
     setDrawer(null);
@@ -158,12 +172,7 @@ export default function App() {
       setNotice(errorText(error, '导出失败'));
     }
   });
-  /** 离开灵感胶囊时回到区域里上次停的地方。 */
-  const homeNode = () => {
-    const last = activeRegion && rememberedNode(activeRegion.id);
-    return last && nodes[last] ? last : activeRegion?.rootNodeId ?? null;
-  };
-  const removal = useDeletion({ workspace, capsuleBox, chat, dropDrafts: composer.dropDrafts, openNode, homeNode });
+  const removal = useDeletion({ workspace, capsuleBox, chat, dropDrafts: composer.dropDrafts, leaveCapsule });
   const { deletion, setDeletion } = removal;
   /** 收得掉就收掉。 */
   const closing = (open: unknown, close: () => void) => () => {
@@ -214,7 +223,7 @@ export default function App() {
           onRetry={workspace.load}
           onSelect={workspace.openRegion}
           onCreate={async (name) => {
-            await workspace.addRegion(name);
+            workspace.addRegion(name);
             composer.focus();
           }}
           onRename={workspace.renameRegion}
@@ -274,7 +283,7 @@ export default function App() {
           onAsk={ask}
           onRetry={chat.retry}
           onKnowledge={capsule ? undefined : openKnowledge}
-          capsule={capsule && { regionName: activeRegion?.name, onAdopt: () => capsuleFlow.adopt(capsule, activeRegion!.id) }}
+          capsule={capsule && { regionName: activeRegion?.name, onAdopt: () => capsuleFlow.adopt(capsule, activeRegion!.id).land() }}
         />
       ) : (
         <Welcome
@@ -371,7 +380,7 @@ export default function App() {
       </Linger>
       <Linger>
         {deletion && (
-          <DeletionDialog target={deletion} onConfirm={() => removal.confirm(deletion)} onClose={() => setDeletion(null)} />
+          <DeletionDialog target={deletion} onConfirm={() => void removal.confirm(deletion)} onClose={() => setDeletion(null)} />
         )}
       </Linger>
       <CapsuleGhost held={drag.held} ghost={drag.ghost} />

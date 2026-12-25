@@ -14,7 +14,6 @@ export function FollowUps({ anchor, onAsk }: FollowUpsProps) {
   const [own, setOwn] = useState('');
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [asking, setAsking] = useState(false);
   const [error, setError] = useState('');
 
   async function load() {
@@ -36,19 +35,11 @@ export function FollowUps({ anchor, onAsk }: FollowUpsProps) {
     if (!open && !questions.length) void load();
   }
 
-  async function ask(question: string) {
-    if (asking || !question.trim()) return;
-    setAsking(true);
-    setError('');
-    try {
-      await onAsk(anchor, question.trim());
-      setOwn('');
-      setOpen(false);
-    } catch (cause) {
-      setError(errorText(cause, '追问发送失败'));
-    } finally {
-      setAsking(false);
-    }
+  function ask(question: string) {
+    if (!question.trim()) return;
+    setOwn('');
+    setOpen(false);
+    void onAsk(anchor, question.trim()); // 没建成时，问题会回到输入框
   }
 
   return (
@@ -57,7 +48,7 @@ export function FollowUps({ anchor, onAsk }: FollowUpsProps) {
       {open && (
         <div className="suggestion-list">
           {questions.map((question) => (
-            <button type="button" key={question} disabled={asking} onClick={() => void ask(question)}>{question}</button>
+            <button type="button" key={question} onClick={() => ask(question)}>{question}</button>
           ))}
           {loading && <Thinking label="正在想可以往哪问…" />}
           {error && (
@@ -70,7 +61,7 @@ export function FollowUps({ anchor, onAsk }: FollowUpsProps) {
             className="own-question"
             onSubmit={(event) => {
               event.preventDefault();
-              void ask(own);
+              ask(own);
             }}
           >
             <input
@@ -79,7 +70,7 @@ export function FollowUps({ anchor, onAsk }: FollowUpsProps) {
               value={own}
               onChange={(event) => setOwn(event.target.value)}
             />
-            <button className="button secondary" disabled={asking || !own.trim()} aria-busy={asking}>分支追问</button>
+            <button className="button secondary" disabled={!own.trim()}>分支追问</button>
           </form>
         </div>
       )}

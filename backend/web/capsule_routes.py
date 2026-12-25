@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends
 from app.deps import get_capsule_service
 from services.capsule_service import CapsuleService
 from web.errors import http_error
-from web.schemas import AdoptCapsuleRequest, NodeResponse, NodeTitleRequest
+from web.schemas import AdoptCapsuleRequest, NewNodeRequest, NodeResponse
 
 router = APIRouter(prefix="/api/v1/capsules")
 
@@ -14,9 +14,9 @@ async def list_capsules(service: CapsuleService = Depends(get_capsule_service)):
 
 
 @router.post("", response_model=NodeResponse)
-async def create_capsule(req: NodeTitleRequest, service: CapsuleService = Depends(get_capsule_service)):
+async def create_capsule(req: NewNodeRequest, service: CapsuleService = Depends(get_capsule_service)):
     try:
-        return await service.create(req.title)
+        return await service.create(req.title, req.id)
     except ValueError as error:
         raise http_error(error)
 

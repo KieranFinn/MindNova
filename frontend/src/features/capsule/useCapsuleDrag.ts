@@ -46,7 +46,8 @@ const centerOf = (rect: Point & Size): Point => ({ x: rect.x + rect.width / 2, y
  */
 export function useCapsuleDrag(
   locate: MutableRefObject<Locate | null>,
-  onDrop: (capsule: ConversationNode, spot: Spot, place?: Point) => Promise<void>,
+  /** 放手的那一刻就去存；飞到了调 land。没存成时 saved 是 false。 */
+  onDrop: (capsule: ConversationNode, spot: Spot, place?: Point) => { land: () => void; saved: Promise<boolean> },
 ): CapsuleDrag {
   const [held, setHeld] = useState<Held | null>(null);
   const [absorbedBy, setAbsorbedBy] = useState<string | null>(null);
@@ -139,15 +140,18 @@ export function useCapsuleDrag(
       setHeld((now) => now && { ...now, phase: 'landing', size: landing?.rect ?? now.size });
       setTakenId(capsule.id);
       const spot = () => (landing ? centerOf(landing.rect) : centerOf(target.element.getBoundingClientRect()));
-      try {
-        // 飞过去的同时就去保存，不让人多等
-        await Promise.all([onDrop(capsule, target.spot, landing?.place), travel(spot)]);
-        if (target.spot.kind === 'region') setAbsorbedBy(target.spot.id);
-        finish();
-      } catch {
-        setTakenId(null);
-        await goHome(); // 原因由 onDrop 说明
-      }
+      // 飞过去的同时就去存，不让人多等；存得慢也不耽误落下
+      const drop = onDrop(capsule, target.spot, landing?.place);
+      let refused = false;
+      void drop.saved.then((ok) => {
+        refused = !ok;
+        if (refused) setTakenId(null);
+      });
+      await travel(spot);
+      if (refused) return goHome(); // 原因由 onDrop 说明
+      drop.land();
+      if (target.spot.kind === 'region') setAbsorbedBy(target.spot.id);
+      finish();
     };
     const timer = byTouch ? setTimeout(lift, HOLD_MS) : undefined;
     stop.current = finish;

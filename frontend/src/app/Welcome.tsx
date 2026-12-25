@@ -10,7 +10,7 @@ interface WelcomeProps {
 
 /** 没有打开任何节点时的中间区域。 */
 export function Welcome({ loading, error, hasRegions, onOpenRegions, onRetry }: WelcomeProps) {
-  if (loading) return <main className="welcome-panel"><Thinking label="正在打开…" /></main>;
+  if (loading) return <main className="welcome-panel"><Thinking late label="正在打开…" /></main>;
   if (error) {
     return (
       <main className="welcome-panel">

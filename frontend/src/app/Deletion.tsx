@@ -8,7 +8,7 @@ export type Deletion =
 
 interface DeletionDialogProps {
   target: Deletion;
-  onConfirm: () => Promise<void>;
+  onConfirm: () => void;
   onClose: () => void;
 }
 

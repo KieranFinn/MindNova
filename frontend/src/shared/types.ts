@@ -56,6 +56,8 @@ export interface Message {
 
 export interface AbstractionPreview {
   draftId: string | null;
+  /** 采用后各节点的编号：先是上层，后面依次是建议的方向。 */
+  nodeIds: string[];
   parent: string | null;
   reason: string;
   siblings: string[];

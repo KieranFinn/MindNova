@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ApiError,
   applyAbstraction,
   confirmNode,
   createChild,
@@ -17,16 +16,16 @@ import {
   updateNode,
   updateRegion,
 } from '../shared/api';
+import { settled } from '../shared/pending';
 import { forgetRegion, rememberedNode, useAppStore } from '../shared/store';
-import type { ConversationNode, LayoutPosition, Region } from '../shared/types';
+import type { AbstractionPreview, ConversationNode, LayoutPosition, Region } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
+import { lifted, newBranch, newNode, newRegion, type NodeMap } from './drawn';
 
 export interface Anchor {
   nodeId: string;
   messageId: string;
 }
-
-type NodeMap = Record<string, ConversationNode>;
 
 const indexed = (nodes: ConversationNode[]): NodeMap => Object.fromEntries(nodes.map((node) => [node.id, node]));
 
@@ -36,10 +35,15 @@ const UNFOLD_MS = 700;
 const activeAt = (region: Region) => region.lastActiveAt ?? region.createdAt;
 const byActivity = (regions: Region[]) => [...regions].sort((a, b) => activeAt(b).localeCompare(activeAt(a)));
 
-/** 区域、节点和坐标：从后端读，改动成功后再合并到界面。 */
-export function useWorkspace(openNode: (nodeId: string) => void) {
+const without = <T,>(map: Record<string, T>, ids: Set<string>): Record<string, T> =>
+  Object.fromEntries(Object.entries(map).filter(([id]) => !ids.has(id)));
+
+/**
+ * 区域、节点和坐标：从后端读。改动都是点下去界面马上变，后台同时去存；没存成就退回原样，并说明原因。
+ * 新建的要先发出去、再打开：发出去才登记成“正在建”，打开时就不会去读一个还不存在的节点。
+ */
+export function useWorkspace(openNode: (nodeId: string) => void, onError: (message: string) => void) {
   const selectRegion = useAppStore((state) => state.selectRegion);
-  const selectNode = useAppStore((state) => state.selectNode);
   const [regions, setRegions] = useState<Region[]>([]);
   const [nodes, setNodes] = useState<NodeMap>({});
   const [positions, setPositions] = useState<LayoutPosition[]>([]);
@@ -103,6 +107,7 @@ export function useWorkspace(openNode: (nodeId: string) => void) {
 
   /** 回答完成、知识变化之后，重新读轮次、知识数和活动时间。读不到就保持原样，下次再读。 */
   const refresh = useEvent(async (): Promise<void> => {
+    await settled();
     const started = { opened: opened.current, changes: changes.current };
     const regionId = useAppStore.getState().activeRegionId;
     try {
@@ -116,12 +121,49 @@ export function useWorkspace(openNode: (nodeId: string) => void) {
     }
   });
 
-  const addRegion = useEvent(async (name: string) => {
-    const region = await createRegion(name);
+  /** 界面已经变了，等后台存。返回有没有存成；没存成先退回去，再说原因。 */
+  const saved = async (work: Promise<unknown>, undo: () => void, fallback: string): Promise<boolean> => {
     changes.current += 1;
+    try {
+      await work;
+      return true;
+    } catch (error) {
+      undo();
+      onError(errorText(error, fallback));
+      return false;
+    } finally {
+      changes.current += 1;
+    }
+  };
+  const add = (list: ConversationNode[]) => setNodes((current) => ({ ...current, ...indexed(list) }));
+  /** 收回画出来的节点；人正停在上面，就回到 back。 */
+  const takeBack = (ids: Set<string>, back?: string) => {
+    setNodes((current) => without(current, ids));
+    setPositions((current) => current.filter((item) => !ids.has(item.nodeId)));
+    const { activeNodeId } = useAppStore.getState();
+    if (activeNodeId && ids.has(activeNodeId) && back) openNode(back);
+  };
+
+  const addRegion = useEvent((name: string) => {
+    const region = newRegion(crypto.randomUUID(), crypto.randomUUID(), name);
+    const before = regions.find((item) => item.id === useAppStore.getState().activeRegionId);
+    const work = createRegion(region);
+    opened.current += 1;
     setRegions((current) => byActivity([...current, region]));
     setUnfoldingId(region.id);
-    await openRegion(region);
+    selectRegion(region.id);
+    setNodes(indexed([newNode(region.rootNodeId, region.id, name)]));
+    setPositions([]);
+    setNodeError('');
+    setNodesLoading(false);
+    openNode(region.rootNodeId);
+    void saved(work, () => {
+      forgetRegion(region.id);
+      setRegions((current) => current.filter((item) => item.id !== region.id));
+      if (useAppStore.getState().activeRegionId !== region.id) return;
+      if (before) void openRegion(before);
+      else closeRegion();
+    }, `「${region.name}」没建成，请重试`);
   });
   useEffect(() => {
     if (!unfoldingId) return;
@@ -136,71 +178,80 @@ export function useWorkspace(openNode: (nodeId: string) => void) {
   });
 
   const removeRegion = useEvent(async (region: Region) => {
-    await deleteRegion(region.id);
-    changes.current += 1;
-    forgetRegion(region.id);
     const rest = regions.filter((item) => item.id !== region.id);
     setRegions(rest);
-    if (useAppStore.getState().activeRegionId !== region.id) return;
-    if (rest.length) await openRegion(rest[0]);
-    else closeRegion();
-  });
-
-  const addChild = useEvent(async (anchor: Anchor, title: string) => {
-    const child = await createChild(anchor.nodeId, title, anchor.messageId);
-    changes.current += 1;
-    // 创建期间可能已经切到别的区域，那边的树里不能混进这个节点
-    setNodes((current) => (current[anchor.nodeId] ? { ...current, [child.id]: child } : current));
-    return child;
-  });
-
-  const addRoot = useEvent(async (region: Region, title: string) => {
-    const root = await createRoot(region.id, title);
-    changes.current += 1;
-    if (useAppStore.getState().activeRegionId !== region.id) return;
-    setNodes((current) => ({ ...current, [root.id]: root }));
-    openNode(root.id);
-  });
-
-  const adopt = useEvent(async (region: Region, draftId: string) => {
-    const parent = await applyAbstraction(region.id, draftId).catch((error) => {
-      if (error instanceof ApiError && error.status === 409) void refresh();
-      throw error;
-    });
-    changes.current += 1;
-    setRegions((current) => current.map((item) => item.id === region.id
-      ? { ...item, rootNodeId: parent.id } : item));
-    if (useAppStore.getState().activeRegionId !== region.id) return;
-    // 层数、同级候选和坐标以引擎保存的完整图谱为准。不先清空，图谱才能从原来的样子长成新的样子。
-    const current = ++opened.current;
-    try {
-      const [list, layout] = await Promise.all([getNodes(region.id), getLayout(region.id)]);
-      if (current !== opened.current) return;
-      setNodes(indexed(list));
-      setPositions(layout);
-      setNodesLoading(false);
-      openNode(parent.id);
-    } catch {
-      if (current === opened.current) await openRegion({ ...region, rootNodeId: parent.id }, parent.id);
+    if (useAppStore.getState().activeRegionId === region.id) {
+      if (rest.length) void openRegion(rest[0]);
+      else closeRegion();
     }
+    const done = await saved(
+      deleteRegion(region.id), () => setRegions((current) => byActivity([...current, region])), `「${region.name}」没删掉，请重试`,
+    );
+    if (done) forgetRegion(region.id);
+    return done;
   });
 
-  /** 灵感胶囊放进了打开着的区域。 */
+  /** 从一条回答分出去。节点马上就在，返回的 saved 说后台有没有建成。 */
+  const addChild = useEvent((anchor: Anchor, title: string) => {
+    const parent = nodes[anchor.nodeId];
+    if (!parent) {
+      onError('这条回答所在的节点不在了，可能已被删除');
+      return null;
+    }
+    const child = newBranch(crypto.randomUUID(), parent, anchor.messageId, title);
+    add([child]);
+    return {
+      child,
+      saved: saved(createChild(child, anchor.messageId), () => takeBack(new Set([child.id]), parent.id), '分支没建成，请重试'),
+    };
+  });
+
+  const addRoot = useEvent((region: Region, title: string) => {
+    const root = newNode(crypto.randomUUID(), region.id, title);
+    const back = useAppStore.getState().activeNodeId ?? region.rootNodeId;
+    const work = createRoot(root);
+    add([root]);
+    openNode(root.id);
+    void saved(work, () => takeBack(new Set([root.id]), back), '起点没建成，请重试');
+  });
+
+  const adopt = useEvent(async (region: Region, preview: AbstractionPreview) => {
+    const before = nodes;
+    const [parentId] = preview.nodeIds;
+    const back = useAppStore.getState().activeNodeId ?? region.rootNodeId;
+    const work = applyAbstraction(region.id, preview);
+    const rootAt = (rootNodeId: string) => setRegions((current) => current.map((item) => (
+      item.id === region.id ? { ...item, rootNodeId } : item)));
+    rootAt(parentId);
+    setNodes(lifted(before, region.id, preview));
+    openNode(parentId);
+    await saved(work, () => {
+      rootAt(region.rootNodeId);
+      if (useAppStore.getState().activeRegionId !== region.id) return;
+      setNodes(before);
+      openNode(before[back] ? back : region.rootNodeId);
+    }, '抽象没有保存，请重试');
+    // 预设提问由后台来写；没存成多半是别处改过，也要读一次新的
+    void refresh();
+  });
+
+  /** 灵感胶囊落进了打开着的区域。返回怎样收回去。 */
   const receive = useEvent((node: ConversationNode, place?: { x: number; y: number }) => {
-    if (useAppStore.getState().activeRegionId !== node.regionId) return;
+    if (useAppStore.getState().activeRegionId !== node.regionId) return () => undefined;
     changes.current += 1;
-    setNodes((current) => ({ ...current, [node.id]: node }));
+    add([node]);
     if (place) setPositions((current) => [...current, { nodeId: node.id, ...place }]);
+    return () => {
+      changes.current += 1;
+      takeBack(new Set([node.id]));
+    };
   });
 
-  const confirmVirtual = useEvent(async (node: ConversationNode) => {
-    const updated = await confirmNode(node.id);
-    changes.current += 1;
-    setNodes((current) => (current[node.id]
-      ? { ...current, [node.id]: {
-        ...current[node.id], virtual: updated.virtual, suggestedQuestion: updated.suggestedQuestion,
-      } }
-      : current));
+  const confirmVirtual = useEvent((node: ConversationNode) => {
+    const set = (change: Partial<ConversationNode>) => setNodes((current) => (
+      current[node.id] ? { ...current, [node.id]: { ...current[node.id], ...change } } : current));
+    set({ virtual: false, suggestedQuestion: null });
+    void saved(confirmNode(node), () => set({ virtual: true, suggestedQuestion: node.suggestedQuestion }), '关联没有确认成，请重试');
   });
 
   const renameNode = useEvent(async (node: ConversationNode, title: string) => {
@@ -211,22 +262,20 @@ export function useWorkspace(openNode: (nodeId: string) => void) {
       : current));
   });
 
-  const removeNodes = useEvent(async (node: ConversationNode, subtree: Set<string>) => {
-    await deleteNode(node.id);
-    changes.current += 1;
-    setNodes((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !subtree.has(id))));
-    setPositions((current) => current.filter((item) => !subtree.has(item.nodeId)));
+  const removeNodes = useEvent((node: ConversationNode, subtree: Set<string>) => {
+    const gone = Object.values(nodes).filter((item) => subtree.has(item.id));
+    const places = positions.filter((item) => subtree.has(item.nodeId));
     const nextRoot = Object.values(nodes).find((item) => !item.parentId && !subtree.has(item.id));
-    if (!node.parentId && nextRoot) {
-      setRegions((current) => current.map((region) => region.rootNodeId === node.id
-        ? { ...region, rootNodeId: nextRoot.id } : region));
-    }
-    const { activeNodeId } = useAppStore.getState();
-    if (activeNodeId && subtree.has(activeNodeId)) {
-      const target = node.parentId ?? nextRoot?.id;
-      if (target) openNode(target);
-      else selectNode(null);
-    }
+    const swapRoot = (from: string, to: string) => setRegions((current) => current.map((region) => (
+      region.rootNodeId === from ? { ...region, rootNodeId: to } : region)));
+    if (!node.parentId && nextRoot) swapRoot(node.id, nextRoot.id);
+    takeBack(subtree, node.parentId ?? nextRoot?.id);
+    return saved(deleteNode(node), () => {
+      if (!node.parentId && nextRoot) swapRoot(nextRoot.id, node.id);
+      if (useAppStore.getState().activeRegionId !== node.regionId) return;
+      add(gone);
+      setPositions((current) => [...current, ...places]);
+    }, `「${node.title}」没删掉，请重试`);
   });
 
   const savePosition = useEvent(async (position: LayoutPosition) => {
@@ -249,8 +298,14 @@ export function useWorkspace(openNode: (nodeId: string) => void) {
   const tidy = useEvent(async () => {
     const regionId = useAppStore.getState().activeRegionId;
     if (!regionId) return;
-    await resetLayout(regionId);
-    if (useAppStore.getState().activeRegionId === regionId) setPositions([]);
+    const before = positions;
+    setPositions([]);
+    try {
+      await resetLayout(regionId);
+    } catch (error) {
+      if (useAppStore.getState().activeRegionId === regionId) setPositions(before);
+      throw error;
+    }
   });
 
   return {

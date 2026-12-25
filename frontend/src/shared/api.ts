@@ -1,3 +1,4 @@
+import { ready, track } from './pending';
 import { readSSE } from './sse';
 import { tellNative, send as transmit } from './transport';
 import type {
@@ -46,6 +47,8 @@ async function failure(response: Response, fallback: string): Promise<ApiError> 
 }
 
 async function open(path: string, init: RequestInit): Promise<Response> {
+  const saving = ready(`${path} ${typeof init.body === 'string' ? init.body : ''}`);
+  if (saving) await saving;
   try {
     return await transmit(`${API_BASE}${path}`, {
       ...init,
@@ -66,10 +69,13 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
 type Status = { status: string };
 
 export const getRegions = () => request<{ regions: Region[] }>('/regions').then((data) => data.regions);
-export const createRegion = (name: string) => request<Region>('/regions', 'POST', { name });
+/** 新建的编号都由界面起：点下去就先画出来，后台照着建。 */
+export const createRegion = ({ id, rootNodeId, name }: Region) =>
+  track(request<Region>('/regions', 'POST', { id, rootNodeId, name }), [], [id, rootNodeId]);
 export const updateRegion = (regionId: string, name: string) =>
   request<Region>(`/regions/${regionId}`, 'PATCH', { name });
-export const deleteRegion = (regionId: string) => request<Status>(`/regions/${regionId}`, 'DELETE');
+export const deleteRegion = (regionId: string) =>
+  track(request<Status>(`/regions/${regionId}`, 'DELETE'), [regionId]);
 /** 导出成 Markdown。Windows 和安卓由外壳问存到哪里；别处就是一次普通下载，Mac 应用会接手。 */
 export async function exportRegion(regionId: string): Promise<void> {
   const path = `/regions/${regionId}/export`;
@@ -85,25 +91,31 @@ export const checkUpdate = () => request<UpdateStatus>('/update/check', 'POST');
 export const downloadUpdate = () => request<UpdateStatus>('/update/download', 'POST');
 
 export const getNodes = (regionId: string) => request<ConversationNode[]>(`/regions/${regionId}/nodes`);
-export const createChild = (parentNodeId: string, title: string, forkMessageId?: string) =>
-  request<ConversationNode>(`/nodes/${parentNodeId}/children`, 'POST', { title, fork_message_id: forkMessageId });
-export const createRoot = (regionId: string, title: string) =>
-  request<ConversationNode>(`/regions/${regionId}/roots`, 'POST', { title });
+export const createChild = ({ id, regionId, parentId, title }: ConversationNode, forkMessageId: string) => track(
+  request<ConversationNode>(`/nodes/${parentId}/children`, 'POST', { id, title, forkMessageId }), [regionId], [id],
+);
+export const createRoot = ({ id, regionId, title }: ConversationNode) =>
+  track(request<ConversationNode>(`/regions/${regionId}/roots`, 'POST', { id, title }), [regionId], [id]);
 export const previewAbstraction = (regionId: string) =>
   request<AbstractionPreview>(`/regions/${regionId}/abstract`, 'POST');
-export const applyAbstraction = (regionId: string, draftId: string) =>
-  request<ConversationNode>(`/regions/${regionId}/abstract/apply`, 'POST', { draftId });
-export const confirmNode = (nodeId: string) =>
-  request<ConversationNode>(`/nodes/${nodeId}/confirm`, 'POST');
+export const applyAbstraction = (regionId: string, { draftId, nodeIds }: AbstractionPreview) => track(
+  request<ConversationNode>(`/regions/${regionId}/abstract/apply`, 'POST', { draftId }), [regionId], nodeIds,
+);
+export const confirmNode = ({ id, regionId }: ConversationNode) =>
+  track(request<ConversationNode>(`/nodes/${id}/confirm`, 'POST'), [id, regionId]);
 export const updateNode = (nodeId: string, title: string) =>
   request<ConversationNode>(`/nodes/${nodeId}`, 'PATCH', { title });
-export const deleteNode = (nodeId: string) => request<Status>(`/nodes/${nodeId}`, 'DELETE');
+export const deleteNode = ({ id, regionId }: ConversationNode) =>
+  track(request<Status>(`/nodes/${id}`, 'DELETE'), [id, regionId]);
 
 export const getCapsules = () => request<ConversationNode[]>('/capsules');
-export const createCapsule = (title: string) => request<ConversationNode>('/capsules', 'POST', { title });
-export const deleteCapsule = (capsuleId: string) => request<Status>(`/capsules/${capsuleId}`, 'DELETE');
-export const adoptCapsule = (capsuleId: string, regionId: string, place?: { x: number; y: number }) =>
-  request<ConversationNode>(`/capsules/${capsuleId}/adopt`, 'POST', { regionId, ...place });
+export const createCapsule = ({ id, title }: ConversationNode) =>
+  track(request<ConversationNode>('/capsules', 'POST', { id, title }), [], [id]);
+export const deleteCapsule = (capsuleId: string) =>
+  track(request<Status>(`/capsules/${capsuleId}`, 'DELETE'), [capsuleId]);
+export const adoptCapsule = (capsuleId: string, regionId: string, place?: { x: number; y: number }) => track(
+  request<ConversationNode>(`/capsules/${capsuleId}/adopt`, 'POST', { regionId, ...place }), [capsuleId, regionId],
+);
 
 export const getLayout = (regionId: string) =>
   request<{ positions: LayoutPosition[] }>(`/regions/${regionId}/layout`).then((data) => data.positions);
@@ -111,7 +123,7 @@ export const saveLayout = (regionId: string, positions: LayoutPosition[]) =>
   request<{ positions: LayoutPosition[] }>(`/regions/${regionId}/layout`, 'PUT', { positions })
     .then((data) => data.positions);
 export const resetLayout = (regionId: string) =>
-  request<{ positions: LayoutPosition[] }>(`/regions/${regionId}/layout`, 'DELETE');
+  track(request<{ positions: LayoutPosition[] }>(`/regions/${regionId}/layout`, 'DELETE'), [`${regionId}/layout`]);
 
 export const getTimeline = (regionId: string) => request<TimelineStep[]>(`/regions/${regionId}/timeline`);
 

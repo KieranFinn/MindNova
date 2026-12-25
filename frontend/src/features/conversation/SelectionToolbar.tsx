@@ -9,7 +9,7 @@ interface SelectionToolbarProps {
   nodeId: string;
   messages: Message[];
   onQuote: (text: string) => void;
-  onBranch?: (anchor: Anchor, text: string) => Promise<void>;
+  onBranch?: (anchor: Anchor, text: string) => void;
 }
 
 interface Selected {

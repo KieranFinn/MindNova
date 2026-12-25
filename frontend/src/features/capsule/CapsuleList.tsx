@@ -1,5 +1,4 @@
 import { useCallback, useRef, useState } from 'react';
-import { errorText } from '../../shared/api';
 import { isSubmitKey } from '../../shared/keyboard';
 import { relativeTime } from '../../shared/time';
 import type { ConversationNode } from '../../shared/types';
@@ -19,7 +18,8 @@ interface CapsuleListProps {
   activeNodeId: string | null;
   generating: Set<string>;
   drag: CapsuleDrag;
-  onAsk: (question: string) => Promise<void>;
+  /** 返回有没有记成。 */
+  onAsk: (question: string) => Promise<boolean>;
   onOpen: (capsuleId: string) => void;
   onDelete: (capsule: ConversationNode) => void;
 }
@@ -27,8 +27,6 @@ interface CapsuleListProps {
 /** 不属于任何区域的临时对话。想清楚了，拖进区域就变成一个节点。 */
 export function CapsuleList({ capsules, activeNodeId, generating, drag, onAsk, onOpen, onDelete }: CapsuleListProps) {
   const [question, setQuestion] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
   const list = useRef<HTMLUListElement | null>(null);
   // 手机上拖到一半列表重排，浏览器会把这次拖动取消掉
   const shown = usePresence(useFrozen(capsules, Boolean(drag.held)), idOf, LEAVE_MS);
@@ -41,17 +39,11 @@ export function CapsuleList({ capsules, activeNodeId, generating, drag, onAsk, o
   }, [guard]);
 
   async function submit() {
-    if (busy || !question.trim()) return;
-    setBusy(true);
-    setError('');
-    try {
-      await onAsk(question.trim());
-      setQuestion('');
-    } catch (cause) {
-      setError(errorText(cause, '没记下来，请重试'));
-    } finally {
-      setBusy(false);
-    }
+    const text = question.trim();
+    if (!text) return;
+    setQuestion('');
+    // 没记成就把字还回来，除非人已经在写下一句
+    if (!(await onAsk(text))) setQuestion((current) => current || text);
   }
 
   return (
@@ -59,7 +51,7 @@ export function CapsuleList({ capsules, activeNodeId, generating, drag, onAsk, o
       <div className="section-heading">
         <span>灵感胶囊 {capsules.length > 0 && <span className="count-badge" key={capsules.length}>{capsules.length}/{LIMIT}</span>}</span>
       </div>
-      <div className="capsule-input" aria-busy={busy}>
+      <div className="capsule-input">
         <CapsuleMark />
         <input
           aria-label="新的灵感"
@@ -72,9 +64,8 @@ export function CapsuleList({ capsules, activeNodeId, generating, drag, onAsk, o
             void submit();
           }}
         />
-        <button type="button" className="text-button" disabled={busy || !question.trim()} onClick={() => void submit()}>问</button>
+        <button type="button" className="text-button" disabled={!question.trim()} onClick={() => void submit()}>问</button>
       </div>
-      {error && <p className="error-text" role="alert">{error}</p>}
       {!capsules.length && <p className="empty-note">临时聊几句，不属于任何区域。想清楚了，再拖进区域变成节点。</p>}
       {full && <p className="empty-note">满了。再记一条，最下面那条就会消失。</p>}
       <ul className="capsule-list" ref={attach}>

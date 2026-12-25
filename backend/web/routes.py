@@ -23,6 +23,7 @@ from web.schemas import (
     CreateRegionRequest,
     LayoutRequest,
     LayoutResponse,
+    NewNodeRequest,
     NodeResponse,
     NodeTitleRequest,
     RegionListResponse,
@@ -37,7 +38,7 @@ router = APIRouter(prefix="/api/v1")
 @router.post("/regions", response_model=RegionResponse)
 async def create_region(req: CreateRegionRequest, service: RegionService = Depends(get_region_service)):
     try:
-        return await service.create_region(req.name, req.description)
+        return await service.create_region(req.name, req.description, req.id, req.root_node_id)
     except ValueError as error:
         raise http_error(error, legacy=True)
 
@@ -135,7 +136,7 @@ async def create_child_node(
     service: NodeService = Depends(get_node_service),
 ):
     try:
-        return await service.create_child_node(parent_node_id, req.title, req.fork_message_id)
+        return await service.create_child_node(parent_node_id, req.title, req.fork_message_id, req.id)
     except ValueError as error:
         raise http_error(error)
 
@@ -143,11 +144,11 @@ async def create_child_node(
 @router.post("/regions/{region_id}/roots", response_model=NodeResponse)
 async def add_root(
     region_id: str,
-    req: NodeTitleRequest,
+    req: NewNodeRequest,
     service: NodeService = Depends(get_node_service),
 ):
     try:
-        return await service.add_root(region_id, req.title)
+        return await service.add_root(region_id, req.title, req.id)
     except ValueError as error:
         raise http_error(error)
 
@@ -160,7 +161,7 @@ async def preview_abstraction(
 ):
     try:
         draft = await abstraction_drafts.preview(region_id, nodes, analysis)
-        return AbstractionPreview(draft_id=draft.id, **draft.proposal.__dict__)
+        return AbstractionPreview(draft_id=draft.id, node_ids=draft.node_ids, **draft.proposal.__dict__)
     except (ValueError, LLMError) as error:
         raise http_error(error)
 

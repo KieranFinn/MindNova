@@ -1,4 +1,3 @@
-import uuid
 from dataclasses import replace
 
 from domain.analysis import LayoutPosition
@@ -51,8 +50,8 @@ class CapsuleService:
         rounds = await self.message_repo.count_rounds([node.id for node in capsules])
         return [(node, rounds.get(node.id, 0)) for node in capsules]
 
-    async def create(self, title: str) -> Node:
-        node = Node.create_root(str(uuid.uuid4()), CAPSULES, checked_title(title))
+    async def create(self, title: str, capsule_id: str | None = None) -> Node:
+        node = Node.create_root(await self.nodes.fresh_id(capsule_id), CAPSULES, checked_title(title))
         await self.node_repo.save(node)
         for old in (await self._ordered())[CAPSULE_LIMIT:]:
             # 正在回答的先留着，下次再轮到它

@@ -1,5 +1,4 @@
-import { useMemo, useState } from 'react';
-import { errorText } from '../../shared/api';
+import { useMemo } from 'react';
 import type { ConversationNode, Message, StreamState } from '../../shared/types';
 import { ancestorPath } from '../graph/layout';
 import { Composer } from './Composer';
@@ -23,7 +22,7 @@ interface ConversationPanelProps extends MessageActions {
   onOpenRegions: () => void;
   onOpenTools: () => void;
   onOpenSettings: () => void;
-  onConfirmVirtual: (node: ConversationNode) => Promise<void>;
+  onConfirmVirtual: (node: ConversationNode) => void;
   onNavigate: (nodeId: string, messageId?: string) => void;
   onDraft: (value: string) => void;
   onSend: () => void;
@@ -31,9 +30,9 @@ interface ConversationPanelProps extends MessageActions {
   onRetryLast: () => void;
   onRetryLoad: () => void;
   onQuote: (text: string) => void;
-  onBranchText: (anchor: Anchor, text: string) => Promise<void>;
+  onBranchText: (anchor: Anchor, text: string) => void;
   /** 打开的是灵感胶囊；regionName 是现在打开的区域，可以直接放进去。 */
-  capsule?: { regionName?: string; onAdopt: () => Promise<void> };
+  capsule?: { regionName?: string; onAdopt: () => void };
 }
 
 export function ConversationPanel(props: ConversationPanelProps) {
@@ -76,7 +75,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
       {capsule && (
         <div className="source-banner">
           <span>临时对话，不属于任何区域。{capsule.regionName ? '想留下，就拖进区域。' : '想留下，先建一个区域，再拖进去。'}</span>
-          {capsule.regionName && <button onClick={() => void capsule.onAdopt().catch(() => undefined)}>放进「{capsule.regionName}」→</button>}
+          {capsule.regionName && <button onClick={capsule.onAdopt}>放进「{capsule.regionName}」→</button>}
         </div>
       )}
       {parent && through && (
@@ -133,31 +132,11 @@ export function ConversationPanel(props: ConversationPanelProps) {
   );
 }
 
-function ConfirmLink({ parentTitle, onConfirm }: { parentTitle: string; onConfirm: () => Promise<void> }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-
-  async function confirm() {
-    if (busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      await onConfirm();
-    } catch (cause) {
-      setError(errorText(cause, '确认关联失败，请重试'));
-      setBusy(false);
-    }
-  }
-
+function ConfirmLink({ parentTitle, onConfirm }: { parentTitle: string; onConfirm: () => void }) {
   return (
     <div className="confirm-link">
-      <div>
-        <p>仍与「{parentTitle}」有关吗？</p>
-        {error && <p className="error-text" role="alert">{error}</p>}
-      </div>
-      <button type="button" className="button primary" onClick={confirm} disabled={busy} aria-busy={busy}>
-        {busy ? '确认中…' : '确认关联'}
-      </button>
+      <p>仍与「{parentTitle}」有关吗？</p>
+      <button type="button" className="button primary" onClick={onConfirm}>确认关联</button>
     </div>
   );
 }

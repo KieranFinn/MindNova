@@ -22,7 +22,7 @@ interface MessageListProps extends MessageActions {
   highlight: Highlight | null;
   onRetryLoad: () => void;
   onQuote: (text: string) => void;
-  onBranchText: (anchor: Anchor, text: string) => Promise<void>;
+  onBranchText: (anchor: Anchor, text: string) => void;
   /** 待探索的方向、灵感胶囊都还不能分支。 */
   canBranch: boolean;
 }
@@ -85,7 +85,7 @@ export const MessageList = memo(function MessageList({
       }}
     >
       <div className="message-column" ref={column}>
-        {!ready && <Thinking label="正在加载当前节点消息…" />}
+        {!ready && <Thinking late label="正在加载当前节点消息…" />}
         {loadError && (
           <div className="center-state error-text" role="alert">
             {loadError}<button className="text-button" onClick={onRetryLoad}>重试</button>

@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { adoptCapsule, createCapsule, deleteCapsule, getCapsules } from '../shared/api';
+import { adoptCapsule, createCapsule, deleteCapsule, errorText, getCapsules } from '../shared/api';
+import { settled } from '../shared/pending';
 import type { ConversationNode } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
+import { newNode } from './drawn';
 
-/** 灵感胶囊：不属于任何区域的临时对话，顺序和数量由后端管。 */
-export function useCapsules() {
+/** 灵感胶囊：不属于任何区域的临时对话，顺序和数量由后端管。改动和图谱一样，先变，再存，没存成就退回去。 */
+export function useCapsules(onError: (message: string) => void) {
   const [capsules, setCapsules] = useState<ConversationNode[]>([]);
   const changes = useRef(0);
 
   /** 读不到就保持原样，下次再读。读的途中又改过，这份就旧了，重读一次。 */
   const refresh = useEvent(async (): Promise<void> => {
+    await settled();
     const started = changes.current;
     try {
       const list = await getCapsules();
@@ -25,24 +28,46 @@ export function useCapsules() {
     changes.current += 1;
     setCapsules(next);
   };
-  const without = (id: string) => change((current) => current.filter((item) => item.id !== id));
+  const take = (capsule: ConversationNode) => change((current) => current.filter((item) => item.id !== capsule.id));
+  /** 放回原来的位置。 */
+  const putBack = (capsule: ConversationNode) => {
+    const after = capsules.slice(capsules.findIndex((item) => item.id === capsule.id) + 1).map((item) => item.id);
+    change((current) => {
+      if (current.some((item) => item.id === capsule.id)) return current;
+      const at = current.findIndex((item) => after.includes(item.id));
+      return at < 0 ? [...current, capsule] : [...current.slice(0, at), capsule, ...current.slice(at)];
+    });
+  };
+  const saved = async (work: Promise<unknown>, undo: () => void, fallback: string): Promise<boolean> => {
+    try {
+      await work;
+      return true;
+    } catch (error) {
+      undo();
+      onError(errorText(error, fallback));
+      return false;
+    } finally {
+      changes.current += 1;
+    }
+  };
 
-  const add = useEvent(async (title: string) => {
-    const capsule = await createCapsule(title);
+  const add = useEvent((title: string) => {
+    const capsule = newNode(crypto.randomUUID(), 'capsules', title);
     change((current) => [capsule, ...current]);
-    void refresh(); // 看看谁被顶掉了
-    return capsule;
+    const done = saved(createCapsule(capsule), () => take(capsule), '没记下来，请重试');
+    void done.then((ok) => { if (ok) void refresh(); }); // 看看谁被顶掉了
+    return { capsule, saved: done };
   });
-  const remove = useEvent(async (capsule: ConversationNode) => {
-    await deleteCapsule(capsule.id);
-    without(capsule.id);
+  const remove = useEvent((capsule: ConversationNode) => {
+    const back = () => putBack(capsule);
+    take(capsule);
+    return saved(deleteCapsule(capsule.id), back, `「${capsule.title}」没删掉，请重试`);
   });
-  /** 放进区域，返回变成的那个节点。 */
-  const adopt = useEvent(async (capsule: ConversationNode, regionId: string, place?: { x: number; y: number }) => {
-    const node = await adoptCapsule(capsule.id, regionId, place);
-    without(capsule.id);
-    return { ...node, rounds: capsule.rounds };
-  });
+  /** 去存“放进区域”。列表里什么时候拿走，由放的人说了算：它还在飞。 */
+  const adopt = useEvent((capsule: ConversationNode, regionId: string, place?: { x: number; y: number }) => ({
+    saved: saved(adoptCapsule(capsule.id, regionId, place), () => putBack(capsule), '没放进去，请重试'),
+    take: () => take(capsule),
+  }));
 
   return { capsules, refresh, add, remove, adopt };
 }

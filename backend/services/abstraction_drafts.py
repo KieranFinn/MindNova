@@ -13,6 +13,8 @@ from services.node_service import NodeService
 @dataclass(frozen=True)
 class Draft:
     id: str | None
+    # 采用后各节点的编号，先是上层，后面依次是建议的方向。预览时就定下，界面点“采用”的那一刻就能画出来
+    node_ids: list[str]
     roots: list[Node]
     proposal: Abstraction
 
@@ -25,7 +27,8 @@ class AbstractionDrafts:
         roots = await nodes.roots(region_id)
         proposal = await analysis.abstract_roots(roots)
         self.pending.pop(region_id, None)
-        draft = Draft(str(uuid.uuid4()) if proposal.parent else None, roots, proposal)
+        titles = [proposal.parent, *proposal.siblings] if proposal.parent else []
+        draft = Draft(str(uuid.uuid4()) if proposal.parent else None, [str(uuid.uuid4()) for _ in titles], roots, proposal)
         if draft.id:
             # 每个区域只保留最近的预览，不缓存对话正文。
             if len(self.pending) >= 16:
@@ -37,7 +40,7 @@ class AbstractionDrafts:
         draft = self.pending.get(region_id)
         if not draft or draft.id != draft_id:
             raise ConflictError("预览已失效，请重新抽象")
-        parent = await nodes.apply_abstraction(region_id, draft.roots, draft.proposal)
+        parent = await nodes.apply_abstraction(region_id, draft.roots, draft.proposal, draft.node_ids)
         if self.pending.get(region_id) is draft:
             del self.pending[region_id]
         return parent

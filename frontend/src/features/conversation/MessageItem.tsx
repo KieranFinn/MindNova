@@ -9,7 +9,7 @@ import { receiptText } from './receipt';
 import { isPending } from './useMessageStream';
 
 export interface MessageActions {
-  onBranch: (anchor: Anchor, title: string) => Promise<void>;
+  onBranch: (anchor: Anchor, title: string) => void;
   onAsk: (anchor: Anchor, question: string) => Promise<void>;
   /** 灵感胶囊里没有知识卡，就不给。 */
   onKnowledge?: (message: Message) => void;

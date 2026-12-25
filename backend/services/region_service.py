@@ -19,6 +19,7 @@ from domain.ports import (
     UnitOfWork,
 )
 from domain.region import Region, checked_name
+from services.errors import ConflictError
 
 
 class RegionService:
@@ -50,12 +51,17 @@ class RegionService:
         self.history_repo = history_repo
         self.unit_of_work = unit_of_work
 
-    async def create_region(self, name: str, description: str | None = None) -> Region:
+    async def create_region(
+        self, name: str, description: str | None = None, region_id: str | None = None, root_id: str | None = None,
+    ) -> Region:
+        """界面点下去就先画出来，编号由它起；没给就在这里起。"""
+        if region_id and await self.region_repo.get_by_id(region_id) or root_id and await self.node_repo.get_by_id(root_id):
+            raise ConflictError("这个区域已经建好了")
         region = Region(
-            id=str(uuid.uuid4()),
+            id=region_id or str(uuid.uuid4()),
             name=checked_name(name),
             description=description,
-            root_node_id=str(uuid.uuid4()),
+            root_node_id=root_id or str(uuid.uuid4()),
             created_at=utc_now(),
         )
         root = Node.create_root(region.root_node_id, region.id, region.name)

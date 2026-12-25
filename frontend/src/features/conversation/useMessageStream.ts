@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, errorText, getMessages, sendMessage } from '../../shared/api';
+import { isCreating } from '../../shared/pending';
 import type { Message, StreamState } from '../../shared/types';
 import { useEvent } from '../../shared/useEvent';
 
@@ -54,6 +55,12 @@ export function useMessageStream({ onSettled, onRejected }: StreamCallbacks) {
 
   /** 读一个节点的消息。返回是否成功，失败原因放在 loadErrors 里。 */
   const loadMessages = useCallback(async (nodeId: string): Promise<boolean> => {
+    // 刚画出来、后台还在建的节点，里面一定是空的，不用读，也就不用等
+    if (isCreating(nodeId)) {
+      setMessagesByNode((current) => (current[nodeId] ? current : { ...current, [nodeId]: [] }));
+      setLoading((current) => ({ ...current, [nodeId]: false }));
+      return true;
+    }
     const version = (loads.current.get(nodeId) ?? 0) + 1;
     loads.current.set(nodeId, version);
     const latest = () => loads.current.get(nodeId) === version;

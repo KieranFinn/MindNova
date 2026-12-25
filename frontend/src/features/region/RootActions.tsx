@@ -21,8 +21,8 @@ interface RootDialogProps {
   region: Region;
   nodes: Record<string, ConversationNode>;
   offline: boolean;
-  onAdd: (region: Region, title: string) => Promise<void>;
-  onAdopt: (region: Region, draftId: string) => Promise<void>;
+  onAdd: (region: Region, title: string) => void;
+  onAdopt: (region: Region, preview: AbstractionPreview) => void;
   onClose: () => void;
 }
 
@@ -41,7 +41,7 @@ export function RootDialog({ action, region, nodes, offline, onAdd, onAdopt, onC
         <NameForm
           className="add-root-form" label="同级主题" placeholder="输入新主题，最多 20 个字"
           submitLabel="创建起点" buttonClass="button primary"
-          onSubmit={(title) => onAdd(region, title)} onDone={onClose}
+          onSubmit={async (title) => onAdd(region, title)} onDone={onClose}
         />
       </Modal>
     );
@@ -49,15 +49,15 @@ export function RootDialog({ action, region, nodes, offline, onAdd, onAdopt, onC
 
   async function proceed() {
     if (busy) return;
+    if (preview?.draftId) {
+      onClose();
+      onAdopt(region, preview); // 图谱马上就长，后台同时去存
+      return;
+    }
     setBusy(true);
     setError('');
     try {
-      if (preview?.draftId) {
-        await onAdopt(region, preview.draftId);
-        onClose();
-      } else {
-        setPreview(await previewAbstraction(region.id));
-      }
+      setPreview(await previewAbstraction(region.id));
     } catch (cause) {
       setError(errorText(cause, '抽象失败'));
     } finally {
@@ -82,7 +82,7 @@ export function RootDialog({ action, region, nodes, offline, onAdd, onAdopt, onC
         <button className="button secondary" onClick={onClose} disabled={busy}>{preview && !preview.parent ? '关闭' : '取消'}</button>
         {(!preview || preview.draftId) && (
           <button className="button primary" disabled={busy} aria-busy={busy} onClick={() => void proceed()}>
-            {preview ? (busy ? '正在保存…' : '采用抽象') : (busy ? '正在寻找联系…' : '开始抽象')}
+            {preview ? '采用抽象' : busy ? '正在寻找联系…' : '开始抽象'}
           </button>
         )}
       </div>

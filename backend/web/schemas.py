@@ -20,7 +20,13 @@ class _ApiModel(BaseModel):
     model_config = ConfigDict(from_attributes=True, alias_generator=to_camel, populate_by_name=True)
 
 
+# 界面点下去就先画出来，后台再建，所以编号由界面起。只收标准写法的 UUID；不给就由后台起
+NewId = Annotated[str | None, Field(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")]
+
+
 class CreateRegionRequest(_ApiModel):
+    id: NewId = None
+    root_node_id: NewId = None
     name: str = Field(..., min_length=1, max_length=20)
     description: str | None = Field(None, max_length=200)
 
@@ -74,6 +80,7 @@ class CreateNodeRequest(_ApiModel):
 
 
 class CreateChildNodeRequest(_ApiModel):
+    id: NewId = None
     title: str = Field(..., min_length=1, max_length=20)
     fork_message_id: str | None = Field(None, max_length=64)
 
@@ -82,8 +89,13 @@ class NodeTitleRequest(_ApiModel):
     title: str = Field(..., min_length=1, max_length=20)
 
 
+class NewNodeRequest(NodeTitleRequest):
+    id: NewId = None
+
+
 class AbstractionPreview(_ApiModel):
     draft_id: str | None
+    node_ids: list[str]
     parent: str | None
     reason: str
     siblings: list[str]

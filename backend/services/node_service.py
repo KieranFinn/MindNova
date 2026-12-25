@@ -70,6 +70,7 @@ class NodeService:
         parent_node_id: str,
         title: str,
         fork_message_id: str | None = None,
+        node_id: str | None = None,
     ) -> Node:
         parent = await self.node_repo.get_by_id(parent_node_id, for_update=True)
         if parent is None:
@@ -93,7 +94,7 @@ class NodeService:
             anchor = await self.message_repo.latest_completed_assistant(parent.id)
 
         node = Node(
-            id=str(uuid.uuid4()),
+            id=await self.fresh_id(node_id),
             region_id=parent.region_id,
             parent_id=parent.id,
             title=checked_title(title),
@@ -108,6 +109,12 @@ class NodeService:
         await self.unit_of_work.commit()
         return node
 
+    async def fresh_id(self, wanted: str | None) -> str:
+        """界面点下去就先画出来，编号由它起；没给就在这里起。"""
+        if wanted and await self.node_repo.get_by_id(wanted):
+            raise ConflictError("这个节点已经建好了")
+        return wanted or str(uuid.uuid4())
+
     async def roots(self, region_id: str) -> list[Node]:
         nodes = await self.node_repo.get_by_region(region_id)
         roots = [node for node in nodes if node.parent_id is None]
@@ -115,10 +122,10 @@ class NodeService:
             raise NotFoundError("找不到区域起点，请重新打开区域")
         return roots
 
-    async def add_root(self, region_id: str, title: str) -> Node:
+    async def add_root(self, region_id: str, title: str, node_id: str | None = None) -> Node:
         if await self.region_repo.get_by_id(region_id, for_update=True) is None:
             raise NotFoundError("区域不存在，可能已被删除")
-        node = Node.create_root(str(uuid.uuid4()), region_id, checked_title(title))
+        node = Node.create_root(await self.fresh_id(node_id), region_id, checked_title(title))
         await self.history.record(region_id, "root", node.id, title=node.title)
         await self.node_repo.save(node)
         await self.report_repo.mark_region_stale(region_id)
@@ -126,18 +133,20 @@ class NodeService:
         return node
 
     async def apply_abstraction(
-        self, region_id: str, roots: list[Node], proposal: Abstraction,
+        self, region_id: str, roots: list[Node], proposal: Abstraction, ids: list[str] | None = None,
     ) -> Node:
+        """ids 是预览时就定下的编号，先是上层，后面依次是建议的方向。"""
+        parent_id, *sibling_ids = ids or [str(uuid.uuid4()) for _ in range(1 + len(proposal.siblings))]
         region = await self.region_repo.get_by_id(region_id)
         if region is None:
             raise NotFoundError("区域不存在，可能已被删除")
         if not proposal.parent:
             raise ConflictError("没有合适的共同主题")
         parent = replace(
-            Node.create_root(str(uuid.uuid4()), region_id, checked_title(proposal.parent)),
+            Node.create_root(parent_id, region_id, checked_title(proposal.parent)),
             abstraction_reason=proposal.reason,
         )
-        siblings = [parent.suggest_child(str(uuid.uuid4()), title) for title in proposal.siblings]
+        siblings = [parent.suggest_child(node_id, title) for node_id, title in zip(sibling_ids, proposal.siblings, strict=True)]
         try:
             # 模型分析期间不锁库。采用时先取得写锁，再核对有无增删、改名或新对话。
             changed = await self.region_repo.replace_root(region_id, region.root_node_id, parent.id)

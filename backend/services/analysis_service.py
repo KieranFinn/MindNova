@@ -1,17 +1,17 @@
 import logging
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any, AsyncIterator
 
 from domain.abstraction import Abstraction, clean_abstraction, root_examples
 from domain.analysis import BigBangReport, KnowledgeCard
-from domain.datetime_utils import utc_now
+from domain.datetime_utils import naive_utc, utc_now
 from domain.knowledge_search import KnowledgeMatch, rank_knowledge
 from domain.message import LLMMessage, Message
 from domain.model_json import read_object
 from domain.node import Node
 from domain.ports import (
+    History,
     KnowledgeRepository,
     LLMClient,
     MessageRepository,
@@ -60,6 +60,7 @@ class AnalysisService:
         report_repo: ReportRepository,
         llm_client: LLMClient,
         context_manager: ContextManager,
+        history: History,
         unit_of_work: UnitOfWork,
         max_report_tokens: int = DEFAULT_REPORT_TOKENS,
     ):
@@ -69,6 +70,7 @@ class AnalysisService:
         self.report_repo = report_repo
         self.llm_client = llm_client
         self.context_manager = context_manager
+        self.history = history
         self.unit_of_work = unit_of_work
         self.max_report_tokens = max_report_tokens
 
@@ -119,6 +121,7 @@ class AnalysisService:
             raise AnalysisValidationError(_BAD_FORMAT)
         # 这条路径上已经有的内容不再重复建卡；兄弟分支里的不算，它们互相看不见
         known = {card.normalized_content for card in await self.list_knowledge(node_id)}
+        fresh: list[KnowledgeCard] = []
         for item in cards:
             if not isinstance(item, dict) or item.get("source_message_id", source.id) != source.id:
                 raise AnalysisValidationError(_BAD_FORMAT)
@@ -128,7 +131,7 @@ class AnalysisService:
             normalized = " ".join(content.lower().split())
             if normalized in known:
                 continue
-            await self.knowledge_repo.save(
+            fresh.append(
                 KnowledgeCard(
                     id=str(uuid.uuid4()),
                     region_id=node.region_id,
@@ -140,7 +143,12 @@ class AnalysisService:
                 )
             )
             known.add(normalized)
+        if not fresh:
+            return await self.list_knowledge(node_id)
+        await self.history.record(node.region_id, "knowledge", node.id, cards=[card.id for card in fresh])
         try:
+            for card in fresh:
+                await self.knowledge_repo.save(card)
             await self.unit_of_work.commit()
         except RepositoryIntegrityError:
             await self.unit_of_work.rollback()
@@ -162,8 +170,10 @@ class AnalysisService:
 
     async def delete_knowledge(self, node_id: str, card_id: str) -> None:
         """知识会被带进之后的对话，所以记错了的必须能删掉。"""
-        if card_id not in {card.id for card in await self.list_knowledge(node_id)}:
+        card = next((card for card in await self.list_knowledge(node_id) if card.id == card_id), None)
+        if card is None:
             raise NotFoundError("知识卡不存在，或在当前分支里不可见")
+        await self.history.record(card.region_id, "forget", card.node_id, cards=[card_id])
         await self.knowledge_repo.delete(card_id)
         await self.unit_of_work.commit()
 
@@ -191,6 +201,7 @@ class AnalysisService:
             raise AnalysisValidationError(f"{error}，请重新生成；上次的报告还在") from error
         content["stats"] = snapshot.stats
         report = BigBangReport(str(uuid.uuid4()), region_id, content, False, utc_now())
+        await self.history.record(region_id, "report", report=report.id)
         await self.report_repo.save(report)
         await self.unit_of_work.commit()
         return report
@@ -208,11 +219,11 @@ class AnalysisService:
             for source_id in report.content.get("source_ids", [])
             if (message := messages.get(source_id))
         ]
-        generated_at = _naive_utc(report.created_at)
+        generated_at = naive_utc(report.created_at)
         new_rounds = sum(
             message.role == "assistant"
             and message.status == "completed"
-            and _naive_utc(message.created_at) > generated_at
+            and naive_utc(message.created_at) > generated_at
             for message in messages.values()
         )
         return ReportView(report, sources, new_rounds)
@@ -249,10 +260,3 @@ class AnalysisService:
 
 async def _collect(stream: AsyncIterator[str]) -> str:
     return "".join([chunk async for chunk in stream])
-
-
-def _naive_utc(value: datetime) -> datetime:
-    """数据库读回来的时间不带时区，刚生成的带，比较前统一成不带时区的 UTC。"""
-    if value.tzinfo is None:
-        return value
-    return (value - value.utcoffset()).replace(tzinfo=None)  # type: ignore[operator]

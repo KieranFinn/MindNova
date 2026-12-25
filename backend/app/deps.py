@@ -13,6 +13,7 @@ from infra.event_bus import InMemoryEventBus
 from infra.llm_client import client_for
 from infra.repositories import (
     GenerationRepository,
+    HistoryRepository,
     KnowledgeRepository,
     LayoutRepository,
     MessageRepository,
@@ -30,6 +31,7 @@ from services.analysis_service import AnalysisService
 from services.context_manager import ContextManager, ContextWindowConfig, MessageSummarizer
 from services.conversation_service import ConversationService
 from services.export_service import ExportService
+from services.history_service import HistoryService
 from services.layout_service import LayoutService
 from services.node_service import NodeService
 from services.region_service import RegionService
@@ -94,8 +96,22 @@ def _context_manager(db: AsyncSession, llm_client: LLMClient, unit_of_work: Unit
     )
 
 
+async def get_history_service(db: AsyncSession = Depends(get_db)) -> HistoryService:
+    return HistoryService(
+        HistoryRepository(db),
+        RegionRepository(db),
+        NodeRepository(db),
+        MessageRepository(db),
+        KnowledgeRepository(db),
+        ReportRepository(db),
+        LayoutRepository(db),
+        SQLAlchemyUnitOfWork(db),
+    )
+
+
 async def get_region_service(
     db: AsyncSession = Depends(get_db),
+    history: HistoryService = Depends(get_history_service),
     event_bus: EventBus = Depends(get_event_bus),
 ) -> RegionService:
     return RegionService(
@@ -108,11 +124,16 @@ async def get_region_service(
         KnowledgeRepository(db),
         ReportRepository(db),
         GenerationRepository(db),
+        history,
+        HistoryRepository(db),
         SQLAlchemyUnitOfWork(db),
     )
 
 
-async def get_node_service(db: AsyncSession = Depends(get_db)) -> NodeService:
+async def get_node_service(
+    db: AsyncSession = Depends(get_db),
+    history: HistoryService = Depends(get_history_service),
+) -> NodeService:
     return NodeService(
         NodeRepository(db),
         MessageRepository(db),
@@ -122,12 +143,14 @@ async def get_node_service(db: AsyncSession = Depends(get_db)) -> NodeService:
         KnowledgeRepository(db),
         ReportRepository(db),
         GenerationRepository(db),
+        history,
         SQLAlchemyUnitOfWork(db),
     )
 
 
 async def get_conversation_service(
     db: AsyncSession = Depends(get_db),
+    history: HistoryService = Depends(get_history_service),
     llm_client: LLMClient = Depends(get_llm_client),
     event_bus: EventBus = Depends(get_event_bus),
 ) -> ConversationService:
@@ -138,20 +161,25 @@ async def get_conversation_service(
         event_bus=event_bus,
         node_repo=NodeRepository(db),
         generation_repo=GenerationRepository(db),
+        history=history,
         unit_of_work=unit_of_work,
         context_manager=_context_manager(db, llm_client, unit_of_work),
     )
 
 
-async def get_layout_service(db: AsyncSession = Depends(get_db)) -> LayoutService:
+async def get_layout_service(
+    db: AsyncSession = Depends(get_db),
+    history: HistoryService = Depends(get_history_service),
+) -> LayoutService:
     return LayoutService(
-        LayoutRepository(db), NodeRepository(db), RegionRepository(db), SQLAlchemyUnitOfWork(db)
+        LayoutRepository(db), NodeRepository(db), RegionRepository(db), history, SQLAlchemyUnitOfWork(db)
     )
 
 
 async def get_analysis_service(
     db: AsyncSession = Depends(get_db),
     llm_client: LLMClient = Depends(get_llm_client),
+    history: HistoryService = Depends(get_history_service),
 ) -> AnalysisService:
     unit_of_work = SQLAlchemyUnitOfWork(db)
     return AnalysisService(
@@ -161,6 +189,7 @@ async def get_analysis_service(
         ReportRepository(db),
         llm_client,
         _context_manager(db, llm_client, unit_of_work),
+        history,
         unit_of_work,
         max_report_tokens=settings.max_report_tokens,
     )

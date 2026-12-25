@@ -110,6 +110,16 @@ class MessageResponse(_ApiModel):
     context: ContextTraceResponse | None = None
 
 
+class StepResponse(_ApiModel):
+    seq: int
+    kind: str
+    at: UtcTime
+    node_id: str | None
+    data: dict[str, Any]
+    inferred: bool
+    texts: list[str]
+
+
 class LayoutPositionRequest(_ApiModel):
     node_id: str
     x: float

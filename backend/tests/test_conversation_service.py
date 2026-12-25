@@ -11,6 +11,7 @@ from infra.unit_of_work import SQLAlchemyUnitOfWork
 from services.context_manager import ContextManager, ContextWindowConfig, MessageSummarizer
 from services.conversation_service import ConversationService
 from services.region_service import RegionService
+from tests.conftest import history_for
 
 
 def make_service(message_repo, summary_repo, event_bus, llm_client, context_manager=None):
@@ -30,6 +31,7 @@ def make_service(message_repo, summary_repo, event_bus, llm_client, context_mana
         context_manager=manager,
         node_repo=nodes,
         generation_repo=GenerationRepository(message_repo.db),
+        history=history_for(message_repo.db),
         unit_of_work=unit_of_work,
     )
 

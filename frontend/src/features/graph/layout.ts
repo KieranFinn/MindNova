@@ -1,5 +1,10 @@
 import type { ConversationNode, LayoutPosition } from '../../shared/types';
 
+/** 画图要用到的那几项。回放时的节点没有别的信息，也就不必编。 */
+export type Topic = Pick<ConversationNode,
+  'id' | 'parentId' | 'forkMessageId' | 'legacyUnanchored' | 'virtual' | 'abstractionReason'
+  | 'title' | 'createdAt' | 'rounds' | 'knowledgeCount'>;
+
 export interface Point { x: number; y: number }
 export interface Size { width: number; height: number }
 
@@ -9,10 +14,10 @@ const STEP = { x: NODE_SIZE.width + GAP.x, y: NODE_SIZE.height + GAP.y };
 export const THREE_COLUMN_WIDTH = 2 * STEP.x + NODE_SIZE.width;
 
 /** 父节点在前、子节点按创建时间排的分组；父节点不在列表里的当作根。 */
-function family(nodes: ConversationNode[]) {
+function family(nodes: Topic[]) {
   const known = new Set(nodes.map((node) => node.id));
-  const children = new Map<string, ConversationNode[]>();
-  const roots: ConversationNode[] = [];
+  const children = new Map<string, Topic[]>();
+  const roots: Topic[] = [];
   // 同一毫秒生成的候选沿用接口顺序，开始对话后也不换位。
   const ordered = [...nodes].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   for (const node of ordered) {
@@ -27,11 +32,11 @@ function family(nodes: ConversationNode[]) {
  * 自上而下的整齐树：每个叶子占一列，父节点居中于自己的子节点。
  * 子树占用的列互不重叠，所以节点不会压在一起。
  */
-export function treeLayout(nodes: ConversationNode[]): LayoutPosition[] {
+export function treeLayout(nodes: Topic[]): LayoutPosition[] {
   const { roots, children } = family(nodes);
   const result: LayoutPosition[] = [];
   let column = 0;
-  const place = (node: ConversationNode, level: number): number => {
+  const place = (node: Topic, level: number): number => {
     const below = children.get(node.id) ?? [];
     const columns = below.map((child) => place(child, level + 1));
     const own = columns.length ? (columns[0] + columns[columns.length - 1]) / 2 : column++;
@@ -48,7 +53,7 @@ const overlaps = (a: Point, b: Point) =>
 /**
  * 手动坐标优先。新起点从原起点向上排，普通分支从父节点向下排。
  */
-export function placeNodes(nodes: ConversationNode[], saved: LayoutPosition[]): Map<string, Point> {
+export function placeNodes(nodes: Topic[], saved: LayoutPosition[]): Map<string, Point> {
   const ideal = new Map(treeLayout(nodes).map((item) => [item.nodeId, item]));
   const fixed = new Map(saved.map((item) => [item.nodeId, item]));
   const placed = new Map<string, Point>();
@@ -59,7 +64,7 @@ export function placeNodes(nodes: ConversationNode[], saved: LayoutPosition[]): 
   const { roots, children } = family(nodes);
   const occupied = (point: Point) => [...placed.values()].some((other) => overlaps(point, other));
   // 每次抽象都保留原来的一排起点，再按它们的实际位置居中放上层。拖过的上层仍带着子树走。
-  const arrangeRoots = (peers: ConversationNode[]): Point[] => {
+  const arrangeRoots = (peers: Topic[]): Point[] => {
     const row: Point[] = [];
     for (const node of peers) {
       let point = placed.get(node.id);
@@ -104,8 +109,8 @@ export function placeNodes(nodes: ConversationNode[], saved: LayoutPosition[]): 
 }
 
 /** 从根到当前节点的路径。坏数据里有环也会停下。 */
-export function ancestorPath(nodes: Record<string, ConversationNode>, activeNodeId: string | null): ConversationNode[] {
-  const result: ConversationNode[] = [];
+export function ancestorPath<T extends Topic>(nodes: Record<string, T>, activeNodeId: string | null): T[] {
+  const result: T[] = [];
   const seen = new Set<string>();
   let current = activeNodeId ? nodes[activeNodeId] : undefined;
   while (current && !seen.has(current.id)) {

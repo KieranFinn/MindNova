@@ -3,12 +3,16 @@
 import json
 from datetime import datetime
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import case, delete, func, select, update
 
+from domain.history import MessageOutline
 from domain.message import ContextTrace, Message
 from domain.node_summary import NodeSummary
-from infra.db import DBGeneration, DBMessage, DBNodeSummary
+from infra.db import DBGeneration, DBMessage, DBNode, DBNodeSummary
 from infra.repositories.base import SQLiteRepository
+
+
+OPENING_LENGTH = 200
 
 
 def _dump_trace(trace: ContextTrace | None) -> str | None:
@@ -80,6 +84,16 @@ class MessageRepository(SQLiteRepository):
             .order_by(DBMessage.node_id, DBMessage.seq, DBMessage.id)
         )
         return [self._to_domain(row) for row in result.scalars().all()]
+
+    async def outlines(self, region_id: str) -> list[MessageOutline]:
+        opening = case((DBMessage.role == "user", func.substr(DBMessage.content, 1, OPENING_LENGTH)), else_="")
+        result = await self.db.execute(
+            select(DBMessage.id, DBMessage.node_id, DBMessage.role, DBMessage.status, DBMessage.created_at, opening)
+            .join(DBNode, DBNode.id == DBMessage.node_id)
+            .where(DBNode.region_id == region_id)
+            .order_by(DBMessage.node_id, DBMessage.seq)
+        )
+        return [MessageOutline(*row) for row in result.all()]
 
     async def get_by_request(self, node_id: str, request_id: str, role: str | None = None) -> list[Message]:
         query = select(DBMessage).where(

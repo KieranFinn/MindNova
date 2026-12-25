@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
@@ -28,6 +29,7 @@ from infra.unit_of_work import SQLAlchemyUnitOfWork
 from services.analysis_service import AnalysisService
 from services.context_manager import BuiltContext, ContextManager, MessageSummarizer
 from services.conversation_service import ConversationService
+from tests.conftest import history_for
 
 
 V1_SCHEMA = Path(__file__).parents[1] / "scripts" / "v1_schema.sql"
@@ -166,7 +168,7 @@ async def analysis_harness(path: Path):
         node_repo=nodes,
     )
     service = AnalysisService(
-        nodes, messages, knowledge, reports, llm, context, unit_of_work
+        nodes, messages, knowledge, reports, llm, context, history_for(session), unit_of_work
     )
     try:
         yield AnalysisHarness(service, regions, nodes, messages, knowledge, unit_of_work)
@@ -347,6 +349,7 @@ async def test_conversation_executes_with_in_memory_domain_ports():
     root = Node.create_root("root", "r", "root")
     messages = MemoryMessages()
     unit_of_work = MemoryUnitOfWork()
+    history = AsyncMock()
     service = ConversationService(
         messages,
         StreamStub(),
@@ -354,6 +357,7 @@ async def test_conversation_executes_with_in_memory_domain_ports():
         ContextStub(),
         MemoryNodes(root),
         MemoryGenerations(),
+        history,
         unit_of_work,
     )
 
@@ -363,6 +367,7 @@ async def test_conversation_executes_with_in_memory_domain_ports():
     stored = await messages.get_by_node("root")
     assert [(row.role, row.status) for row in stored] == [("user", "completed"), ("assistant", "completed")]
     assert stored[-1].content == "无数据库回答"
+    history.record.assert_awaited_once()
     assert stored[-1].context == ContextTrace(own_messages=1)
     assert unit_of_work.commits == 2
 

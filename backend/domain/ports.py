@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Any, AsyncIterator, Callable, Protocol
 
 from domain.analysis import BigBangReport, KnowledgeCard, LayoutPosition
+from domain.history import MessageOutline, Step, StepKind
 from domain.message import Message
 from domain.model_settings import ModelSettings
 from domain.node import Node
@@ -95,6 +96,8 @@ class MessageRepository(Protocol):
 
     async def get_by_nodes(self, node_ids: list[str]) -> list[Message]: ...
 
+    async def outlines(self, region_id: str) -> list[MessageOutline]: ...
+
     async def get_by_request(
         self, node_id: str, request_id: str, role: str | None = None
     ) -> list[Message]: ...
@@ -155,9 +158,27 @@ class ReportRepository(Protocol):
 
     async def latest(self, region_id: str) -> BigBangReport | None: ...
 
+    async def list_by_region(self, region_id: str) -> list[BigBangReport]: ...
+
     async def mark_region_stale(self, region_id: str) -> None: ...
 
     async def delete_by_region(self, region_id: str) -> None: ...
+
+
+class HistoryRepository(Protocol):
+    async def append(self, steps: list[Step]) -> None: ...
+
+    async def list_by_region(self, region_id: str) -> list[Step]: ...
+
+    async def delete_by_region(self, region_id: str) -> None: ...
+
+
+class History(Protocol):
+    async def record(
+        self, region_id: str, kind: StepKind, node_id: str | None = None, **data: object
+    ) -> None:
+        """记一步演化。必须在改动之前调用，和改动一起提交。"""
+        ...
 
 
 class UpdateSource(Protocol):

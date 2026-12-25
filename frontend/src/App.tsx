@@ -17,6 +17,7 @@ import { DeleteDialog } from './features/region/DeleteDialog';
 import { NodeTree } from './features/region/NodeTree';
 import { RegionList } from './features/region/RegionList';
 import { RootDialog, type RootAction } from './features/region/RootActions';
+import { Replay } from './features/replay/Replay';
 import { SettingsDialog } from './features/settings/SettingsDialog';
 import { useModelSettings } from './features/settings/useModelSettings';
 import { UpdateNotice, VersionNote } from './features/update/UpdateNotice';
@@ -42,6 +43,7 @@ export default function App() {
   const [knowledgeSource, setKnowledgeSource] = useState<Message | null>(null);
   const [deletion, setDeletion] = useState<Deletion | null>(null);
   const [rootAction, setRootAction] = useState<RootAction | null>(null);
+  const [replaying, setReplaying] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [focusRequest, setFocusRequest] = useState(0);
@@ -145,6 +147,7 @@ export default function App() {
   const goBack = () => {
     if (deletion) setDeletion(null);
     else if (rootAction) setRootAction(null);
+    else if (replaying) setReplaying(false);
     else if (settingsOpen) setSettingsOpen(false);
     else if (drawer) setDrawer(null);
     else if (activeNode?.parentId) openNode(activeNode.parentId);
@@ -168,6 +171,7 @@ export default function App() {
   const title = activeRegion?.name ?? '';
   useEffect(() => tellShell({ kind: 'title', text: title }), [title]);
 
+  const openReplay = useEvent(() => setReplaying(true));
   const askDeleteNode = useEvent((node: ConversationNode) => {
     setDeletion({ type: 'node', node, subtree: subtreeIds(nodes, node.id) });
   });
@@ -275,6 +279,7 @@ export default function App() {
             activeNodeId={activeNodeId}
             generating={generating}
             onRootAction={setRootAction}
+            onReplay={openReplay}
             onSelect={selectPath}
             onMove={workspace.savePosition}
             onTidy={workspace.tidy}
@@ -328,13 +333,23 @@ export default function App() {
           onClose={() => setRootAction(null)}
         />
       )}
+      {replaying && activeRegion && (
+        <Replay
+          key={activeRegion.id}
+          regionId={activeRegion.id}
+          regionName={activeRegion.name}
+          present={nodes}
+          onOpen={openNode}
+          onClose={() => setReplaying(false)}
+        />
+      )}
       {deletion && (
         <DeleteDialog
           title={deletion.type === 'region' ? '删除研究区域' : '删除节点和它的分支'}
           name={deletion.type === 'region' ? deletion.region.name : deletion.node.title}
           impact={deletion.type === 'region'
             ? '区域里的全部节点、对话、知识卡和报告都会删除。想留底的话，可以先导出。'
-            : `将删除它和所有后代，共 ${deletion.subtree.size} 个节点，连同里面的对话和知识卡。别的分支不受影响。`}
+            : `将删除它和所有后代，共 ${deletion.subtree.size} 个节点，连同里面的对话和知识卡。演化回放里只留下标题。别的分支不受影响。`}
           onConfirm={() => confirmDeletion(deletion)}
           onClose={() => setDeletion(null)}
         />

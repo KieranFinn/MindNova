@@ -13,3 +13,15 @@ export function relativeTime(iso: string | null, now = Date.now()): string {
   if (elapsed < 30 * DAY) return `${Math.floor(elapsed / DAY)} 天前`;
   return new Date(iso).toLocaleDateString('sv-SE');
 }
+
+/** 时间轴上的日期：今年的只写月日。 */
+export function dayLabel(iso: string, now = Date.now()): string {
+  const date = new Date(iso);
+  const day = `${date.getMonth() + 1}月${date.getDate()}日`;
+  return date.getFullYear() === new Date(now).getFullYear() ? day : `${date.getFullYear()}年${day}`;
+}
+
+export const clockTime = (iso: string) => {
+  const date = new Date(iso);
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+};

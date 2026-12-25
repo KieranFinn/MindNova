@@ -4,12 +4,13 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 
 from app.deps import (
     abstraction_drafts, get_analysis_service, get_export_service,
-    get_layout_service, get_node_service, get_region_service,
+    get_history_service, get_layout_service, get_node_service, get_region_service,
 )
 from domain.analysis import LayoutPosition
 from domain.ports import LLMError
 from services.analysis_service import AnalysisService
 from services.export_service import ExportService
+from services.history_service import HistoryService
 from services.layout_service import LayoutService
 from services.node_service import NodeService
 from services.region_service import RegionService
@@ -26,6 +27,7 @@ from web.schemas import (
     NodeTitleRequest,
     RegionListResponse,
     RegionResponse,
+    StepResponse,
     UpdateRegionRequest,
 )
 
@@ -85,6 +87,17 @@ async def export_region(region_id: str, service: ExportService = Depends(get_exp
         media_type="text/markdown; charset=utf-8",
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name, safe='')}.md"},
     )
+
+
+@router.get("/regions/{region_id}/timeline", response_model=list[StepResponse])
+async def region_timeline(region_id: str, service: HistoryService = Depends(get_history_service)):
+    try:
+        return [
+            StepResponse.model_validate({**view.step.__dict__, "texts": view.texts})
+            for view in await service.timeline(region_id)
+        ]
+    except ValueError as error:
+        raise http_error(error)
 
 
 @router.get("/regions/{region_id}/nodes", response_model=list[NodeResponse])

@@ -29,6 +29,7 @@ from services.errors import (
 )
 from services.node_service import NodeService
 from infra.db import DBNode
+from tests.conftest import history_for
 
 
 class RecordingLLM:
@@ -58,7 +59,7 @@ def conversation(db, llm, max_messages=10, max_tokens=4000, message_repository=N
     )
     return ConversationService(
         messages, llm, InMemoryEventBus(), manager, nodes,
-        GenerationRepository(db), unit_of_work,
+        GenerationRepository(db), history_for(db), unit_of_work,
     )
 
 
@@ -75,7 +76,7 @@ def analysis(db, message_repo, llm):
     )
     return AnalysisService(
         nodes, message_repo, KnowledgeRepository(db), ReportRepository(db), llm,
-        manager, unit_of_work,
+        manager, history_for(db), unit_of_work,
     )
 
 

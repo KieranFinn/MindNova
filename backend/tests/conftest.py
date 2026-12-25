@@ -35,6 +35,7 @@ from infra.event_bus import InMemoryEventBus
 from infra.llm_client import FakeLLMClient
 from infra.repositories import (
     GenerationRepository,
+    HistoryRepository,
     KnowledgeRepository,
     LayoutRepository,
     MessageRepository,
@@ -45,6 +46,7 @@ from infra.repositories import (
 )
 from infra.settings_store import FileModelSettingsStore
 from infra.unit_of_work import SQLAlchemyUnitOfWork
+from services.history_service import HistoryService
 from services.node_service import NodeService
 from services.region_service import RegionService
 
@@ -75,6 +77,19 @@ def event_bus() -> InMemoryEventBus:
 @pytest.fixture
 def fake_llm_client() -> FakeLLMClient:
     return FakeLLMClient(response="这是自动生成的摘要。")
+
+
+def history_for(db: AsyncSession) -> HistoryService:
+    return HistoryService(
+        HistoryRepository(db),
+        RegionRepository(db),
+        NodeRepository(db),
+        MessageRepository(db),
+        KnowledgeRepository(db),
+        ReportRepository(db),
+        LayoutRepository(db),
+        SQLAlchemyUnitOfWork(db),
+    )
 
 
 @pytest_asyncio.fixture
@@ -114,6 +129,7 @@ async def node_service(
         knowledge_repo=KnowledgeRepository(db),
         report_repo=ReportRepository(db),
         generation_repo=GenerationRepository(db),
+        history=history_for(db),
         unit_of_work=SQLAlchemyUnitOfWork(db),
     )
 
@@ -137,6 +153,8 @@ async def region_service(
         knowledge_repo=KnowledgeRepository(db),
         report_repo=ReportRepository(db),
         generation_repo=GenerationRepository(db),
+        history=history_for(db),
+        history_repo=HistoryRepository(db),
         unit_of_work=SQLAlchemyUnitOfWork(db),
     )
 

@@ -76,9 +76,13 @@ class ReportRepository(SQLiteRepository):
             .limit(1)
         )
         row = result.scalar_one_or_none()
-        if not row:
-            return None
-        return BigBangReport(row.id, row.region_id, json.loads(row.content), bool(row.stale), row.created_at)
+        return self._to_domain(row) if row else None
+
+    async def list_by_region(self, region_id: str) -> list[BigBangReport]:
+        result = await self.db.execute(
+            select(DBReport).where(DBReport.region_id == region_id).order_by(DBReport.created_at, DBReport.id)
+        )
+        return [self._to_domain(row) for row in result.scalars().all()]
 
     async def mark_region_stale(self, region_id: str) -> None:
         await self.db.execute(update(DBReport).where(DBReport.region_id == region_id).values(stale=True))
@@ -87,3 +91,7 @@ class ReportRepository(SQLiteRepository):
     async def delete_by_region(self, region_id: str) -> None:
         await self.db.execute(delete(DBReport).where(DBReport.region_id == region_id))
         await self._flush()
+
+    @staticmethod
+    def _to_domain(row: DBReport) -> BigBangReport:
+        return BigBangReport(row.id, row.region_id, json.loads(row.content), bool(row.stale), row.created_at)

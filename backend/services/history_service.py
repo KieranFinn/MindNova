@@ -1,0 +1,106 @@
+import logging
+from dataclasses import replace
+
+from domain.datetime_utils import naive_utc, utc_now
+from domain.history import Step, StepKind, StepView, merge_moves
+from domain.history_gaps import RegionNow, missing_steps
+from domain.ports import (
+    HistoryRepository,
+    KnowledgeRepository,
+    LayoutRepository,
+    MessageRepository,
+    NodeRepository,
+    RegionRepository,
+    ReportRepository,
+    UnitOfWork,
+)
+from services.errors import NotFoundError
+
+logger = logging.getLogger(__name__)
+_CREATES: set[StepKind] = {"root", "branch", "abstract"}
+
+
+class HistoryService:
+    """一直开着的录制：别的服务每次改动之前来记一步，和改动一起提交。
+
+    要么都成，要么都不成，所以不会出现改了没记、或者记了没改。
+    """
+
+    def __init__(
+        self,
+        history_repo: HistoryRepository,
+        region_repo: RegionRepository,
+        node_repo: NodeRepository,
+        message_repo: MessageRepository,
+        knowledge_repo: KnowledgeRepository,
+        report_repo: ReportRepository,
+        layout_repo: LayoutRepository,
+        unit_of_work: UnitOfWork,
+    ):
+        self.history_repo = history_repo
+        self.region_repo = region_repo
+        self.node_repo = node_repo
+        self.message_repo = message_repo
+        self.knowledge_repo = knowledge_repo
+        self.report_repo = report_repo
+        self.layout_repo = layout_repo
+        self.unit_of_work = unit_of_work
+
+    async def record(self, region_id: str, kind: StepKind, node_id: str | None = None, **data: object) -> None:
+        """在改动之前调用，由调用方提交。
+
+        先补齐以前没记到的，再记这一步：删掉一个旧分支之后，就再也看不出它是什么时候来的了。
+        """
+        if kind != "start":
+            now = await self._catch_up(region_id)
+            known = {node.id for node in now.nodes} if now else set()
+            # 生成回答期间，区域或节点可能已经被删掉
+            if not now or (node_id and kind not in _CREATES and node_id not in known):
+                return
+        await self.history_repo.append([Step(region_id, kind, utc_now(), node_id, data)])
+
+    async def timeline(self, region_id: str) -> list[StepView]:
+        now = await self._catch_up(region_id)
+        if now is None:
+            raise NotFoundError("区域不存在，可能已被删除")
+        steps = merge_moves(await self.history_repo.list_by_region(region_id))
+        await self.unit_of_work.commit()
+        questions = {message.id: message.opening for message in now.messages}
+        cards = {card.id: card.content for card in now.cards}
+        reports = {report.id: str(report.content.get("overview", "")) for report in now.reports}
+
+        def texts(step: Step) -> list[str]:
+            found = [
+                questions.get(step.data.get("question", "")),
+                reports.get(step.data.get("report", "")),
+                *(cards.get(card) for card in step.data.get("cards", [])),
+            ]
+            return [text for text in found if text]
+
+        return [StepView(step, texts(step)) for step in steps]
+
+    async def _catch_up(self, region_id: str) -> RegionNow | None:
+        # 先拿到写锁再对照，两个回答同时完成时才不会各补一遍
+        region = await self.region_repo.get_by_id(region_id, for_update=True)
+        if region is None:
+            return None
+        nodes = await self.node_repo.get_by_region(region_id)
+        cards = await self.knowledge_repo.list_by_region(region_id)
+        reports = await self.report_repo.list_by_region(region_id)
+        now = RegionNow(
+            region=replace(region, created_at=naive_utc(region.created_at)),
+            nodes=[replace(node, created_at=naive_utc(node.created_at)) for node in nodes],
+            messages=await self.message_repo.outlines(region_id),
+            cards=[replace(card, created_at=naive_utc(card.created_at)) for card in cards],
+            reports=[replace(report, created_at=naive_utc(report.created_at)) for report in reports],
+            positions=await self.layout_repo.list_by_region(region_id),
+        )
+        steps = await self.history_repo.list_by_region(region_id)
+        try:
+            missing = missing_steps(now, steps)
+        except Exception:
+            # 推算只是锦上添花；遇到读不懂的旧数据，也不能连累正要保存的回答
+            logger.exception("Could not work out missing history")
+            missing = []
+        await self.history_repo.append(missing)
+        return now

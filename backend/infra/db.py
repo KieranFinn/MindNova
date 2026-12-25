@@ -152,6 +152,19 @@ class DBReport(Base):
     created_at = Column(DateTime, nullable=False)
 
 
+class DBStep(Base):
+    __tablename__ = "region_steps"
+    # 序号只增不减，删过区域也不会被重新用上
+    __table_args__ = {"sqlite_autoincrement": True}
+    seq = Column(Integer, primary_key=True, autoincrement=True)
+    region_id = Column(String, nullable=False, index=True)
+    kind = Column(String(16), nullable=False)
+    node_id = Column(String, nullable=True)
+    data = Column(Text, nullable=False)
+    inferred = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime, nullable=False)
+
+
 async def _columns(conn, table: str) -> set[str]:
     rows = await conn.execute(text(f"PRAGMA table_info({table})"))
     return {row[1] for row in rows}
@@ -353,6 +366,8 @@ async def init_db(engine_to_init: AsyncEngine | None = None) -> None:
             text("UPDATE messages SET status = 'interrupted' WHERE status = 'generating'")
         )
         await conn.execute(text("DELETE FROM generations"))
+        # 没有演化记录的旧版本删掉区域时，不会顺手删掉这些
+        await conn.execute(text("DELETE FROM region_steps WHERE region_id NOT IN (SELECT id FROM regions)"))
     async with target.connect() as conn:
         await conn.execute(text("PRAGMA journal_mode = WAL"))
         await conn.commit()

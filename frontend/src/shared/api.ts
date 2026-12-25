@@ -10,6 +10,7 @@ import type {
   ModelSettings,
   ModelSettingsInput,
   Region,
+  TimelineStep,
   UpdateStatus,
 } from './types';
 
@@ -105,6 +106,8 @@ export const saveLayout = (regionId: string, positions: LayoutPosition[]) =>
     .then((data) => data.positions);
 export const resetLayout = (regionId: string) =>
   request<{ positions: LayoutPosition[] }>(`/regions/${regionId}/layout`, 'DELETE');
+
+export const getTimeline = (regionId: string) => request<TimelineStep[]>(`/regions/${regionId}/timeline`);
 
 export const getMessages = (nodeId: string) => request<Message[]>(`/nodes/${nodeId}/messages`);
 

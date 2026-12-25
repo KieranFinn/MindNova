@@ -11,6 +11,7 @@ from domain.message import Message
 from domain.node import Node
 from infra.llm_client import FakeLLMClient
 from services.errors import AnalysisValidationError, ConflictError, InvalidReferenceError
+from tests.conftest import history_for
 
 
 class Model:
@@ -115,7 +116,7 @@ async def test_invalid_root_sets_never_reach_model(db):
 
 
 async def test_offline_single_multiple_and_unrelated_roots(db):
-    service = await get_analysis_service(db, FakeLLMClient(chunk_delay=0))
+    service = await get_analysis_service(db, FakeLLMClient(chunk_delay=0), history_for(db))
     left = Node.create_root("left", "region", "梯度下降")
     right = Node.create_root("right", "region", "牛顿法")
     single = await service.abstract_roots([left])
@@ -134,7 +135,7 @@ async def test_bigbang_ignores_virtual_placeholders(db, node_repo, message_repo)
     for _ in range(3):
         await exchange(message_repo, root, "问", "答")
     model = Model({"overview": "概览", "path": [{"step": "提问", "source_ids": ["m1"]}]})
-    service = await get_analysis_service(db, model)
+    service = await get_analysis_service(db, model, history_for(db))
     report = await service.generate_bigbang(root.region_id)
     assert placeholder.title not in model.calls[0][-1]["content"]
     assert report.content["stats"]["nodes"] == 1

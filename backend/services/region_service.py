@@ -7,6 +7,8 @@ from domain.node import Node
 from domain.ports import (
     EventBus,
     GenerationRepository,
+    History,
+    HistoryRepository,
     KnowledgeRepository,
     LayoutRepository,
     MessageRepository,
@@ -31,6 +33,8 @@ class RegionService:
         knowledge_repo: KnowledgeRepository,
         report_repo: ReportRepository,
         generation_repo: GenerationRepository,
+        history: History,
+        history_repo: HistoryRepository,
         unit_of_work: UnitOfWork,
     ):
         self.region_repo = region_repo
@@ -42,6 +46,8 @@ class RegionService:
         self.knowledge_repo = knowledge_repo
         self.report_repo = report_repo
         self.generation_repo = generation_repo
+        self.history = history
+        self.history_repo = history_repo
         self.unit_of_work = unit_of_work
 
     async def create_region(self, name: str, description: str | None = None) -> Region:
@@ -53,6 +59,7 @@ class RegionService:
             created_at=utc_now(),
         )
         root = Node.create_root(region.root_node_id, region.id, region.name)
+        await self.history.record(region.id, "start", root.id, title=root.title, name=region.name)
         await self.region_repo.save(region)
         await self.node_repo.save(root)
         await self.unit_of_work.commit()
@@ -85,7 +92,10 @@ class RegionService:
         if region is None:
             raise ValueError("区域不存在，可能已被删除")
         if name is not None:
+            before = region.name
             region = region.rename(name)
+            if region.name != before:
+                await self.history.record(region_id, "rename_region", before=before, name=region.name)
         if description is not None:
             region = region.update_description(description)
         await self.region_repo.update_details(region)
@@ -104,5 +114,6 @@ class RegionService:
         await self.message_repo.delete_by_nodes(node_ids)
         await self.node_repo.delete_many(node_ids)
         await self.generation_repo.delete_by_nodes(node_ids)
+        await self.history_repo.delete_by_region(region_id)
         await self.region_repo.delete(region_id)
         await self.unit_of_work.commit()

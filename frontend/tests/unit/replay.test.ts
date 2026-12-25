@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { askedBy, buildFrames, stayOn, toneOf } from '../../src/features/replay/frames.ts';
+import { dayLabel } from '../../src/shared/time.ts';
+import type { TimelineStep } from '../../src/shared/types.ts';
+
+type Kind = TimelineStep['kind'];
+type DataOf<K extends Kind> = Extract<TimelineStep, { kind: K }>['data'];
+
+let seq = 0;
+const step = <K extends Kind>(kind: K, nodeId: string | null, data: DataOf<K>, more: Partial<TimelineStep> = {}) => ({
+  seq: ++seq, at: `2026-01-01T00:00:${String(seq % 60).padStart(2, '0')}.000Z`, inferred: false, texts: [], kind, nodeId, data, ...more,
+}) as unknown as TimelineStep;
+const ask = (nodeId: string, question: string, status: 'completed' | 'interrupted' = 'completed') =>
+  step('ask', nodeId, { question, answer: `${question}-答`, status });
+
+const start = step('start', 'r', { title: '梯度下降', name: '梯度下降' });
+const story = [
+  start,
+  ask('r', 'q1'),
+  step('branch', 'a', { title: '学习率', parent: 'r', fork: 'q1-答' }),
+  step('knowledge', 'a', { cards: ['k1', 'k2'] }),
+  step('branch', 'b', { title: '衰减', parent: 'a', fork: null }),
+  step('move', null, { positions: [{ nodeId: 'b', x: 1, y: 2 }] }),
+  step('abstract', 't', { title: '优化方法', reason: '都求极值', children: ['r'], suggestions: [{ id: 's', title: '牛顿法' }] }),
+  step('confirm', 's', { title: '牛顿法' }),
+  step('rename', 'r', { before: '梯度下降', title: 'GD' }),
+  step('delete', 'a', { title: '学习率', nodes: ['a', 'b'] }),
+  step('rename_region', null, { before: '梯度下降', name: '最优化' }),
+];
+
+test('每一步都还原成当时的样子，之前的画面不会被后来的改动带着变', () => {
+  const frames = buildFrames(story);
+  const tree = (index: number) => Object.fromEntries(
+    Object.values(frames[index].nodes).map((node) => [node.title, node.parentId]),
+  );
+  assert.deepEqual(tree(0), { 梯度下降: null });
+  assert.deepEqual(tree(4), { 梯度下降: null, 学习率: 'r', 衰减: 'a' });
+  assert.deepEqual(tree(6), { 梯度下降: 't', 学习率: 'r', 衰减: 'a', 优化方法: null, 牛顿法: 't' });
+  assert.deepEqual(tree(10), { GD: 't', 优化方法: null, 牛顿法: 't' });
+  assert.equal(frames[1].nodes.r.rounds, 1);
+  assert.equal(frames[0].nodes.r.rounds, 0);
+  assert.equal(frames[3].nodes.a.knowledgeCount, 2);
+  assert.equal(frames[6].nodes.s.virtual, true);
+  assert.equal(frames[7].nodes.s.virtual, false);
+  assert.deepEqual(frames[5].positions, [{ nodeId: 'b', x: 1, y: 2 }]);
+  assert.deepEqual(frames[9].positions, []);
+  assert.equal(frames[9].regionName, '梯度下降');
+  assert.equal(frames[10].regionName, '最优化');
+});
+
+test('一句话说清每一步，用当时的名字', () => {
+  assert.deepEqual(buildFrames(story).map((frame) => frame.headline), [
+    '建立区域「梯度下降」，从这里出发',
+    '在「梯度下降」里聊了第 1 轮',
+    '从「梯度下降」分出「学习率」',
+    '从「学习率」里记下 2 条知识',
+    '从「学习率」分出「衰减」',
+    '挪动「衰减」',
+    '往上抽象：把「梯度下降」归到「优化方法」下面',
+    '确认「牛顿法」和上层有关，虚线变成实线',
+    '把「梯度下降」改名为「GD」',
+    '删掉「学习率」和它下面的 1 个节点',
+    '区域「梯度下降」改名为「最优化」',
+  ]);
+});
+
+test('镜头跟着事情走，删掉之后回到还在的上一层', () => {
+  assert.deepEqual(buildFrames(story).map((frame) => frame.focusId), ['r', 'r', 'a', 'a', 'b', 'b', 't', 's', 'r', 'r', 'r']);
+});
+
+test('没答完的不算一轮，重新生成成功只算一轮', () => {
+  const frames = buildFrames([start, ask('r', 'q', 'interrupted'), ask('r', 'q'), ask('r', 'q'), ask('r', 'q2')]);
+  assert.deepEqual(frames.map((frame) => frame.nodes.r.rounds), [0, 0, 1, 1, 2]);
+  assert.match(frames[1].headline, /回答没有完成/);
+  assert.deepEqual(askedBy(frames, 1, 'r').map((item) => item.status), ['interrupted']);
+  assert.deepEqual(askedBy(frames, 4, 'r').map((item) => [item.question, item.status]), [['q', 'completed'], ['q2', 'completed']]);
+  assert.deepEqual(askedBy(frames, 4, '别的'), []);
+});
+
+test('记录残缺时照样放得下去，不会整页出错', () => {
+  const frames = buildFrames([
+    ask('没有这个节点', 'q'),
+    step('branch', 'x', { title: '孤儿', parent: '也没有', fork: null }),
+    step('rename', 'y', { before: '甲', title: '乙' }),
+    step('delete', 'x', { title: '孤儿', nodes: ['x'] }),
+  ]);
+  assert.deepEqual(Object.keys(frames[1].nodes), ['x']);
+  assert.deepEqual(frames.map((frame) => frame.focusId), [null, 'x', 'x', null]);
+  assert.deepEqual(buildFrames([]), []);
+});
+
+test('步数越多走得越快，但不会快到看不清', () => {
+  assert.equal(stayOn(1), 1600);
+  assert.equal(stayOn(200), 600);
+  assert.equal(stayOn(5000), 250);
+  assert.equal(toneOf(start), 'grow');
+});
+
+test('时间轴上今年的日期不写年份', () => {
+  const now = new Date(2026, 11, 25).getTime();
+  assert.equal(dayLabel(new Date(2026, 1, 3).toISOString(), now), '2月3日');
+  assert.equal(dayLabel(new Date(2025, 11, 31).toISOString(), now), '2025年12月31日');
+});

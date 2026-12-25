@@ -58,6 +58,35 @@ export interface LayoutPosition {
   y: number;
 }
 
+interface StepBase {
+  seq: number;
+  at: string;
+  /** 那时还没有记录，按现有内容推算出来的。 */
+  inferred: boolean;
+  /** 问题、知识或报告概览里现在还在的部分；删掉的就没有了。 */
+  texts: string[];
+}
+
+/** 演化记录里的一步。 */
+export type TimelineStep = StepBase & (
+  | { kind: 'start'; nodeId: string; data: { title: string; name: string } }
+  | { kind: 'root'; nodeId: string; data: { title: string } }
+  | { kind: 'branch'; nodeId: string; data: { title: string; parent: string; fork: string | null } }
+  | {
+    kind: 'abstract'; nodeId: string;
+    data: { title: string; reason: string; children: string[]; suggestions: Array<{ id: string; title: string }> };
+  }
+  | { kind: 'confirm'; nodeId: string; data: { title: string } }
+  | { kind: 'rename'; nodeId: string; data: { before: string; title: string } }
+  | { kind: 'delete'; nodeId: string; data: { title: string; nodes: string[] } }
+  | { kind: 'ask'; nodeId: string; data: { question: string; answer: string | null; status: 'completed' | 'interrupted' } }
+  | { kind: 'knowledge' | 'forget'; nodeId: string; data: { cards: string[] } }
+  | { kind: 'report'; nodeId: null; data: { report: string } }
+  | { kind: 'move'; nodeId: null; data: { positions: LayoutPosition[] } }
+  | { kind: 'tidy'; nodeId: null; data: Record<string, never> }
+  | { kind: 'rename_region'; nodeId: null; data: { before: string; name: string } }
+);
+
 export interface KnowledgeCard {
   id: string;
   regionId: string;

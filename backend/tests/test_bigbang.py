@@ -22,6 +22,7 @@ from infra.unit_of_work import SQLAlchemyUnitOfWork
 from services.analysis_service import AnalysisService
 from services.context_manager import CharTokenEstimator, ContextManager, MessageSummarizer
 from services.errors import AnalysisValidationError, ConflictError
+from tests.conftest import history_for
 
 START = datetime(2026, 1, 1)
 COST = CharTokenEstimator().estimate
@@ -204,7 +205,7 @@ def service(db, llm):
     nodes, messages = NodeRepository(db), MessageRepository(db)
     context = ContextManager(messages, NodeSummaryRepository(db), MessageSummarizer(llm), unit_of_work, nodes)
     return AnalysisService(
-        nodes, messages, KnowledgeRepository(db), ReportRepository(db), llm, context, unit_of_work
+        nodes, messages, KnowledgeRepository(db), ReportRepository(db), llm, context, history_for(db), unit_of_work
     )
 
 

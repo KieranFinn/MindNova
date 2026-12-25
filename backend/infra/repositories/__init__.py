@@ -4,10 +4,12 @@ from infra.repositories.conversation import (
     MessageRepository,
     NodeSummaryRepository,
 )
+from infra.repositories.history import HistoryRepository
 from infra.repositories.structure import LayoutRepository, NodeRepository, RegionRepository
 
 __all__ = [
     "GenerationRepository",
+    "HistoryRepository",
     "KnowledgeRepository",
     "LayoutRepository",
     "MessageRepository",

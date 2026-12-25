@@ -6,6 +6,7 @@ from domain.datetime_utils import utc_now
 from domain.node import Node, checked_title
 from domain.ports import (
     GenerationRepository,
+    History,
     KnowledgeRepository,
     LayoutRepository,
     MessageRepository,
@@ -29,6 +30,7 @@ class NodeService:
         knowledge_repo: KnowledgeRepository,
         report_repo: ReportRepository,
         generation_repo: GenerationRepository,
+        history: History,
         unit_of_work: UnitOfWork,
     ):
         self.node_repo = node_repo
@@ -39,6 +41,7 @@ class NodeService:
         self.knowledge_repo = knowledge_repo
         self.report_repo = report_repo
         self.generation_repo = generation_repo
+        self.history = history
         self.unit_of_work = unit_of_work
 
     async def get_node(self, node_id: str) -> Node | None:
@@ -95,6 +98,9 @@ class NodeService:
             created_at=utc_now(),
             fork_message_id=anchor.id if anchor else None,
         )
+        await self.history.record(
+            node.region_id, "branch", node.id, title=node.title, parent=parent.id, fork=node.fork_message_id
+        )
         await self.node_repo.save(node)
         await self.unit_of_work.commit()
         return node
@@ -110,6 +116,7 @@ class NodeService:
         if await self.region_repo.get_by_id(region_id, for_update=True) is None:
             raise NotFoundError("区域不存在，可能已被删除")
         node = Node.create_root(str(uuid.uuid4()), region_id, checked_title(title))
+        await self.history.record(region_id, "root", node.id, title=node.title)
         await self.node_repo.save(node)
         await self.report_repo.mark_region_stale(region_id)
         await self.unit_of_work.commit()
@@ -127,15 +134,20 @@ class NodeService:
             Node.create_root(str(uuid.uuid4()), region_id, checked_title(proposal.parent)),
             abstraction_reason=proposal.reason,
         )
+        siblings = [parent.suggest_child(str(uuid.uuid4()), title) for title in proposal.siblings]
         try:
             # 模型分析期间不锁库。采用时先取得写锁，再核对有无增删、改名或新对话。
             changed = await self.region_repo.replace_root(region_id, region.root_node_id, parent.id)
             if not changed or await self.roots(region_id) != roots:
                 raise ConflictError("起点已变化，请重新抽象")
+            await self.history.record(
+                region_id, "abstract", parent.id, title=parent.title, reason=proposal.reason,
+                children=[node.id for node in roots],
+                suggestions=[{"id": node.id, "title": node.title} for node in siblings],
+            )
             await self.node_repo.attach_roots(region_id, parent.id)
-            await self.node_repo.save(parent)
-            for title in proposal.siblings:
-                await self.node_repo.save(parent.suggest_child(str(uuid.uuid4()), title))
+            for node in (parent, *siblings):
+                await self.node_repo.save(node)
             await self.report_repo.mark_region_stale(region_id)
             await self.unit_of_work.commit()
         except Exception:
@@ -155,6 +167,7 @@ class NodeService:
         questions = await self.message_repo.get_by_request(node_id, answer.request_id, "user") if answer and answer.request_id else []
         if not questions or questions[0].content.strip() == node.suggested_question:
             raise ConflictError("请先改写预设提问并完成一轮对话")
+        await self.history.record(node.region_id, "confirm", node_id, title=node.title)
         if not await self.node_repo.confirm_virtual(node_id):
             raise ConflictError("节点已变化，请重新打开区域")
         await self.report_repo.mark_region_stale(node.region_id)
@@ -168,6 +181,8 @@ class NodeService:
         if node.virtual:
             raise ConflictError("请先完成对话并确认关联，再重命名")
         updated = node.rename(title)
+        if updated.title != node.title:
+            await self.history.record(node.region_id, "rename", node_id, before=node.title, title=updated.title)
         await self.node_repo.update_title(updated)
         await self.unit_of_work.commit()
         return updated
@@ -196,11 +211,13 @@ class NodeService:
         region_nodes = await self.node_repo.get_by_region(node.region_id)
         subtree = self.subtree_ids(region_nodes, node_id)
 
+        other_roots = [item for item in region_nodes if item.parent_id is None and item.id != node_id]
+        if node.parent_id is None and not other_roots:
+            raise ConflictError("最后一个根节点不能单独删除，请删除整个区域")
+        await self.history.record(node.region_id, "delete", node_id, title=node.title, nodes=subtree)
+
         if node.parent_id is None:
             region = await self.region_repo.get_by_id(node.region_id)
-            other_roots = [n for n in region_nodes if n.parent_id is None and n.id != node_id]
-            if region and not other_roots:
-                raise ConflictError("最后一个根节点不能单独删除，请删除整个区域")
             if region and region.root_node_id == node.id:
                 if not await self.region_repo.replace_root(region.id, node.id, other_roots[0].id):
                     raise ConflictError("区域起点已变化，请重新打开区域")

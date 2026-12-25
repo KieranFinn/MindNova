@@ -8,9 +8,11 @@ from anyio import CancelScope
 from domain.datetime_utils import utc_now
 from domain.events import MessageAppended
 from domain.message import ContextTrace, Message
+from domain.node import Node
 from domain.ports import (
     EventBus,
     GenerationRepository,
+    History,
     LLMClient,
     LLMError,
     MessageRepository,
@@ -40,6 +42,7 @@ class ConversationService:
         context_manager: ContextManager,
         node_repo: NodeRepository,
         generation_repo: GenerationRepository,
+        history: History,
         unit_of_work: UnitOfWork,
     ):
         self.message_repo = message_repo
@@ -47,6 +50,7 @@ class ConversationService:
         self.event_bus = event_bus
         self.node_repo = node_repo
         self.generation_repo = generation_repo
+        self.history = history
         self.context_manager = context_manager
         self.unit_of_work = unit_of_work
 
@@ -164,6 +168,7 @@ class ConversationService:
                 assistant_message, content=response, status="completed", context=built.trace
             )
             with CancelScope(shield=True):
+                await self._record(node, user_message, assistant_message, "completed")
                 await self.message_repo.update(assistant_message)
                 await self.generation_repo.release(node_id)
                 await self.unit_of_work.commit()
@@ -178,15 +183,24 @@ class ConversationService:
             # 用户按停止时连接断开，外层会取消之后的每一次等待；
             # 不加保护，下面的保存也会被取消，节点就一直停在“正在生成”
             with CancelScope(shield=True):
-                await self._interrupt(assistant_message, chunks)
+                await self._interrupt(node, user_message, assistant_message, chunks)
             raise
 
-    async def _interrupt(self, assistant_message: Message, chunks: list[str]) -> None:
+    async def _record(self, node: Node, question: Message, answer: Message | None, status: str) -> None:
+        await self.history.record(
+            node.region_id, "ask", node.id,
+            question=question.id, answer=answer.id if answer else None, status=status,
+        )
+
+    async def _interrupt(
+        self, node: Node, question: Message, assistant_message: Message, chunks: list[str]
+    ) -> None:
         try:
             await self.unit_of_work.rollback()
             persisted = await self.message_repo.get_by_id(assistant_message.id)
             # 已经完整存好的不动：用户可能恰好在收到最后一个字时关掉页面
             if persisted and persisted.status == "generating":
+                await self._record(node, question, persisted if chunks else None, "interrupted")
                 if chunks:
                     await self.message_repo.update(
                         replace(persisted, content="".join(chunks), status="interrupted")

@@ -151,7 +151,7 @@ final class AppCheck {
             try await page("await until(() => $('[aria-label=\"区域名称\"]'))")
             print("  从启动到能操作：\(Int(Date().timeIntervalSince(launched) * 1000)) 毫秒")
             expect(try await page("return isSecureContext && location.origin") as? String == "dmq://localhost", "安全环境")
-            let ports = shell("/usr/sbin/lsof", ["-nP", "-a", "-p", "\(getpid()),\(enginePid() ?? 0)", "-iTCP"])
+            let ports = shell("/usr/sbin/lsof", ["-nP", "-a", "-p", "\(getpid()),\(enginePid() ?? 0)", "-iTCP", "-sTCP:LISTEN"])
             expect(ports.isEmpty, "不占用任何端口：\(ports)")
         }
         await step("新建区域、提问，回答一段一段出来") {

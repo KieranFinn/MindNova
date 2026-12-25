@@ -99,8 +99,9 @@
  * 最上面那一条留给左上角的三个按钮和拖动窗口用。全屏时没有这一条。
  */
 [data-shell] .brand-row > div { display: none; }
-[data-shell] .brand-row { justify-content: flex-end; height: var(--s-12); }
-[data-shell="window"] .brand-row { height: calc(var(--titlebar) + var(--s-12)); padding-top: var(--titlebar); }
+/* 高度只定下限：窄窗口里这一行有关闭按钮，定死了它会往上顶，压到拖动窗口的那一条下面 */
+[data-shell] .brand-row { justify-content: flex-end; height: auto; min-height: var(--s-12); }
+[data-shell="window"] .brand-row { min-height: calc(var(--titlebar) + var(--s-12)); padding-top: var(--titlebar); }
 [data-shell="window"] .conversation-header,
 [data-shell="window"] .tools-header { height: calc(var(--header) + var(--titlebar) - var(--s-8)); padding-top: calc(var(--titlebar) - var(--s-8)); }
 [data-shell="window"] .graph-full { padding-top: calc(var(--titlebar) + var(--s-8)); }

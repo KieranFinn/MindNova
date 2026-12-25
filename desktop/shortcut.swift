@@ -11,8 +11,9 @@ let alias = URL(fileURLWithPath: CommandLine.arguments[2])
 if FileManager.default.fileExists(atPath: alias.path) {
     // 只替换以前放的替身；同名的别的东西一律不动
     guard try alias.resourceValues(forKeys: [.isAliasFileKey]).isAliasFile == true else {
-        print("桌面上已经有一个叫「\(alias.lastPathComponent)」的东西，没有动它")
-        exit(1)
+        // 应用已经装好了，少一个图标不算没装成
+        print("桌面上已经有一个叫「\(alias.lastPathComponent)」的东西，没有动它，所以没放图标。应用在「应用程序」里")
+        exit(0)
     }
     try FileManager.default.removeItem(at: alias)
 }

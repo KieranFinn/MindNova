@@ -10,6 +10,8 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScri
     let drag: WindowDrag
     private let strip: DragStrip
     private let engine: Engine
+    /// 界面说新版下载好了，请换上。
+    var installUpdate: () -> Void = {}
     /// 下面两件事会打断人，自动测试时换成别的做法。
     var openLink: (URL) -> Void = { NSWorkspace.shared.open($0) }
     lazy var chooseWhereToSave: (String, @escaping (URL) -> Void) -> Void = { [window] name, save in
@@ -101,6 +103,8 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScri
             paint(background: background, dark: dark)
         case "drag":
             drag.pressedInPage()
+        case "update":
+            installUpdate()
         case "title":
             window.title = (body["text"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "DeepMind Query"
         default: break

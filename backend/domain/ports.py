@@ -7,6 +7,7 @@ from domain.model_settings import ModelSettings
 from domain.node import Node
 from domain.node_summary import NodeSummary
 from domain.region import Region
+from domain.update import Release
 
 
 class RepositoryIntegrityError(RuntimeError):
@@ -151,3 +152,15 @@ class ReportRepository(Protocol):
     async def mark_region_stale(self, region_id: str) -> None: ...
 
     async def delete_by_region(self, region_id: str) -> None: ...
+
+
+class UpdateSource(Protocol):
+    async def latest(self) -> Release: ...
+
+    async def download(self, release: Release, on_progress: Callable[[int], None]) -> None:
+        """下载并核对。只有内容完全对得上，才会出现在外壳去取的位置。"""
+        ...
+
+    async def is_downloaded(self, release: Release) -> bool: ...
+
+    async def clear(self) -> None: ...

@@ -37,6 +37,7 @@ PACKAGES = [
 ]
 SYSTEM = ("/usr/lib/", "/System/")
 IDENTIFIER = plistlib.loads((DESKTOP / "Info.plist").read_bytes())["CFBundleIdentifier"]
+RELEASE = (PROJECT / "VERSION").read_text(encoding="utf-8").strip()
 REGISTER = (
     "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 )
@@ -138,7 +139,7 @@ def compile_programs(contents: Path) -> None:
 
 
 def sign(app: Path) -> None:
-    """苹果芯片要求每个程序都有签名。这里用本机签名，只在自己的电脑上用。"""
+    """苹果芯片要求每个程序都有签名。这里用本机签名，没有开发者账号；从浏览器下载会被系统拦住，所以安装走 install.sh。"""
     inner = [path for path in app.rglob("*") if is_binary(path) and path.parent.name != "MacOS"]
     run("codesign", "--force", "--sign", "-", "--timestamp=none", *inner)
     run("codesign", "--force", "--sign", "-", "--timestamp=none", app)
@@ -158,6 +159,13 @@ def check(app: Path) -> None:
     run(app / "Contents" / "Helpers" / "deepmind-engine", "app.backup", "--help", env={"HOME": "/var/empty"}, cwd="/")
 
 
+def write_info(target: Path) -> None:
+    """版本号只写在 VERSION 一处，做的时候填进来。"""
+    info = plistlib.loads((DESKTOP / "Info.plist").read_bytes())
+    info["CFBundleShortVersionString"] = info["CFBundleVersion"] = RELEASE
+    target.write_bytes(plistlib.dumps(info))
+
+
 def build(folder: Path) -> Path:
     run("npm", "run", "--silent", "build", cwd=PROJECT / "frontend")
     app = folder / f"{NAME}.app"
@@ -171,7 +179,8 @@ def build(folder: Path) -> Path:
     shutil.copytree(PROJECT / "frontend" / "dist", resources / "frontend")
     compile_python(resources)
     bundle_libraries(contents)
-    shutil.copy2(DESKTOP / "Info.plist", contents / "Info.plist")
+    write_info(contents / "Info.plist")
+    shutil.copy2(PROJECT / "VERSION", resources / "VERSION")
     shutil.copy2(DESKTOP / "AppIcon.icns", resources / "AppIcon.icns")
     sign(app)
     check(app)

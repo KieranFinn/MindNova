@@ -19,7 +19,8 @@ $name = python -c "import sys; print(f'python{sys.version_info.major}{sys.versio
 "$name.zip", '.', '../packages', '../backend' | Set-Content "$out/python/$name._pth" -Encoding ascii
 
 dotnet build windows/DeepMindQuery.csproj -c Release -o build/shell
+Copy-Item VERSION $out
 Copy-Item build/shell/* $out -Recurse -Exclude '*.pdb', '*.xml'
 
 $inno = @("$env:ProgramFiles\Inno Setup 6", "${env:ProgramFiles(x86)}\Inno Setup 6") | Where-Object { Test-Path "$_\ISCC.exe" } | Select-Object -First 1
-& "$inno\ISCC.exe" /Qp /Obuild windows/installer.iss
+& "$inno\ISCC.exe" /Qp /Obuild "/DAppVersion=$((Get-Content VERSION).Trim())" windows/installer.iss

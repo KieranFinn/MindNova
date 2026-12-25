@@ -212,6 +212,15 @@ class EndlessLLM:
             await asyncio.sleep(0)
 
 
+class SteadyLLM:
+    """一直说，但像真的模型那样每段之间有间隔。不留间隔的话，两秒能说四万段，别的请求全被挤到后面。"""
+
+    async def chat_stream(self, messages, json_output=False):
+        while True:
+            yield "半截回答"
+            await asyncio.sleep(0.01)
+
+
 @pytest.mark.parametrize("model", [PausingLLM, EndlessLLM])
 async def test_stopping_midway_keeps_the_partial_answer_and_frees_the_node(client, model):
     """按下停止就是断开连接。半截回答要存下来，节点要能马上继续用，不能一直卡在“正在生成”。"""
@@ -262,7 +271,7 @@ async def test_deleting_a_branch_while_it_is_answering_leaves_nothing_behind(cli
     child = (await client.post(
         f"/api/v1/nodes/{region['rootNodeId']}/children", json={"title": "分支", "fork_message_id": answer["id"]}
     )).json()
-    app.dependency_overrides[get_llm_client] = EndlessLLM
+    app.dependency_overrides[get_llm_client] = SteadyLLM
     stop = asyncio.Event()
     stream = asyncio.create_task(post_and_hang_up(f"/api/v1/nodes/{child['id']}/messages?stream=v2", {"content": "问题"}, stop))
     while len((await client.get(f"/api/v1/nodes/{child['id']}/messages")).json()) < 2:

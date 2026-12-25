@@ -24,6 +24,9 @@ fieldset:disabled .choice { cursor: not-allowed; opacity: .6; }
 .preset { padding: 6px 12px; border: 1px solid var(--line-strong); border-radius: 20px; font-size: 13px; }
 .storage-note { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
 .storage-note h3 { margin: 0 0 4px; color: var(--ink-soft); font-size: 13px; font-weight: 650; }
+.update-notes { white-space: pre-line; }
+.update-automatic { display: flex; align-items: flex-start; gap: 7px; margin-top: 10px; color: var(--ink-soft); font-size: 12px; line-height: 1.6; }
+.update-automatic input { margin-top: 3px; accent-color: var(--accent); }
 .storage-path { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 0; }
 .storage-path button { flex: none; }
 .storage-path code { overflow-wrap: anywhere; font-size: 12px; }

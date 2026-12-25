@@ -9,6 +9,7 @@ enum AppMenu {
 
         add("DeepMind Query", to: bar, items: [
             item("关于 DeepMind Query", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+            item("检查更新…", page, "", target, command: "check-update"),
             .separator(),
             item("设置…", page, ",", target, command: "settings"),
             .separator(),

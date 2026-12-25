@@ -4,6 +4,8 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
 from pydantic.alias_generators import to_camel
 
+from domain.update import UpdateStage
+
 
 def _utc_text(value: datetime) -> str:
     """SQLite 读回来的时间没有时区，直接给浏览器会被当成本地时间，差出几个小时。"""
@@ -178,3 +180,13 @@ class ConnectionCheckResponse(_ApiModel):
     ok: bool
     message: str
     latency_ms: int | None = None
+
+
+class UpdateStatusResponse(_ApiModel):
+    supported: bool
+    current: str
+    stage: UpdateStage
+    latest: str | None = None
+    notes: str = ""
+    progress: int = 0
+    message: str | None = None

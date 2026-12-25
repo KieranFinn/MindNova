@@ -28,6 +28,7 @@ namespace DeepMindQuery
         private readonly HashSet<string> generating = new HashSet<string>();
         private int nextTask;
         private bool ready;
+        private bool updating;
 
         public MainForm()
         {
@@ -152,6 +153,10 @@ namespace DeepMindQuery
                 case "save":
                     Save(Get("name"), "Markdown|*.md", path => File.WriteAllText(path, Get("text"), new UTF8Encoding(false)));
                     break;
+                case "update":
+                    updating = true;
+                    Later(Close); // 等这条消息处理完再关，它就是窗口里的网页发来的
+                    break;
                 case "backup":
                     Backup();
                     break;
@@ -214,12 +219,23 @@ namespace DeepMindQuery
                 e.Cancel = MessageBox.Show(
                     this, "还在生成，现在退出吗？\n已经写出来的回答会保存。正在做的报告不会保存。", Title,
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes;
-            if (!e.Cancel)
+            if (e.Cancel) updating = false; // 选了继续等，下次关窗口就只是关窗口
+            else
             {
                 Hide();
                 engine.Dispose();
+                if (updating) InstallUpdate();
             }
             base.OnFormClosing(e);
+        }
+
+        private static void InstallUpdate()
+        {
+            try { Updater.Run(); }
+            catch (Exception error) when (error is IOException || error is System.ComponentModel.Win32Exception)
+            {
+                MessageBox.Show("没能更新，还是原来的版本。\n" + error.Message, Title);
+            }
         }
 
         private void Tell(string text) => MessageBox.Show(this, text, Title);

@@ -1,9 +1,11 @@
 """唯一的装配点：把 infra 的实现接到 services 需要的端口上。"""
 
+from functools import lru_cache
+
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
+from app.config import VERSION, settings
 from domain.model_settings import ModelSettings
 from domain.ports import EventBus, LLMClient, ModelSettingsStore, UnitOfWork
 from infra.db import engine, get_db
@@ -21,6 +23,7 @@ from infra.repositories import (
 )
 from infra.settings_store import FileModelSettingsStore, environment_locks_model
 from infra.unit_of_work import SQLAlchemyUnitOfWork
+from infra.update_source import source_for
 from services.activity_service import ActivityService
 from services.analysis_service import AnalysisService
 from services.context_manager import ContextManager, ContextWindowConfig, MessageSummarizer
@@ -30,6 +33,7 @@ from services.layout_service import LayoutService
 from services.node_service import NodeService
 from services.region_service import RegionService
 from services.settings_service import SettingsService
+from services.update_service import UpdateService
 
 
 def get_settings_store() -> ModelSettingsStore:
@@ -47,6 +51,12 @@ def get_settings_store() -> ModelSettingsStore:
 
 def get_database_path() -> str:
     return engine.url.database or ""
+
+
+@lru_cache
+def get_update_service() -> UpdateService:
+    """整个引擎共用一个，否则下载到哪了就没人记得。"""
+    return UpdateService(source_for(settings.update_url, settings.update_platform, settings.update_dir), VERSION)
 
 
 async def get_settings_service(

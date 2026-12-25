@@ -5,16 +5,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.config import settings
-from app.deps import get_settings_service
+from app.deps import get_settings_service, get_update_service
 from infra.db import engine, init_db
 from services.settings_service import SettingsService
-from web import analysis_routes, conversation_routes, routes, settings_routes
+from web import analysis_routes, conversation_routes, routes, settings_routes, update_routes
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     await init_db()
     yield
+    await get_update_service().close()
     await engine.dispose()  # 正常关闭数据库，把最新内容并回主文件
 
 
@@ -27,7 +28,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
-for module in (routes, conversation_routes, analysis_routes, settings_routes):
+for module in (routes, conversation_routes, analysis_routes, settings_routes, update_routes):
     app.include_router(module.router)
 
 

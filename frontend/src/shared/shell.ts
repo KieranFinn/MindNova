@@ -12,7 +12,9 @@ type ShellMessage =
   | { kind: 'leave' }
   | { kind: 'restore' }
   | { kind: 'theme'; background: string; dark: boolean }
-  | { kind: 'title'; text: string };
+  | { kind: 'title'; text: string }
+  /** 新版已经下载并核对好，请换上它再重新打开。 */
+  | { kind: 'update' };
 
 /** 让样式知道自己在哪种外壳里，画第一帧之前调用。 */
 export function markShell(): void {
@@ -20,7 +22,7 @@ export function markShell(): void {
 }
 
 /** 菜单栏里需要界面来做的事。 */
-export type ShellCommand = 'settings' | 'new-region' | 'export' | 'panel-graph' | 'panel-knowledge' | 'panel-report' | 'back';
+export type ShellCommand = 'settings' | 'check-update' | 'new-region' | 'export' | 'panel-graph' | 'panel-knowledge' | 'panel-report' | 'back';
 
 /** 没有菜单栏的系统，备份和恢复放在设置里。 */
 export const noMenuBar = Boolean(tellNative);

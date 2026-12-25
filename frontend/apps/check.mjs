@@ -38,7 +38,7 @@ async function typeFile(done) {
 async function openWindows() {
   const data = path.join(process.env.USERPROFILE, '.deepmind-query');
   if (process.env.CI) rmSync(data, { recursive: true, force: true });
-  const app = spawn(target, { env: { ...process.env, DMQ_BROWSER_ARGUMENTS: '--remote-debugging-port=9333' } });
+  const app = spawn(target, { env: { ...process.env, DMQ_BROWSER_ARGUMENTS: '--remote-debugging-port=9333', UPDATE_URL: 'http://127.0.0.1:9/' } });
   const browser = await until('窗口', () => chromium.connectOverCDP('http://127.0.0.1:9333'));
   const page = await until('页面', () => browser.contexts()[0].pages().find((item) => item.url().includes('deepmind-query')));
   const saveBackup = () => {

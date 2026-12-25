@@ -47,9 +47,10 @@ window.answered = (count) => until(() => !$('.streaming') && document.querySelec
 
 @MainActor
 final class AppCheck {
-    let engine: Engine, main: MainWindow, data: DataActions, folder: URL
+    let app: URL, engine: Engine, main: MainWindow, data: DataActions, folder: URL
 
     init(app: URL, folder: URL) {
+        self.app = app
         self.folder = folder
         let contents = app.appendingPathComponent("Contents")
         engine = Engine(
@@ -320,6 +321,7 @@ final class AppCheck {
             try await wait("新引擎", until: { self.engine.state == .ready && self.enginePid() != pid })
             try await page("await send('还在吗'); await answered(3)")
         }
+        await checkUpdating()
         await step("整个过程没有任何报错") {
             let problems = try await page("return problems.join('\\n')") as? String ?? ""
             expect(problems.isEmpty, problems)

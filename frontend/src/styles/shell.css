@@ -46,7 +46,11 @@
 .tree-action:hover { background: var(--card); color: var(--accent); }
 .tree-action.delete:hover { color: var(--danger); }
 
-.settings-button { display: flex; margin-top: auto; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 18px; border-top: 1px solid var(--line); font-size: 13px; text-align: left; }
+.sidebar-foot { margin-top: auto; }
+.update-notice { display: grid; gap: 8px; margin: 12px; padding: 12px; border: 1px solid var(--accent); border-radius: 10px; background: var(--accent-soft); font-size: 13px; }
+.update-notice p { margin: 0; font-size: 12px; line-height: 1.6; }
+.update-progress { width: 100%; height: 8px; accent-color: var(--accent); }
+.settings-button { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 18px; border-top: 1px solid var(--line); font-size: 13px; text-align: left; }
 .settings-button:hover { background: var(--soft); }
 .settings-model { min-width: 0; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 

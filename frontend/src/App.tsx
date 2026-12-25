@@ -18,6 +18,8 @@ import { NodeTree } from './features/region/NodeTree';
 import { RegionList } from './features/region/RegionList';
 import { SettingsDialog } from './features/settings/SettingsDialog';
 import { useModelSettings } from './features/settings/useModelSettings';
+import { UpdateNotice, VersionNote } from './features/update/UpdateNotice';
+import { useUpdate } from './features/update/useUpdate';
 import { errorText, exportRegion } from './shared/api';
 import { tellShell, useShellCommands, useWindowDrag, type ShellCommand } from './shared/shell';
 import { useAppStore } from './shared/store';
@@ -46,6 +48,7 @@ export default function App() {
   const beforeReport = useRef<string | null>(null);
   const { drafts, setDraft, dropDrafts } = useDrafts();
   const { settings, setSettings } = useModelSettings();
+  const update = useUpdate();
   const { reports, loadReport, generateReport, cancelReport } = useReports();
 
   const openNode = useEvent((nodeId: string, messageId?: string) => {
@@ -142,7 +145,10 @@ export default function App() {
   };
   useShellCommands(useEvent((command: ShellCommand) => {
     if (command === 'settings') setSettingsOpen(true);
-    else if (command === 'new-region') {
+    else if (command === 'check-update') {
+      setSettingsOpen(true);
+      void update.check();
+    } else if (command === 'new-region') {
       setDrawer('left');
       setCreateRequest((count) => count + 1);
     } else if (command === 'export') {
@@ -178,6 +184,7 @@ export default function App() {
         modelLabel={!settings ? '' : settings.provider === 'fake' ? '离线演示' : settings.model}
         onOpenSettings={() => setSettingsOpen(true)}
         onClose={() => setDrawer(null)}
+        notice={<UpdateNotice update={update} />}
       >
         <RegionList
           regions={regions}
@@ -293,7 +300,11 @@ export default function App() {
       {notice && (
         <div className="global-error" role="alert">{notice}<button onClick={() => setNotice('')} aria-label="关闭提示">×</button></div>
       )}
-      {settingsOpen && <SettingsDialog settings={settings} onSaved={setSettings} onClose={() => setSettingsOpen(false)} />}
+      {settingsOpen && (
+        <SettingsDialog settings={settings} onSaved={setSettings} onClose={() => setSettingsOpen(false)}>
+          <VersionNote update={update} />
+        </SettingsDialog>
+      )}
       {deletion && (
         <DeleteDialog
           title={deletion.type === 'region' ? '删除研究区域' : '删除节点和它的分支'}

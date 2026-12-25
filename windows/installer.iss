@@ -2,7 +2,7 @@
 [Setup]
 AppId={{6E0D9A44-6B0C-4C53-9C1E-DEEB2B8A5F10}
 AppName=DeepMind Query
-AppVersion=1.0
+AppVersion={#AppVersion}
 AppPublisher=KieranFinn
 DefaultDirName={localappdata}\Programs\DeepMind Query
 DisableDirPage=yes
@@ -28,3 +28,11 @@ Name: "{userprograms}\DeepMind Query"; Filename: "{app}\DeepMind Query.exe"
 
 [Run]
 Filename: "{app}\DeepMind Query.exe"; Description: "现在打开"; Flags: nowait postinstall skipifsilent
+; 应用自己更新时是安静地装，装完直接打开新版
+Filename: "{app}\DeepMind Query.exe"; Flags: nowait skipifnotsilent; Check: Updating
+
+[Code]
+function Updating: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;

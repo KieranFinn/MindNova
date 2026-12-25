@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { errorText, getStorage, saveModelSettings, testModelSettings } from '../../shared/api';
 import { CopyButton } from '../../shared/CopyButton';
 import { Modal } from '../../shared/Modal';
@@ -11,9 +11,10 @@ interface SettingsDialogProps {
   settings: ModelSettings | null;
   onSaved: (settings: ModelSettings) => void;
   onClose: () => void;
+  children?: ReactNode;
 }
 
-export function SettingsDialog({ settings, onSaved, onClose }: SettingsDialogProps) {
+export function SettingsDialog({ settings, onSaved, onClose, children }: SettingsDialogProps) {
   return (
     <Modal title="设置" onClose={onClose}>
       <ThemePicker />
@@ -21,6 +22,7 @@ export function SettingsDialog({ settings, onSaved, onClose }: SettingsDialogPro
         ? <ModelForm settings={settings} onSaved={onSaved} />
         : <p className="error-text">读不到模型设置，请重新打开应用。</p>}
       <StorageNote />
+      {children}
     </Modal>
   );
 }

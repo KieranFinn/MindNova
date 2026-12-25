@@ -13,7 +13,7 @@ export default defineConfig({
   workers: process.env.CI ? 2 : 4,
   projects: [
     { name: 'first-run', testMatch: 'first-run.spec.ts' },
-    { name: 'main', testMatch: ['workbench.spec.ts', 'experience.spec.ts'], dependencies: ['first-run'] },
+    { name: 'main', testMatch: ['workbench.spec.ts', 'experience.spec.ts', 'update.spec.ts'], dependencies: ['first-run'] },
     // 会改动全局的模型设置，等别人都跑完再跑
     { name: 'settings', testMatch: 'model-settings.spec.ts', dependencies: ['main'] },
   ],

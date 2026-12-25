@@ -9,6 +9,7 @@ import type {
   ModelSettings,
   ModelSettingsInput,
   Region,
+  UpdateStatus,
 } from './types';
 
 /** 全项目唯一发请求的地方；组件只调用这里的函数。 */
@@ -76,6 +77,10 @@ export async function exportRegion(regionId: string): Promise<void> {
   const name = response.headers.get('content-disposition')?.split("UTF-8''")[1] ?? '';
   tellNative({ kind: 'save', name: decodeURIComponent(name) || '导出.md', text: await response.text() });
 }
+
+export const getUpdate = () => request<UpdateStatus>('/update');
+export const checkUpdate = () => request<UpdateStatus>('/update/check', 'POST');
+export const downloadUpdate = () => request<UpdateStatus>('/update/download', 'POST');
 
 export const getNodes = (regionId: string) => request<ConversationNode[]>(`/regions/${regionId}/nodes`);
 export const createChild = (parentNodeId: string, title: string, forkMessageId?: string) =>

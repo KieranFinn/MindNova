@@ -9,6 +9,16 @@ ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 # 对话和密钥放在用户主目录，不放在项目里：删掉或换掉项目文件夹不会丢对话；
 # 项目放在 iCloud 同步的桌面上时，也不会把正在写的数据库同步坏
 DATA_DIR = Path.home() / ".deepmind-query"
+
+
+def _version() -> str:
+    try:
+        return (ROOT_DIR / "VERSION").read_text(encoding="utf-8").strip()
+    except OSError:  # 安卓的包里没有这个文件，它也不自动更新
+        return ""
+
+
+VERSION = _version()
 # 从哪个文件夹启动都读同一份 .env；测试把 ENV_FILE 设成空，就完全不读
 ENV_FILE = os.environ.get("ENV_FILE", str(ROOT_DIR / "backend" / ".env")) or None
 
@@ -30,6 +40,11 @@ class Settings(BaseSettings):
     model_settings_path: Path = DATA_DIR / "model.json"
     llm_read_timeout: float = 90.0
     fake_chunk_delay: float = 0.005
+
+    # 自动更新。外壳启动引擎时说明自己是 mac 还是 windows，别处留空，就完全不检查
+    update_platform: str = ""
+    update_url: str = "https://github.com/KieranFinn/DeepMind_Query/releases/latest/download/latest.json"
+    update_dir: Path = DATA_DIR / "updates"
 
     # 聊天上下文：每个节点最多带几条原文、一次请求最多多少 token
     max_context_messages: int = 10

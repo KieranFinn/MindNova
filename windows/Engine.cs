@@ -40,6 +40,7 @@ namespace DeepMindQuery
                 StandardOutputEncoding = Utf8, StandardErrorEncoding = Utf8,
             };
             info.EnvironmentVariables["PYTHONUTF8"] = "1";
+            info.EnvironmentVariables["UPDATE_PLATFORM"] = "windows"; // 说明自己是谁，引擎才会检查更新
             info.EnvironmentVariables["PYTHONDONTWRITEBYTECODE"] = "1";
             var started = new Process { StartInfo = info, EnableRaisingEvents = true };
             started.OutputDataReceived += (_, e) => { if (e.Data != null) Received(e.Data); };

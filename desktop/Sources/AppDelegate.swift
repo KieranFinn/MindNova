@@ -5,6 +5,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let engine: Engine
     private let main: MainWindow
     private let data: DataActions
+    private let updater = Updater(app: Bundle.main.bundleURL)
 
     override init() {
         let contents = Bundle.main.bundleURL.appendingPathComponent("Contents")
@@ -15,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         main = MainWindow(engine: engine, files: contents.appendingPathComponent("Resources/frontend"))
         data = DataActions(engine: engine, main: main)
         super.init()
+        main.installUpdate = { [weak self] in self?.installUpdate() }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -39,10 +41,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.informativeText = "已经写出来的回答会保存，下次可以重新生成。正在做的报告不会保存。"
             alert.addButton(withTitle: "继续等")
             alert.addButton(withTitle: "退出")
-            guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
+            guard alert.runModal() == .alertSecondButtonReturn else {
+                updater.forget()
+                return .terminateCancel
+            }
         }
-        engine.stop { NSApp.reply(toApplicationShouldTerminate: true) }
+        engine.stop { [updater] in
+            do { try updater.finish() } catch {
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = "没能更新"
+                alert.informativeText = error.localizedDescription
+                alert.runModal()
+            }
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
         return .terminateLater
+    }
+
+    /// 界面说新版已经下载好了。先检查，没问题再走正常的退出，正在生成时照样会问。
+    private func installUpdate() {
+        updater.prepare { [main] result in
+            switch result {
+            case .success: NSApp.terminate(nil)
+            case .failure(let failure): main.complain("没能更新，还是原来的版本", failure.localizedDescription)
+            }
+        }
     }
 
     // MARK: 菜单

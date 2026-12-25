@@ -24,6 +24,16 @@
 
 `fork_message_id` 必须是父节点里一条完整的回答。不传时取父节点最后一条完整回答；父节点还没有回答，就建一个不继承内容的分支。
 
+## 自动更新
+
+| 接口 | 作用 |
+|---|---|
+| `GET /update` | 现在的版本，和更新到哪一步了。不联网 |
+| `POST /update/check` | 去发布页看看有没有新版。只在 Mac 和 Windows 的应用里可用，别处返回 422 |
+| `POST /update/download` | 开始在后台下载，马上返回。进度从 `GET /update` 看 |
+
+三个接口都返回 `{"supported", "current", "stage", "latest", "notes", "progress", "message"}`。`stage` 是 `none`（没有新版）、`available`（有新版）、`downloading`（正在下载）、`ready`（已经下载并核对好）。下载没成功会回到 `available`，原因在 `message` 里。装上新版由外壳来做，不在接口里。
+
 ## 对话
 
 | 接口 | 作用 |

@@ -82,6 +82,11 @@ jobs:
         run: |
           Start-Process build/DeepMind-Query-Windows.exe '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
           node frontend/apps/check.mjs windows "$env:LOCALAPPDATA\Programs\DeepMind Query\DeepMind Query.exe" shots
+      - name: 真的更新一次
+        run: |
+          Set-Content build/windows/VERSION 99.0
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp /Obuild/newer /DAppVersion=99.0 windows/installer.iss
+          node frontend/apps/update.mjs "$env:LOCALAPPDATA\Programs\DeepMind Query\DeepMind Query.exe" build/newer/DeepMind-Query-Windows.exe shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -145,3 +150,64 @@ jobs:
           path: |
             android/app/build/outputs/apk/release/
             shots/
+
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: brew install python@3.14
+      - run: |
+          "$(brew --prefix python@3.14)/bin/python3.14" -m venv backend/.venv
+          backend/.venv/bin/pip install -r backend/requirements-lock.txt
+      - run: npm ci
+        working-directory: frontend
+      - name: 做成应用，从头走到尾，再更新一次
+        run: bash desktop/test.sh shots
+      - name: 打包
+        run: |
+          mkdir -p build/mac
+          bash desktop/build.sh --only-build build/mac
+          ditto -c -k --keepParent 'build/mac/DeepMind Query.app' build/DeepMind-Query-Mac.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac
+          path: |
+            build/DeepMind-Query-Mac.zip
+            shots/
+
+  # VERSION 里的版本号还没发布过，才会发布；平时推送只跑检查
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [backend, frontend, browser, windows, android, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: publish
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        run: |
+          VERSION="$(cat VERSION)"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          if gh release view "v$VERSION" >/dev/null 2>&1; then echo "v$VERSION 已经发布过"; else echo 'new=yes' >> "$GITHUB_OUTPUT"; fi
+      - if: steps.version.outputs.new
+        uses: actions/download-artifact@v4
+        with:
+          path: packages
+      - if: steps.version.outputs.new
+        run: |
+          mkdir release
+          mv packages/mac/build/DeepMind-Query-Mac.zip packages/windows/build/DeepMind-Query-Windows.exe release/
+          python3 scripts/release_manifest.py release
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "DeepMind Query ${TAG#v}" --notes-file release/notes.md \
+            release/DeepMind-Query-Mac.zip release/DeepMind-Query-Windows.exe release/latest.json
+        env:
+          TAG: ${{ steps.version.outputs.tag }}

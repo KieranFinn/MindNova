@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from domain.abstraction import Abstraction
 from domain.node import Node
 from services.analysis_service import AnalysisService
-from services.errors import ConflictError
+from services.errors import ConflictError, assert_unlocked
 from services.node_service import NodeService
 
 
@@ -25,6 +25,8 @@ class AbstractionDrafts:
 
     async def preview(self, region_id: str, nodes: NodeService, analysis: AnalysisService) -> Draft:
         roots = await nodes.roots(region_id)
+        for root in roots:
+            assert_unlocked(root)  # 反正采用不了，先说，别白花钱
         proposal = await analysis.abstract_roots(roots)
         self.pending.pop(region_id, None)
         titles = [proposal.parent, *proposal.siblings] if proposal.parent else []

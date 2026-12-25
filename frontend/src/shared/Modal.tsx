@@ -5,12 +5,14 @@ interface ModalProps {
   title: string;
   role?: 'dialog' | 'alertdialog';
   busy?: boolean;
+  /** 内容多的，放宽一些。 */
+  wide?: boolean;
   onClose: () => void;
   children: ReactNode;
 }
 
 /** 用浏览器自带的 dialog：焦点不会跑到背后、Esc 关闭、背后点不到，都不用自己写。 */
-export function Modal({ title, role = 'dialog', busy = false, onClose, children }: ModalProps) {
+export function Modal({ title, role = 'dialog', busy = false, wide = false, onClose, children }: ModalProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const pressedOutside = useRef(false);
   const leaving = useLeaving();
@@ -28,7 +30,7 @@ export function Modal({ title, role = 'dialog', busy = false, onClose, children 
   return (
     <dialog
       ref={dialog}
-      className={`modal ${leaving ? 'leaving' : ''}`}
+      className={['modal', wide && 'wide', leaving && 'leaving'].filter(Boolean).join(' ')}
       aria-hidden={leaving || undefined}
       role={role}
       aria-label={title}

@@ -34,10 +34,12 @@ class _Known:
     cards: dict[str, str] = field(default_factory=dict)
     reports: set[str] = field(default_factory=set)
     positions: dict[str, tuple[float, float]] = field(default_factory=dict)
+    # 还没消解的融合：编号对应它的结果和来源
+    merges: dict[str, tuple[str, list[str]]] = field(default_factory=dict)
 
     def apply(self, step: Step) -> None:
         data, node = step.data, step.node_id or ""
-        if step.kind in ("start", "root", "capsule", "branch", "abstract", "rename"):
+        if step.kind in ("start", "root", "capsule", "branch", "abstract", "merge", "extend", "rename"):
             self.titles[node] = data["title"]
         if step.kind in ("start", "rename_region"):
             self.name = data["name"]
@@ -45,6 +47,10 @@ class _Known:
             for item in data["suggestions"]:
                 self.titles[item["id"]] = item["title"]
                 self.virtual.add(item["id"])
+        elif step.kind == "merge":
+            self.merges[data["merge"]] = (node, data["sources"])
+        elif step.kind == "dissolve":
+            self.merges.pop(data["merge"], None)
         elif step.kind == "capsule":
             self.asked.update({item["question"]: item["status"] for item in data["asked"]})
             if place := data["position"]:
@@ -131,10 +137,16 @@ def _births(now: RegionNow, known: _Known) -> list[Step]:
                 suggestions=[{"id": item.id, "title": item.title} for item in ordered
                              if item.id in suggested and item.parent_id == node.id],
             ))
+        elif node.merge_id:
+            sources = [link.source_id for link in node.sources if link.kind == "merge"]
+            found.append(_step(now, "merge", at, node.id, title=node.title, merge=node.merge_id, sources=sources))
         elif node.parent_id and node.id not in former:
-            found.append(_step(
-                now, "branch", at, node.id, title=node.title, parent=node.parent_id, fork=node.fork_message_id,
-            ))
+            born = {"title": node.title, "parent": node.parent_id, "fork": node.fork_message_id}
+            reference = next((link.source_id for link in node.sources if link.kind == "related"), None)
+            found.append(
+                _step(now, "extend", at, node.id, **born, reference=reference) if reference
+                else _step(now, "branch", at, node.id, **born)
+            )
         else:
             found.append(_step(now, "root", at, node.id, title=node.title))
     return found
@@ -179,6 +191,9 @@ def _changes(now: RegionNow, known: _Known, at: datetime) -> list[Step]:
     gone = [key for key in known.titles if key not in present]
     if gone:
         found.append(_step(now, "delete", at, gone[0], title=known.titles[gone[0]], nodes=gone))
+    held = {node.locked_by for node in now.nodes}
+    found += [_step(now, "dissolve", at, result, merge=merge, sources=sources)
+              for merge, (result, sources) in known.merges.items() if merge not in held and result in present]
     forgotten: dict[str, list[str]] = {}
     for card, owner in known.cards.items():
         if owner in present and card not in {item.id for item in now.cards}:

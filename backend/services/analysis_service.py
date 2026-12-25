@@ -1,15 +1,13 @@
-import logging
 import uuid
 from dataclasses import dataclass
-from typing import Any, AsyncIterator
+from typing import Any
 
 from domain.abstraction import Abstraction, clean_abstraction, root_examples
 from domain.analysis import BigBangReport, KnowledgeCard
 from domain.capsule import CAPSULES
 from domain.datetime_utils import naive_utc, utc_now
 from domain.knowledge_search import KnowledgeMatch, rank_knowledge
-from domain.message import LLMMessage, Message
-from domain.model_json import read_object
+from domain.message import Message
 from domain.node import Node
 from domain.ports import (
     History,
@@ -24,14 +22,19 @@ from domain.ports import (
 from domain.region_snapshot import build_snapshot
 from domain.report_content import InvalidReport, clean_report
 from services import prompts
+from services.ask_json import BAD_FORMAT, ask_json
 from services.context_manager import CharTokenEstimator, ContextManager
-from services.errors import AnalysisValidationError, ConflictError, InvalidReferenceError, NotFoundError
+from services.errors import (
+    AnalysisValidationError,
+    ConflictError,
+    InvalidReferenceError,
+    NotFoundError,
+    assert_unlocked,
+)
 
 DEFAULT_REPORT_TOKENS = 24000
 # 太少看不出是怎么走过来的，模型只能硬凑。界面里的同名常量要一起改
 MIN_REPORT_ROUNDS = 3
-logger = logging.getLogger(__name__)
-_BAD_FORMAT = "模型这次返回的格式不对，请重试"
 
 
 @dataclass(frozen=True)
@@ -92,7 +95,7 @@ class AnalysisService:
         try:
             return clean_abstraction(answer, roots)
         except ValueError as error:
-            raise AnalysisValidationError(_BAD_FORMAT) from error
+            raise AnalysisValidationError(BAD_FORMAT) from error
 
     async def follow_ups(self, node_id: str, message_id: str) -> list[str]:
         source = await self._completed_assistant(node_id, message_id)
@@ -103,10 +106,10 @@ class AnalysisService:
         )
         questions = answer.get("questions")
         if not isinstance(questions, list):
-            raise AnalysisValidationError(_BAD_FORMAT)
+            raise AnalysisValidationError(BAD_FORMAT)
         cleaned = [item.strip() for item in questions if isinstance(item, str) and item.strip()]
         if not cleaned:
-            raise AnalysisValidationError(_BAD_FORMAT)
+            raise AnalysisValidationError(BAD_FORMAT)
         return list(dict.fromkeys(cleaned))[:5]
 
     async def extract_knowledge(self, node_id: str, message_id: str) -> list[KnowledgeCard]:
@@ -115,22 +118,23 @@ class AnalysisService:
         assert node is not None
         if node.region_id == CAPSULES:
             raise ConflictError("先把灵感胶囊放进一个区域，再提取知识")
+        assert_unlocked(node)
         answer = await self._ask(
             prompts.KNOWLEDGE_SYSTEM,
             prompts.knowledge_user(source.id, await self._question_of(source), source.content),
         )
         cards = answer.get("cards")
         if not isinstance(cards, list):
-            raise AnalysisValidationError(_BAD_FORMAT)
+            raise AnalysisValidationError(BAD_FORMAT)
         # 这条路径上已经有的内容不再重复建卡；兄弟分支里的不算，它们互相看不见
         known = {card.normalized_content for card in await self.list_knowledge(node_id)}
         fresh: list[KnowledgeCard] = []
         for item in cards:
             if not isinstance(item, dict) or item.get("source_message_id", source.id) != source.id:
-                raise AnalysisValidationError(_BAD_FORMAT)
+                raise AnalysisValidationError(BAD_FORMAT)
             content = item.get("content")
             if not isinstance(content, str) or not content.strip():
-                raise AnalysisValidationError(_BAD_FORMAT)
+                raise AnalysisValidationError(BAD_FORMAT)
             normalized = " ".join(content.lower().split())
             if normalized in known:
                 continue
@@ -148,6 +152,16 @@ class AnalysisService:
             known.add(normalized)
         if not fresh:
             return await self.list_knowledge(node_id)
+        # 提取的这几秒里，它可能刚被拿去融合
+        held = await self.node_repo.get_by_id(node_id, for_update=True)
+        if held is None:
+            await self.unit_of_work.rollback()
+            raise NotFoundError("节点不存在，可能已被删除")
+        try:
+            assert_unlocked(held)
+        except ConflictError:
+            await self.unit_of_work.rollback()
+            raise
         await self.history.record(node.region_id, "knowledge", node.id, cards=[card.id for card in fresh])
         try:
             for card in fresh:
@@ -176,6 +190,10 @@ class AnalysisService:
         card = next((card for card in await self.list_knowledge(node_id) if card.id == card_id), None)
         if card is None:
             raise NotFoundError("知识卡不存在，或在当前分支里不可见")
+        # 从后代那里也删得到祖先的卡，所以看卡片自己属于谁
+        owner = await self.node_repo.get_by_id(card.node_id)
+        if owner:
+            assert_unlocked(owner)
         await self.history.record(card.region_id, "forget", card.node_id, cards=[card_id])
         await self.knowledge_repo.delete(card_id)
         await self.unit_of_work.commit()
@@ -248,18 +266,4 @@ class AnalysisService:
         return earlier[-1].content if earlier and earlier[-1].role == "user" else None
 
     async def _ask(self, system: str, user: str) -> dict[str, Any]:
-        messages: list[LLMMessage] = [
-            {"role": "system", "content": system},
-            {"role": "user", "content": user},
-        ]
-        answer = await _collect(self.llm_client.chat_stream(messages, json_output=True))
-        value = read_object(answer)
-        if value is None:
-            # 只记长度，不记内容
-            logger.warning("Unreadable model JSON: %d chars, closed=%s", len(answer), answer.rstrip().endswith("}"))
-            raise AnalysisValidationError(_BAD_FORMAT)
-        return value
-
-
-async def _collect(stream: AsyncIterator[str]) -> str:
-    return "".join([chunk async for chunk in stream])
+        return await ask_json(self.llm_client, system, user)

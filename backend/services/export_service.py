@@ -2,16 +2,18 @@ from collections import defaultdict
 from datetime import datetime
 
 from domain.analysis import BigBangReport, KnowledgeCard
+from domain.merge import Merge
 from domain.message import Message
 from domain.node import Node
 from domain.ports import (
     KnowledgeRepository,
+    MergeRepository,
     MessageRepository,
     NodeRepository,
     RegionRepository,
     ReportRepository,
 )
-from domain.region_snapshot import tree_order
+from domain.region_snapshot import joined_from, tree_order
 from services.errors import NotFoundError
 
 _REPORT_SECTIONS = (
@@ -35,12 +37,14 @@ class ExportService:
         message_repo: MessageRepository,
         knowledge_repo: KnowledgeRepository,
         report_repo: ReportRepository,
+        merge_repo: MergeRepository,
     ):
         self.region_repo = region_repo
         self.node_repo = node_repo
         self.message_repo = message_repo
         self.knowledge_repo = knowledge_repo
         self.report_repo = report_repo
+        self.merge_repo = merge_repo
 
     async def region_markdown(self, region_id: str) -> tuple[str, str]:
         """返回 (区域名, 正文)。"""
@@ -56,6 +60,7 @@ class ExportService:
         for card in await self.knowledge_repo.list_by_region(region_id):
             cards[card.node_id].append(card)
         report = await self.report_repo.latest(region_id)
+        merges = await self.merge_repo.by_results([node.id for node in nodes])
 
         lines = [f"# {region.name}", ""]
         if region.description:
@@ -73,6 +78,8 @@ class ExportService:
             if node.virtual:
                 lines += ["*待探索，尚未确认与父主题的关联。*", ""]
             lines += _origin(node, by_id, titles)
+            if node.id in merges:
+                lines += _merged(merges[node.id])
             for message in messages[node.id]:
                 lines += _message(message)
             if cards[node.id]:
@@ -89,10 +96,21 @@ def _rounds(messages: list[Message]) -> int:
 
 def _origin(node: Node, by_id: dict[str, Message], titles: dict[str, str]) -> list[str]:
     found = [by_id[link.through] for link in node.sources if link.through in by_id]
+    joined = joined_from(node, titles).removeprefix("，")
     if not found:
-        return []
+        return [f"*{joined}*", ""] if joined else []
     places = "、".join(f"「{titles[source.node_id]}」第 {source.seq} 条回答" for source in found)
-    return [f"*从{places}分叉*" if len(found) == 1 else f"*由{places}汇成*", ""]
+    origin = f"从{places}分叉" if len(found) == 1 else f"由{places}汇成"
+    return [f"*{origin}{f'，{joined}' if joined else ''}*", ""]
+
+
+def _merged(merge: Merge) -> list[str]:
+    lines = ["**融合摘要**", "", *(f"- {section.text}" for section in merge.sections)]
+    if merge.disputes:
+        lines += ["", "**还没有定论**", "", *(f"- {section.text}" for section in merge.disputes)]
+    if merge.question:
+        lines += ["", f"想弄清的问题：{merge.question}"]
+    return [*lines, ""]
 
 
 def _message(message: Message) -> list[str]:

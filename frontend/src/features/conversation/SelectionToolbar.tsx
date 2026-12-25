@@ -8,7 +8,7 @@ interface SelectionToolbarProps {
   container: RefObject<HTMLElement>;
   nodeId: string;
   messages: Message[];
-  onQuote: (text: string) => void;
+  onQuote?: (text: string) => void;
   onBranch?: (anchor: Anchor, text: string) => void;
 }
 
@@ -79,7 +79,7 @@ export function SelectionToolbar({ container, nodeId, messages, onQuote, onBranc
       onMouseDown={(event) => event.preventDefault()}
     >
       <CopyButton text={() => selected.text} />
-      <button type="button" className="text-button" onClick={() => { onQuote(selected.text); close(); }}>引用</button>
+      {onQuote && <button type="button" className="text-button" onClick={() => { onQuote(selected.text); close(); }}>引用</button>}
       {onBranch && source?.role === 'assistant' && source.status === 'completed' && (
         <button
           type="button"

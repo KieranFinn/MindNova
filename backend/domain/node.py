@@ -34,6 +34,10 @@ class Node:
     suggested_question: str | None = None
     abstraction_reason: str | None = None
     sources: tuple[Link, ...] = ()
+    # 由哪次融合长出来的
+    merge_id: str | None = None
+    # 正在参与哪次融合：只能看，消解了才能继续
+    locked_by: str | None = None
 
     def __post_init__(self):
         if not self.id or not self.id.strip():

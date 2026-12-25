@@ -10,6 +10,7 @@ from typing import Any, Literal
 StepKind = Literal[
     "start", "rename_region",
     "root", "capsule", "branch", "abstract", "confirm", "rename", "delete",
+    "merge", "dissolve", "extend",
     "ask", "knowledge", "forget", "report",
     "move", "tidy",
 ]

@@ -4,12 +4,14 @@ from dataclasses import replace
 from domain.abstraction import Abstraction
 from domain.capsule import CAPSULES
 from domain.datetime_utils import utc_now
+from domain.link import Link
 from domain.node import Node, checked_title
 from domain.ports import (
     GenerationRepository,
     History,
     KnowledgeRepository,
     LayoutRepository,
+    MergeRepository,
     MessageRepository,
     NodeRepository,
     NodeSummaryRepository,
@@ -17,7 +19,7 @@ from domain.ports import (
     ReportRepository,
     UnitOfWork,
 )
-from services.errors import ConflictError, InvalidReferenceError, NotFoundError
+from services.errors import ConflictError, InvalidReferenceError, NotFoundError, assert_unlocked
 
 
 class NodeService:
@@ -31,6 +33,7 @@ class NodeService:
         knowledge_repo: KnowledgeRepository,
         report_repo: ReportRepository,
         generation_repo: GenerationRepository,
+        merge_repo: MergeRepository,
         history: History,
         unit_of_work: UnitOfWork,
     ):
@@ -42,6 +45,7 @@ class NodeService:
         self.knowledge_repo = knowledge_repo
         self.report_repo = report_repo
         self.generation_repo = generation_repo
+        self.merge_repo = merge_repo
         self.history = history
         self.unit_of_work = unit_of_work
 
@@ -71,7 +75,9 @@ class NodeService:
         title: str,
         fork_message_id: str | None = None,
         node_id: str | None = None,
+        reference_id: str | None = None,
     ) -> Node:
+        """reference_id 是延伸时参考的那个节点：只连一条线说明有关，看不到它的对话。"""
         parent = await self.node_repo.get_by_id(parent_node_id, for_update=True)
         if parent is None:
             raise NotFoundError("父节点不存在，可能已被删除")
@@ -80,6 +86,13 @@ class NodeService:
             raise ConflictError("先把灵感胶囊放进一个区域，再从这里分支")
         if parent.virtual:
             raise ConflictError("请先确认这个主题和上层的关联，再从这里分支")
+        assert_unlocked(parent)
+        if reference_id:
+            reference = await self.node_repo.get_by_id(reference_id)
+            if reference is None:
+                raise NotFoundError("参考的节点不存在，可能已被删除")
+            if reference.region_id != parent.region_id or reference.id == parent.id:
+                raise InvalidReferenceError("延伸要参考同一个区域里的另一个节点")
 
         anchor = None
         if fork_message_id:
@@ -93,18 +106,22 @@ class NodeService:
         else:
             anchor = await self.message_repo.latest_completed_assistant(parent.id)
 
+        new_id = await self.fresh_id(node_id)
         node = Node(
-            id=await self.fresh_id(node_id),
+            id=new_id,
             region_id=parent.region_id,
             parent_id=parent.id,
             title=checked_title(title),
             depth=parent.depth + 1,
             created_at=utc_now(),
             fork_message_id=anchor.id if anchor else None,
+            sources=(Link(reference_id, new_id, "related"),) if reference_id else (),
         )
-        await self.history.record(
-            node.region_id, "branch", node.id, title=node.title, parent=parent.id, fork=node.fork_message_id
-        )
+        born = {"title": node.title, "parent": parent.id, "fork": node.fork_message_id}
+        if reference_id:
+            await self.history.record(node.region_id, "extend", node.id, **born, reference=reference_id)
+        else:
+            await self.history.record(node.region_id, "branch", node.id, **born)
         await self.node_repo.save(node)
         await self.unit_of_work.commit()
         return node
@@ -150,7 +167,10 @@ class NodeService:
         try:
             # 模型分析期间不锁库。采用时先取得写锁，再核对有无增删、改名或新对话。
             changed = await self.region_repo.replace_root(region_id, region.root_node_id, parent.id)
-            if not changed or await self.roots(region_id) != roots:
+            now = await self.roots(region_id)
+            for root in now:
+                assert_unlocked(root)
+            if not changed or now != roots:
                 raise ConflictError("起点已变化，请重新抽象")
             await self.history.record(
                 region_id, "abstract", parent.id, title=parent.title, reason=proposal.reason,
@@ -192,6 +212,7 @@ class NodeService:
             raise NotFoundError("节点不存在，可能已被删除")
         if node.virtual:
             raise ConflictError("请先完成对话并确认关联，再重命名")
+        assert_unlocked(node)
         updated = node.rename(title)
         if updated.title != node.title:
             await self.history.record(node.region_id, "rename", node_id, before=node.title, title=updated.title)
@@ -222,6 +243,10 @@ class NodeService:
             raise NotFoundError("节点不存在，可能已被删除")
         region_nodes = await self.node_repo.get_by_region(node.region_id)
         subtree = self.subtree_ids(region_nodes, node_id)
+
+        if busy := await self.merge_repo.busy(subtree):
+            title = next(item.title for item in region_nodes if item.id in busy)
+            raise ConflictError(f"「{title}」正在一次融合里，先消解，再删除")
 
         other_roots = [item for item in region_nodes if item.parent_id is None and item.id != node_id]
         if node.parent_id is None and not other_roots:

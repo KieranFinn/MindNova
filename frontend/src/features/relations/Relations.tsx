@@ -14,10 +14,14 @@ export interface RelationsProps {
   nodes: Record<string, ConversationNode>;
   onFind: (focusId: string | null) => void;
   onVisit: (nodeId: string, messageId: string, quote: string) => void;
+  /** 把找到的两个放在一起，走融合的那一套。 */
+  onMerge: (fromId: string, toId: string) => void;
+  /** 现在不能融合的原因，能就是空。 */
+  why: (nodeId: string, otherId: string) => string;
   onClose: () => void;
 }
 
-export function Relations({ search, stale, nodes, onFind, onVisit, onClose }: RelationsProps) {
+export function Relations({ search, stale, nodes, onFind, onVisit, onMerge, why, onClose }: RelationsProps) {
   const { focusId, preview, error } = search;
   const focus = focusId ? nodes[focusId] : undefined;
   return (
@@ -29,18 +33,18 @@ export function Relations({ search, stale, nodes, onFind, onVisit, onClose }: Re
       {error ? (
         <div className="inline-error" role="alert"><span>{error}</span><button onClick={() => onFind(focusId)}>重试</button></div>
       ) : !preview ? <Thinking label="正在比对原话…" /> : (
-        <Found key={`${focusId}${preview.revision}`} {...{ preview, focus, stale, nodes, onFind, onVisit }} />
+        <Found key={`${focusId}${preview.revision}`} {...{ preview, focus, stale, nodes, onFind, onVisit, onMerge, why }} />
       )}
     </section>
   );
 }
 
-type FoundProps = Pick<RelationsProps, 'stale' | 'nodes' | 'onFind' | 'onVisit'> & {
+type FoundProps = Pick<RelationsProps, 'stale' | 'nodes' | 'onFind' | 'onVisit' | 'onMerge' | 'why'> & {
   preview: RelationPreview;
   focus?: ConversationNode;
 };
 
-function Found({ preview, focus, stale, nodes, onFind, onVisit }: FoundProps) {
+function Found({ preview, focus, stale, nodes, onFind, onVisit, onMerge, why }: FoundProps) {
   const [all, setAll] = useState(false);
   // 找完之后又被删掉的，不再列
   const items = preview.items.filter((item) => nodes[item.fromId] && nodes[item.toId]);
@@ -58,7 +62,7 @@ function Found({ preview, focus, stale, nodes, onFind, onVisit }: FoundProps) {
           <p className="panel-description">两边的原话里有相同的说法，可能有关。点原话，就能跳到它在的地方。</p>
           <ul className="relation-list">
             {(all ? items : items.slice(0, first)).map((item) => (
-              <Card key={item.id} item={item} nodes={nodes} paired={!focus} onVisit={onVisit} />
+              <Card key={item.id} item={item} nodes={nodes} paired={!focus} onVisit={onVisit} onMerge={onMerge} why={why} />
             ))}
           </ul>
           {!all && items.length > first && (
@@ -84,9 +88,12 @@ interface CardProps {
   /** 看整个区域时，两边都要写出名字。 */
   paired: boolean;
   onVisit: RelationsProps['onVisit'];
+  onMerge: RelationsProps['onMerge'];
+  why: RelationsProps['why'];
 }
 
-function Card({ item, nodes, paired, onVisit }: CardProps) {
+function Card({ item, nodes, paired, onVisit, onMerge, why }: CardProps) {
+  const reason = why(item.fromId, item.toId);
   const [more, setMore] = useState(false);
   const { from, to } = item.evidence;
   const quote = (evidence: Evidence) => (
@@ -105,6 +112,7 @@ function Card({ item, nodes, paired, onVisit }: CardProps) {
         <div className="relation-pair" key={evidence.messageId + evidence.start}>{quote(evidence)}{quote(to[index])}</div>
       ))}
       {from.length > 1 && !more && <button className="text-button" onClick={() => setMore(true)}>还有一处</button>}
+      <button className="text-button branch-button" disabled={Boolean(reason)} title={reason || undefined} onClick={() => onMerge(item.fromId, item.toId)}>融合这两个</button>
     </li>
   );
 }
@@ -114,7 +122,7 @@ function coverageText({ eligible, unconfirmed, unanswered, connected }: Relation
   return [
     `看过 ${eligible} 个聊过的节点。`,
     skipped.length > 0 && `没看的：${skipped.join('，')}。`,
-    connected > 0 && `有 ${connected} 个和它本来就在一条路上，没有再列。`,
+    connected > 0 && `有 ${connected} 个本来就和它连着，没有再列。`,
     '全在本机比对，没有用到模型。',
   ].filter(Boolean).join('');
 }

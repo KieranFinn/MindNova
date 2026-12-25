@@ -8,7 +8,16 @@ from app.config import settings
 from app.deps import get_settings_service, get_update_service
 from infra.db import engine, init_db
 from services.settings_service import SettingsService
-from web import analysis_routes, capsule_routes, conversation_routes, relation_routes, routes, settings_routes, update_routes
+from web import (
+    analysis_routes,
+    capsule_routes,
+    conversation_routes,
+    merge_routes,
+    relation_routes,
+    routes,
+    settings_routes,
+    update_routes,
+)
 
 
 @asynccontextmanager
@@ -28,7 +37,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
-for module in (routes, capsule_routes, conversation_routes, analysis_routes, relation_routes, settings_routes, update_routes):
+for module in (
+    routes, capsule_routes, conversation_routes, analysis_routes, relation_routes, merge_routes, settings_routes, update_routes,
+):
     app.include_router(module.router)
 
 

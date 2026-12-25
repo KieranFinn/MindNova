@@ -32,7 +32,26 @@
 
 抽象生成的父子关系没有分叉回答，不继承对方对话。
 
-节点的 `sources` 是连到它的线，每条 `{"sourceId", "kind", "through"}`。`kind` 是 `branch`（分支）、`lift`（抽象归拢）、`merge`（汇合）或 `related`（只是有关）。`through` 是模型看得到来处的哪条回答为止，为空就是看不到。`parentId` 只表示归在谁名下。
+节点的 `sources` 是连到它的线，每条 `{"sourceId", "kind", "through"}`。`kind` 是 `branch`（分支）、`lift`（抽象归拢）、`merge`（融合）或 `related`（只是有关）。`through` 是模型看得到来处的哪条回答为止，为空就是看不到。`parentId` 只表示归在谁名下。
+
+节点的 `mergeId` 是它由哪次融合长出来的，`lockedBy` 是它正作为来源参与哪次融合。`lockedBy` 不为空时只能看：提问、分支、改名、删除和知识卡的改动都返回 409（改名和删除沿用旧约定，返回 400）。
+
+### 融合和延伸
+
+| 接口 | 作用 |
+|---|---|
+| `POST /regions/{region_id}/merges/preview` | 挑内容。`{"sourceIds": [A, B], "mode"}`。`local`（默认）在本机摘录，不花钱；`model` 请模型提炼，调用一次 |
+| `POST /regions/{region_id}/merges/apply` | 生成新节点，**调用一次模型**。`{"id", "nodeId", "draftId", "selectedIds", "question"}` |
+| `GET /regions/{region_id}/merges/{merge_id}` | 一次融合的摘要、出处和来源 |
+| `POST /regions/{region_id}/merges/{merge_id}/dissolve` | 消解：放开两个来源，新节点留着。再调一次什么都不发生 |
+| `POST /regions/{region_id}/extensions` | 延伸：从 `targetId` 的 `forkMessageId` 分出去，另连一条 `related` 线到 `sourceId`。`{"id", "sourceId", "targetId", "forkMessageId", "title"}`，返回新节点，不调模型 |
+
+- 预览返回 `{draftId, options, sources}`。每个选项是 `{"id", "nodeId", "kind", "text", "quotes"}`，`kind` 是 `excerpt` 原话、`knowledge` 知识卡，或者模型提炼的 `question`、`conclusion`、`method`、`limit`、`open`。`quotes` 和寻找联系的原话字段一样。`sources` 写明两边各有几轮、读了几轮。
+- 草稿只在内存里，一刻钟后过期。`selectedIds` 两边都要有，否则返回 422。只把选中的文字和 `question` 发给模型。
+- `id` 和 `nodeId` 由界面起。同一个 `id` 再来一次，直接返回已有的结果，不会再调用模型。连接断开就停止；已经在保存的会存完。
+- 两个来源要在同一个区域、已确认、各有至少一轮完整问答、没在回答、没在别的融合里，否则返回 409。打开之后来源又变了，也返回 409。
+- 融合返回 `{"id", "resultId", "active", "question", "sources", "sections", "disputes"}`。`sections` 是摘要，`disputes` 是两边对不上的说法，每段带 `quotes`。来源删掉以后，它的 `title` 是 `null`，指向它的原话不再列。
+- 正在融合的节点（来源和结果）不能删除，要先消解。
 
 ### 寻找联系
 
@@ -56,7 +75,7 @@
 
 - `from` 和 `to` 一一对应，最多两处，来自不同的问答。`start`、`end` 是相同的说法在消息原文里占的位置，按字数算（表情符号算一个字），不含 `end`；`quote` 是它所在的整句。
 - `rankScore` 只用来排先后，不是可信度。`total` 是一共找到几条，不受 `limit` 影响。
-- `coverage`：`eligible` 有完整问答、参加了比较的节点数；`skipped` 没参加的，等于 `unconfirmed`（没确认）加 `unanswered`（没有完整问答）；`leftOutQuestions` 参加的节点里没得到完整回答的提问数；`connected` 对话本来就和出发的节点连着、没有再列的节点数。
+- `coverage`：`eligible` 有完整问答、参加了比较的节点数；`skipped` 没参加的，等于 `unconfirmed`（没确认）加 `unanswered`（没有完整问答）；`leftOutQuestions` 参加的节点里没得到完整回答的提问数；`connected` 本来就和出发的节点连着、没有再列的节点数。
 - `revision` 随节点标题、是否确认和消息内容变化，拖动位置不影响。
 
 ## 灵感胶囊
@@ -72,7 +91,7 @@
 
 ## 演化记录
 
-演化记录的 `kind` 有这几种：`start` 建立区域、`root` 添加同级、`capsule` 放进灵感胶囊、`branch` 分支、`abstract` 抽象、`confirm` 确认关联、`rename` 节点改名、`delete` 删节点、`ask` 提问、`knowledge` 记知识、`forget` 删知识、`report` 生成报告、`move` 拖动、`tidy` 重新整理、`rename_region` 区域改名。`data` 是重做这一步需要的内容，从头依次重做，就得到任何一刻的图谱。`inferred` 为真表示那时没有记录，是推算的。`texts` 是问题开头（最多 200 字）、知识或报告概览里现在还在的部分。连着拖动的几下合成一步。
+演化记录的 `kind` 有这几种：`start` 建立区域、`root` 添加同级、`capsule` 放进灵感胶囊、`branch` 分支、`merge` 融合、`dissolve` 消解、`extend` 延伸、`abstract` 抽象、`confirm` 确认关联、`rename` 节点改名、`delete` 删节点、`ask` 提问、`knowledge` 记知识、`forget` 删知识、`report` 生成报告、`move` 拖动、`tidy` 重新整理、`rename_region` 区域改名。`data` 是重做这一步需要的内容，从头依次重做，就得到任何一刻的图谱。`inferred` 为真表示那时没有记录，是推算的。`texts` 是问题开头（最多 200 字）、知识或报告概览里现在还在的部分。连着拖动的几下合成一步。
 
 `fork_message_id` 必须是父节点里一条完整的回答。不传时取父节点最后一条完整回答；父节点还没有回答，就建一个不继承内容的分支。
 
@@ -117,10 +136,10 @@ data: {"code": "llm_interrupted", "message": "给人看的说明"}
 小票 `context`：
 
 ```json
-{"ownMessages": 4, "inheritedMessages": 2, "summarizedNodes": ["根"], "knowledgeIds": ["..."]}
+{"ownMessages": 4, "inheritedMessages": 2, "summarizedNodes": ["根"], "knowledgeIds": ["..."], "mergeIds": ["..."]}
 ```
 
-依次是：带上的本节点消息数、祖先消息数、用了摘要的节点标题、带上的知识卡。旧消息没有小票，值为 `null`。
+依次是：带上的本节点消息数、祖先消息数、用了摘要的节点标题、带上的知识卡、带上的融合摘要。旧消息没有小票，值为 `null`。
 
 ## 图谱位置
 

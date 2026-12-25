@@ -81,6 +81,7 @@ def _rounds(rows: Sequence[_Row]) -> dict[str, int]:
 
 def _header(ordered: Sequence[Node], rows: Sequence[_Row], alias_of: dict[str, str]) -> str:
     rounds = _rounds(rows)
+    titles = {node.id: node.title for node in ordered}
     lines = [
         f"【规模】{len(ordered)} 个节点，{sum(rounds.values())} 轮问答，最深 {max((n.depth for n in ordered), default=0)} 层。",
         "【路径树】",
@@ -88,8 +89,18 @@ def _header(ordered: Sequence[Node], rows: Sequence[_Row], alias_of: dict[str, s
     for index, node in enumerate(ordered, start=1):
         found = [alias_of[link.through] for link in node.sources if link.through in alias_of]
         origin = f"，从 {found[0]} 这条回答分叉" if len(found) == 1 else f"，由 {'、'.join(found)} 几条回答汇成" if found else ""
+        origin += joined_from(node, titles)
         lines.append(f"{'  ' * node.depth}- n{index}「{node.title}」{rounds.get(node.id, 0)} 轮{origin}")
     return "\n".join(lines)
+
+
+def joined_from(node: Node, titles: dict[str, str]) -> str:
+    """不带对话的来处：由谁融合而来，参考了谁。已经删掉的不提。"""
+    text = ""
+    for kind, words in (("merge", "，由{}融合而来"), ("related", "，参考了{}")):
+        names = "".join(f"「{titles[link.source_id]}」" for link in node.sources if link.kind == kind and link.source_id in titles)
+        text += words.format(names) if names else ""
+    return text
 
 
 def _render(row: _Row, limit: int | None) -> tuple[str, bool]:

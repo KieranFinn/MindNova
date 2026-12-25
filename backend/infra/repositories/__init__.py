@@ -5,6 +5,7 @@ from infra.repositories.conversation import (
     NodeSummaryRepository,
 )
 from infra.repositories.history import HistoryRepository
+from infra.repositories.merge import MergeRepository
 from infra.repositories.structure import LayoutRepository, NodeRepository, RegionRepository
 
 __all__ = [
@@ -12,6 +13,7 @@ __all__ = [
     "HistoryRepository",
     "KnowledgeRepository",
     "LayoutRepository",
+    "MergeRepository",
     "MessageRepository",
     "NodeRepository",
     "NodeSummaryRepository",

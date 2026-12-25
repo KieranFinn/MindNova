@@ -279,6 +279,7 @@ final class AppCheck {
             let to = try await point(place)
             expect(abs(to.y - from.y - 80) < 12 && abs(to.x - from.x + 40) < 12, "从 \(from) 到了 \(to)")
         }
+        await checkMerging()
         previous?.activate()
         await step("菜单里每一项都有人接") {
             let delegate = AppDelegate()  // 菜单不替我们留着它，要自己拿住

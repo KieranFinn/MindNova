@@ -60,6 +60,10 @@
 @keyframes slide-down { to { transform: translateY(100%); } }
 @keyframes slide-right { to { transform: translateX(100%); } }
 
+/* 拖着停够了：两个落区从对方身下出来 */
+.meet-zones span, .meet-reason { animation: fade-in var(--t-quick) ease; }
+.merge-card, .held-bar { animation: fade-in var(--t-move) ease; }
+
 /* 由虚转实：虚线的缺口合上 */
 .solidifying .node-outline rect, .react-flow__edge.solidifying .react-flow__edge-path { stroke-dasharray: 10 0; animation: close-gap var(--t-move) var(--ease); }
 @keyframes close-gap { from { stroke-dasharray: 5 5; } }

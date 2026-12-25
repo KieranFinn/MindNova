@@ -2,6 +2,7 @@
 
 import asyncio
 import random
+import uuid
 
 import pytest
 from sqlalchemy import text
@@ -226,10 +227,12 @@ async def test_random_use_never_drifts_from_the_real_tree(client, seed):
         nodes = (await client.get(f"{url}/nodes")).json()
         node = dice.choice(nodes)
         path = f"/api/v1/nodes/{node['id']}"
-        action = dice.choice(["ask", "ask", "child", "root", "rename", "delete", "abstract", "confirm", "card", "forget", "move", "tidy", "report", "stop", "capsule"])
-        if action == "ask":
+        action = dice.choice(["ask", "ask", "child", "root", "rename", "delete", "abstract", "confirm", "card", "forget", "move", "tidy", "report", "stop", "capsule", "merge", "merge", "dissolve", "extend"])
+        if action == "ask" and node["lockedBy"]:
+            await client.post(f"{path}/messages?stream=v2", json={"content": "只能看的，问不进去"})
+        elif action == "ask":
             await ask(client, node["id"], f"问题{turn}")
-        elif action == "stop":
+        elif action == "stop" and not node["lockedBy"]:
             await stop_midway(client, node["id"], f"半截{turn}", f"stop{turn}")
         elif action == "child":
             await client.post(f"{path}/children", json={"title": f"分支{turn}"})
@@ -241,7 +244,8 @@ async def test_random_use_never_drifts_from_the_real_tree(client, seed):
             await client.delete(path)
         elif action == "abstract" and len(nodes) < 12:
             draft = (await client.post(f"{url}/abstract")).json()
-            await client.post(f"{url}/abstract/apply", json={"draftId": draft["draftId"]})
+            if "draftId" in draft:  # 有起点正在融合时不能抽象
+                await client.post(f"{url}/abstract/apply", json={"draftId": draft["draftId"]})
         elif action == "confirm":
             await client.post(f"{path}/confirm")
         elif action == "card":
@@ -264,6 +268,24 @@ async def test_random_use_never_drifts_from_the_real_tree(client, seed):
             await client.post(f"/api/v1/capsules/{capsule['id']}/adopt", json={"regionId": region["id"], **place})
         elif action == "report":
             await client.post(f"{url}/analysis/bigbang")
+        elif action == "merge" and len(nodes) > 1:
+            other = dice.choice([item for item in nodes if item["id"] != node["id"]])
+            draft = await client.post(f"{url}/merges/preview", json={"sourceIds": [node["id"], other["id"]]})
+            if draft.status_code == 200:
+                merged = await client.post(f"{url}/merges/apply", json={
+                    "id": str(uuid.uuid4()), "nodeId": str(uuid.uuid4()), "draftId": draft.json()["draftId"], "selectedIds": ["a1", "b1"],
+                })
+                assert merged.status_code == 200, merged.text
+        elif action == "dissolve":
+            for item in nodes:
+                if item["lockedBy"]:
+                    await client.post(f"{url}/merges/{item['lockedBy']}/dissolve")
+        elif action == "extend":
+            answers = [m for m in (await client.get(f"{path}/messages")).json() if m["role"] == "assistant" and m["status"] == "completed"]
+            if answers:
+                await client.post(f"{url}/extensions", json={
+                    "sourceId": dice.choice(nodes)["id"], "targetId": node["id"], "forkMessageId": answers[-1]["id"], "title": f"延伸{turn}",
+                })
 
     steps = await steps_of(client, region["id"])
     assert [step["kind"] for step in steps if step["inferred"]] == []
@@ -271,7 +293,7 @@ async def test_random_use_never_drifts_from_the_real_tree(client, seed):
     # 记录丢了再推算：至少能推出现在有的全部节点，而且只推算一次
     await run_sql("DELETE FROM region_steps")
     rebuilt = await steps_of(client, region["id"])
-    born = {step["nodeId"] for step in rebuilt if step["kind"] in ("start", "root", "branch", "abstract")}
+    born = {step["nodeId"] for step in rebuilt if step["kind"] in ("start", "root", "branch", "abstract", "merge", "extend")}
     born |= {item["id"] for step in rebuilt for item in step["data"].get("suggestions", [])}
     assert born == {node["id"] for node in (await client.get(f"{url}/nodes")).json()}
     assert rebuilt[0]["kind"] == "start"

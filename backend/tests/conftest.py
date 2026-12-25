@@ -38,6 +38,7 @@ from infra.repositories import (
     HistoryRepository,
     KnowledgeRepository,
     LayoutRepository,
+    MergeRepository,
     MessageRepository,
     NodeRepository,
     NodeSummaryRepository,
@@ -129,6 +130,7 @@ async def node_service(
         knowledge_repo=KnowledgeRepository(db),
         report_repo=ReportRepository(db),
         generation_repo=GenerationRepository(db),
+        merge_repo=MergeRepository(db),
         history=history_for(db),
         unit_of_work=SQLAlchemyUnitOfWork(db),
     )

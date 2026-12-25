@@ -1,16 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
-import { artifact, branchLast, createRegion, currentTitle, regionId, selectTreeNode, send } from './helpers';
+import { addRoot, artifact, branchLast, createRegion, currentTitle, regionId, selectTreeNode, send } from './helpers';
 
 const panel = (page: Page) => page.getByRole('region', { name: '寻找联系' });
 const find = (page: Page) => page.locator('.graph-section').getByRole('button', { name: '寻找联系', exact: true });
 const viewport = (page: Page) => page.locator('.react-flow__viewport').evaluate((element) => (element as HTMLElement).style.transform);
-
-async function addRoot(page: Page, title: string) {
-  await page.locator('.graph-section').getByRole('button', { name: '添加同级起点' }).click();
-  await page.getByRole('textbox', { name: '同级主题' }).fill(title);
-  await page.getByRole('button', { name: '创建起点' }).click();
-  await expect(currentTitle(page)).toHaveText(title);
-}
 
 /** 区域里会被改动的一切。 */
 async function saved(page: Page, name: string) {
@@ -49,7 +42,7 @@ test('寻找联系：点下去就列出双方原话，跳过去再关掉，一�
   await find(page).click();
   await expect(panel(page).getByRole('heading', { level: 4 })).toHaveText(['小批量']);
   await expect(panel(page)).toContainText('两边都说到「损失曲线」、「震荡」');
-  await expect(panel(page)).toContainText('看过 4 个聊过的节点。有 1 个和它本来就在一条路上，没有再列。全在本机比对，没有用到模型。');
+  await expect(panel(page)).toContainText('看过 4 个聊过的节点。有 1 个本来就和它连着，没有再列。全在本机比对，没有用到模型。');
   await expect(panel(page).locator('mark')).toHaveText(['损失曲线', '震荡', '损失曲线', '震荡']);
   await expect(panel(page)).not.toContainText('%');
   await expect(panel(page).getByRole('button', { name: /保留/ })).toHaveCount(0);

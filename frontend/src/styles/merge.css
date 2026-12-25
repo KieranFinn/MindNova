@@ -1,0 +1,64 @@
+/* 拖到另一个节点上：对方外面的一圈慢慢亮起来，亮满了就展开两个落区 */
+.react-flow__node.meeting .graph-node::after { position: absolute; inset: 0; border-radius: inherit; outline: 2px solid var(--accent); outline-offset: 4px; content: ""; animation: fade-in 1s linear; }
+.graph-canvas.meeting .react-flow__node.dragging { opacity: .6; }
+.meet-zones span { position: absolute; z-index: var(--z-popover); display: grid; place-items: center; border: 1px solid var(--accent); border-radius: var(--r-10); background: var(--card); box-shadow: 0 6px 18px -8px var(--shadow); color: var(--accent); font-size: var(--f-13); font-weight: 650; transition: background-color var(--t-quick), color var(--t-quick); }
+.meet-zones span.over { background: var(--accent); color: var(--on-accent); }
+.meet-reason { position: absolute; z-index: var(--z-popover); max-width: 240px; margin: 0; padding: var(--s-8) var(--s-12); border: 1px solid var(--line-strong); border-radius: var(--r-10); background: var(--card); box-shadow: 0 6px 18px -8px var(--shadow); color: var(--ink-soft); font-size: var(--f-12); line-height: 1.6; transform: translateX(-50%); }
+
+/* 参与融合的来源：退后一点，说明只能看 */
+.graph-node.locked { background: var(--bg); box-shadow: none; color: var(--muted); }
+/* 只是有关的线，比分支的线更轻 */
+.react-flow__edge.related .react-flow__edge-path { stroke-width: 1; opacity: .7; }
+
+.merge-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); margin-bottom: var(--s-16); padding: var(--s-4); border-radius: var(--r-10); background: var(--soft); }
+.merge-tabs button { display: flex; align-items: center; justify-content: center; gap: var(--s-4); min-width: 0; padding: var(--s-8); border-radius: var(--r-6); color: var(--ink-soft); font-size: var(--f-13); }
+.merge-tabs button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.merge-tabs small, .merge-option small { flex: 0 0 auto; color: var(--muted); font-size: var(--f-12); }
+.merge-tabs button[aria-selected="true"] { background: var(--card); color: var(--accent); font-weight: 650; }
+.merge-body { height: min(400px, 46dvh); overflow-y: auto; margin: 0 calc(-1 * var(--s-8)); padding: 0 var(--s-8); }
+.merge-body.short { height: auto; max-height: min(400px, 46dvh); margin-top: var(--s-16); }
+.merge-body > p { margin: 0; color: var(--muted); }
+.merge-side { display: grid; min-width: 0; margin: 0 0 var(--s-24); padding: 0; border: 0; }
+.merge-side legend { margin-bottom: var(--s-4); padding: 0; color: var(--ink-soft); font-size: var(--f-13); font-weight: 650; }
+.merge-side .muted { margin: var(--s-4) 0 0; }
+.merge-option { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-8); padding: var(--s-8); border-radius: var(--r-10); }
+.merge-option:hover { background: var(--soft); }
+.merge-option:has(input:checked) { background: var(--accent-soft); }
+.merge-option:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.merge-option label, .merge-choice { display: flex; flex: 1; align-items: flex-start; gap: var(--s-8); min-width: 0; font-size: var(--f-13); line-height: 1.6; cursor: pointer; overflow-wrap: anywhere; }
+.merge-option input { flex: 0 0 auto; width: 16px; height: 16px; margin: var(--s-2) 0 0; padding: 0; accent-color: var(--accent); }
+.merge-option em { margin-right: var(--s-8); color: var(--accent); font-size: var(--f-12); font-style: normal; font-weight: 650; }
+.merge-option .text-button { flex: 0 0 auto; padding: 0 var(--s-8); line-height: 1.6; }
+.merge-option.off { color: var(--muted); }
+.merge-option.off:hover { background: transparent; }
+.merge-option.off .merge-choice { cursor: not-allowed; }
+.merge-partners { max-height: 40dvh; margin: var(--s-16) 0 0; overflow-y: auto; }
+.merge-ask { display: flex; align-items: center; flex-wrap: wrap; margin: 0 0 var(--s-16) calc(-1 * var(--s-8)); }
+.merge-question { width: 100%; margin-top: var(--s-12); }
+.merge-actions { align-items: center; margin-top: var(--s-16); }
+.merge-actions .muted { flex: 1; margin: 0; font-size: var(--f-12); }
+.merge-draft { display: grid; gap: var(--s-4); margin-top: var(--s-12); }
+.merge-draft span { color: var(--muted); font-size: var(--f-12); }
+.merge-draft textarea { padding: var(--s-8) var(--s-12); font-size: var(--f-13); line-height: 1.6; }
+.source-talk .message { margin-bottom: var(--s-24); font-size: var(--f-13); }
+
+/* 新节点的开头 */
+.merge-card { margin: 0 0 var(--s-32); padding: var(--s-16) var(--s-24); border: 1px solid var(--line); border-radius: var(--r-16); background: var(--side); }
+.merge-card h3, .merge-card h4 { margin: 0 0 var(--s-8); color: var(--accent); font-size: var(--f-13); font-weight: 650; }
+.merge-card h4 { margin-top: var(--s-16); color: var(--ink-soft); }
+.merge-card ul { display: grid; gap: var(--s-12); margin: 0; padding: 0; list-style: none; }
+.merge-card p { margin: 0; line-height: 1.8; overflow-wrap: anywhere; }
+.merge-card .merge-goal { margin-bottom: var(--s-12); font-size: var(--f-18); font-weight: 650; line-height: 1.5; }
+.merge-card .citations { margin-top: var(--s-4); }
+.merge-card footer { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-8); margin-top: var(--s-16); padding-top: var(--s-12); border-top: 1px solid var(--line); color: var(--muted); font-size: var(--f-12); }
+.merge-card footer .text-button { margin-left: auto; }
+.held-bar { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: var(--s-16); padding: var(--s-16) var(--s-24); border-top: 1px solid var(--line); color: var(--ink-soft); font-size: var(--f-13); }
+.held-bar p { margin: 0; }
+.held-bar .text-button { padding: 0 var(--s-2); font-size: var(--f-13); }
+.merge-writing { display: grid; flex: 1; place-content: center; justify-items: center; gap: var(--s-16); padding: var(--s-24); text-align: center; }
+
+@media (max-width: 699px) {
+  .merge-actions { flex-wrap: wrap; }
+  .merge-actions .muted { flex-basis: 100%; }
+  .merge-question { font-size: var(--f-16); }
+}

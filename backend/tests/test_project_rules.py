@@ -35,6 +35,7 @@ CASES = [
     ("network", "frontend/src/features/a.tsx", "await fetch('/api/v1/regions');"),
     ("enter_key", "frontend/src/a.tsx", "if (event.key === 'Enter') send();"),
     ("paid_effects", "frontend/src/a.tsx", "useEffect(() => { void getFollowUps(a, b); }, [a]);"),
+    ("paid_effects", "frontend/src/a.tsx", "useEffect(() => { void applyMerge(a, b, c); }, [a]);"),
     ("secrets", "README.md", "OPENAI_API_KEY=" + "sk-" + "a1b2c3d4" * 4),
 ]
 CLEAN = [

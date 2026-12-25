@@ -91,6 +91,18 @@ def ensure_links(conn) -> None:
     )
 
 
+def ensure_merges(conn) -> None:
+    """旧版本不认识融合，可能删掉了其中的节点。缺了谁就当作已经消解，不让剩下的一直只能看。"""
+    conn.exec_driver_sql("DELETE FROM merges WHERE result_id NOT IN (SELECT id FROM nodes)")
+    conn.exec_driver_sql(
+        "DELETE FROM merge_members WHERE merge_id NOT IN (SELECT id FROM merges) "
+        "OR merge_id IN (SELECT merge_id FROM merge_members WHERE node_id NOT IN (SELECT id FROM nodes))"
+    )
+    conn.exec_driver_sql(
+        "UPDATE merges SET dissolved_at = created_at WHERE dissolved_at IS NULL AND id NOT IN (SELECT merge_id FROM merge_members)"
+    )
+
+
 async def upgrade_existing_tables(conn) -> None:
     await conn.run_sync(ensure_abstraction_columns)
     region_columns = await _columns(conn, "regions")

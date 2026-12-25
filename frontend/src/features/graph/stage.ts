@@ -16,6 +16,12 @@ export interface Stage {
   solid: Set<string>;
 }
 
+/** 从谁下面长出来：分支是父节点；融合是被放上去的那个，也就是后一个来源。 */
+export function growsFrom(node: Topic, nodes: Record<string, unknown>): string | null {
+  if (node.parentId && nodes[node.parentId]) return node.parentId;
+  return node.sources.filter((source) => source.kind === 'merge' && nodes[source.sourceId]).pop()?.sourceId ?? null;
+}
+
 export const EMPTY_STAGE: Stage = { cast: '', nodes: {}, births: new Map(), leaving: {}, solid: new Set() };
 
 export function advance(stage: Stage, nodes: Record<string, Topic>, cast: string, landed: string | null = null): Stage {
@@ -28,7 +34,7 @@ export function advance(stage: Stage, nodes: Record<string, Topic>, cast: string
     if (stage.nodes[node.id]) return stage.births.get(node.id) ?? 'still';
     if (node.id === landed) return 'still'; // 人看着它从手里落下来的，不用再出现一次
     if (covered.has(node.id)) return 'rise';
-    return node.parentId && nodes[node.parentId] ? 'grow' : 'appear';
+    return growsFrom(node, nodes) ? 'grow' : 'appear';
   };
   return {
     cast,

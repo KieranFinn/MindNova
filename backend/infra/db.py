@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engin
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from app.config import settings
-from infra.upgrade import ensure_links, upgrade_existing_tables
+from infra.upgrade import ensure_links, ensure_merges, upgrade_existing_tables
 
 Base = declarative_base()
 # hide_parameters：数据库报错时，日志里不带出对话内容
@@ -161,6 +161,28 @@ class DBReport(Base):
     created_at = Column(DateTime, nullable=False)
 
 
+class DBMerge(Base):
+    __tablename__ = "merges"
+    id = Column(String, primary_key=True)
+    region_id = Column(String, nullable=False, index=True)
+    result_id = Column(String, nullable=False, unique=True)
+    question = Column(Text, nullable=False)
+    # 摘要、分歧和它们的依据。依据只记在哪条消息的哪一段，不抄原话
+    content = Column(Text, nullable=False)
+    created_at = Column(DateTime, nullable=False)
+    dissolved_at = Column(DateTime, nullable=True)
+
+
+class DBMergeMember(Base):
+    """正在进行的融合占着哪些节点。一个节点只能占一次，消解时放开。"""
+
+    __tablename__ = "merge_members"
+    node_id = Column(String, primary_key=True)
+    merge_id = Column(String, nullable=False, index=True)
+    region_id = Column(String, nullable=False, index=True)
+    role = Column(String(8), nullable=False)
+
+
 class DBStep(Base):
     __tablename__ = "region_steps"
     # 序号只增不减，删过区域也不会被重新用上
@@ -187,6 +209,7 @@ async def init_db(engine_to_init: AsyncEngine | None = None) -> None:
         await conn.run_sync(Base.metadata.create_all)
         await upgrade_existing_tables(conn)
         await conn.run_sync(ensure_links)
+        await conn.run_sync(ensure_merges)
         for statement in (
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_messages_node_seq ON messages (node_id, seq)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_messages_node_request_role ON messages (node_id, request_id, role)",

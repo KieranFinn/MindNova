@@ -25,6 +25,8 @@ class ContextTrace:
     inherited_messages: int = 0
     summarized_nodes: tuple[str, ...] = ()
     knowledge_ids: tuple[str, ...] = ()
+    # 带上了哪几次融合的摘要
+    merge_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

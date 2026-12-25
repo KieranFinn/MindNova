@@ -32,6 +32,10 @@ export interface ConversationNode {
   lastActiveAt: string | null;
   rounds: number;
   knowledgeCount: number;
+  /** 由哪次融合长出来的。 */
+  mergeId: string | null;
+  /** 正作为来源参与哪次融合：只能看，消解了才能继续。 */
+  lockedBy: string | null;
 }
 
 /** 一条回答的“小票”：生成它的时候，模型看到了什么。 */
@@ -40,6 +44,7 @@ export interface ContextTrace {
   inheritedMessages: number;
   summarizedNodes: string[];
   knowledgeIds: string[];
+  mergeIds: string[];
 }
 
 export interface Message {
@@ -105,6 +110,37 @@ export interface RelationPreview {
   items: Proposal[];
 }
 
+/** 融合时供勾选的一条。excerpt 是原话，knowledge 是知识卡，其余是模型提炼的。 */
+export interface MergeOption {
+  id: string;
+  nodeId: string;
+  kind: 'excerpt' | 'knowledge' | 'question' | 'conclusion' | 'method' | 'limit' | 'open';
+  text: string;
+  quotes: Evidence[];
+}
+
+export interface MergePreview {
+  draftId: string;
+  options: MergeOption[];
+  /** 两边各有几轮，模型读了其中几轮。 */
+  sources: Array<{ nodeId: string; turnsRead: number; turns: number }>;
+}
+
+export interface MergeSection { text: string; quotes: Evidence[] }
+
+/** 一次融合：新节点开头的摘要，和它的两个来源。 */
+export interface Merge {
+  id: string;
+  resultId: string;
+  /** 还没消解，两个来源只能看。 */
+  active: boolean;
+  question: string;
+  /** 来源删掉以后，标题是空的。 */
+  sources: Array<{ nodeId: string; title: string | null }>;
+  sections: MergeSection[];
+  disputes: MergeSection[];
+}
+
 export interface LayoutPosition {
   nodeId: string;
   x: number;
@@ -137,6 +173,9 @@ export type TimelineStep = StepBase & (
     kind: 'abstract'; nodeId: string;
     data: { title: string; reason: string; children: string[]; suggestions: Array<{ id: string; title: string }> };
   }
+  | { kind: 'merge'; nodeId: string; data: { title: string; merge: string; sources: string[] } }
+  | { kind: 'dissolve'; nodeId: string; data: { merge: string; sources: string[] } }
+  | { kind: 'extend'; nodeId: string; data: { title: string; parent: string; fork: string | null; reference: string } }
   | { kind: 'confirm'; nodeId: string; data: { title: string } }
   | { kind: 'rename'; nodeId: string; data: { before: string; title: string } }
   | { kind: 'delete'; nodeId: string; data: { title: string; nodes: string[] } }

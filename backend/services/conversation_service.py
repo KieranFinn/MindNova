@@ -21,7 +21,7 @@ from domain.ports import (
     UnitOfWork,
 )
 from services.context_manager import ContextManager
-from services.errors import ConflictError, InvalidReferenceError, NotFoundError
+from services.errors import ConflictError, InvalidReferenceError, NotFoundError, assert_unlocked
 
 
 @dataclass(frozen=True)
@@ -68,11 +68,12 @@ class ConversationService:
         node = await self.node_repo.get_by_id(node_id)
         if node is None:
             raise NotFoundError("节点不存在，可能已被删除")
+        assert_unlocked(node)
         if node.virtual and content.strip() == node.suggested_question:
             raise ConflictError("请先用自己的话改写预设提问")
         if await self.generation_repo.get(node_id):
             raise ConflictError("这个节点正在生成回答，请等它完成")
-        self.context_manager.assert_fits(content)
+        self.context_manager.assert_fits(content, await self.context_manager.opening_cost(node_id))
 
     async def send_message(
         self,
@@ -121,6 +122,11 @@ class ConversationService:
         try:
             # 这几步要么都做完，要么都不做：中途被打断的话，节点会被锁住却没有人负责解锁
             with CancelScope(shield=True):
+                # 先拿到写锁再看一眼：另一个窗口可能刚把它拿去融合了
+                held = await self.node_repo.get_by_id(node_id, for_update=True)
+                if held is None:
+                    raise NotFoundError("节点不存在，可能已被删除")
+                assert_unlocked(held)
                 if user_message is None:
                     user_message = await self.message_repo.save(
                         Message(
@@ -152,6 +158,9 @@ class ConversationService:
         except RepositoryIntegrityError as error:
             await self.unit_of_work.rollback()
             raise ConflictError("这个节点正在生成回答，请等它完成") from error
+        except (ConflictError, NotFoundError):
+            await self.unit_of_work.rollback()
+            raise
 
         try:
             built = await self.context_manager.build(node_id, current_message_id=user_message.id)

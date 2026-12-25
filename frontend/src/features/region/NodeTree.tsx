@@ -92,10 +92,10 @@ export const NodeTree = memo(function NodeTree({
                   ? <span className="waiting tree-count">生成中</span>
                   : node.virtual ? <span className="tree-count">{node.rounds ? '待确认' : '待探索'}</span>
                     : node.rounds > 0 && <span className="tree-count" key={node.rounds} title={`${node.rounds} 轮对话`}>{node.rounds}</span>}
-                {!node.virtual && (
+                {!node.virtual && !node.lockedBy && (
                   <button className="tree-action" aria-label={`重命名节点 ${node.title}`} onClick={() => setEditingId(node.id)}>✎</button>
                 )}
-                {(node.parentId || rootCount > 1) && (
+                {(node.parentId || rootCount > 1) && !node.lockedBy && (
                   <button className="tree-action delete" aria-label={`删除节点 ${node.title}`} onClick={() => onDelete(node)}>×</button>
                 )}
               </>

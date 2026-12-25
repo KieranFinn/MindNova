@@ -16,6 +16,7 @@ from infra.repositories import (
     HistoryRepository,
     KnowledgeRepository,
     LayoutRepository,
+    MergeRepository,
     MessageRepository,
     NodeRepository,
     NodeSummaryRepository,
@@ -34,6 +35,8 @@ from services.conversation_service import ConversationService
 from services.export_service import ExportService
 from services.history_service import HistoryService
 from services.layout_service import LayoutService
+from services.merge_drafts import MergeDrafts
+from services.merge_service import MergeService
 from services.node_service import NodeService
 from services.region_service import RegionService
 from services.relation_service import RelationService
@@ -42,6 +45,7 @@ from services.update_service import UpdateService
 
 
 abstraction_drafts = AbstractionDrafts()
+merge_drafts = MergeDrafts()
 
 
 def get_settings_store() -> ModelSettingsStore:
@@ -95,6 +99,7 @@ def _context_manager(db: AsyncSession, llm_client: LLMClient, unit_of_work: Unit
         NodeRepository(db),
         config=ContextWindowConfig(settings.max_context_messages, settings.max_context_tokens),
         knowledge_repo=KnowledgeRepository(db),
+        merge_repo=MergeRepository(db),
     )
 
 
@@ -145,6 +150,7 @@ async def get_node_service(
         KnowledgeRepository(db),
         ReportRepository(db),
         GenerationRepository(db),
+        MergeRepository(db),
         history,
         SQLAlchemyUnitOfWork(db),
     )
@@ -171,6 +177,25 @@ async def get_capsule_service(
 async def get_relation_service(db: AsyncSession = Depends(get_db)) -> RelationService:
     """没有模型，也没有提交的能力：它只能看。"""
     return RelationService(RegionRepository(db), NodeRepository(db), MessageRepository(db))
+
+
+async def get_merge_service(
+    db: AsyncSession = Depends(get_db),
+    llm_client: LLMClient = Depends(get_llm_client),
+    history: HistoryService = Depends(get_history_service),
+) -> MergeService:
+    return MergeService(
+        RegionRepository(db),
+        NodeRepository(db),
+        MessageRepository(db),
+        KnowledgeRepository(db),
+        ReportRepository(db),
+        GenerationRepository(db),
+        MergeRepository(db),
+        llm_client,
+        history,
+        SQLAlchemyUnitOfWork(db),
+    )
 
 
 async def get_conversation_service(
@@ -227,4 +252,5 @@ async def get_export_service(db: AsyncSession = Depends(get_db)) -> ExportServic
         MessageRepository(db),
         KnowledgeRepository(db),
         ReportRepository(db),
+        MergeRepository(db),
     )

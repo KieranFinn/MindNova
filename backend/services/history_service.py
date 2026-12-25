@@ -17,7 +17,7 @@ from domain.ports import (
 from services.errors import NotFoundError
 
 logger = logging.getLogger(__name__)
-_CREATES: set[StepKind] = {"root", "capsule", "branch", "abstract"}
+_CREATES: set[StepKind] = {"root", "capsule", "branch", "abstract", "merge", "extend"}
 
 
 class HistoryService:

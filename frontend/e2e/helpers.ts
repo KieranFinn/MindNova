@@ -80,3 +80,11 @@ export async function selectText(page: Page, paragraph: Locator, width: number) 
   await page.mouse.up();
   await expect(page.getByRole('toolbar', { name: '选中文字的操作' })).toBeVisible();
 }
+
+/** 从图谱上加一个独立的起点，建好后停在里面。 */
+export async function addRoot(page: Page, title: string) {
+  await page.locator('.graph-section').getByRole('button', { name: '添加同级起点' }).click();
+  await page.getByRole('textbox', { name: '同级主题' }).fill(title);
+  await page.getByRole('button', { name: '创建起点' }).click();
+  await expect(currentTitle(page)).toHaveText(title);
+}

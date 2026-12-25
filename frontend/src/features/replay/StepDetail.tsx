@@ -36,7 +36,7 @@ function useOriginals(nodeId: string | null): Loaded | undefined {
 /** 这一步的原文在哪个节点里。 */
 function sourceNode(step: TimelineStep): string | null {
   if (step.kind === 'ask' || step.kind === 'capsule') return step.nodeId;
-  return step.kind === 'branch' && step.data.fork ? step.data.parent : null;
+  return (step.kind === 'branch' || step.kind === 'extend') && step.data.fork ? step.data.parent : null;
 }
 
 export function StepDetail({ frames, index, pickedId, onBack, onOpen }: StepDetailProps) {
@@ -64,7 +64,7 @@ export function StepDetail({ frames, index, pickedId, onBack, onOpen }: StepDeta
     );
   }
 
-  const target = step.kind === 'branch' && step.data.fork
+  const target = (step.kind === 'branch' || step.kind === 'extend') && step.data.fork
     ? { nodeId: step.data.parent, messageId: step.data.fork }
     : step.kind === 'ask' ? { nodeId: step.nodeId, messageId: step.data.answer ?? step.data.question } : null;
   const present = Array.isArray(originals) && target && originals.some((message) => message.id === target.messageId);
@@ -80,7 +80,7 @@ export function StepDetail({ frames, index, pickedId, onBack, onOpen }: StepDeta
       {step.kind === 'capsule' && step.data.asked.length > 0 && original((messages) => (
         step.data.asked.map((item) => <Round key={item.question} asked={item} messages={messages} />)
       ))}
-      {step.kind === 'branch' && step.data.fork && original((messages) => {
+      {(step.kind === 'branch' || step.kind === 'extend') && step.data.fork && original((messages) => {
         const answer = messages.get(step.data.fork!);
         return answer ? (
           <>
@@ -89,6 +89,7 @@ export function StepDetail({ frames, index, pickedId, onBack, onOpen }: StepDeta
           </>
         ) : <p className="empty-note">分叉的那句回答后来删掉了。</p>;
       })}
+      {step.kind === 'merge' && nodes[step.nodeId] && <p>摘要在新节点的开头。两个来源从这一步起只能看，直到消解。</p>}
       {step.kind === 'abstract' && (
         <>
           <p>{step.data.reason}</p>

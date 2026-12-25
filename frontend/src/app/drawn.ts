@@ -10,13 +10,25 @@ export function newNode(id: string, regionId: string, title: string, more: Parti
   return {
     id, regionId, title: title.trim(), parentId: null, sources: [], legacyUnanchored: false, virtual: false,
     suggestedQuestion: null, abstractionReason: null, depth: 0, createdAt: now(), lastActiveAt: null,
-    rounds: 0, knowledgeCount: 0, ...more,
+    rounds: 0, knowledgeCount: 0, mergeId: null, lockedBy: null, ...more,
   };
 }
 
 export const newBranch = (id: string, parent: ConversationNode, answerId: string, title: string) =>
   newNode(id, parent.regionId, title, {
     parentId: parent.id, depth: parent.depth + 1, sources: [{ sourceId: parent.id, kind: 'branch', through: answerId }],
+  });
+
+/** 延伸：从 parent 的回答分出去，另有一条线说明参考了谁。 */
+export const newExtension = (id: string, parent: ConversationNode, answerId: string, title: string, referenceId: string) => {
+  const child = newBranch(id, parent, answerId, title);
+  return { ...child, sources: [...child.sources, { sourceId: referenceId, kind: 'related' as const, through: null }] };
+};
+
+/** 正在融合、还没有名字的新节点。 */
+export const newMerged = (id: string, sources: ConversationNode[]) =>
+  newNode(id, sources[0].regionId, sources.map((node) => node.title).join(' ＋ '), {
+    sources: sources.map((node) => ({ sourceId: node.id, kind: 'merge', through: null })),
   });
 
 export const newRegion = (id: string, rootNodeId: string, name: string): Region =>

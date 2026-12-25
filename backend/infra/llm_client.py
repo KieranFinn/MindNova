@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import re
 from typing import AsyncIterator
 
 from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI, BadRequestError, Timeout
@@ -17,7 +18,7 @@ logger = logging.getLogger(__name__)
 _INTERRUPTED = "和模型的连接中途断了，回答不完整，请重试"
 # 官方文档写明支持“只输出 JSON”的服务，2026-12-22 核对；别家不确定，不传这个参数
 _JSON_MODE = {"https://api.deepseek.com", "https://api.openai.com"}
-_JSON_TASKS = ("ABSTRACTION_JSON", "FOLLOW_UPS_JSON", "KNOWLEDGE_JSON", "BIGBANG_JSON")
+_JSON_TASKS = ("ABSTRACTION_JSON", "FOLLOW_UPS_JSON", "KNOWLEDGE_JSON", "BIGBANG_JSON", "MERGE_POINTS_JSON", "MERGE_JSON")
 
 
 class FakeLLMClient:
@@ -52,6 +53,10 @@ class FakeLLMClient:
         if "BIGBANG_JSON" in system:
             line = prompt.split("SOURCE_IDS=", 1)[-1].splitlines()[0]
             return _json(self._report([item for item in line.split(",") if item]))
+        if "MERGE_POINTS_JSON" in system:
+            return _json(self._points(prompt))
+        if "MERGE_JSON" in system:
+            return _json(self._merged(prompt))
         if self.response is not None:
             return self.response
         if "摘要助手" in system:
@@ -84,6 +89,24 @@ class FakeLLMClient:
             "parent": f"上层主题示例{index}",
             "reason": "离线演示使用示例标题。接入模型后会根据起点和问答判断是否能归到一起。",
             "siblings": ["平行主题示例一", "平行主题示例二"] if len(titles) == 1 else [],
+        }
+
+    @staticmethod
+    def _points(prompt: str) -> dict[str, object]:
+        lines = re.findall(r"^\[([ab]\d+)] .：(.*)$", prompt, re.MULTILINE)
+        return {
+            side: [{"kind": "conclusion", "text": f"（离线示例）{text[:40]}", "refs": [key]} for key, text in lines if key[0] == side][:3]
+            for side in "ab"
+        }
+
+    @staticmethod
+    def _merged(prompt: str) -> dict[str, object]:
+        points = re.findall(r"^\[([ab]\d+)] (.*)$", prompt, re.MULTILINE)
+        titles = re.findall(r"^【来自「(.*)」】$", prompt, re.MULTILINE)
+        return {
+            "title": f"{titles[0][:8]}与{titles[1][:8]}",
+            "sections": [{"text": f"（离线示例）{'；'.join(text for _, text in points)}"[:300], "refs": [key for key, _ in points]}],
+            "disputes": [],
         }
 
     @staticmethod

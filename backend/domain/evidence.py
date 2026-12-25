@@ -11,6 +11,7 @@ from unicodedata import normalize
 
 from domain.knowledge_search import extract_keywords
 from domain.message import OFFLINE_NOTE, Message
+from domain.node import Node
 
 # 分句或词表一改，以前算的分数就不能和现在的比
 TERMS_VERSION = "terms-v1"
@@ -49,6 +50,20 @@ class Fragment:
     start: int
     end: int
     terms: frozenset[str]
+
+
+@dataclass(frozen=True)
+class Evidence:
+    """拿给人看的一句原话。start、end 是要紧的那一段在消息里的位置，quote 是显示出来的整句。"""
+
+    node_id: str
+    message_id: str
+    seq: int
+    role: str
+    start: int
+    end: int
+    revision: str
+    quote: str
 
 
 def completed_turns(messages: Sequence[Message]) -> tuple[list[Turn], int]:
@@ -105,6 +120,16 @@ def flatten(text: str) -> tuple[str, list[int]]:
 
 def content_revision(content: str) -> str:
     return hashlib.sha256(content.encode()).hexdigest()[:16]
+
+
+def revision_of(nodes: Iterable[Node], messages: Iterable[Message], salt: str = "") -> str:
+    """标题、是否确认、每句话的内容都没变，编号就不变。拖动位置、切换选中不影响。"""
+    digest = hashlib.sha256(salt.encode())
+    for node in sorted(nodes, key=lambda item: item.id):
+        digest.update(f"\n{node.id}|{node.title}|{node.virtual}".encode())
+    for message in sorted(messages, key=lambda item: (item.node_id, item.seq, item.id)):
+        digest.update(f"\n{message.id}|{message.status}|{content_revision(message.content)}".encode())
+    return digest.hexdigest()[:16]
 
 
 def _complete(message: Message) -> bool:

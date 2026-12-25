@@ -310,7 +310,7 @@ class MemoryNodes:
     def __init__(self, node):
         self.node = node
 
-    async def get_by_id(self, node_id):
+    async def get_by_id(self, node_id, *, for_update=False):
         return self.node if node_id == self.node.id else None
 
 

@@ -3,6 +3,7 @@ from typing import Any, AsyncIterator, Callable, Protocol
 
 from domain.analysis import BigBangReport, KnowledgeCard, LayoutPosition
 from domain.history import MessageOutline, Step, StepKind
+from domain.merge import Merge
 from domain.message import Message
 from domain.model_settings import ModelSettings
 from domain.node import Node
@@ -129,6 +130,22 @@ class GenerationRepository(Protocol):
     async def release(self, node_id: str) -> None: ...
 
     async def delete_by_nodes(self, node_ids: list[str]) -> None: ...
+
+
+class MergeRepository(Protocol):
+    async def save(self, merge: Merge) -> None:
+        """存下来，同时占住两个来源和结果。其中任何一个已经在别的融合里，就报 RepositoryIntegrityError。"""
+        ...
+
+    async def get(self, merge_id: str) -> Merge | None: ...
+
+    async def by_results(self, node_ids: list[str]) -> dict[str, Merge]: ...
+
+    async def busy(self, node_ids: list[str]) -> set[str]:
+        """这些节点里，哪些正在一次没有消解的融合里，不管是来源还是结果。"""
+        ...
+
+    async def dissolve(self, merge_id: str, at: datetime) -> None: ...
 
 
 class LayoutRepository(Protocol):

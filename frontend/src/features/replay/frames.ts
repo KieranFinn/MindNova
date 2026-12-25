@@ -17,18 +17,18 @@ export interface Frame {
 export type StepTone = 'talk' | 'grow' | 'gain' | 'cut' | 'minor';
 
 const TONES: Record<TimelineStep['kind'], StepTone> = {
-  start: 'grow', root: 'grow', capsule: 'grow', branch: 'grow', abstract: 'grow', confirm: 'grow',
+  start: 'grow', root: 'grow', capsule: 'grow', branch: 'grow', abstract: 'grow', confirm: 'grow', merge: 'grow', extend: 'grow',
   ask: 'talk',
   knowledge: 'gain', report: 'gain',
   delete: 'cut', forget: 'cut',
-  rename: 'minor', rename_region: 'minor', move: 'minor', tidy: 'minor',
+  rename: 'minor', rename_region: 'minor', dissolve: 'minor', move: 'minor', tidy: 'minor',
 };
 
 export const toneOf = (step: TimelineStep): StepTone => TONES[step.kind];
 
 const topic = (id: string, title: string, createdAt: string, more: Partial<Topic> = {}): Topic => ({
   id, title, createdAt, parentId: null, sources: [],
-  virtual: false, abstractionReason: null, rounds: 0, knowledgeCount: 0, ...more,
+  virtual: false, abstractionReason: null, rounds: 0, knowledgeCount: 0, lockedBy: null, ...more,
 });
 
 /** 从第一步开始依次重做，得到每一步之后的样子。和现在的区域无关，所以删掉的分支也会再长出来。 */
@@ -72,6 +72,24 @@ export function buildFrames(steps: TimelineStep[]): Frame[] {
         }));
         return nodes[step.data.parent]
           ? `从${named(step.data.parent)}分出「${step.data.title}」` : `分出「${step.data.title}」`;
+      case 'merge': {
+        const { title, merge, sources } = step.data;
+        add(topic(step.nodeId, title, step.at, { sources: sources.map((sourceId) => ({ sourceId, kind: 'merge', through: null })) }));
+        const from = sources.map(named).join('和');
+        sources.forEach((id) => change(id, { lockedBy: merge }));
+        return `把${from}融合成「${title}」`;
+      }
+      case 'dissolve':
+        step.data.sources.forEach((id) => change(id, { lockedBy: null }));
+        return `消解${named(step.nodeId)}的融合，${step.data.sources.map(named).join('和')}又能继续聊`;
+      case 'extend': {
+        const { title, parent, fork, reference } = step.data;
+        add(topic(step.nodeId, title, step.at, {
+          parentId: parent,
+          sources: [{ sourceId: parent, kind: 'branch', through: fork }, { sourceId: reference, kind: 'related', through: null }],
+        }));
+        return `参考${named(reference)}，从${named(parent)}延伸出「${title}」`;
+      }
       case 'abstract': {
         const { title, reason, children, suggestions } = step.data;
         const below = children.map(named).join('');

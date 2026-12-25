@@ -1,12 +1,20 @@
 """寻找联系：只读地看一遍整个区域，挑出值得放在一起看的节点。不调模型，不改任何东西。"""
 
 import asyncio
-import hashlib
 import threading
 from dataclasses import dataclass, field
 from itertools import groupby
 
-from domain.evidence import TERMS_VERSION, Fragment, Turn, completed_turns, content_revision, fragments_of
+from domain.evidence import (
+    TERMS_VERSION,
+    Evidence,
+    Fragment,
+    Turn,
+    completed_turns,
+    content_revision,
+    fragments_of,
+    revision_of,
+)
 from domain.link import visible_sources
 from domain.message import Message
 from domain.node import Node
@@ -15,20 +23,6 @@ from domain.relation_search import Pair, RelationIndex
 from services.errors import InvalidReferenceError, NotFoundError
 
 FOCUS_LIMIT, REGION_LIMIT = 3, 20
-
-
-@dataclass(frozen=True)
-class Evidence:
-    """一句原话。start、end 是两边共有的词在消息里占的那一段，quote 是它所在的整句。"""
-
-    node_id: str
-    message_id: str
-    seq: int
-    role: str
-    start: int
-    end: int
-    revision: str
-    quote: str
 
 
 @dataclass(frozen=True)
@@ -100,7 +94,7 @@ def _search(
     contents = {message.id: message for message in messages}
     shown = pairs[: limit or (FOCUS_LIMIT if focus_id else REGION_LIMIT)]
     return RelationPreview(
-        revision=_revision(nodes, messages),
+        revision=revision_of(nodes.values(), messages, TERMS_VERSION),
         eligible=len(spoken),
         unconfirmed=unconfirmed,
         unanswered=len(nodes) - unconfirmed - len(spoken),
@@ -135,22 +129,16 @@ def _quote(messages: dict[str, Message], piece: Fragment) -> str:
 
 
 def _on_one_path(nodes: dict[str, Node]) -> set[tuple[str, str]]:
-    """哪些节点的对话本来就连着：一个能看到另一个。"""
+    """哪些节点本来就连着，不用再推荐：一个能看到另一个的对话，或者一个是由另一个融合、延伸来的。"""
     result: set[tuple[str, str]] = set()
-    for node_id in nodes:
+    for node_id, node in nodes.items():
+        result.update(
+            (min(node_id, link.source_id), max(node_id, link.source_id))
+            for link in node.sources if link.kind in ("merge", "related")
+        )
         try:
             above = visible_sources(nodes, node_id)[:-1]
         except ValueError:
             continue  # 来历不全的旧节点，当它是独立的
-        result.update((min(node_id, node.id), max(node_id, node.id)) for node, _ in above)
+        result.update((min(node_id, item.id), max(node_id, item.id)) for item, _ in above)
     return result
-
-
-def _revision(nodes: dict[str, Node], messages: list[Message]) -> str:
-    """标题、是否确认、每句话的内容都没变，编号就不变。拖动位置、切换选中不影响。"""
-    digest = hashlib.sha256(TERMS_VERSION.encode())
-    for node in sorted(nodes.values(), key=lambda item: item.id):
-        digest.update(f"\n{node.id}|{node.title}|{node.virtual}".encode())
-    for message in sorted(messages, key=lambda item: (item.node_id, item.seq, item.id)):
-        digest.update(f"\n{message.id}|{message.status}|{content_revision(message.content)}".encode())
-    return digest.hexdigest()[:16]

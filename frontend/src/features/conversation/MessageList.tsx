@@ -1,4 +1,4 @@
-import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { play } from '../../shared/motion';
 import { Thinking } from '../../shared/Thinking';
 import type { Anchor } from '../../app/useWorkspace';
@@ -27,13 +27,17 @@ interface MessageListProps extends MessageActions {
   onBranchText: (anchor: Anchor, text: string) => void;
   /** 待探索的方向、灵感胶囊都还不能分支。 */
   canBranch: boolean;
+  /** 对话最上面的内容，例如融合摘要。 */
+  opening?: ReactNode;
+  /** 只能看：不能引用、重试。 */
+  readOnly?: boolean;
 }
 
 /** 离底部这么近就算“正在看最新的”，新内容出来时跟着往下走。 */
 const FOLLOW_DISTANCE = 60;
 
 export const MessageList = memo(function MessageList({
-  node, messages, stream, loading, loadError, highlight, onRetryLoad, onQuote, onBranchText, canBranch, ...actions
+  node, messages, stream, loading, loadError, highlight, onRetryLoad, onQuote, onBranchText, canBranch, opening, readOnly, ...actions
 }: MessageListProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLDivElement>(null);
@@ -93,7 +97,8 @@ export const MessageList = memo(function MessageList({
             {loadError}<button className="text-button" onClick={onRetryLoad}>重试</button>
           </div>
         )}
-        {ready && !loadError && !items.length && !generating && (
+        {opening}
+        {ready && !loadError && !items.length && !generating && !opening && (
           <div className="empty-conversation">
             <h2>{node.virtual || node.abstractionReason ? node.title : '从一个新问题开始'}</h2>
             {node.virtual ? (
@@ -110,7 +115,7 @@ export const MessageList = memo(function MessageList({
             key={message.id}
             message={message}
             canBranch={canBranch}
-            retryRequestId={retryRequestId}
+            retryRequestId={readOnly ? null : retryRequestId}
             highlightedAt={highlight?.messageId === message.id ? highlight.at : null}
             highlightedQuote={highlight?.messageId === message.id ? highlight.quote : undefined}
             {...actions}
@@ -118,7 +123,7 @@ export const MessageList = memo(function MessageList({
         ))}
         {generating && <StreamingMessage nodeId={node.id} text={stream.content} />}
         <SelectionToolbar
-          container={column} nodeId={node.id} messages={messages} onQuote={onQuote}
+          container={column} nodeId={node.id} messages={messages} onQuote={readOnly ? undefined : onQuote}
           onBranch={canBranch ? onBranchText : undefined}
         />
       </div>

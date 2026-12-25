@@ -20,6 +20,7 @@ from domain.node_summary import NodeSummary
 from domain.ports import (
     KnowledgeRepository,
     LLMClient,
+    MergeRepository,
     MessageRepository,
     NodeRepository,
     NodeSummaryRepository,
@@ -119,6 +120,7 @@ class ContextManager:
         config: ContextWindowConfig | None = None,
         token_estimator: TokenEstimator | None = None,
         knowledge_repo: KnowledgeRepository | None = None,
+        merge_repo: MergeRepository | None = None,
     ):
         self.message_repo = message_repo
         self.summary_repo = summary_repo
@@ -128,6 +130,7 @@ class ContextManager:
         self.config = config or ContextWindowConfig(max_context_messages=10)
         self.token_estimator = token_estimator or CharTokenEstimator()
         self.knowledge_repo = knowledge_repo
+        self.merge_repo = merge_repo
 
     async def visible_messages(self, node_id: str) -> list[Message]:
         return [message for _, messages in await self._visible_segments(node_id) for message in messages]
@@ -135,12 +138,31 @@ class ContextManager:
     async def visible_path(self, node_id: str) -> list[Node]:
         return [node for node, _ in await self._visible_segments(node_id)]
 
-    def assert_fits(self, content: str) -> None:
-        """落库之前先看本轮输入自己放不放得下，放不下就明确拒绝。"""
-        if self._cost_text("user", content) > self.config.max_context_tokens:
+    def assert_fits(self, content: str, opening: int = 0) -> None:
+        """落库之前先看本轮输入自己放不放得下，放不下就明确拒绝。opening 是一定要带的融合摘要。"""
+        if self._cost_text("user", content) + opening > self.config.max_context_tokens:
             raise ContextBudgetExceeded(
                 f"这条消息太长，超过了 {self.config.max_context_tokens} token 的上下文上限，请拆开再发"
             )
+
+    async def opening_cost(self, node_id: str) -> int:
+        """这条路上的融合摘要要占多少。它们是对话的开头，不能悄悄丢掉。"""
+        node = await self.node_repo.get_by_id(node_id)
+        if node is None:
+            return 0
+        nodes = {item.id: item for item in await self.node_repo.get_by_region(node.region_id)}
+        try:
+            path = [item for item, _ in visible_sources(nodes, node_id)]
+        except ValueError:
+            return 0  # 来历不全的旧节点，到真正提问时再说明原因
+        return sum(self._cost_text("system", text) for text, _ in (await self._openings(path)).values())
+
+    async def _openings(self, path: list[Node]) -> dict[str, tuple[str, str]]:
+        """路上由融合长出来的节点，开头各有一段摘要。返回节点对应的（摘要，融合编号）。"""
+        born = [node.id for node in path if node.merge_id]
+        if not born or self.merge_repo is None:
+            return {}
+        return {key: (prompts.merge_block(merge), merge.id) for key, merge in (await self.merge_repo.by_results(born)).items()}
 
     async def build_context(self, node_id: str, current_message_id: str | None = None) -> list[LLMMessage]:
         return (await self.build(node_id, current_message_id)).messages
@@ -155,7 +177,9 @@ class ContextManager:
                 raise InvalidReferenceError("Current message is not on this node")
             segments[-1] = (node, [item for item in messages if item.seq < current.seq])
 
+        openings = await self._openings([node for node, _ in segments])
         available = self.config.max_context_tokens - (self._cost(current) if current else 0)
+        available -= sum(self._cost_text("system", text) for text, _ in openings.values())
         if available < 0:
             raise ContextBudgetExceeded("Current message exceeds the context token budget")
 
@@ -170,6 +194,8 @@ class ContextManager:
 
         context: list[LLMMessage] = []
         for index, messages in enumerate(recent):
+            if opening := openings.get(segments[index][0].id):
+                context.append(LLMMessage(role="system", content=opening[0]))
             if summaries[index]:
                 context.append(LLMMessage(role="system", content=summaries[index]))
             context.extend(format_messages(messages))
@@ -184,6 +210,7 @@ class ContextManager:
                 inherited_messages=sum(len(messages) for messages in recent[:-1]),
                 summarized_nodes=summarized,
                 knowledge_ids=knowledge_ids,
+                merge_ids=tuple(merge_id for _, merge_id in openings.values()),
             ),
         )
 

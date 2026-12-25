@@ -21,7 +21,8 @@ class _ApiModel(BaseModel):
 
 
 # 界面点下去就先画出来，后台再建，所以编号由界面起。只收标准写法的 UUID；不给就由后台起
-NewId = Annotated[str | None, Field(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")]
+UUID_TEXT = r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+NewId = Annotated[str | None, Field(pattern=UUID_TEXT)]
 
 
 class CreateRegionRequest(_ApiModel):
@@ -72,6 +73,9 @@ class NodeResponse(_ApiModel):
     last_active_at: UtcTime | None = None
     rounds: int = 0
     knowledge_count: int = 0
+    # 由哪次融合长出来的；正作为来源参与哪次融合，这时只能看
+    merge_id: str | None = None
+    locked_by: str | None = None
 
 
 class CreateNodeRequest(_ApiModel):
@@ -115,6 +119,7 @@ class ContextTraceResponse(_ApiModel):
     inherited_messages: int
     summarized_nodes: list[str]
     knowledge_ids: list[str]
+    merge_ids: list[str] = []
 
 
 class MessageResponse(_ApiModel):
@@ -292,3 +297,70 @@ class RelationPreviewResponse(_ApiModel):
     coverage: _Coverage
     total: int
     items: list[ProposalResponse]
+
+
+class MergePreviewRequest(_ApiModel):
+    source_ids: list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(..., min_length=2, max_length=2)
+    # local 在本机摘录，不花钱；model 请模型提炼，调用一次
+    mode: Literal["local", "model"] = "local"
+
+
+class _Option(_ApiModel):
+    id: str
+    node_id: str
+    kind: str
+    text: str
+    quotes: list[EvidenceResponse]
+
+
+class _SourceRead(_ApiModel):
+    node_id: str
+    turns_read: int
+    turns: int
+
+
+class MergePreviewResponse(_ApiModel):
+    draft_id: str
+    options: list[_Option]
+    sources: list[_SourceRead]
+
+
+class MergeRequest(_ApiModel):
+    # 融合和新节点的编号都由界面起。同一个 id 只会融合一次
+    id: str = Field(..., pattern=UUID_TEXT)
+    node_id: str = Field(..., pattern=UUID_TEXT)
+    draft_id: str = Field(..., min_length=1, max_length=64)
+    selected_ids: list[Annotated[str, Field(max_length=8)]] = Field(..., min_length=2, max_length=12)
+    question: str = Field("", max_length=200)
+
+
+class _MergeSource(_ApiModel):
+    node_id: str
+    # 来源已经删掉就是空
+    title: str | None
+
+
+class _Section(_ApiModel):
+    text: str
+    quotes: list[EvidenceResponse]
+
+
+class MergeResponse(_ApiModel):
+    id: str
+    region_id: str
+    result_id: str
+    active: bool
+    question: str
+    created_at: UtcTime
+    sources: list[_MergeSource]
+    sections: list[_Section]
+    disputes: list[_Section]
+
+
+class ExtendRequest(_ApiModel):
+    id: NewId = None
+    # 参考的节点，和从哪个节点的哪条回答继续
+    source_id: str = Field(..., min_length=1, max_length=64)
+    target_id: str = Field(..., min_length=1, max_length=64)
+    fork_message_id: str = Field(..., min_length=1, max_length=64)
+    title: str = Field(..., min_length=1, max_length=20)

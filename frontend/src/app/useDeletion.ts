@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { subtreeIds } from '../features/graph/layout';
+import { isMerging } from '../features/merge/eligible';
 import type { useMessageStream } from '../features/conversation/useMessageStream';
 import { useAppStore } from '../shared/store';
 import type { ConversationNode } from '../shared/types';
@@ -14,13 +15,17 @@ interface DeletionOptions {
   chat: Pick<ReturnType<typeof useMessageStream>, 'forget'>;
   dropDrafts: (nodeIds: Iterable<string>) => void;
   leaveCapsule: (capsuleId: string) => void;
+  onError: (message: string) => void;
 }
 
 /** 删区域、删节点、删灵感胶囊：先问清楚，再停掉里面正在生成的。点了确认界面就先收走，删成功了才丢草稿。 */
-export function useDeletion({ workspace, capsuleBox, chat, dropDrafts, leaveCapsule }: DeletionOptions) {
+export function useDeletion({ workspace, capsuleBox, chat, dropDrafts, leaveCapsule, onError }: DeletionOptions) {
   const [deletion, setDeletion] = useState<Deletion | null>(null);
   const askNode = useEvent((node: ConversationNode) => {
-    setDeletion({ type: 'node', node, subtree: subtreeIds(workspace.nodes, node.id) });
+    const subtree = subtreeIds(workspace.nodes, node.id);
+    const busy = Object.values(workspace.nodes).find((item) => subtree.has(item.id) && isMerging(item, workspace.nodes));
+    if (busy) onError(`「${busy.title}」正在一次融合里，先消解，再删除`);
+    else setDeletion({ type: 'node', node, subtree });
   });
 
   async function confirm(target: Deletion) {

@@ -30,7 +30,7 @@ DOM_ALLOWED = {
     "frontend/src/features/conversation/SelectionToolbar.tsx",
 }
 ENTER_KEY = re.compile(r"key\s*===?\s*['\"]Enter['\"]|keyCode\s*===?\s*13")
-PAID_CALL = re.compile(r"\b(?:getFollowUps|extractKnowledge|generateBigBang|previewAbstraction|sendMessage)\(")
+PAID_CALL = re.compile(r"\b(?:getFollowUps|extractKnowledge|generateBigBang|previewAbstraction|distillMerge|applyMerge|sendMessage)\(")
 
 # 后端各层能引用哪些项目内的包；箭头只能朝里指，domain 谁也不依赖
 ALLOWED_IMPORTS = {

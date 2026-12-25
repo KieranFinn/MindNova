@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
 import { DeletionDialog } from './app/Deletion';
+import { MergeDialogs } from './app/MergeDialogs';
 import { Notice, Scrim } from './app/Overlay';
 import { Sidebar } from './app/Sidebar';
 import { ToolsPanel } from './app/ToolsPanel';
 import { useAsk } from './app/useAsk';
 import { useBackAndMenu } from './app/useBackAndMenu';
+import { useBranch } from './app/useBranch';
 import { useCapsuleFlow } from './app/useCapsuleFlow';
 import { useCapsules } from './app/useCapsules';
 import { useComposer } from './app/useComposer';
 import { useDeletion } from './app/useDeletion';
+import { useMerge } from './app/useMerge';
 import { useNavigation } from './app/useNavigation';
-import { useWorkspace, type Anchor } from './app/useWorkspace';
+import { useWorkspace } from './app/useWorkspace';
 import { Welcome } from './app/Welcome';
 import { KnowledgeCards } from './features/analysis/KnowledgeCards';
 import { Report } from './features/analysis/Report';
@@ -33,7 +36,6 @@ import { errorText, exportRegion } from './shared/api';
 import { Linger } from './shared/Linger';
 import { tellShell, useWindowDrag } from './shared/shell';
 import { rememberedNode, useAppStore } from './shared/store';
-import { quote, shortTitle } from './shared/text';
 import type { Message, PanelSelection } from './shared/types';
 import { useEvent } from './shared/useEvent';
 
@@ -60,8 +62,7 @@ export default function App() {
   });
   const workspace = useWorkspace(openNode, setNotice);
   const { capsules, ...capsuleBox } = useCapsules(setNotice);
-  const { regions, nodes } = workspace;
-  const relations = useRelations(activeRegionId, nodes);
+  const { regions } = workspace;
   const chat = useMessageStream({
     onSettled: useEvent(() => {
       void workspace.refresh();
@@ -69,6 +70,15 @@ export default function App() {
     }),
     onRejected: composer.giveBack,
   });
+  const streaming = Object.values(chat.streams)
+    .filter((stream) => stream.status === 'generating').map((stream) => stream.nodeId).sort().join(',');
+  const talking = useMemo(() => new Set(streaming.split(',')), [streaming]);
+  const merging = useMerge({
+    workspace, activeNodeId, generating: talking, openNode, visit, putDraft: composer.setDraft, onError: setNotice,
+  });
+  const { nodes, writingId } = merging;
+  const generating = useMemo(() => (writingId ? new Set([...talking, writingId]) : talking), [talking, writingId]);
+  const relations = useRelations(activeRegionId, nodes);
   const ask = useAsk({
     nodes, addChild: workspace.addChild, openNode, send: chat.send,
     onFailed: (childId, anchor, question) => {
@@ -81,9 +91,6 @@ export default function App() {
   const activeRegion = regions.find((region) => region.id === activeRegionId);
   const capsule = capsules.find((item) => item.id === activeNodeId);
   const activeNode = activeNodeId ? nodes[activeNodeId] ?? capsule : undefined;
-  const generatingKey = Object.values(chat.streams)
-    .filter((stream) => stream.status === 'generating').map((stream) => stream.nodeId).sort().join(',');
-  const generating = useMemo(() => new Set(generatingKey.split(',')), [generatingKey]);
 
   const selectPath = useEvent((nodeId: string) => {
     openNode(nodeId);
@@ -107,16 +114,7 @@ export default function App() {
   // 拿起胶囊时右栏先换成图谱，才有地方放
   const shownPanel = drag.held && activeRegion ? 'graph' : panel;
 
-  const branch = useEvent((anchor: Anchor, title: string, draft?: string) => {
-    const added = workspace.addChild(anchor, title);
-    if (!added) return;
-    const { child, saved } = added;
-    if (draft) composer.setDraft(child.id, draft);
-    openNode(child.id);
-    composer.focus();
-    void saved.then((ok) => { if (!ok) composer.dropDrafts([child.id]); });
-  });
-  const branchText = useEvent((anchor: Anchor, text: string) => branch(anchor, shortTitle(text), quote(text)));
+  const { startAt, branch, branchText } = useBranch({ addChild: workspace.addChild, composer, openNode });
   const addToDraft = useEvent((text: string) => {
     composer.add(text);
     setDrawer(null);
@@ -165,7 +163,7 @@ export default function App() {
       setNotice(errorText(error, '导出失败'));
     }
   });
-  const removal = useDeletion({ workspace, capsuleBox, chat, dropDrafts: composer.dropDrafts, leaveCapsule });
+  const removal = useDeletion({ workspace, capsuleBox, chat, dropDrafts: composer.dropDrafts, leaveCapsule, onError: setNotice });
   const { deletion, setDeletion } = removal;
   /** 收得掉就收掉。 */
   const closing = (open: unknown, close: () => void) => () => {
@@ -184,6 +182,9 @@ export default function App() {
     back: [
       closing(deletion, () => setDeletion(null)),
       closing(rootAction, () => setRootAction(null)),
+      closing(merging.partnerFor, () => merging.setPartnerFor(null)),
+      closing(merging.session, merging.closeSession),
+      closing(merging.extending, () => merging.setExtending(null)),
       closing(replaying, () => setReplaying(false)),
       closing(settingsOpen, () => setSettingsOpen(false)),
       closing(drawer, () => setDrawer(null)),
@@ -277,6 +278,7 @@ export default function App() {
           onAsk={ask}
           onRetry={chat.retry}
           onKnowledge={capsule ? undefined : openKnowledge}
+          merge={merging.side}
           capsule={capsule && { regionName: activeRegion?.name, onAdopt: () => capsuleFlow.adopt(capsule, activeRegion!.id).land() }}
         />
       ) : (
@@ -306,6 +308,8 @@ export default function App() {
             onFindRelations={findRelations}
             onCloseRelations={closeRelations}
             onVisit={visit}
+            meet={merging.rules}
+            onPartner={() => { if (activeNode) merging.setPartnerFor(activeNode); }}
             onRootAction={setRootAction}
             onReplay={openReplay}
             onSelect={selectPath}
@@ -365,6 +369,7 @@ export default function App() {
           />
         )}
       </Linger>
+      <MergeDialogs merging={merging} offline={settings?.provider === 'fake'} onExtend={workspace.extend} onExtended={startAt} />
       <Linger duration={320}>
         {replaying && activeRegion && (
           <Replay

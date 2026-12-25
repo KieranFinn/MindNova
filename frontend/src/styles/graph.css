@@ -61,8 +61,7 @@
 .graph-canvas.compact .graph-node.root::before { left: 12px; }
 .graph-canvas.compact .graph-node strong { font-size: var(--f-18); line-height: 1.1; }
 .graph-canvas.compact .graph-node-meta { font-size: var(--f-15); line-height: 1.1; white-space: nowrap; }
-.graph-section .section-heading { flex-wrap: wrap; }
-.graph-section .section-heading > span:last-child { margin-left: auto; }
+.graph-actions { display: flex; flex-wrap: wrap; margin: 0 0 var(--s-8) calc(-1 * var(--s-8)); }
 
 .react-flow__edge-path { stroke-linecap: round; }
 .react-flow__edge.active-path .react-flow__edge-path { stroke: var(--accent); stroke-width: 2.5; }

@@ -11,7 +11,7 @@ from domain.analysis import LayoutPosition
 from domain.link import Link
 from domain.node import Node
 from domain.region import Region
-from infra.db import DBLayout, DBLink, DBNode, DBRegion
+from infra.db import DBLayout, DBLink, DBMerge, DBMergeMember, DBNode, DBRegion
 from infra.repositories.base import SQLiteRepository
 
 
@@ -70,9 +70,13 @@ class RegionRepository(SQLiteRepository):
         )
 
 
+# 节点上的这几项记在别的表里
+_ELSEWHERE = {"sources", "merge_id", "locked_by"}
+
+
 class NodeRepository(SQLiteRepository):
     async def save(self, node: Node) -> None:
-        self.db.add(DBNode(**{key: value for key, value in node.__dict__.items() if key != "sources"}))
+        self.db.add(DBNode(**{key: value for key, value in node.__dict__.items() if key not in _ELSEWHERE}))
         await self._flush()
         await self._connect(node.region_id, node.sources)
 
@@ -97,14 +101,26 @@ class NodeRepository(SQLiteRepository):
             await self.db.execute(update(DBNode).where(DBNode.id == node_id).values(depth=DBNode.depth))
         result = await self.db.execute(select(DBNode).where(DBNode.id == node_id))
         row = result.scalar_one_or_none()
-        return self._to_domain(row, await self._links(DBLink.target_id == node_id)) if row else None
+        if row is None:
+            return None
+        links = await self._links(DBLink.target_id == node_id)
+        return self._to_domain(row, links, *await self._merges(DBMerge.result_id == node_id, DBMergeMember.node_id == node_id))
 
     async def get_by_region(self, region_id: str) -> list[Node]:
         result = await self.db.execute(
             select(DBNode).where(DBNode.region_id == region_id).order_by(DBNode.created_at, DBNode.id)
         )
         links = await self._links(DBLink.region_id == region_id)
-        return [self._to_domain(row, links) for row in result.scalars().all()]
+        merges = await self._merges(DBMerge.region_id == region_id, DBMergeMember.region_id == region_id)
+        return [self._to_domain(row, links, *merges) for row in result.scalars().all()]
+
+    async def _merges(self, results: ColumnElement[bool], members: ColumnElement[bool]) -> tuple[dict[str, str], dict[str, str]]:
+        """哪些节点是融合长出来的，哪些正作为来源被占着。各自对应融合的编号。"""
+        born = await self.db.execute(select(DBMerge.result_id, DBMerge.id).where(results))
+        held = await self.db.execute(
+            select(DBMergeMember.node_id, DBMergeMember.merge_id).where(members, DBMergeMember.role == "source")
+        )
+        return {row[0]: row[1] for row in born.all()}, {row[0]: row[1] for row in held.all()}
 
     async def update_title(self, node: Node) -> None:
         await self.db.execute(update(DBNode).where(DBNode.id == node.id).values(title=node.title))
@@ -141,6 +157,8 @@ class NodeRepository(SQLiteRepository):
     async def delete_many(self, node_ids: list[str]) -> None:
         if node_ids:
             await self.db.execute(delete(DBLink).where(or_(DBLink.source_id.in_(node_ids), DBLink.target_id.in_(node_ids))))
+            await self.db.execute(delete(DBMerge).where(DBMerge.result_id.in_(node_ids)))
+            await self.db.execute(delete(DBMergeMember).where(DBMergeMember.node_id.in_(node_ids)))
             await self.db.execute(delete(DBNode).where(DBNode.id.in_(node_ids)))
             await self._flush()
 
@@ -148,7 +166,7 @@ class NodeRepository(SQLiteRepository):
         await self.delete_many([node_id])
 
     @staticmethod
-    def _to_domain(row: DBNode, links: dict[str, tuple[Link, ...]]) -> Node:
+    def _to_domain(row: DBNode, links: dict[str, tuple[Link, ...]], born: dict[str, str], held: dict[str, str]) -> Node:
         return Node(
             id=row.id,
             region_id=row.region_id,
@@ -162,6 +180,8 @@ class NodeRepository(SQLiteRepository):
             suggested_question=row.suggested_question,
             abstraction_reason=row.abstraction_reason,
             sources=links.get(row.id, ()),
+            merge_id=born.get(row.id),
+            locked_by=held.get(row.id),
             last_active_at=row.last_active_at,
         )
 

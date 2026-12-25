@@ -7,7 +7,9 @@ import {
   createRegion,
   deleteNode,
   deleteRegion,
+  dissolveMerge,
   errorText,
+  extendNode,
   getLayout,
   getNodes,
   getRegions,
@@ -20,7 +22,7 @@ import { settled } from '../shared/pending';
 import { forgetRegion, rememberedNode, useAppStore } from '../shared/store';
 import type { AbstractionPreview, ConversationNode, LayoutPosition, Region } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
-import { lifted, newBranch, newNode, newRegion, type NodeMap } from './drawn';
+import { lifted, newBranch, newExtension, newNode, newRegion, type NodeMap } from './drawn';
 
 export interface Anchor {
   nodeId: string;
@@ -192,18 +194,40 @@ export function useWorkspace(openNode: (nodeId: string) => void, onError: (messa
   });
 
   /** 从一条回答分出去。节点马上就在，返回的 saved 说后台有没有建成。 */
-  const addChild = useEvent((anchor: Anchor, title: string) => {
+  const grow = (anchor: Anchor, draw: (parent: ConversationNode) => ConversationNode, save: (child: ConversationNode) => Promise<unknown>) => {
     const parent = nodes[anchor.nodeId];
     if (!parent) {
       onError('这条回答所在的节点不在了，可能已被删除');
       return null;
     }
-    const child = newBranch(crypto.randomUUID(), parent, anchor.messageId, title);
+    const child = draw(parent);
     add([child]);
-    return {
-      child,
-      saved: saved(createChild(child, anchor.messageId), () => takeBack(new Set([child.id]), parent.id), '分支没建成，请重试'),
-    };
+    return { child, saved: saved(save(child), () => takeBack(new Set([child.id]), parent.id), '分支没建成，请重试') };
+  };
+  const addChild = useEvent((anchor: Anchor, title: string) => grow(
+    anchor,
+    (parent) => newBranch(crypto.randomUUID(), parent, anchor.messageId, title),
+    (child) => createChild(child, anchor.messageId),
+  ));
+  /** 延伸：也是分支，另外连一条线说明参考了谁。 */
+  const extend = useEvent((anchor: Anchor, title: string, referenceId: string) => grow(
+    anchor,
+    (parent) => newExtension(crypto.randomUUID(), parent, anchor.messageId, title, referenceId),
+    (child) => extendNode(child, anchor.messageId, referenceId),
+  ));
+
+  /** 消解融合：两个来源马上能继续聊。 */
+  const release = useEvent((mergeId: string) => {
+    const list = Object.values(nodes);
+    const held = list.filter((node) => node.lockedBy === mergeId);
+    const result = list.find((node) => node.mergeId === mergeId);
+    if (!held.length) return Promise.resolve(true);
+    const hold = (lockedBy: string | null) => setNodes((current) => ({
+      ...current, ...indexed(held.filter((node) => current[node.id]).map((node) => ({ ...current[node.id], lockedBy }))),
+    }));
+    hold(null);
+    const touches = [...held, ...(result ? [result] : [])].map((node) => node.id);
+    return saved(dissolveMerge(held[0].regionId, mergeId, touches), () => hold(mergeId), '没有消解成，请重试');
   });
 
   const addRoot = useEvent((region: Region, title: string) => {
@@ -311,6 +335,6 @@ export function useWorkspace(openNode: (nodeId: string) => void, onError: (messa
   return {
     regions, nodes, positions, regionsLoading, nodesLoading, regionError, nodeError, unfoldingId,
     load, refresh, openRegion, addRegion, renameRegion, removeRegion,
-    addChild, addRoot, adopt, receive, confirmVirtual, renameNode, removeNodes, savePosition, tidy,
+    addChild, extend, release, addRoot, adopt, receive, confirmVirtual, renameNode, removeNodes, savePosition, tidy,
   };
 }

@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import type { ConversationNode, Message, StreamState } from '../../shared/types';
+import { Thinking } from '../../shared/Thinking';
 import { ancestorPath } from '../graph/layout';
+import { HeldBar, MergeCard, type MergeSide } from '../merge/MergeCard';
 import { Composer } from './Composer';
 import { MessageList, type Highlight } from './MessageList';
 import type { MessageActions } from './MessageItem';
@@ -33,14 +35,19 @@ interface ConversationPanelProps extends MessageActions {
   onBranchText: (anchor: Anchor, text: string) => void;
   /** 打开的是灵感胶囊；regionName 是现在打开的区域，可以直接放进去。 */
   capsule?: { regionName?: string; onAdopt: () => void };
+  /** 这个节点和融合有关时才有。 */
+  merge?: MergeSide;
 }
 
 export function ConversationPanel(props: ConversationPanelProps) {
-  const { node, nodes, stream, capsule, onNavigate } = props;
+  const { node, nodes, stream, capsule, merge, onNavigate } = props;
+  const held = merge?.kind === 'held';
   const path = useMemo(() => (nodes[node.id] ? ancestorPath(nodes, node.id) : [node]), [node, nodes]);
   const parent = node.parentId ? nodes[node.parentId] : undefined;
   // 从上级的哪句回答分出来的；抽象归拢的没有
   const through = node.sources.find((source) => source.sourceId === node.parentId)?.through;
+  // 延伸时参考的那个；它的对话这里看不到，只说明有关
+  const reference = nodes[node.sources.find((source) => source.kind === 'related')?.sourceId ?? ''];
   const answered = node.virtual && props.messages.some((item) => item.role === 'assistant' && item.status === 'completed');
   const exploring = node.virtual && !props.loading && !props.loadError
     && stream?.status !== 'generating' && !props.messages.some((item) => item.status === 'generating');
@@ -66,7 +73,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
           </nav>
           <span className="depth-label">
             {node.virtual && (answered ? '待确认 · ' : '待探索 · ')}
-            {capsule ? '灵感胶囊' : node.depth ? `第 ${node.depth} 层分支` : '起点'} · {node.rounds ? `${node.rounds} 轮对话` : '还没有对话'}
+            {merge?.kind === 'writing' ? '正在融合' : capsule ? '灵感胶囊' : node.depth ? `第 ${node.depth} 层分支` : node.mergeId ? '由融合而来' : '起点'} · {node.rounds ? `${node.rounds} 轮对话` : '还没有对话'}
           </span>
         </div>
         <button className="icon-button tools-button" onClick={props.onOpenTools} aria-label="打开探索工具">探索</button>
@@ -81,6 +88,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
       {parent && through && (
         <div className="source-banner">
           <span>来源：{parent.title} 的回答</span>
+          {reference && <button onClick={() => onNavigate(reference.id)}>参考了「{reference.title}」↗</button>}
           <button onClick={() => onNavigate(parent.id, through)}>回到来源回答 ↑</button>
         </div>
       )}
@@ -94,7 +102,12 @@ export function ConversationPanel(props: ConversationPanelProps) {
         <div className="warning-banner">这是旧版没有记录分叉位置的节点。可以正常对话，但不会去猜它该继承父节点的哪些内容。</div>
       )}
 
-      <MessageList
+      {merge?.kind === 'writing' ? (
+        <div className="merge-writing">
+          <Thinking label={`正在把挑好的 ${merge.count} 条写成一段开头…`} />
+          <button className="button secondary" onClick={merge.onStop}>停止</button>
+        </div>
+      ) : <MessageList
         node={node}
         messages={props.messages}
         stream={stream}
@@ -104,16 +117,19 @@ export function ConversationPanel(props: ConversationPanelProps) {
         onRetryLoad={props.onRetryLoad}
         onQuote={props.onQuote}
         onBranchText={props.onBranchText}
-        canBranch={!node.virtual && !capsule}
+        canBranch={!node.virtual && !capsule && !held}
+        readOnly={held}
+        opening={merge?.kind === 'born' && merge.merge && <MergeCard {...merge} merge={merge.merge} />}
         onBranch={props.onBranch}
         onAsk={props.onAsk}
-        onKnowledge={props.onKnowledge}
+        onKnowledge={held ? undefined : props.onKnowledge}
         onRetry={props.onRetry}
-      />
+      />}
       {exploring && answered && parent && (
         <ConfirmLink key={node.id} parentTitle={parent.title} onConfirm={() => props.onConfirmVirtual(node)} />
       )}
-      <Composer
+      {held && <HeldBar {...merge} />}
+      {!held && merge?.kind !== 'writing' && <Composer
         value={props.draft}
         suggestedQuestion={exploring && !answered ? node.suggestedQuestion : null}
         generating={stream?.status === 'generating'}
@@ -127,7 +143,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
         onCancel={props.onCancel}
         onRetry={props.onRetryLast}
         onOpenSettings={props.onOpenSettings}
-      />
+      />}
     </main>
   );
 }

@@ -4,11 +4,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, AsyncIterator
 
+from domain.abstraction import Abstraction, clean_abstraction, root_examples
 from domain.analysis import BigBangReport, KnowledgeCard
 from domain.datetime_utils import utc_now
 from domain.knowledge_search import KnowledgeMatch, rank_knowledge
 from domain.message import LLMMessage, Message
 from domain.model_json import read_object
+from domain.node import Node
 from domain.ports import (
     KnowledgeRepository,
     LLMClient,
@@ -69,6 +71,25 @@ class AnalysisService:
         self.context_manager = context_manager
         self.unit_of_work = unit_of_work
         self.max_report_tokens = max_report_tokens
+
+    async def abstract_roots(self, roots: list[Node]) -> Abstraction:
+        if (
+            not roots
+            or any(node.parent_id or node.virtual or node.region_id != roots[0].region_id for node in roots)
+            or len({node.id for node in roots}) != len(roots)
+        ):
+            raise InvalidReferenceError("只能概括同一区域的实际起点")
+
+        messages = await self.message_repo.get_by_nodes([node.id for node in roots])
+        examples = root_examples(roots, messages)
+        user = prompts.abstraction_user([(node.title, examples[node.id]) for node in roots])
+        if user is None:
+            raise ConflictError("起点太多，无法在一次请求中完整分析所有起点")
+        answer = await self._ask(prompts.ABSTRACTION_SYSTEM, user)
+        try:
+            return clean_abstraction(answer, roots)
+        except ValueError as error:
+            raise AnalysisValidationError(_BAD_FORMAT) from error
 
     async def follow_ups(self, node_id: str, message_id: str) -> list[str]:
         source = await self._completed_assistant(node_id, message_id)
@@ -146,8 +167,12 @@ class AnalysisService:
         await self.knowledge_repo.delete(card_id)
         await self.unit_of_work.commit()
 
+    async def _report_nodes(self, region_id: str) -> list[Node]:
+        # 待探索的建议还不属于用户走过的路径。
+        return [node for node in await self.node_repo.get_by_region(region_id) if not node.virtual]
+
     async def generate_bigbang(self, region_id: str) -> BigBangReport:
-        nodes = await self.node_repo.get_by_region(region_id)
+        nodes = await self._report_nodes(region_id)
         if not nodes:
             raise NotFoundError("区域不存在，可能已被删除")
         messages = [
@@ -171,12 +196,12 @@ class AnalysisService:
         return report
 
     async def latest_bigbang(self, region_id: str) -> BigBangReport | None:
-        if await self.node_repo.get_by_region(region_id) == []:
+        if not await self._report_nodes(region_id):
             raise NotFoundError("区域不存在，可能已被删除")
         return await self.report_repo.latest(region_id)
 
     async def describe_report(self, report: BigBangReport) -> ReportView:
-        nodes = {node.id: node for node in await self.node_repo.get_by_region(report.region_id)}
+        nodes = {node.id: node for node in await self._report_nodes(report.region_id)}
         messages = {message.id: message for message in await self.message_repo.get_by_nodes(list(nodes))}
         sources = [
             SourceRef(message.id, message.node_id, nodes[message.node_id].title, message.seq, message.role)

@@ -36,6 +36,7 @@
 .node-tree { flex: 1; overflow-y: auto; }
 .tree-row { display: flex; align-items: center; gap: 2px; min-height: 34px; margin: 1px 0; padding-right: 4px; border-radius: 8px; }
 .tree-row.active { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+.tree-row.virtual { outline: 1px dashed var(--line-strong); outline-offset: -2px; }
 .tree-row:not(.active):hover { background: var(--soft); }
 .collapse-button { flex: 0 0 20px; padding: 4px 0; color: var(--muted); font-size: 12px; }
 .tree-select { flex: 1; min-width: 0; overflow: hidden; padding: 7px 2px; font-size: 13px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }

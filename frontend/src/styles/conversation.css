@@ -41,10 +41,12 @@
 
 .selection-toolbar { position: absolute; z-index: var(--z-popover); display: flex; gap: 2px; padding: 4px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--card); box-shadow: 0 8px 26px var(--shadow); transform: translate(-50%, calc(-100% - 8px)); white-space: nowrap; }
 
-.empty-conversation { max-width: 440px; margin: 16vh auto 0; text-align: center; }
+.empty-conversation { max-width: 440px; margin: 16vh auto 0; text-align: center; overflow-wrap: anywhere; }
 .empty-conversation h2 { margin: 0 0 10px; font-size: 24px; font-weight: 700; letter-spacing: -.02em; }
 .empty-conversation p { color: var(--muted); font-size: 14px; line-height: 1.8; }
 
+.confirm-link { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: min(720px, calc(100% - 60px)); margin: 0 auto 12px; padding: 10px 14px; border: 1px dashed var(--accent); border-radius: 12px; background: var(--accent-soft); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.confirm-link p { margin: 0; }
 .composer { flex: 0 0 auto; padding: 12px 30px 14px; border-top: 1px solid var(--line); }
 .composer > * { width: min(720px, 100%); margin-right: auto; margin-left: auto; }
 .composer-row { display: flex; align-items: flex-end; gap: 10px; }
@@ -52,6 +54,11 @@
 .send-button { min-width: 72px; min-height: 42px; }
 .composer-hint { margin-top: 7px; color: var(--muted); font-size: 12px; }
 .composer-hint .text-button { padding: 1px 5px; color: var(--accent); }
+.composer .composer-suggestion { color: var(--accent); }
+.composer .question-preview { border-style: dashed; }
+@supports not (field-sizing: content) {
+  .composer .question-preview { min-height: min(38vh, calc(6lh + 22px)); }
+}
 
 @media (max-width: 699px) {
   .conversation-header { min-height: 60px; padding: 8px 12px; }
@@ -59,6 +66,7 @@
   .source-banner, .conversation-panel > .warning-banner { padding-right: 16px; padding-left: 16px; }
   .message-column { padding: 18px 16px 34px; }
   .message.user { margin-left: 6%; }
+  .confirm-link { width: calc(100% - 24px); }
   .composer { padding: 10px 12px max(12px, env(safe-area-inset-bottom)); }
   /* 小于 16px 时 iOS 会在聚焦时放大整个页面 */
   .composer textarea { font-size: 16px; }

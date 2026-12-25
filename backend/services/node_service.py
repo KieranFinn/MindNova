@@ -1,5 +1,7 @@
 import uuid
+from dataclasses import replace
 
+from domain.abstraction import Abstraction
 from domain.datetime_utils import utc_now
 from domain.node import Node, checked_title
 from domain.ports import (
@@ -51,8 +53,7 @@ class NodeService:
         if await self.region_repo.get_by_id(region_id) is None:
             raise NotFoundError("区域不存在，可能已被删除")
         if not parent_id:
-            # 根节点随区域一起创建，一个区域只有一个入口
-            raise ConflictError("每个区域只有一个根节点，新节点要指定 parent_id")
+            raise ConflictError("创建分支要指定 parent_id，添加同级根节点请使用起点接口")
         parent = await self.node_repo.get_by_id(parent_id)
         if parent is None:
             raise NotFoundError("父节点不存在，可能已被删除")
@@ -66,9 +67,12 @@ class NodeService:
         title: str,
         fork_message_id: str | None = None,
     ) -> Node:
-        parent = await self.node_repo.get_by_id(parent_node_id)
+        parent = await self.node_repo.get_by_id(parent_node_id, for_update=True)
         if parent is None:
             raise NotFoundError("父节点不存在，可能已被删除")
+
+        if parent.virtual:
+            raise ConflictError("请先确认这个主题和上层的关联，再从这里分支")
 
         anchor = None
         if fork_message_id:
@@ -95,12 +99,76 @@ class NodeService:
         await self.unit_of_work.commit()
         return node
 
+    async def roots(self, region_id: str) -> list[Node]:
+        nodes = await self.node_repo.get_by_region(region_id)
+        roots = [node for node in nodes if node.parent_id is None]
+        if not roots:
+            raise NotFoundError("找不到区域起点，请重新打开区域")
+        return roots
+
+    async def add_root(self, region_id: str, title: str) -> Node:
+        if await self.region_repo.get_by_id(region_id, for_update=True) is None:
+            raise NotFoundError("区域不存在，可能已被删除")
+        node = Node.create_root(str(uuid.uuid4()), region_id, checked_title(title))
+        await self.node_repo.save(node)
+        await self.report_repo.mark_region_stale(region_id)
+        await self.unit_of_work.commit()
+        return node
+
+    async def apply_abstraction(
+        self, region_id: str, roots: list[Node], proposal: Abstraction,
+    ) -> Node:
+        region = await self.region_repo.get_by_id(region_id)
+        if region is None:
+            raise NotFoundError("区域不存在，可能已被删除")
+        if not proposal.parent:
+            raise ConflictError("没有合适的共同主题")
+        parent = replace(
+            Node.create_root(str(uuid.uuid4()), region_id, checked_title(proposal.parent)),
+            abstraction_reason=proposal.reason,
+        )
+        try:
+            # 模型分析期间不锁库。采用时先取得写锁，再核对有无增删、改名或新对话。
+            changed = await self.region_repo.replace_root(region_id, region.root_node_id, parent.id)
+            if not changed or await self.roots(region_id) != roots:
+                raise ConflictError("起点已变化，请重新抽象")
+            await self.node_repo.attach_roots(region_id, parent.id)
+            await self.node_repo.save(parent)
+            for title in proposal.siblings:
+                await self.node_repo.save(parent.suggest_child(str(uuid.uuid4()), title))
+            await self.report_repo.mark_region_stale(region_id)
+            await self.unit_of_work.commit()
+        except Exception:
+            await self.unit_of_work.rollback()
+            raise
+        return parent
+
+    async def confirm_virtual(self, node_id: str) -> Node:
+        node = await self.node_repo.get_by_id(node_id, for_update=True)
+        if node is None:
+            raise NotFoundError("节点不存在，可能已被删除")
+        if not node.virtual:
+            raise ConflictError("这个节点已经是正式节点")
+        if await self.generation_repo.get(node_id):
+            raise ConflictError("请等本轮回答完成")
+        answer = await self.message_repo.latest_completed_assistant(node_id)
+        questions = await self.message_repo.get_by_request(node_id, answer.request_id, "user") if answer and answer.request_id else []
+        if not questions or questions[0].content.strip() == node.suggested_question:
+            raise ConflictError("请先改写预设提问并完成一轮对话")
+        if not await self.node_repo.confirm_virtual(node_id):
+            raise ConflictError("节点已变化，请重新打开区域")
+        await self.report_repo.mark_region_stale(node.region_id)
+        await self.unit_of_work.commit()
+        return replace(node, virtual=False, suggested_question=None)
+
     async def update_node(self, node_id: str, title: str) -> Node:
         node = await self.node_repo.get_by_id(node_id)
         if node is None:
             raise NotFoundError("节点不存在，可能已被删除")
+        if node.virtual:
+            raise ConflictError("请先完成对话并确认关联，再重命名")
         updated = node.rename(title)
-        await self.node_repo.update(updated)
+        await self.node_repo.update_title(updated)
         await self.unit_of_work.commit()
         return updated
 
@@ -114,14 +182,15 @@ class NodeService:
         while pending:
             current = pending.pop()
             if current in visited:
-                raise ConflictError("节点关系里有环，无法安全删除")
+                raise ConflictError("节点关系里有环，无法安全修改")
             visited.add(current)
             result.append(current)
             pending.extend(children.get(current, []))
         return result
 
     async def delete_node(self, node_id: str) -> None:
-        node = await self.node_repo.get_by_id(node_id)
+        # 两个窗口同时删除各自的起点时，后一个必须看到前一个删除后的树。
+        node = await self.node_repo.get_by_id(node_id, for_update=True)
         if node is None:
             raise NotFoundError("节点不存在，可能已被删除")
         region_nodes = await self.node_repo.get_by_region(node.region_id)
@@ -130,10 +199,11 @@ class NodeService:
         if node.parent_id is None:
             region = await self.region_repo.get_by_id(node.region_id)
             other_roots = [n for n in region_nodes if n.parent_id is None and n.id != node_id]
-            if region and other_roots:
-                await self.region_repo.update(region.update_root_node(other_roots[0].id))
-            elif region:
-                raise ConflictError("根节点不能单独删除，请删除整个区域")
+            if region and not other_roots:
+                raise ConflictError("最后一个根节点不能单独删除，请删除整个区域")
+            if region and region.root_node_id == node.id:
+                if not await self.region_repo.replace_root(region.id, node.id, other_roots[0].id):
+                    raise ConflictError("区域起点已变化，请重新打开区域")
 
         await self.knowledge_repo.delete_by_nodes(subtree)
         await self.layout_repo.delete_by_nodes(subtree)

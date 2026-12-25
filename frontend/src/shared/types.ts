@@ -14,6 +14,9 @@ export interface ConversationNode {
   parentId: string | null;
   forkMessageId: string | null;
   legacyUnanchored: boolean;
+  virtual?: boolean;
+  suggestedQuestion?: string | null;
+  abstractionReason?: string | null;
   title: string;
   depth: number;
   createdAt: string;
@@ -40,6 +43,13 @@ export interface Message {
   status: 'generating' | 'completed' | 'interrupted' | 'failed';
   requestId: string | null;
   context: ContextTrace | null;
+}
+
+export interface AbstractionPreview {
+  draftId: string | null;
+  parent: string | null;
+  reason: string;
+  siblings: string[];
 }
 
 export interface LayoutPosition {

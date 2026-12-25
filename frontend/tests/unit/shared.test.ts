@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { regionColor } from '../../src/shared/color.ts';
-import { isSubmitKey } from '../../src/shared/keyboard.ts';
+import { isCompletionKey, isSubmitKey } from '../../src/shared/keyboard.ts';
 import { readSSE, type SSEEvent } from '../../src/shared/sse.ts';
 import { hardBreaks, normalizeMath, quote, shortTitle } from '../../src/shared/text.ts';
 import { relativeTime } from '../../src/shared/time.ts';
@@ -13,6 +13,17 @@ test('输入法选字时按 Enter 不会把消息发出去', () => {
   assert.equal(isSubmitKey(key({ shiftKey: true })), false);
   assert.equal(isSubmitKey(key({ isComposing: true })), false, 'Chrome、Firefox');
   assert.equal(isSubmitKey(key({ keyCode: 229 })), false, 'Safari');
+});
+
+test('只有单独按 Tab 或 Enter 会补全，输入法选字和快捷键都留给系统', () => {
+  for (const name of ['Tab', 'Enter']) {
+    assert.equal(isCompletionKey(key({ key: name })), true);
+    for (const modifier of ['shiftKey', 'ctrlKey', 'metaKey', 'altKey', 'isComposing']) {
+      assert.equal(isCompletionKey(key({ key: name, [modifier]: true })), false);
+    }
+    assert.equal(isCompletionKey(key({ key: name, keyCode: 229 })), false);
+  }
+  assert.equal(isCompletionKey(key({ key: ' ' })), false);
 });
 
 async function collect(bytes: Uint8Array, size: number): Promise<SSEEvent[]> {

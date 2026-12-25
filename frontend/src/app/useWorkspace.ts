@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  ApiError,
+  applyAbstraction,
+  confirmNode,
   createChild,
+  createRoot,
   createRegion,
   deleteNode,
   deleteRegion,
@@ -44,7 +48,7 @@ export function useWorkspace(openNode: (nodeId: string) => void) {
   const opened = useRef(0);
   const changes = useRef(0);
 
-  const openRegion = useEvent(async (region: Region) => {
+  const openRegion = useEvent(async (region: Region, preferredId?: string) => {
     const current = ++opened.current;
     selectRegion(region.id);
     setNodes({});
@@ -57,7 +61,7 @@ export function useWorkspace(openNode: (nodeId: string) => void) {
       const next = indexed(list);
       setNodes(next);
       setPositions(layout);
-      const target = [rememberedNode(region.id), region.rootNodeId, list[0]?.id].find((id) => id && next[id]);
+      const target = [preferredId, rememberedNode(region.id), region.rootNodeId, list[0]?.id].find((id) => id && next[id]);
       if (target) openNode(target);
     } catch (error) {
       if (current === opened.current) setNodeError(errorText(error, '区域加载失败'));
@@ -140,6 +144,38 @@ export function useWorkspace(openNode: (nodeId: string) => void) {
     return child;
   });
 
+  const addRoot = useEvent(async (region: Region, title: string) => {
+    const root = await createRoot(region.id, title);
+    changes.current += 1;
+    if (useAppStore.getState().activeRegionId !== region.id) return;
+    setNodes((current) => ({ ...current, [root.id]: root }));
+    openNode(root.id);
+  });
+
+  const adopt = useEvent(async (region: Region, draftId: string) => {
+    const parent = await applyAbstraction(region.id, draftId).catch((error) => {
+      if (error instanceof ApiError && error.status === 409) void refresh();
+      throw error;
+    });
+    changes.current += 1;
+    setRegions((current) => current.map((item) => item.id === region.id
+      ? { ...item, rootNodeId: parent.id } : item));
+    // 层数、同级候选和坐标以引擎保存的完整图谱为准。
+    if (useAppStore.getState().activeRegionId === region.id) {
+      await openRegion({ ...region, rootNodeId: parent.id }, parent.id);
+    }
+  });
+
+  const confirmVirtual = useEvent(async (node: ConversationNode) => {
+    const updated = await confirmNode(node.id);
+    changes.current += 1;
+    setNodes((current) => (current[node.id]
+      ? { ...current, [node.id]: {
+        ...current[node.id], virtual: updated.virtual, suggestedQuestion: updated.suggestedQuestion,
+      } }
+      : current));
+  });
+
   const renameNode = useEvent(async (node: ConversationNode, title: string) => {
     const updated = await updateNode(node.id, title);
     changes.current += 1;
@@ -153,9 +189,15 @@ export function useWorkspace(openNode: (nodeId: string) => void) {
     changes.current += 1;
     setNodes((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !subtree.has(id))));
     setPositions((current) => current.filter((item) => !subtree.has(item.nodeId)));
+    const nextRoot = Object.values(nodes).find((item) => !item.parentId && !subtree.has(item.id));
+    if (!node.parentId && nextRoot) {
+      setRegions((current) => current.map((region) => region.rootNodeId === node.id
+        ? { ...region, rootNodeId: nextRoot.id } : region));
+    }
     const { activeNodeId } = useAppStore.getState();
     if (activeNodeId && subtree.has(activeNodeId)) {
-      if (node.parentId) openNode(node.parentId);
+      const target = node.parentId ?? nextRoot?.id;
+      if (target) openNode(target);
       else selectNode(null);
     }
   });
@@ -187,6 +229,6 @@ export function useWorkspace(openNode: (nodeId: string) => void) {
   return {
     regions, nodes, positions, regionsLoading, nodesLoading, regionError, nodeError,
     load, refresh, openRegion, addRegion, renameRegion, removeRegion,
-    addChild, renameNode, removeNodes, savePosition, tidy,
+    addChild, addRoot, adopt, confirmVirtual, renameNode, removeNodes, savePosition, tidy,
   };
 }

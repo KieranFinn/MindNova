@@ -47,6 +47,19 @@ def test_t8_import_idempotence_content_and_source_protection(tmp_path):
         assert db.execute("SELECT response FROM llm_cache WHERE id='cache-v1'").fetchone()[0] == "旧缓存响应"
 
 
+def test_import_into_previous_schema_before_new_app_has_started(tmp_path):
+    source, target = tmp_path / "v1.db", tmp_path / "target.db"
+    generate(source)
+    migrate_v1(source, target)
+    with sqlite3.connect(target) as db:
+        for column in ("virtual", "suggested_question", "abstraction_reason"):
+            db.execute(f"ALTER TABLE nodes DROP COLUMN {column}")
+    result = migrate_v1(source, target)
+    assert sum(result["inserted_counts"].values()) == 0
+    with sqlite3.connect(target) as db:
+        assert db.execute("SELECT DISTINCT virtual, suggested_question, abstraction_reason FROM nodes").fetchall() == [(0, None, None)]
+
+
 def test_t8_orphan_rejected_before_target_creation(tmp_path):
     source = tmp_path / "orphan.db"
     target = tmp_path / "target.db"

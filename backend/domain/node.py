@@ -28,6 +28,9 @@ class Node:
     fork_message_id: str | None = None
     legacy_unanchored: bool = False
     last_active_at: datetime | None = None
+    virtual: bool = False
+    suggested_question: str | None = None
+    abstraction_reason: str | None = None
 
     def __post_init__(self):
         if not self.id or not self.id.strip():
@@ -46,6 +49,8 @@ class Node:
             raise ValueError("Child node must have depth > 0")
         if self.parent_id is None and self.fork_message_id is not None:
             raise ValueError("Root node cannot have a fork anchor")
+        if self.virtual and (not self.parent_id or self.fork_message_id or not self.suggested_question):
+            raise ValueError("待探索的主题需要父节点和预设提问，不能有分叉回答")
 
     @staticmethod
     def create_root(node_id: str, region_id: str, title: str = "Root") -> "Node":
@@ -60,3 +65,10 @@ class Node:
 
     def rename(self, new_title: str) -> "Node":
         return replace(self, title=checked_title(new_title))
+
+    def suggest_child(self, node_id: str, title: str) -> "Node":
+        return Node(
+            id=node_id, region_id=self.region_id, parent_id=self.id,
+            title=checked_title(title), depth=self.depth + 1, created_at=utc_now(),
+            virtual=True, suggested_question=f"「{title}」和「{self.title}」有什么联系？能举个例子吗？",
+        )

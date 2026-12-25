@@ -104,6 +104,115 @@ test('T6 图谱联动、祖先高亮、拖拽持久化、整理与删除', async
   await page.screenshot({ path: artifact('T6-graph.png'), fullPage: true });
 });
 
+test('多个同级起点一起抽象，保留旧路径和草稿，新起点仍能向下分支', async ({ page }) => {
+  await page.goto('/');
+  await createRegion(page, '梯度下降');
+  await send(page, '步长如何选择');
+  await branchLast(page, '学习率');
+  const input = page.getByRole('textbox', { name: '输入消息' });
+  await input.fill('原来的草稿');
+  const tree = page.locator('.tree-section');
+  await tree.getByRole('button', { name: '添加同级起点' }).click();
+  await expect(page.getByRole('textbox', { name: '同级主题' })).toBeFocused();
+  await page.getByRole('textbox', { name: '同级主题' }).fill('牛顿法');
+  await page.getByRole('button', { name: '创建起点' }).click();
+  await expect(page.locator('.breadcrumbs button')).toHaveText(['牛顿法']);
+  await tree.getByRole('button', { name: '抽象', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('梯度下降');
+  await expect(dialog).toContainText('牛顿法');
+  await dialog.getByRole('button', { name: '开始抽象' }).click();
+  await expect(dialog).toContainText('优化方法');
+  await expect(page.locator('.react-flow__node')).toHaveCount(3);
+  await dialog.getByRole('button', { name: '采用抽象' }).click();
+  await expect(page.locator('.breadcrumbs button')).toHaveText(['优化方法']);
+  await page.reload();
+  await expect(page.locator('.breadcrumbs button')).toHaveText(['优化方法']);
+  await expect(page.locator('.react-flow__node')).toHaveCount(4);
+  await expect(page.locator('.react-flow__node.virtual')).toHaveCount(0);
+  await selectTreeNode(page, '学习率');
+  await expect(page.locator('.breadcrumbs button')).toHaveText(['优化方法', '梯度下降', '学习率']);
+  await expect(page.locator('.depth-label')).toContainText('第 2 层');
+  await expect(input).toHaveValue('原来的草稿');
+  await page.getByRole('button', { name: /回到来源回答/ }).click();
+  await expect(page.locator('.message.highlighted')).toContainText('步长如何选择');
+  await selectTreeNode(page, '优化方法');
+  await send(page, '如何比较不同方法');
+  await branchLast(page, '收敛速度');
+  await expect(page.locator('.breadcrumbs button')).toHaveText(['优化方法', '收敛速度']);
+});
+
+test('单起点抽象后，补全虚影不会发送，改写、回答、确认后才转实', async ({ page }) => {
+  await page.goto('/');
+  await createRegion(page, '梯度下降');
+  const graph = page.locator('.graph-section');
+  await graph.getByRole('button', { name: '抽象', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: '开始抽象' }).click();
+  await expect(dialog).toContainText('牛顿法');
+  await dialog.getByRole('button', { name: '采用抽象' }).click();
+  const candidate = graph.locator('.react-flow__node').filter({ hasText: '牛顿法' });
+  await expect(graph.locator('.react-flow__node.virtual')).toHaveCount(2);
+  await expect(graph.locator('.react-flow__edge.virtual')).toHaveCount(2);
+  await graph.getByRole('button', { name: '全屏', exact: true }).click();
+  await candidate.click();
+  await expect(page.locator('.graph-full')).toHaveCount(0);
+  const input = page.getByRole('textbox', { name: '输入消息' });
+  const confirm = page.getByRole('button', { name: '确认关联' });
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('');
+  await expect(input).toHaveAttribute('placeholder', /牛顿法.*优化方法/);
+  const prompt = await input.getAttribute('placeholder');
+  for (const key of ['Tab', 'Enter']) {
+    await input.fill('');
+    await input.press(key);
+    await expect(input).toHaveValue(prompt!);
+    await expect(page.getByRole('button', { name: '发送', exact: true })).toBeDisabled();
+    await expect(page.locator('.message.user')).toHaveCount(0);
+  }
+  await expect(confirm).toHaveCount(0);
+  await send(page, '牛顿法怎样优化一个二次函数？');
+  await expect(confirm).toBeVisible();
+  await expect(candidate).toHaveClass(/virtual/);
+  await expect(page.getByRole('button', { name: '从这里分支' })).toHaveCount(0);
+  await page.reload();
+  await expect(candidate).toHaveClass(/virtual/);
+  await confirm.click();
+  await expect(candidate).not.toHaveClass(/virtual/);
+  await expect(graph.locator('.react-flow__edge.virtual')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: '从这里分支' })).toBeVisible();
+  await page.reload();
+  await expect(graph.locator('.react-flow__node.virtual')).toHaveCount(1);
+  await expect(page.locator('.breadcrumbs button')).toHaveText(['优化方法', '牛顿法']);
+});
+
+test('在手机上取消抽象或找不到联系时，原来的起点保持独立', async ({ page }) => {
+  await page.setViewportSize({ width: 340, height: 760 });
+  await page.goto('/');
+  await createRegion(page, '梯度下降');
+  await expect(page.locator('.left-sidebar')).not.toBeInViewport();
+  await openRegions(page);
+  const tree = page.locator('.tree-section');
+  const dialog = page.getByRole('dialog');
+  await tree.getByRole('button', { name: '抽象', exact: true }).click();
+  await dialog.getByRole('button', { name: '开始抽象' }).click();
+  await expect(dialog).toContainText('牛顿法');
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(tree.locator('.tree-row')).toHaveCount(1);
+  await tree.getByRole('button', { name: '添加同级起点' }).click();
+  await page.getByRole('textbox', { name: '同级主题' }).fill('[无关联]');
+  await dialog.getByRole('button', { name: '创建起点' }).click();
+  await expect(page.locator('.breadcrumbs button')).toHaveText(['[无关联]']);
+  await expect(page.locator('.left-sidebar')).not.toBeInViewport();
+  await openRegions(page);
+  await tree.getByRole('button', { name: '抽象', exact: true }).click();
+  await dialog.getByRole('button', { name: '开始抽象' }).click();
+  await expect(dialog).toContainText('暂未找到共同主题');
+  await expect(dialog.getByRole('button', { name: '采用抽象' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(tree.locator('.tree-row')).toHaveCount(2);
+});
+
 test('T7 追问仅执行一次、知识去重、报告刷新与引用回跳', async ({ page }) => {
   await page.goto('/');
   await createRegion(page, '分析区域');

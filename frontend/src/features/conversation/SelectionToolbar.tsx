@@ -9,7 +9,7 @@ interface SelectionToolbarProps {
   nodeId: string;
   messages: Message[];
   onQuote: (text: string) => void;
-  onBranch: (anchor: Anchor, text: string) => Promise<void>;
+  onBranch?: (anchor: Anchor, text: string) => Promise<void>;
 }
 
 interface Selected {
@@ -80,7 +80,7 @@ export function SelectionToolbar({ container, nodeId, messages, onQuote, onBranc
     >
       <CopyButton text={() => selected.text} />
       <button type="button" className="text-button" onClick={() => { onQuote(selected.text); close(); }}>引用</button>
-      {source?.role === 'assistant' && source.status === 'completed' && (
+      {onBranch && source?.role === 'assistant' && source.status === 'completed' && (
         <button
           type="button"
           className="text-button branch-button"

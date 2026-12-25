@@ -17,7 +17,10 @@ class RegionRepository(SQLiteRepository):
         self.db.add(DBRegion(**region.__dict__))
         await self._flush()
 
-    async def get_by_id(self, region_id: str) -> Region | None:
+    async def get_by_id(self, region_id: str, *, for_update: bool = False) -> Region | None:
+        if for_update:
+            # SQLite 没有 SELECT FOR UPDATE。先取得写锁，再读取决定结构变更的当前值。
+            await self.db.execute(update(DBRegion).where(DBRegion.id == region_id).values(name=DBRegion.name))
         result = await self.db.execute(select(DBRegion).where(DBRegion.id == region_id))
         row = result.scalar_one_or_none()
         return self._to_domain(row) if row else None
@@ -26,15 +29,22 @@ class RegionRepository(SQLiteRepository):
         result = await self.db.execute(select(DBRegion).order_by(DBRegion.created_at, DBRegion.id))
         return [self._to_domain(row) for row in result.scalars().all()]
 
-    async def update(self, region: Region) -> None:
+    async def update_details(self, region: Region) -> None:
         await self.db.execute(
             update(DBRegion).where(DBRegion.id == region.id).values(
                 name=region.name,
                 description=region.description,
-                root_node_id=region.root_node_id,
             )
         )
         await self._flush()
+
+    async def replace_root(self, region_id: str, expected_id: str, new_id: str) -> bool:
+        result = await self.db.execute(
+            update(DBRegion)
+            .where(DBRegion.id == region_id, DBRegion.root_node_id == expected_id)
+            .values(root_node_id=new_id)
+        )
+        return result.rowcount == 1
 
     async def touch(self, region_id: str, at: datetime) -> None:
         await self.db.execute(update(DBRegion).where(DBRegion.id == region_id).values(last_active_at=at))
@@ -62,7 +72,9 @@ class NodeRepository(SQLiteRepository):
         self.db.add(DBNode(**node.__dict__))
         await self._flush()
 
-    async def get_by_id(self, node_id: str) -> Node | None:
+    async def get_by_id(self, node_id: str, *, for_update: bool = False) -> Node | None:
+        if for_update:
+            await self.db.execute(update(DBNode).where(DBNode.id == node_id).values(depth=DBNode.depth))
         result = await self.db.execute(select(DBNode).where(DBNode.id == node_id))
         row = result.scalar_one_or_none()
         return self._to_domain(row) if row else None
@@ -73,17 +85,24 @@ class NodeRepository(SQLiteRepository):
         )
         return [self._to_domain(row) for row in result.scalars().all()]
 
-    async def update(self, node: Node) -> None:
-        await self.db.execute(
-            update(DBNode).where(DBNode.id == node.id).values(
-                title=node.title,
-                parent_id=node.parent_id,
-                fork_message_id=node.fork_message_id,
-                legacy_unanchored=node.legacy_unanchored,
-                depth=node.depth,
-            )
-        )
+    async def update_title(self, node: Node) -> None:
+        await self.db.execute(update(DBNode).where(DBNode.id == node.id).values(title=node.title))
         await self._flush()
+
+    async def attach_roots(self, region_id: str, parent_id: str) -> None:
+        await self.db.execute(
+            update(DBNode).where(DBNode.region_id == region_id, DBNode.parent_id.is_(None))
+            .values(parent_id=parent_id)
+        )
+        await self.db.execute(update(DBNode).where(DBNode.region_id == region_id).values(depth=DBNode.depth + 1))
+        await self._flush()
+
+    async def confirm_virtual(self, node_id: str) -> bool:
+        result = await self.db.execute(
+            update(DBNode).where(DBNode.id == node_id, DBNode.virtual.is_(True))
+            .values(virtual=False, suggested_question=None)
+        )
+        return result.rowcount == 1
 
     async def touch(self, node_id: str, at: datetime) -> None:
         await self.db.execute(update(DBNode).where(DBNode.id == node_id).values(last_active_at=at))
@@ -108,6 +127,9 @@ class NodeRepository(SQLiteRepository):
             created_at=row.created_at,
             fork_message_id=row.fork_message_id,
             legacy_unanchored=bool(row.legacy_unanchored),
+            virtual=bool(row.virtual),
+            suggested_question=row.suggested_question,
+            abstraction_reason=row.abstraction_reason,
             last_active_at=row.last_active_at,
         )
 

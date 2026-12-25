@@ -2,23 +2,30 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
-from app.deps import get_export_service, get_layout_service, get_node_service, get_region_service
+from app.deps import (
+    abstraction_drafts, get_analysis_service, get_export_service,
+    get_layout_service, get_node_service, get_region_service,
+)
 from domain.analysis import LayoutPosition
+from domain.ports import LLMError
+from services.analysis_service import AnalysisService
 from services.export_service import ExportService
 from services.layout_service import LayoutService
 from services.node_service import NodeService
 from services.region_service import RegionService
 from web.errors import http_error
 from web.schemas import (
+    AbstractionPreview,
+    ApplyAbstractionRequest,
     CreateChildNodeRequest,
     CreateNodeRequest,
     CreateRegionRequest,
     LayoutRequest,
     LayoutResponse,
     NodeResponse,
+    NodeTitleRequest,
     RegionListResponse,
     RegionResponse,
-    UpdateNodeRequest,
     UpdateRegionRequest,
 )
 
@@ -84,15 +91,15 @@ async def export_region(region_id: str, service: ExportService = Depends(get_exp
 async def list_nodes(region_id: str, service: RegionService = Depends(get_region_service)):
     if await service.get_region(region_id) is None:
         raise HTTPException(404, "区域不存在，可能已被删除")
-    stats = await service.node_stats(region_id)
+    nodes = await service.list_nodes_by_region(region_id)
+    stats = await service.node_stats(region_id, nodes)
     return [
         NodeResponse.model_validate({
             **node.__dict__,
-            # 数完之后才新建的节点还没有统计，当作刚开始
-            "rounds": stats[node.id].rounds if node.id in stats else 0,
-            "knowledge_count": stats[node.id].knowledge if node.id in stats else 0,
+            "rounds": stats[node.id].rounds,
+            "knowledge_count": stats[node.id].knowledge,
         })
-        for node in await service.list_nodes_by_region(region_id)
+        for node in nodes
     ]
 
 
@@ -120,10 +127,55 @@ async def create_child_node(
         raise http_error(error)
 
 
+@router.post("/regions/{region_id}/roots", response_model=NodeResponse)
+async def add_root(
+    region_id: str,
+    req: NodeTitleRequest,
+    service: NodeService = Depends(get_node_service),
+):
+    try:
+        return await service.add_root(region_id, req.title)
+    except ValueError as error:
+        raise http_error(error)
+
+
+@router.post("/regions/{region_id}/abstract", response_model=AbstractionPreview)
+async def preview_abstraction(
+    region_id: str,
+    nodes: NodeService = Depends(get_node_service),
+    analysis: AnalysisService = Depends(get_analysis_service),
+):
+    try:
+        draft = await abstraction_drafts.preview(region_id, nodes, analysis)
+        return AbstractionPreview(draft_id=draft.id, **draft.proposal.__dict__)
+    except (ValueError, LLMError) as error:
+        raise http_error(error)
+
+
+@router.post("/regions/{region_id}/abstract/apply", response_model=NodeResponse)
+async def apply_abstraction(
+    region_id: str,
+    req: ApplyAbstractionRequest,
+    nodes: NodeService = Depends(get_node_service),
+):
+    try:
+        return await abstraction_drafts.apply(region_id, req.draft_id, nodes)
+    except ValueError as error:
+        raise http_error(error)
+
+
+@router.post("/nodes/{node_id}/confirm", response_model=NodeResponse)
+async def confirm_virtual(node_id: str, service: NodeService = Depends(get_node_service)):
+    try:
+        return await service.confirm_virtual(node_id)
+    except ValueError as error:
+        raise http_error(error)
+
+
 @router.patch("/nodes/{node_id}", response_model=NodeResponse)
 async def update_node(
     node_id: str,
-    req: UpdateNodeRequest,
+    req: NodeTitleRequest,
     service: NodeService = Depends(get_node_service),
 ):
     try:

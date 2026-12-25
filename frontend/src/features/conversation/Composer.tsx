@@ -1,8 +1,9 @@
 import { memo, useEffect, useRef } from 'react';
-import { isComposingKey, isSubmitKey } from '../../shared/keyboard';
+import { isCompletionKey, isComposingKey, isSubmitKey } from '../../shared/keyboard';
 
 interface ComposerProps {
   value: string;
+  suggestedQuestion?: string | null;
   generating: boolean;
   error?: string;
   retryable: boolean;
@@ -23,10 +24,20 @@ interface ComposerProps {
 const TOUCH = window.matchMedia('(hover: none)').matches;
 
 export const Composer = memo(function Composer({
-  value, generating, error, retryable, settingsError, offline, focusRequest,
+  value, suggestedQuestion, generating, error, retryable, settingsError, offline, focusRequest,
   onChange, onSend, onCancel, onRetry, onOpenSettings,
 }: ComposerProps) {
   const input = useRef<HTMLTextAreaElement>(null);
+  // 虚影不算草稿，只有明确补全后才写进当前节点。
+  const suggestion = generating ? null : suggestedQuestion?.trim();
+  const ghost = !value && suggestion;
+  const unchanged = suggestion && value.trim() === suggestion;
+  const canSend = !generating && !!value.trim() && !unchanged;
+  function complete() {
+    if (!ghost) return;
+    onChange(ghost);
+    input.current?.focus();
+  }
 
   useEffect(() => {
     if (!focusRequest || !input.current) return;
@@ -47,15 +58,19 @@ export const Composer = memo(function Composer({
         <textarea
           ref={input}
           aria-label="输入消息"
+          className={ghost ? 'question-preview' : undefined}
           value={value}
           rows={2}
-          placeholder={generating ? '回答生成中，可以先写下一个问题' : TOUCH ? '输入一个问题' : '输入一个问题，Enter 发送，Shift + Enter 换行'}
+          placeholder={ghost || (generating ? '回答生成中，可以先写下一个问题' : TOUCH ? '输入一个问题' : '输入一个问题，Enter 发送，Shift + Enter 换行')}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
             const key = event.nativeEvent;
-            if (!TOUCH && isSubmitKey(key)) {
+            if (ghost && isCompletionKey(key)) {
               event.preventDefault();
-              if (!generating) onSend();
+              complete();
+            } else if (!TOUCH && isSubmitKey(key)) {
+              event.preventDefault();
+              if (canSend) onSend();
             } else if (key.key === 'Escape' && generating && !isComposingKey(key)) {
               event.preventDefault(); // 窗口全屏时，不让这一下 Esc 顺带退出全屏
               onCancel();
@@ -64,11 +79,13 @@ export const Composer = memo(function Composer({
         />
         {generating ? (
           <button type="button" className="button secondary send-button" title="Esc" onClick={onCancel}>停止</button>
+        ) : ghost ? (
+          <button type="button" className="button secondary send-button" onClick={complete}>补全</button>
         ) : (
           <button
             type="button"
             className="button primary send-button"
-            disabled={!value.trim()}
+            disabled={!canSend}
             onClick={() => {
               onSend();
               input.current?.focus();
@@ -78,6 +95,12 @@ export const Composer = memo(function Composer({
           </button>
         )}
       </div>
+      {(ghost || unchanged) && (
+        <div className="composer-hint composer-suggestion" role="status">
+          {unchanged ? '请先把预设问题改成你自己的提问，再发送。'
+            : TOUCH ? '点“补全”后改写，也可以直接输入自己的问题。' : '按 Tab 或 Enter 补全后改写，也可以直接输入自己的问题。'}
+        </div>
+      )}
       <div className="composer-hint">
         {offline ? (
           <>

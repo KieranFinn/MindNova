@@ -7,6 +7,7 @@ from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpe
 from openai.types.chat import ChatCompletionChunk
 
 from app.config import settings
+from domain.abstraction import title_key
 from domain.message import LLMMessage
 from domain.model_settings import ModelSettings, origin_of
 from domain.ports import LLMClient, LLMError
@@ -16,7 +17,7 @@ logger = logging.getLogger(__name__)
 _INTERRUPTED = "和模型的连接中途断了，回答不完整，请重试"
 # 官方文档写明支持“只输出 JSON”的服务，2026-12-22 核对；别家不确定，不传这个参数
 _JSON_MODE = {"https://api.deepseek.com", "https://api.openai.com"}
-_JSON_TASKS = ("FOLLOW_UPS_JSON", "KNOWLEDGE_JSON", "BIGBANG_JSON")
+_JSON_TASKS = ("ABSTRACTION_JSON", "FOLLOW_UPS_JSON", "KNOWLEDGE_JSON", "BIGBANG_JSON")
 
 
 class FakeLLMClient:
@@ -39,6 +40,8 @@ class FakeLLMClient:
             raise LLMError("llm_interrupted", "离线演示：模拟回答中途断开")
 
     def _answer(self, system: str, prompt: str) -> str:
+        if system.startswith("ABSTRACTION_JSON\n"):
+            return _json(self._abstraction([item["title"] for item in json.loads(prompt)]))
         if "FOLLOW_UPS_JSON" in system:
             answer = prompt.split("ANSWER=", 1)[-1].strip()
             return _json({"questions": [f"如何进一步验证：{answer[:36]}？", "有哪些反例或边界条件？", "下一步可以探索什么？"]})
@@ -57,6 +60,34 @@ class FakeLLMClient:
             f"离线回答：{prompt}\n\n"
             "这是离线演示的占位内容，不是大模型的回答。在「设置」里接入模型后，就能得到真正的回答。"
         )
+
+    @staticmethod
+    def _abstraction(titles: list[str]) -> dict[str, object]:
+        if any("[无关联]" in title for title in titles):
+            return {"parent": None, "reason": "离线演示中，这些起点没有合适的共同主题。", "siblings": []}
+        examples = {
+            "优化方法": ["梯度下降", "牛顿法", "坐标下降法"],
+            "机器学习": ["优化方法", "模型评估", "特征工程"],
+            "人工智能": ["机器学习", "知识表示", "自动推理"],
+        }
+        distinct = dict.fromkeys(titles)
+        for parent, children in examples.items():
+            if distinct.keys() <= set(children):
+                return {
+                    "parent": parent,
+                    "reason": f"离线演示将「{'、'.join(distinct)}」归到「{parent}」下。",
+                    "siblings": [item for item in children if item not in titles] if len(titles) == 1 else [],
+                }
+        # 只演示操作。使用占位标题，以免把固定规则说成模型的判断。
+        existing = {title_key(title) for title in titles}
+        index = 1
+        while f"上层主题示例{index}" in existing:
+            index += 1
+        return {
+            "parent": f"上层主题示例{index}",
+            "reason": "离线演示使用示例标题。接入模型后会根据起点和问答判断是否能归到一起。",
+            "siblings": ["平行主题示例一", "平行主题示例二"] if len(titles) == 1 else [],
+        }
 
     @staticmethod
     def _report(sources: list[str]) -> dict[str, object]:

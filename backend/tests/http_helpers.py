@@ -1,6 +1,8 @@
 import asyncio
 import json
 
+import httpx
+
 from app.main import app
 
 
@@ -31,3 +33,13 @@ async def post_and_hang_up(path: str, body: dict, after: str | asyncio.Event) ->
     }
     await asyncio.wait_for(app(scope, receive, send), timeout=5)
     return "".join(received)
+
+
+async def ask(client: httpx.AsyncClient, node_id: str, content: str) -> dict:
+    response = await client.post(f"/api/v1/nodes/{node_id}/messages?stream=v2", json={"content": content})
+    assert "event: done" in response.text, response.text
+    return (await client.get(f"/api/v1/nodes/{node_id}/messages")).json()[-1]
+
+
+async def new_region(client: httpx.AsyncClient, name: str = "区域") -> dict:
+    return (await client.post("/api/v1/regions", json={"name": name})).json()

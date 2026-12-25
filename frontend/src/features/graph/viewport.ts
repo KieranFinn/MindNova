@@ -1,9 +1,9 @@
-import { NODE_SIZE, type Point, type Size } from './layout.ts';
+import { NODE_SIZE, THREE_COLUMN_WIDTH, type Point, type Size } from './layout.ts';
 
 export interface Viewport extends Point { zoom: number }
 
 const PADDING = 26;
-/** 再小字就看不清了。 */
+/** 大图优先保证当前节点可读。 */
 const READABLE = 0.62;
 
 /**
@@ -19,10 +19,15 @@ export function chooseViewport(points: Point[], focus: Point | undefined, size: 
   const width = Math.max(...xs) + NODE_SIZE.width - left;
   const height = Math.max(...ys) + NODE_SIZE.height - top;
   const fit = Math.min(1, (size.width - 2 * PADDING) / width, (size.height - 2 * PADDING) / height);
-  const zoom = Math.max(fit, READABLE);
+  // 三列起点在窄栏里只差十几个像素。左右各留 6px 能放下整棵树时，允许稍微缩小。
+  const snug = (size.width - 12) / width;
+  const fits = snug >= 0.46 && width <= THREE_COLUMN_WIDTH && height * snug <= size.height - 2 * PADDING;
+  const zoom = Math.max(fit, fits ? Math.min(READABLE, snug) : READABLE);
   const center = focus ?? { x: left + width / 2, y: top };
   return {
-    x: place(left * zoom, width * zoom, (center.x + NODE_SIZE.width / 2) * zoom, size.width, 0.5),
+    x: width * zoom <= size.width
+      ? (size.width - width * zoom) / 2 - left * zoom
+      : place(left * zoom, width * zoom, (center.x + NODE_SIZE.width / 2) * zoom, size.width, 0.5),
     // 树从上往下长，所以靠上放，不在又高又窄的面板里悬在正中间
     y: place(top * zoom, height * zoom, (center.y + NODE_SIZE.height / 2) * zoom, size.height, 0.12),
     zoom,

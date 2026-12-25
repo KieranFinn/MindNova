@@ -20,7 +20,7 @@ class Region:
     """知识区域（Region）领域对象。
 
     每个 Region 代表一个独立的学习主题，例如"机器学习"、"日本历史"。
-    每个 Region 必须有且只有一个 root Node 作为默认对话入口。
+    可以有多个并列起点，root_node_id 指向默认入口。
     """
 
     id: str

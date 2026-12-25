@@ -61,8 +61,11 @@ class ConversationService:
         return await self.message_repo.get_by_request(node_id, request_id)
 
     async def assert_submission_allowed(self, node_id: str, content: str) -> None:
-        if await self.node_repo.get_by_id(node_id) is None:
+        node = await self.node_repo.get_by_id(node_id)
+        if node is None:
             raise NotFoundError("节点不存在，可能已被删除")
+        if node.virtual and content.strip() == node.suggested_question:
+            raise ConflictError("请先用自己的话改写预设提问")
         if await self.generation_repo.get(node_id):
             raise ConflictError("这个节点正在生成回答，请等它完成")
         self.context_manager.assert_fits(content)

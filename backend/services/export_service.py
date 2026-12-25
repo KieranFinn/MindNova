@@ -61,11 +61,17 @@ class ExportService:
         if region.description:
             lines += [region.description, ""]
         lines += ["## 路径图", ""]
-        lines += [f"{'  ' * node.depth}- {node.title}（{_rounds(messages[node.id])} 轮）" for node in nodes]
+        for node in nodes:
+            label = "待探索，" if node.virtual else ""
+            lines.append(f"{'  ' * node.depth}- {node.title}（{label}{_rounds(messages[node.id])} 轮）")
         by_id = {message.id: message for items in messages.values() for message in items}
         titles = {node.id: node.title for node in nodes}
         for index, node in enumerate(nodes, start=1):
             lines += ["", f"## {index}. {node.title}", ""]
+            if node.abstraction_reason:
+                lines += [f"*抽象依据：{node.abstraction_reason}*", ""]
+            if node.virtual:
+                lines += ["*待探索，尚未确认与父主题的关联。*", ""]
             lines += _origin(node, by_id, titles)
             for message in messages[node.id]:
                 lines += _message(message)
@@ -96,7 +102,7 @@ def _message(message: Message) -> list[str]:
 
 def _report(report: BigBangReport) -> list[str]:
     created: datetime = report.created_at
-    note = "，部分来源已删除" if report.stale else ""
+    note = "，生成后探索路径已变化" if report.stale else ""
     lines = ["", f"## BigBang 报告（{created:%Y-%m-%d}{note}）", "", report.content.get("overview", "")]
     for key, heading, main, detail in _REPORT_SECTIONS:
         items = report.content.get(key) or []

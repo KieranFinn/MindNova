@@ -1,4 +1,5 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { errorText } from '../../shared/api';
 import type { ConversationNode, Message, StreamState } from '../../shared/types';
 import { ancestorPath } from '../graph/layout';
 import { Composer } from './Composer';
@@ -22,6 +23,7 @@ interface ConversationPanelProps extends MessageActions {
   onOpenRegions: () => void;
   onOpenTools: () => void;
   onOpenSettings: () => void;
+  onConfirmVirtual: (node: ConversationNode) => Promise<void>;
   onNavigate: (nodeId: string, messageId?: string) => void;
   onDraft: (value: string) => void;
   onSend: () => void;
@@ -36,6 +38,9 @@ export function ConversationPanel(props: ConversationPanelProps) {
   const { node, nodes, stream, onNavigate } = props;
   const path = useMemo(() => ancestorPath(nodes, node.id), [node.id, nodes]);
   const parent = node.parentId ? nodes[node.parentId] : undefined;
+  const answered = node.virtual && props.messages.some((item) => item.role === 'assistant' && item.status === 'completed');
+  const exploring = node.virtual && !props.loading && !props.loadError
+    && stream?.status !== 'generating' && !props.messages.some((item) => item.status === 'generating');
 
   return (
     <main className="conversation-panel">
@@ -57,6 +62,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
             ))}
           </nav>
           <span className="depth-label">
+            {node.virtual && (answered ? '待确认 · ' : '待探索 · ')}
             {node.depth ? `第 ${node.depth} 层分支` : '起点'} · {node.rounds ? `${node.rounds} 轮对话` : '还没有对话'}
           </span>
         </div>
@@ -67,6 +73,12 @@ export function ConversationPanel(props: ConversationPanelProps) {
         <div className="source-banner">
           <span>来源：{parent.title} 的回答</span>
           <button onClick={() => onNavigate(parent.id, node.forkMessageId ?? undefined)}>回到来源回答 ↑</button>
+        </div>
+      )}
+      {parent && !node.virtual && !node.forkMessageId && !node.legacyUnanchored && (
+        <div className="source-banner">
+          <span>这里的对话与上层主题相互独立。</span>
+          <button onClick={() => onNavigate(parent.id)}>回到上层 ↑</button>
         </div>
       )}
       {node.legacyUnanchored && (
@@ -88,8 +100,12 @@ export function ConversationPanel(props: ConversationPanelProps) {
         onKnowledge={props.onKnowledge}
         onRetry={props.onRetry}
       />
+      {exploring && answered && parent && (
+        <ConfirmLink key={node.id} parentTitle={parent.title} onConfirm={() => props.onConfirmVirtual(node)} />
+      )}
       <Composer
         value={props.draft}
+        suggestedQuestion={exploring && !answered ? node.suggestedQuestion : null}
         generating={stream?.status === 'generating'}
         error={stream?.error}
         retryable={stream?.retryable ?? false}
@@ -103,5 +119,34 @@ export function ConversationPanel(props: ConversationPanelProps) {
         onOpenSettings={props.onOpenSettings}
       />
     </main>
+  );
+}
+
+function ConfirmLink({ parentTitle, onConfirm }: { parentTitle: string; onConfirm: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function confirm() {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await onConfirm();
+    } catch (cause) {
+      setError(errorText(cause, '确认关联失败，请重试'));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="confirm-link">
+      <div>
+        <p>仍与「{parentTitle}」有关吗？</p>
+        {error && <p className="error-text" role="alert">{error}</p>}
+      </div>
+      <button type="button" className="button primary" onClick={confirm} disabled={busy}>
+        {busy ? '确认中…' : '确认关联'}
+      </button>
+    </div>
   );
 }

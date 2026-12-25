@@ -6,13 +6,15 @@ export interface Size { width: number; height: number }
 export const NODE_SIZE: Size = { width: 168, height: 66 };
 const GAP = { x: 26, y: 46 };
 const STEP = { x: NODE_SIZE.width + GAP.x, y: NODE_SIZE.height + GAP.y };
+export const THREE_COLUMN_WIDTH = 2 * STEP.x + NODE_SIZE.width;
 
 /** 父节点在前、子节点按创建时间排的分组；父节点不在列表里的当作根。 */
 function family(nodes: ConversationNode[]) {
   const known = new Set(nodes.map((node) => node.id));
   const children = new Map<string, ConversationNode[]>();
   const roots: ConversationNode[] = [];
-  const ordered = [...nodes].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  // 同一毫秒生成的候选沿用接口顺序，开始对话后也不换位。
+  const ordered = [...nodes].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   for (const node of ordered) {
     if (node.parentId && known.has(node.parentId)) {
       children.set(node.parentId, [...(children.get(node.parentId) ?? []), node]);
@@ -44,8 +46,7 @@ const overlaps = (a: Point, b: Point) =>
   Math.abs(a.x - b.x) < NODE_SIZE.width + 8 && Math.abs(a.y - b.y) < NODE_SIZE.height + 8;
 
 /**
- * 每个节点最终画在哪：拖过的听用户的，没拖过的跟着父节点走，撞上了就往右让。
- * 所以新分支总是出现在它的来源下面，拖动父节点时还没摆过的子树也会一起移动。
+ * 手动坐标优先。新起点从原起点向上排，普通分支从父节点向下排。
  */
 export function placeNodes(nodes: ConversationNode[], saved: LayoutPosition[]): Map<string, Point> {
   const ideal = new Map(treeLayout(nodes).map((item) => [item.nodeId, item]));
@@ -56,6 +57,36 @@ export function placeNodes(nodes: ConversationNode[], saved: LayoutPosition[]): 
     if (own) placed.set(node.id, { x: own.x, y: own.y });
   }
   const { roots, children } = family(nodes);
+  const occupied = (point: Point) => [...placed.values()].some((other) => overlaps(point, other));
+  // 每次抽象都保留原来的一排起点，再按它们的实际位置居中放上层。拖过的上层仍带着子树走。
+  const arrangeRoots = (peers: ConversationNode[]): Point[] => {
+    const row: Point[] = [];
+    for (const node of peers) {
+      let point = placed.get(node.id);
+      if (!point) {
+        const prior = node.abstractionReason
+          ? (children.get(node.id) ?? []).filter((child) => !child.forkMessageId && !child.legacyUnanchored)
+          : [];
+        if (prior.length) {
+          const below = arrangeRoots(prior);
+          const xs = below.map((item) => item.x);
+          // 整齐树已经为后来从回答分出的子树留了位置，只平移原起点被拖动的距离。
+          const before = (ideal.get(prior[0].id)!.x + ideal.get(prior[prior.length - 1].id)!.x) / 2;
+          const now = (Math.min(...xs) + Math.max(...xs)) / 2;
+          point = { x: ideal.get(node.id)!.x + now - before, y: Math.min(...below.map((item) => item.y)) - STEP.y };
+          while (occupied(point)) point.y -= STEP.y;
+        } else {
+          const dx = row.length ? row[0].x - ideal.get(peers[0].id)!.x : 0;
+          point = { x: ideal.get(node.id)!.x + dx, y: row[0]?.y ?? 0 };
+          while (occupied(point)) point.x += STEP.x / 2;
+        }
+        placed.set(node.id, point);
+      }
+      row.push(point);
+    }
+    return row;
+  };
+  arrangeRoots(roots);
   const queue = [...roots];
   for (let node = queue.shift(); node; node = queue.shift()) {
     queue.push(...(children.get(node.id) ?? []));
@@ -66,7 +97,7 @@ export function placeNodes(nodes: ConversationNode[], saved: LayoutPosition[]): 
     const point = parent && parentIdeal
       ? { x: parent.x + target.x - parentIdeal.x, y: parent.y + target.y - parentIdeal.y }
       : { x: target.x, y: target.y };
-    while ([...placed.values()].some((other) => overlaps(point, other))) point.x += STEP.x / 2;
+    while (occupied(point)) point.x += STEP.x / 2;
     placed.set(node.id, point);
   }
   return placed;

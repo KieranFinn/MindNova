@@ -65,8 +65,7 @@ class RegionService:
     async def list_nodes_by_region(self, region_id: str) -> list[Node]:
         return await self.node_repo.get_by_region(region_id)
 
-    async def node_stats(self, region_id: str) -> dict[str, NodeStats]:
-        nodes = await self.node_repo.get_by_region(region_id)
+    async def node_stats(self, region_id: str, nodes: list[Node]) -> dict[str, NodeStats]:
         rounds = await self.message_repo.count_rounds([node.id for node in nodes])
         knowledge = await self.knowledge_repo.count_by_region(region_id)
         return {
@@ -89,12 +88,12 @@ class RegionService:
             region = region.rename(name)
         if description is not None:
             region = region.update_description(description)
-        await self.region_repo.update(region)
+        await self.region_repo.update_details(region)
         await self.unit_of_work.commit()
         return region
 
     async def delete_region(self, region_id: str) -> None:
-        if await self.region_repo.get_by_id(region_id) is None:
+        if await self.region_repo.get_by_id(region_id, for_update=True) is None:
             raise ValueError("区域不存在，可能已被删除")
         nodes = await self.node_repo.get_by_region(region_id)
         node_ids = [node.id for node in nodes]

@@ -43,6 +43,9 @@ class DBNode(Base):
     parent_id = Column(String, nullable=True, index=True)
     fork_message_id = Column(String, nullable=True)
     legacy_unanchored = Column(Boolean, nullable=False, default=False)
+    virtual = Column(Boolean, nullable=False, default=False, server_default="0")
+    suggested_question = Column(Text, nullable=True)
+    abstraction_reason = Column(Text, nullable=True)
     title = Column(String(20), nullable=False)
     depth = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime, nullable=False)
@@ -207,7 +210,20 @@ async def _backfill_v1_hierarchy(conn, backfill_depth: bool) -> None:
             )
 
 
+def ensure_abstraction_columns(conn) -> None:
+    """启动和命令行导入都可能最先打开旧版数据库。"""
+    columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(nodes)")}
+    for name, ddl in (
+        ("virtual", "BOOLEAN NOT NULL DEFAULT 0"),
+        ("suggested_question", "TEXT"),
+        ("abstraction_reason", "TEXT"),
+    ):
+        if name not in columns:
+            conn.exec_driver_sql(f"ALTER TABLE nodes ADD COLUMN {name} {ddl}")
+
+
 async def _upgrade_existing_tables(conn) -> None:
+    await conn.run_sync(ensure_abstraction_columns)
     region_columns = await _columns(conn, "regions")
     for name, ddl in (
         ("color", "TEXT"),

@@ -3,6 +3,8 @@ import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 
 export type TopicNode = Node<{
   title: string; rounds: number; knowledge: number; generating: boolean;
+  /** 模型建议的方向，用户还没确认它和上层有关。 */
+  virtual: boolean;
   /** 整个区域的起点。 */
   root: boolean;
 }, 'topic'>;
@@ -17,7 +19,7 @@ export const GraphNode = memo(function GraphNode({ data }: NodeProps<TopicNode>)
       <Handle type="target" position={Position.Top} isConnectable={false} />
       <strong>{data.title}</strong>
       <span className="graph-node-meta">
-        {data.generating ? <em className="pulse">正在回答</em> : (
+        {data.generating ? <em className="pulse">正在回答</em> : data.virtual ? <span>{data.rounds ? '待确认' : '待探索'}</span> : (
           <>
             {data.rounds > 0 && (
               <span className="round-dots" aria-hidden="true">

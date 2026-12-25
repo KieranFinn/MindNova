@@ -16,13 +16,14 @@ export interface MessageActions {
 
 interface MessageItemProps extends MessageActions {
   message: Message;
+  canBranch: boolean;
   retryRequestId: string | null;
   /** 从引用跳过来的时刻；每次跳转都不同，所以同一条点两次也会再闪一下。 */
   highlightedAt: number | null;
 }
 
 export const MessageItem = memo(function MessageItem({
-  message, retryRequestId, highlightedAt, onBranch, onAsk, onKnowledge, onRetry,
+  message, canBranch, retryRequestId, highlightedAt, onBranch, onAsk, onKnowledge, onRetry,
 }: MessageItemProps) {
   const [branching, setBranching] = useState(false);
   const article = useRef<HTMLElement>(null);
@@ -51,15 +52,19 @@ export const MessageItem = memo(function MessageItem({
       {complete && message.context && <p className="receipt">{receiptText(message.context)}</p>}
       {complete && (
         <div className="message-actions">
-          <button
-            type="button"
-            className="text-button branch-button"
-            aria-expanded={branching}
-            onClick={() => setBranching(!branching)}
-          >
-            从这里分支
-          </button>
-          <FollowUps anchor={anchor} onAsk={onAsk} />
+          {canBranch && (
+            <>
+              <button
+                type="button"
+                className="text-button branch-button"
+                aria-expanded={branching}
+                onClick={() => setBranching(!branching)}
+              >
+                从这里分支
+              </button>
+              <FollowUps anchor={anchor} onAsk={onAsk} />
+            </>
+          )}
           <button type="button" className="text-button" onClick={() => onKnowledge(message)}>知识卡</button>
           <CopyButton text={() => message.content} />
         </div>
@@ -72,7 +77,7 @@ export const MessageItem = memo(function MessageItem({
           </button>
         </div>
       )}
-      {branching && (
+      {canBranch && branching && (
         <BranchForm
           defaultTitle={`探索 ${message.seq}`}
           onCreate={(title) => onBranch(anchor, title)}

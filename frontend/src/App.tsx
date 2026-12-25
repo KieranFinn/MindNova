@@ -16,6 +16,7 @@ import { subtreeIds } from './features/graph/layout';
 import { DeleteDialog } from './features/region/DeleteDialog';
 import { NodeTree } from './features/region/NodeTree';
 import { RegionList } from './features/region/RegionList';
+import { RootDialog, type RootAction } from './features/region/RootActions';
 import { SettingsDialog } from './features/settings/SettingsDialog';
 import { useModelSettings } from './features/settings/useModelSettings';
 import { UpdateNotice, VersionNote } from './features/update/UpdateNotice';
@@ -40,6 +41,7 @@ export default function App() {
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   const [knowledgeSource, setKnowledgeSource] = useState<Message | null>(null);
   const [deletion, setDeletion] = useState<Deletion | null>(null);
+  const [rootAction, setRootAction] = useState<RootAction | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [focusRequest, setFocusRequest] = useState(0);
@@ -75,6 +77,10 @@ export default function App() {
   const generating = useMemo(() => new Set(generatingKey.split(',')), [generatingKey]);
 
   const focusComposer = () => setFocusRequest((count) => count + 1);
+  const selectPath = useEvent((nodeId: string) => {
+    openNode(nodeId);
+    if (nodes[nodeId]?.virtual) focusComposer();
+  });
 
   const branch = useEvent(async (anchor: Anchor, title: string, draft?: string) => {
     const child = await workspace.addChild(anchor, title);
@@ -138,6 +144,7 @@ export default function App() {
   /** 安卓的返回键：先收起盖在上面的东西，再回到父节点，都没有了才离开应用。 */
   const goBack = () => {
     if (deletion) setDeletion(null);
+    else if (rootAction) setRootAction(null);
     else if (settingsOpen) setSettingsOpen(false);
     else if (drawer) setDrawer(null);
     else if (activeNode?.parentId) openNode(activeNode.parentId);
@@ -211,7 +218,8 @@ export default function App() {
             rootNodeId={activeRegion.rootNodeId}
             activeNodeId={activeNodeId}
             generating={generating}
-            onSelect={openNode}
+            onRootAction={setRootAction}
+            onSelect={selectPath}
             onRename={workspace.renameNode}
             onDelete={askDeleteNode}
           />
@@ -234,6 +242,7 @@ export default function App() {
           onOpenTools={() => setDrawer('right')}
           onOpenSettings={() => setSettingsOpen(true)}
           onNavigate={openNode}
+          onConfirmVirtual={workspace.confirmVirtual}
           onDraft={(value) => setDraft(activeNode.id, value)}
           onSend={sendDraft}
           onCancel={() => chat.cancel(activeNode.id)}
@@ -265,7 +274,8 @@ export default function App() {
             positions={workspace.positions}
             activeNodeId={activeNodeId}
             generating={generating}
-            onSelect={openNode}
+            onRootAction={setRootAction}
+            onSelect={selectPath}
             onMove={workspace.savePosition}
             onTidy={workspace.tidy}
           />
@@ -283,7 +293,8 @@ export default function App() {
         {panel === 'report' && activeRegion && (
           <Report
             region={activeRegion}
-            rounds={Object.values(nodes).reduce((sum, node) => sum + node.rounds, 0)}
+            rounds={Object.values(nodes).reduce((sum, node) => sum + (node.virtual ? 0 : node.rounds), 0)}
+            nodeCount={Object.values(nodes).filter((node) => !node.virtual).length}
             state={reports[activeRegion.id]}
             onLoad={loadReport}
             onGenerate={generateReport}
@@ -304,6 +315,18 @@ export default function App() {
         <SettingsDialog settings={settings} onSaved={setSettings} onClose={() => setSettingsOpen(false)}>
           <VersionNote update={update} />
         </SettingsDialog>
+      )}
+      {rootAction && activeRegion && (
+        <RootDialog
+          key={activeRegion.id}
+          action={rootAction}
+          region={activeRegion}
+          nodes={nodes}
+          offline={settings?.provider === 'fake'}
+          onAdd={workspace.addRoot}
+          onAdopt={workspace.adopt}
+          onClose={() => setRootAction(null)}
+        />
       )}
       {deletion && (
         <DeleteDialog

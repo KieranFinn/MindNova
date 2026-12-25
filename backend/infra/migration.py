@@ -19,6 +19,7 @@ from infra.db import (
     DBNode,
     DBNodeSummary,
     DBRegion,
+    ensure_abstraction_columns,
 )
 
 
@@ -469,7 +470,9 @@ def migrate_v1(source_path: Path, target_path: Path, fail_after: int | None = No
     writes = 0
     inserted = {table: 0 for table in SOURCE_TABLES}
     try:
-        Base.metadata.create_all(engine)
+        with engine.begin() as connection:
+            Base.metadata.create_all(connection)
+            ensure_abstraction_columns(connection)
         with Session(engine) as session:
             with session.begin():
                 conflicts = _find_conflicts(session, expected)

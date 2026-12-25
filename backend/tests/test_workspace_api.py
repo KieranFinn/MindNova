@@ -2,55 +2,17 @@
 
 import asyncio
 
-import httpx
 import pytest
-import pytest_asyncio
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-from sqlalchemy.orm import sessionmaker
 
-from app.deps import get_database_path, get_llm_client, get_settings_store
+from app.deps import get_database_path, get_llm_client
 from app.main import app
-from domain.model_settings import ModelSettings
-from infra.db import get_db, init_db
+from infra.db import get_db
 from infra.llm_client import FakeLLMClient, UnconfiguredLLMClient
-from infra.settings_store import FileModelSettingsStore
 from services.region_service import RegionService
-from tests.http_helpers import post_and_hang_up
+from tests.http_helpers import ask, new_region, post_and_hang_up
 
 SECRET = "test-secret-value"
-
-
-@pytest_asyncio.fixture
-async def client(tmp_path):
-    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'api.db'}")
-    await init_db(engine)
-    sessions = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-
-    async def override_db():
-        async with sessions() as session:
-            yield session
-
-    store = FileModelSettingsStore(
-        tmp_path / "model.json", ModelSettings("fake", "deepseek-chat", "https://api.deepseek.com/v1")
-    )
-    app.dependency_overrides[get_db] = override_db
-    app.dependency_overrides[get_llm_client] = lambda: FakeLLMClient(chunk_delay=0)
-    app.dependency_overrides[get_settings_store] = lambda: store
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as http:
-        yield http
-    app.dependency_overrides.clear()
-    await engine.dispose()
-
-
-async def ask(client: httpx.AsyncClient, node_id: str, content: str) -> dict:
-    response = await client.post(f"/api/v1/nodes/{node_id}/messages?stream=v2", json={"content": content})
-    assert "event: done" in response.text, response.text
-    return (await client.get(f"/api/v1/nodes/{node_id}/messages")).json()[-1]
-
-
-async def new_region(client: httpx.AsyncClient, name: str = "区域") -> dict:
-    return (await client.post("/api/v1/regions", json={"name": name})).json()
 
 
 async def test_every_answer_keeps_a_receipt_of_what_the_model_saw(client):
@@ -84,7 +46,7 @@ async def test_nodes_report_density_and_activity(client):
     assert after.endswith("Z"), "时间要带时区，否则浏览器会差出几个小时"
 
 
-async def test_second_root_is_refused_over_http(client):
+async def test_legacy_branch_interface_still_requires_parent(client):
     region = await new_region(client)
     refused = await client.post(f"/api/v1/regions/{region['id']}/nodes", json={"title": "又一个根"})
     assert refused.status_code == 400 and "根节点" in refused.json()["detail"]
@@ -294,16 +256,15 @@ async def ask_offline(client, node_id):
 
 
 async def test_listing_nodes_survives_a_node_created_meanwhile(client, monkeypatch):
-    """先数完轮数、再读节点，中间刚好有新节点：列表照样读得出来。"""
+    """读完节点、还没数轮数时刚好有新节点：列表照样读得出来。"""
     region = await new_region(client)
     counted = RegionService.node_stats
 
-    async def count_then_create(self, region_id):
-        stats = await counted(self, region_id)
+    async def create_then_count(self, region_id, nodes):
         await client.post(f"/api/v1/regions/{region_id}/nodes", json={"title": "刚建的", "parent_id": region["rootNodeId"]})
-        return stats
+        return await counted(self, region_id, nodes)
 
-    monkeypatch.setattr(RegionService, "node_stats", count_then_create)
+    monkeypatch.setattr(RegionService, "node_stats", create_then_count)
     response = await client.get(f"/api/v1/regions/{region['id']}/nodes")
     assert response.status_code == 200
-    assert response.json()[-1]["rounds"] == 0
+    assert [node["id"] for node in response.json()] == [region["rootNodeId"]]

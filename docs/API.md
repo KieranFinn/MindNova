@@ -19,8 +19,14 @@
 | `GET /regions/{region_id}/nodes` | 区域里的全部节点，带轮数 `rounds` 和知识数 `knowledgeCount` |
 | `POST /regions/{region_id}/nodes` | 旧接口，必须带 `parent_id`。新代码用下面这个 |
 | `POST /nodes/{parent_node_id}/children` | 从一句回答分叉。`{"title", "fork_message_id"}` |
+| `POST /regions/{region_id}/roots` | 传 `{"title": "同级主题"}`，添加一个独立的同级起点 |
+| `POST /regions/{region_id}/abstract` | 根据全部起点生成预览，返回 `{draftId, parent, reason, siblings}`。没有共同主题时前两项为 null。只有单起点时可以建议 1～2 个同级候选 |
+| `POST /regions/{region_id}/abstract/apply` | 传 `{"draftId": "..."}` 采用预览，返回新起点，不再调用模型。预览失效或起点变化返回 409 |
+| `POST /nodes/{node_id}/confirm` | 用户确认待探索的节点仍与父主题相关。至少需要一轮改写过预设提问的完整问答。返回转实的节点 |
 | `PATCH /nodes/{node_id}` | 改标题 |
-| `DELETE /nodes/{node_id}` | 删除节点和它下面的整棵子树。起点不能单独删 |
+| `DELETE /nodes/{node_id}` | 删除节点和它下面的整棵子树。最后一个起点不能单独删 |
+
+所有 `parentId` 为空的节点都是起点，区域的 `rootNodeId` 是默认入口。节点的 `abstractionReason` 保存共同主题的依据，`virtual` 表示待探索，`suggestedQuestion` 是输入框里的预设提问。抽象生成的父子关系没有分叉回答，不继承对方对话。
 
 `fork_message_id` 必须是父节点里一条完整的回答。不传时取父节点最后一条完整回答；父节点还没有回答，就建一个不继承内容的分支。
 
@@ -105,7 +111,7 @@ data: {"code": "llm_interrupted", "message": "给人看的说明"}
 | `next_steps` | `question`、`why` |
 | `stats` | 由程序计算：节点数、轮数、最深层数、挖得深的和浅尝辄止的节点、给模型看了多少条 |
 
-除了 `overview` 和 `stats`，每一项都带 `source_ids`，是真实的消息 ID。返回值里另有 `sources`，说明每个来源在哪个节点、第几条；`newRounds` 是报告之后新增的轮数；`stale` 表示之后删过节点。
+除了 `overview` 和 `stats`，每一项都带 `source_ids`，是真实的消息 ID。返回值里另有 `sources`，说明每个来源在哪个节点、第几条。`newRounds` 是报告之后新增的轮数，`stale` 表示之后删除了节点、添加了同级起点或采用了抽象。
 
 ## 设置
 

@@ -41,6 +41,7 @@ export function NameForm({
     >
       <input
         aria-label={label}
+        data-modal-focus
         value={name}
         placeholder={placeholder}
         maxLength={Math.max(TITLE_LIMIT, initial.length)}

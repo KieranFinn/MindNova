@@ -50,6 +50,9 @@ class NodeResponse(_ApiModel):
     parent_id: str | None
     fork_message_id: str | None
     legacy_unanchored: bool
+    virtual: bool
+    suggested_question: str | None
+    abstraction_reason: str | None
     title: str
     depth: int
     created_at: UtcTime
@@ -68,8 +71,19 @@ class CreateChildNodeRequest(_ApiModel):
     fork_message_id: str | None = Field(None, max_length=64)
 
 
-class UpdateNodeRequest(_ApiModel):
+class NodeTitleRequest(_ApiModel):
     title: str = Field(..., min_length=1, max_length=20)
+
+
+class AbstractionPreview(_ApiModel):
+    draft_id: str | None
+    parent: str | None
+    reason: str
+    siblings: list[str]
+
+
+class ApplyAbstractionRequest(_ApiModel):
+    draft_id: str = Field(..., min_length=1, max_length=64)
 
 
 class MessageRequest(_ApiModel):

@@ -25,6 +25,7 @@ from infra.settings_store import FileModelSettingsStore, environment_locks_model
 from infra.unit_of_work import SQLAlchemyUnitOfWork
 from infra.update_source import source_for
 from services.activity_service import ActivityService
+from services.abstraction_drafts import AbstractionDrafts
 from services.analysis_service import AnalysisService
 from services.context_manager import ContextManager, ContextWindowConfig, MessageSummarizer
 from services.conversation_service import ConversationService
@@ -34,6 +35,9 @@ from services.node_service import NodeService
 from services.region_service import RegionService
 from services.settings_service import SettingsService
 from services.update_service import UpdateService
+
+
+abstraction_drafts = AbstractionDrafts()
 
 
 def get_settings_store() -> ModelSettingsStore:

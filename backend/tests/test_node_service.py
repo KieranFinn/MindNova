@@ -18,19 +18,37 @@ from services.region_service import RegionService
 
 
 @pytest.mark.asyncio
-async def test_region_keeps_exactly_one_root(
+async def test_branch_endpoint_requires_a_parent(
     region_service: RegionService,
     node_service: NodeService,
 ):
-    """根节点随区域创建；之后不带 parent_id 建节点要明确拒绝，不能悄悄多出一个入口。"""
+    """分支接口仍要求来源，同级起点走单独的接口。"""
     region = await region_service.create_region("测试区")
 
-    with pytest.raises(ConflictError, match="只有一个根节点"):
+    with pytest.raises(ConflictError, match="根节点"):
         await node_service.create_node(region.id, "第二个根")
 
     nodes = await region_service.list_nodes_by_region(region.id)
     assert [node.id for node in nodes] == [region.root_node_id]
     assert nodes[0].parent_id is None and nodes[0].depth == 0
+
+
+@pytest.mark.asyncio
+async def test_abstraction_rolls_back_all_changes_on_failure(region_service, node_service, monkeypatch):
+    from domain.abstraction import Abstraction
+
+    region = await region_service.create_region("主题")
+    await node_service.create_child_node(region.root_node_id, "子节点")
+    before = await region_service.list_nodes_by_region(region.id)
+
+    async def fail():
+        raise RuntimeError("模拟写入失败")
+
+    monkeypatch.setattr(node_service.unit_of_work, "commit", fail)
+    with pytest.raises(RuntimeError, match="模拟写入失败"):
+        await node_service.apply_abstraction(region.id, [before[0]], Abstraction("上层", "联系", ["候选"]))
+    assert (await region_service.get_region(region.id)).root_node_id == region.root_node_id
+    assert await region_service.list_nodes_by_region(region.id) == before
 
 
 @pytest.mark.asyncio

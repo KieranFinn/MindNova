@@ -1,0 +1,141 @@
+"""向上概括只用本次选出的起点，不写数据或调用真实服务。"""
+
+import json
+import uuid
+
+import pytest
+
+from app.deps import get_analysis_service
+from domain.datetime_utils import utc_now
+from domain.message import Message
+from domain.node import Node
+from infra.llm_client import FakeLLMClient
+from services.errors import AnalysisValidationError, ConflictError, InvalidReferenceError
+
+
+class Model:
+    def __init__(self, answer):
+        self.answer = answer
+        self.calls = []
+
+    async def chat_stream(self, messages, json_output=False):
+        assert json_output
+        self.calls.append(messages)
+        yield json.dumps(self.answer, ensure_ascii=False)
+
+
+async def exchange(repo, node, question, answer, status="completed"):
+    await repo.save(Message(str(uuid.uuid4()), node.id, "user", question, utc_now()))
+    await repo.save(Message(str(uuid.uuid4()), node.id, "assistant", answer, utc_now(), status=status))
+
+
+async def test_uses_only_complete_root_examples_and_one_model_call(db, message_repo):
+    left = Node.create_root("left", "region", "梯度下降")
+    right = Node.create_root("right", "region", "牛顿法")
+    child = Node("child", "region", left.id, "分支", 1, utc_now())
+    other = Node.create_root("other", "other-region", "另一个区域")
+    await exchange(message_repo, child, "PRIVATE_CHILD", "PRIVATE_CHILD")
+    await exchange(message_repo, other, "PRIVATE_REGION", "PRIVATE_REGION")
+    await exchange(message_repo, left, "PRIVATE_QUESTION", "PRIVATE_ANSWER", "interrupted")
+    await exchange(message_repo, left, "第一问", "第一答")
+    await exchange(message_repo, left, "中间问题", "中间答复")
+    await exchange(message_repo, left, "最后一问", "最后一答")
+    await exchange(message_repo, right, "另一个起点的问题", "另一个起点的答案")
+    model = Model({"parent": " 优化方法 ", "reason": "都用来求极值。", "siblings": ["多余的建议"]})
+    service = await get_analysis_service(db, model)
+    result = await service.abstract_roots([left, right])
+    assert result.parent == "优化方法" and result.siblings == []
+    assert len(model.calls) == 1
+    user = model.calls[0][-1]["content"]
+    assert all(s in user for s in [
+        left.title, right.title, "第一问", "第一答", "最后一问", "最后一答", "另一个起点的问题", "另一个起点的答案",
+    ])
+    assert "PRIVATE" not in user and "中间" not in user
+
+
+async def test_long_histories_leave_room_for_every_root(db, message_repo):
+    roots = [Node.create_root(str(i), "region", f"主题{i}号") for i in range(15)]
+    for node in roots:
+        await exchange(message_repo, node, f"问{node.id}号" + "长" * 5000, f"答{node.id}号" + "长" * 5000)
+    model = Model({"parent": None, "reason": "各自探索的问题没有共同机制。", "siblings": []})
+    service = await get_analysis_service(db, model)
+    result = await service.abstract_roots(roots)
+    assert result.parent is None and result.siblings == [] and "没有共同机制" in result.reason
+    user = model.calls[0][-1]["content"]
+    assert len(user) <= 6000
+    for node in roots:
+        assert node.title in user and f"问{node.id}号" in user and f"答{node.id}号" in user
+
+
+async def test_too_many_titles_never_causes_a_partial_model_call(db):
+    model = Model({})
+    service = await get_analysis_service(db, model)
+    roots = [Node.create_root(str(i), "region", "旧" * 100) for i in range(61)]
+    with pytest.raises(ConflictError, match="起点太多"):
+        await service.abstract_roots(roots)
+    assert model.calls == []
+
+
+async def test_single_root_suggestions_are_distinct(db):
+    model = Model({
+        "parent": "优化方法", "reason": "用于迭代求解。",
+        "siblings": ["优化方法", " 梯度下降 ", "牛顿法", "牛顿法", "坐标下降法"],
+    })
+    service = await get_analysis_service(db, model)
+    result = await service.abstract_roots([Node.create_root("n", "r", "梯度下降")])
+    assert result.siblings == ["牛顿法", "坐标下降法"]
+
+
+@pytest.mark.parametrize("malformed", [
+    {}, {"parent": None, "reason": " ", "siblings": []},
+    {"parent": None, "siblings": ["这个建议没有上层主题"]},
+    {"parent": 1}, {"parent": " ＳＶＭ "}, {"parent": "大" * 21}, {"parent": ""},
+    {"siblings": "其他"}, {"siblings": [False]}, {"siblings": ["长" * 21]},
+    {"reason": 1}, {"reason": "长" * 201},
+])
+async def test_invalid_model_output_is_rejected(db, malformed):
+    data = {"parent": "分类算法", "reason": "可以用于分类。", "siblings": []}
+    model = Model({**data, **malformed} if malformed else {})
+    service = await get_analysis_service(db, model)
+    with pytest.raises(AnalysisValidationError):
+        await service.abstract_roots([Node.create_root("n", "r", "SVM")])
+    assert len(model.calls) == 1
+
+
+async def test_invalid_root_sets_never_reach_model(db):
+    model = Model({})
+    service = await get_analysis_service(db, model)
+    node = Node.create_root("n", "r", "起点")
+    child = Node("x", "r", node.id, "子节点", 1, utc_now())
+    other = Node.create_root("o", "another", "其它区域")
+    for roots in ([], [node, other], [node, child], [node, node], [node.suggest_child("p", "待探索")]):
+        with pytest.raises(InvalidReferenceError):
+            await service.abstract_roots(roots)
+    assert model.calls == []
+
+
+async def test_offline_single_multiple_and_unrelated_roots(db):
+    service = await get_analysis_service(db, FakeLLMClient(chunk_delay=0))
+    left = Node.create_root("left", "region", "梯度下降")
+    right = Node.create_root("right", "region", "牛顿法")
+    single = await service.abstract_roots([left])
+    assert single.parent == "优化方法" and "牛顿法" in single.siblings and "离线演示" in single.reason
+    multiple = await service.abstract_roots([left, right])
+    assert multiple.parent == "优化方法" and multiple.siblings == []
+    unrelated = await service.abstract_roots([left, right.rename("[无关联]")])
+    assert unrelated.parent is None and unrelated.reason and unrelated.siblings == []
+
+
+async def test_bigbang_ignores_virtual_placeholders(db, node_repo, message_repo):
+    root = Node.create_root("n", "r", "主题")
+    placeholder = root.suggest_child("p", "仅供参考的主题")
+    await node_repo.save(root)
+    await node_repo.save(placeholder)
+    for _ in range(3):
+        await exchange(message_repo, root, "问", "答")
+    model = Model({"overview": "概览", "path": [{"step": "提问", "source_ids": ["m1"]}]})
+    service = await get_analysis_service(db, model)
+    report = await service.generate_bigbang(root.region_id)
+    assert placeholder.title not in model.calls[0][-1]["content"]
+    assert report.content["stats"]["nodes"] == 1
+    assert report.content["stats"]["max_depth"] == 0

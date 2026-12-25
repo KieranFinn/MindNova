@@ -1,6 +1,7 @@
 import { memo, useMemo, useState, type ReactNode } from 'react';
 import type { ConversationNode } from '../../shared/types';
 import { NameForm } from './NameForm';
+import { RootActions, type RootAction } from './RootActions';
 
 export interface NodeTreeProps {
   nodes: Record<string, ConversationNode>;
@@ -8,6 +9,7 @@ export interface NodeTreeProps {
   activeNodeId: string | null;
   /** 正在生成回答的节点，后台跑着也看得见。 */
   generating: Set<string>;
+  onRootAction: (action: RootAction) => void;
   onSelect: (nodeId: string) => void;
   onRename: (node: ConversationNode, title: string) => Promise<void>;
   onDelete: (node: ConversationNode) => void;
@@ -17,7 +19,7 @@ export interface NodeTreeProps {
 const MAX_INDENT = 8;
 
 export const NodeTree = memo(function NodeTree({
-  nodes, rootNodeId, activeNodeId, generating, onSelect, onRename, onDelete,
+  nodes, rootNodeId, activeNodeId, generating, onRootAction, onSelect, onRename, onDelete,
 }: NodeTreeProps) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -45,7 +47,7 @@ export const NodeTree = memo(function NodeTree({
     return (
       <div key={node.id}>
         <div
-          className={`tree-row ${node.id === activeNodeId ? 'active' : ''}`}
+          className={`tree-row ${node.id === activeNodeId ? 'active' : ''} ${node.virtual ? 'virtual' : ''}`}
           style={{ paddingLeft: `${6 + Math.min(level, MAX_INDENT) * 14}px` }}
           data-testid={`tree-node-${node.id}`}
           data-selected={node.id === activeNodeId}
@@ -66,9 +68,12 @@ export const NodeTree = memo(function NodeTree({
               <button className="tree-select" title={node.title} onClick={() => onSelect(node.id)}>{node.title}</button>
               {generating.has(node.id)
                 ? <span className="pulse tree-count">生成中</span>
-                : node.rounds > 0 && <span className="tree-count" title={`${node.rounds} 轮对话`}>{node.rounds}</span>}
-              <button className="tree-action" aria-label={`重命名节点 ${node.title}`} onClick={() => setEditingId(node.id)}>✎</button>
-              {node.parentId && (
+                : node.virtual ? <span className="tree-count">{node.rounds ? '待确认' : '待探索'}</span>
+                  : node.rounds > 0 && <span className="tree-count" title={`${node.rounds} 轮对话`}>{node.rounds}</span>}
+              {!node.virtual && (
+                <button className="tree-action" aria-label={`重命名节点 ${node.title}`} onClick={() => setEditingId(node.id)}>✎</button>
+              )}
+              {(node.parentId || roots.length > 1) && (
                 <button className="tree-action delete" aria-label={`删除节点 ${node.title}`} onClick={() => onDelete(node)}>×</button>
               )}
             </>
@@ -81,8 +86,11 @@ export const NodeTree = memo(function NodeTree({
 
   return (
     <section className="tree-section">
-      <div className="section-heading"><span>探索路径</span><span className="count-badge">{Object.keys(nodes).length}</span></div>
-      <div className="node-tree">{roots.map((node) => renderNode(node, 0))}</div>
+      <div className="section-heading">
+        <span>探索路径 <span className="count-badge">{Object.keys(nodes).length}</span></span>
+        {roots.length > 0 && <span><RootActions onOpen={onRootAction} /></span>}
+      </div>
+      <div className="node-tree" key={rootNodeId}>{roots.map((node) => renderNode(node, 0))}</div>
     </section>
   );
 });

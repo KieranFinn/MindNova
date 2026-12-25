@@ -12,6 +12,7 @@ interface ReportProps {
   region: Region;
   /** 整个区域一共聊了几轮。 */
   rounds: number;
+  nodeCount: number;
   state?: ReportState;
   onLoad: (regionId: string) => void;
   onGenerate: (regionId: string) => void;
@@ -23,12 +24,12 @@ interface ReportProps {
 }
 
 export function Report({
-  region, rounds, state = EMPTY_REPORT, onLoad, onGenerate, onCancel, onNavigate, onAsk, onDraft, onClose,
+  region, rounds, nodeCount, state = EMPTY_REPORT, onLoad, onGenerate, onCancel, onNavigate, onAsk, onDraft, onClose,
 }: ReportProps) {
   const { report, loading, generating, progress, stage, error } = state;
 
   // 区域里有了新对话就重读一次，“新增了几轮”才是准的
-  useEffect(() => { onLoad(region.id); }, [onLoad, region.id, region.lastActiveAt]);
+  useEffect(() => { onLoad(region.id); }, [onLoad, region.id, region.lastActiveAt, region.rootNodeId, nodeCount]);
 
   return (
     <section className="report-section">
@@ -51,7 +52,7 @@ export function Report({
         </div>
       )}
       {error && <div className="inline-error" role="alert"><span>{error}</span></div>}
-      {report?.stale && <div className="warning-banner">部分来源已被删除，这份报告过期了，可以重新生成。</div>}
+      {report?.stale && <div className="warning-banner">生成报告后，探索路径有了变化。可以重新生成报告来查看最新路径。</div>}
       {report && report.newRounds > 0 && (
         <div className="notice-banner">报告之后又多了 {report.newRounds} 轮对话，重新生成才会包含它们。</div>
       )}

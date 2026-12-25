@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { NODE_SIZE, ancestorPath, placeNodes, subtreeIds, treeLayout, type Point } from '../../src/features/graph/layout.ts';
-import { reconcile } from '../../src/features/graph/reconcile.ts';
+import { graphClass, reconcile } from '../../src/features/graph/reconcile.ts';
 import { chooseViewport, focusViewport, isInView } from '../../src/features/graph/viewport.ts';
 import type { ConversationNode } from '../../src/shared/types.ts';
 
@@ -11,6 +11,8 @@ const node = (id: string, parentId: string | null = null, order = 0): Conversati
 });
 
 const sample = [node('root'), node('b', 'root', 1), node('d', 'root', 2), node('c', 'b', 3), node('e', 'b', 4)];
+const abstraction = (id: string, parent: string | null = null, order = 0): ConversationNode =>
+  ({ ...node(id, parent, order), abstractionReason: '上层主题' });
 
 function assertNoOverlap(points: Point[]) {
   points.forEach((a, i) => points.slice(i + 1).forEach((b) => {
@@ -66,6 +68,81 @@ test('拖过的位置原样保留，没拖过的子树跟着父节点走', () =>
   assert.deepEqual(moved.get('root'), { x: ideal.get('root')!.x, y: ideal.get('root')!.y });
 });
 
+test('连续向上延伸时以拖过的起点为准，上方有手动摆过的节点就继续往上让', () => {
+  const nodes = [node('原起点', '上层'), node('分支', '原起点', 1), abstraction('上层', '新起点', 2), abstraction('新起点', null, 3)];
+  const saved = [{ nodeId: '原起点', x: 700, y: -200 }, { nodeId: '分支', x: 700, y: -312 }];
+  const result = placeNodes(nodes, saved);
+  assert.deepEqual(result.get('原起点'), { x: 700, y: -200 });
+  assert.deepEqual(result.get('分支'), { x: 700, y: -312 });
+  assert.deepEqual(result.get('上层'), { x: 700, y: -424 });
+  assert.deepEqual(result.get('新起点'), { x: 700, y: -536 });
+  assertNoOverlap([...result.values()]);
+});
+
+test('向上延伸时只拖过个别分支，原树仍留在原地', () => {
+  const saved = [{ nodeId: 'c', x: 240, y: 112 }];
+  const before = placeNodes(sample, saved);
+  const after = placeNodes([node('root', 'new'), ...sample.slice(1), abstraction('new', null, 5)], saved);
+  before.forEach((point, id) => assert.deepEqual(after.get(id), point));
+  const old = before.get('root')!;
+  assert.deepEqual(after.get('new'), { x: old.x, y: old.y - 112 });
+});
+
+test('多起点抽象后，上层居中于所有原起点上方，手动坐标不变', () => {
+  const peers = [node('甲'), node('乙', null, 1), node('丙', null, 2)];
+  const saved = [{ nodeId: '乙', x: -420, y: -240 }, { nodeId: '丙', x: 700, y: 300 }];
+  const before = placeNodes(peers, saved);
+  const after = placeNodes([...peers.map((item) => ({ ...item, parentId: '上层' })), abstraction('上层')], saved);
+  before.forEach((point, id) => assert.deepEqual(after.get(id), point));
+  assert.deepEqual(after.get('上层'), { x: 140, y: -352 });
+});
+
+test('单起点抽象：候选排在原起点右侧，继续添加起点仍与上层同行', () => {
+  for (const count of [1, 2]) {
+    const candidates = ['a', 'b'].slice(0, count).map((id) => ({ ...node(id, 'top', 1), virtual: true }));
+    const nodes = [abstraction('top'), ...candidates, node('z', 'top'), node('new', null, 2)];
+    const points = placeNodes(nodes, [{ nodeId: 'z', x: 600, y: 350 }]);
+    const last = points.get(candidates.at(-1)!.id)!;
+    for (const item of candidates) {
+      assert.equal(points.get(item.id)!.y, 350);
+      assert.ok(points.get(item.id)!.x > 600);
+    }
+    assert.deepEqual(points.get('top'), { x: (600 + last.x) / 2, y: 238 });
+    assert.equal(points.get('new')!.y, 238);
+    assertNoOverlap([...points.values()]);
+  }
+});
+
+test('同时生成的两个候选保持接口顺序，首次提问后不会交换位置', () => {
+  const nodes = [
+    abstraction('top'), node('origin', 'top'),
+    { ...node('b', 'top', 1), virtual: true }, { ...node('a', 'top', 1), virtual: true },
+  ];
+  const before = placeNodes(nodes, []);
+  assert.ok(before.get('b')!.x < before.get('a')!.x);
+  const after = placeNodes(nodes.map((item) => item.id === 'a' ? { ...item, virtual: false } : item), []);
+  assert.deepEqual(after, before);
+});
+
+test('从抽象主题继续向下分支，整齐排列时父节点仍居中', () => {
+  const nodes = [abstraction('top'), node('origin', 'top'), { ...node('next', 'top', 1), forkMessageId: 'answer' }];
+  const points = placeNodes(nodes, []);
+  assert.equal(points.get('top')!.x, (points.get('origin')!.x + points.get('next')!.x) / 2);
+  assertNoOverlap([...points.values()]);
+});
+
+test('拖动普通分支、旧版节点或另有手动位置的原起点，都不会牵动父节点', () => {
+  const root = abstraction('root', null, 1);
+  const child = node('child', 'root');
+  const saved = [{ nodeId: 'child', x: 600, y: 350 }];
+  for (const item of [{ ...child, forkMessageId: 'answer' }, { ...child, legacyUnanchored: true }]) {
+    assert.deepEqual(placeNodes([root, item], saved).get('root'), { x: 0, y: 0 });
+  }
+  assert.deepEqual(placeNodes([node('root'), child], saved).get('root'), { x: 0, y: 0 });
+  const moved = placeNodes([root, child], [...saved, { nodeId: 'root', x: 10, y: -30 }]);
+  assert.deepEqual(moved.get('root'), { x: 10, y: -30 });
+});
+
 test('祖先路径和子树范围，遇到坏数据里的环也会停下', () => {
   const byId = Object.fromEntries(sample.map((item) => [item.id, item]));
   assert.deepEqual(ancestorPath(byId, 'c').map((item) => item.id), ['root', 'b', 'c']);
@@ -77,6 +154,15 @@ test('祖先路径和子树范围，遇到坏数据里的环也会停下', () =>
 });
 
 const flow = (id: string, overrides: object = {}) => ({ id, position: { x: 0, y: 0 }, data: { title: id }, className: '', ...overrides });
+
+test('待探索节点与入边选中后仍有虚线，转为普通节点时保留路径高亮', () => {
+  assert.equal(graphClass(false, true), 'virtual');
+  assert.equal(graphClass(true, true), 'active-path virtual');
+  const topic = (virtual: boolean) => flow('a', { className: graphClass(true, virtual), data: { virtual } });
+  const [result] = reconcile([topic(true)], [topic(false)]);
+  assert.equal(result.className, 'active-path');
+  assert.deepEqual(result.data, { virtual: false });
+});
 
 test('切换当前节点只更新受影响的节点', () => {
   const before = ['a', 'b', 'c'].map((id) => flow(id));
@@ -93,6 +179,19 @@ test('正在拖动的节点不会被别处的刷新拽回去', () => {
   assert.deepEqual(result.position, { x: 90, y: 60 });
   assert.deepEqual(result.data, { title: '新名字' });
   assert.deepEqual((result as { measured?: object }).measured, { width: 168 });
+});
+
+test('窄栏的三个同级节点都在画布内，切换选择不会裁掉两端', () => {
+  const peers = [{ x: 0, y: 0 }, { x: 194, y: 0 }, { x: 388, y: 0 }];
+  const points = [{ x: 194, y: -112 }, ...peers];
+  for (const width of [270, 290, 320, 330, 355]) {
+    const panel = { width, height: 560 };
+    for (const focus of points) {
+      const view = chooseViewport(points, focus, panel);
+      assert.ok(view.zoom >= (width >= 320 ? 0.55 : 0.46));
+      assert.ok(points.every((point) => isInView(point, view, panel)));
+    }
+  }
 });
 
 test('小树整棵显示，大树以当前节点为中心且字看得清', () => {

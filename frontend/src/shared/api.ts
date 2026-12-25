@@ -1,6 +1,7 @@
 import { readSSE } from './sse';
 import { tellNative, send as transmit } from './transport';
 import type {
+  AbstractionPreview,
   BigBangReport,
   ConversationNode,
   KnowledgeCard,
@@ -85,6 +86,14 @@ export const downloadUpdate = () => request<UpdateStatus>('/update/download', 'P
 export const getNodes = (regionId: string) => request<ConversationNode[]>(`/regions/${regionId}/nodes`);
 export const createChild = (parentNodeId: string, title: string, forkMessageId?: string) =>
   request<ConversationNode>(`/nodes/${parentNodeId}/children`, 'POST', { title, fork_message_id: forkMessageId });
+export const createRoot = (regionId: string, title: string) =>
+  request<ConversationNode>(`/regions/${regionId}/roots`, 'POST', { title });
+export const previewAbstraction = (regionId: string) =>
+  request<AbstractionPreview>(`/regions/${regionId}/abstract`, 'POST');
+export const applyAbstraction = (regionId: string, draftId: string) =>
+  request<ConversationNode>(`/regions/${regionId}/abstract/apply`, 'POST', { draftId });
+export const confirmNode = (nodeId: string) =>
+  request<ConversationNode>(`/nodes/${nodeId}/confirm`, 'POST');
 export const updateNode = (nodeId: string, title: string) =>
   request<ConversationNode>(`/nodes/${nodeId}`, 'PATCH', { title });
 export const deleteNode = (nodeId: string) => request<Status>(`/nodes/${nodeId}`, 'DELETE');

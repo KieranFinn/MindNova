@@ -2,6 +2,9 @@ interface KeyLike {
   key: string;
   keyCode: number;
   shiftKey: boolean;
+  altKey?: boolean;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
   isComposing: boolean;
 }
 
@@ -14,3 +17,8 @@ export const isComposingKey = (event: KeyLike) => event.isComposing || event.key
 /** Enter 发送，Shift + Enter 换行，选字时的 Enter 不算。 */
 export const isSubmitKey = (event: KeyLike) =>
   event.key === 'Enter' && !event.shiftKey && !isComposingKey(event);
+
+/** 预设问题只接管单独的 Tab 和 Enter，保留 Shift+Tab 和 Shift+Enter。 */
+export const isCompletionKey = (event: KeyLike) =>
+  !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+  && !isComposingKey(event) && (event.key === 'Tab' || event.key === 'Enter');

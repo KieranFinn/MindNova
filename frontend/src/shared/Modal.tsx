@@ -16,6 +16,8 @@ export function Modal({ title, role = 'dialog', busy = false, onClose, children 
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
+    // 对话框打开前浏览器会忽略输入框的 autoFocus。
+    element?.querySelector<HTMLInputElement>('input[data-modal-focus]')?.focus();
     return () => element?.close();
   }, []);
 
@@ -37,7 +39,7 @@ export function Modal({ title, role = 'dialog', busy = false, onClose, children 
       <div className="modal-body">
         <div className="modal-title">
           <h2>{title}</h2>
-          {role === 'dialog' && <button type="button" className="icon-button" onClick={onClose} aria-label={`关闭${title}`}>×</button>}
+          {role === 'dialog' && <button type="button" className="icon-button" disabled={busy} onClick={onClose} aria-label={`关闭${title}`}>×</button>}
         </div>
         {children}
       </div>

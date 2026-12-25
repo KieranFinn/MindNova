@@ -16,17 +16,21 @@ os.environ["MODEL_SETTINGS_PATH"] = os.path.join(tempfile.mkdtemp(prefix="dmq-te
 
 import uuid
 
+import httpx
 import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 
+from app.deps import get_llm_client, get_settings_store
+from app.main import app
 from domain.datetime_utils import utc_now
 from domain.message import Message
+from domain.model_settings import ModelSettings
 from domain.node import Node
 from domain.node_summary import NodeSummary
 from domain.region import Region
-from infra.db import Base, DBNode, DBRegion
+from infra.db import Base, DBNode, DBRegion, get_db, init_db
 from infra.event_bus import InMemoryEventBus
 from infra.llm_client import FakeLLMClient
 from infra.repositories import (
@@ -39,6 +43,7 @@ from infra.repositories import (
     RegionRepository,
     ReportRepository,
 )
+from infra.settings_store import FileModelSettingsStore
 from infra.unit_of_work import SQLAlchemyUnitOfWork
 from services.node_service import NodeService
 from services.region_service import RegionService
@@ -202,3 +207,26 @@ async def save_summary(
     )
     await summary_repo.save(summary)
     return summary
+
+
+@pytest_asyncio.fixture
+async def client(tmp_path):
+    """每个用例一份自己的数据库和设置，走完整的 HTTP 接口。"""
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'api.db'}")
+    await init_db(engine)
+    sessions = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+
+    async def override_db():
+        async with sessions() as session:
+            yield session
+
+    store = FileModelSettingsStore(
+        tmp_path / "model.json", ModelSettings("fake", "deepseek-chat", "https://api.deepseek.com/v1")
+    )
+    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_llm_client] = lambda: FakeLLMClient(chunk_delay=0)
+    app.dependency_overrides[get_settings_store] = lambda: store
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as http:
+        yield http
+    app.dependency_overrides.clear()
+    await engine.dispose()

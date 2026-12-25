@@ -184,7 +184,8 @@ try {
     await picture('对话');
   });
   await step('停下来，半截还在，重新生成不重复提问', async () => {
-    await box.fill(`长问题${'再长一点'.repeat(250)}`);
+    // 离线回答和问题一样长；太短的话，慢的机器上还没按到“停止”就写完了
+    await box.fill(`长问题${'再长一点'.repeat(1000)}`);
     await press('发送');
     await soon(page.locator('.streaming .markdown')).toContainText('离线回答');
     await press('停止');

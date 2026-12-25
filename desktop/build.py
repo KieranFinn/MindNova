@@ -216,7 +216,7 @@ def main() -> None:
     parser.add_argument("--only-build", type=Path, metavar="文件夹", help="只做好放到这里，不安装")
     options = parser.parse_args()
     if options.only_build:
-        print(build(options.only_build))
+        print(build(options.only_build.resolve()))  # 自检时会换文件夹，相对路径就找不到了
         return
     with tempfile.TemporaryDirectory(prefix="deepmind-build-") as folder:
         app = install(build(Path(folder)))

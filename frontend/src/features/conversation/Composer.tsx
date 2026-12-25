@@ -31,8 +31,7 @@ export const Composer = memo(function Composer({
   // 虚影不算草稿，只有明确补全后才写进当前节点。
   const suggestion = generating ? null : suggestedQuestion?.trim();
   const ghost = !value && suggestion;
-  const unchanged = suggestion && value.trim() === suggestion;
-  const canSend = !generating && !!value.trim() && !unchanged;
+  const canSend = !generating && !!value.trim();
   function complete() {
     if (!ghost) return;
     onChange(ghost);
@@ -70,7 +69,8 @@ export const Composer = memo(function Composer({
               complete();
             } else if (!TOUCH && isSubmitKey(key)) {
               event.preventDefault();
-              if (canSend) onSend();
+              // 按住不放时，补全之后不能接着就发出去
+              if (canSend && !key.repeat) onSend();
             } else if (key.key === 'Escape' && generating && !isComposingKey(key)) {
               event.preventDefault(); // 窗口全屏时，不让这一下 Esc 顺带退出全屏
               onCancel();
@@ -95,10 +95,9 @@ export const Composer = memo(function Composer({
           </button>
         )}
       </div>
-      {(ghost || unchanged) && (
+      {ghost && (
         <div className="composer-hint composer-suggestion" role="status">
-          {unchanged ? '请先把预设问题改成你自己的提问，再发送。'
-            : TOUCH ? '点“补全”后改写，也可以直接输入自己的问题。' : '按 Tab 或 Enter 补全后改写，也可以直接输入自己的问题。'}
+          {TOUCH ? '点“补全”填进来，直接发送或改一改都行。' : '按 Tab 或 Enter 填进来，再按 Enter 发送，也可以先改一改。'}
         </div>
       )}
       <div className="composer-hint">

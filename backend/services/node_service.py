@@ -197,8 +197,8 @@ class NodeService:
             raise ConflictError("请等本轮回答完成")
         answer = await self.message_repo.latest_completed_assistant(node_id)
         questions = await self.message_repo.get_by_request(node_id, answer.request_id, "user") if answer and answer.request_id else []
-        if not questions or questions[0].content.strip() == node.suggested_question:
-            raise ConflictError("请先改写预设提问并完成一轮对话")
+        if not questions:
+            raise ConflictError("请先完成一轮对话，再确认关联")
         await self.history.record(node.region_id, "confirm", node_id, title=node.title)
         if not await self.node_repo.confirm_virtual(node_id):
             raise ConflictError("节点已变化，请重新打开区域")

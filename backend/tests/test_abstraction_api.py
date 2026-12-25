@@ -71,7 +71,7 @@ async def test_draft_rejects_changed_or_foreign_roots_and_no_match_leaves_tree_a
     assert (await client.get(url)).json()["rootNodeId"] == peer["id"]
 
 
-async def test_virtual_peer_requires_rewritten_question_complete_answer_and_confirmation(client):
+async def test_virtual_peer_needs_a_complete_answer_and_confirmation(client):
     region = await new_region(client, "梯度下降")
     url = f"/api/v1/regions/{region['id']}"
     llm = watch({"ABSTRACTION_JSON": {"parent": "优化方法", "reason": "都用来求极值。", "siblings": [
@@ -93,10 +93,9 @@ async def test_virtual_peer_requires_rewritten_question_complete_answer_and_conf
     assert (await client.get(f"{path}/messages")).json() == []
     assert (await client.post(f"{path}/confirm")).status_code == 409
     assert (await client.post(f"{path}/children", json={"title": "跳过确认"})).status_code == 409
-    assert (await client.post(f"{path}/messages", json={"content": question})).status_code == 409
     await client.post(f"{path}/messages?stream=v2", json={"content": "[模拟中断] 先问"})
     assert (await client.post(f"{path}/confirm")).status_code == 409
-    await ask(client, peer["id"], "这种方法如何处理不光滑的函数？")
+    await ask(client, peer["id"], question)  # 建议的问题可以原样发出去
     assert next(n for n in (await client.get(f"{url}/nodes")).json() if n["id"] == peer["id"])["virtual"]
     confirmed = (await client.post(f"{path}/confirm")).json()
     assert not confirmed["virtual"] and confirmed["parentId"] == parent["id"]

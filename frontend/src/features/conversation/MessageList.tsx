@@ -102,7 +102,7 @@ export const MessageList = memo(function MessageList({
           <div className="empty-conversation">
             <h2>{node.virtual || node.abstractionReason ? node.title : '从一个新问题开始'}</h2>
             {node.virtual ? (
-              <p>试着改写下方的问题。收到完整回答后，再确认这个主题是否与上层有关。确认后，图谱中的虚线就会变成实线。</p>
+              <p>可以直接问下方的问题，也可以改成你想问的。收到完整回答后，再确认这个主题是否与上层有关。确认后，图谱中的虚线就会变成实线。</p>
             ) : (
               <p>{node.abstractionReason || (node.sources.some((source) => source.through)
                 ? '这里是独立的分支。模型看得到来源路径上的内容，但它们不会复制成这里的聊天气泡，之后聊的也不会影响别的分支。'

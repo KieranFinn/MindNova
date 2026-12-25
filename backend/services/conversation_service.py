@@ -69,8 +69,6 @@ class ConversationService:
         if node is None:
             raise NotFoundError("节点不存在，可能已被删除")
         assert_unlocked(node)
-        if node.virtual and content.strip() == node.suggested_question:
-            raise ConflictError("请先用自己的话改写预设提问")
         if await self.generation_repo.get(node_id):
             raise ConflictError("这个节点正在生成回答，请等它完成")
         self.context_manager.assert_fits(content, await self.context_manager.opening_cost(node_id))

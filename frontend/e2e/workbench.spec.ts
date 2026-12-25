@@ -142,7 +142,7 @@ test('多个同级起点一起抽象，保留旧路径和草稿，新起点仍�
   await expect(page.locator('.breadcrumbs button')).toHaveText(['优化方法', '收敛速度']);
 });
 
-test('单起点抽象后，补全虚影不会发送，改写、回答、确认后才转实', async ({ page }) => {
+test('单起点抽象后，补全虚影不会发送，原样也能问，回答、确认后才转实', async ({ page }) => {
   await page.goto('/');
   await createRegion(page, '梯度下降');
   const graph = page.locator('.graph-section');
@@ -169,11 +169,17 @@ test('单起点抽象后，补全虚影不会发送，改写、回答、确认�
     await input.fill('');
     await input.press(key);
     await expect(input).toHaveValue(prompt!);
-    await expect(page.getByRole('button', { name: '发送', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: '发送', exact: true })).toBeEnabled();
     await expect(page.locator('.message.user')).toHaveCount(0);
   }
+  // 按住 Enter 不放，只补全，不会接着发出去
+  await input.fill('');
+  for (let held = 0; held < 4; held += 1) await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(input).toHaveValue(prompt!);
+  await expect(page.locator('.message.user')).toHaveCount(0);
   await expect(confirm).toHaveCount(0);
-  await send(page, '牛顿法怎样优化一个二次函数？');
+  await send(page, prompt!);
   await expect(confirm).toBeVisible();
   await expect(candidate).toHaveClass(/virtual/);
   await expect(page.getByRole('button', { name: '从这里分支' })).toHaveCount(0);

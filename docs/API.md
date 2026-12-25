@@ -24,7 +24,7 @@
 | `POST /regions/{region_id}/roots` | 传 `{"title": "同级主题"}`，添加一个独立的同级起点 |
 | `POST /regions/{region_id}/abstract` | 根据全部起点生成预览，返回 `{draftId, parent, reason, siblings}`。没有共同主题时前两项为 null。只有单起点时可以建议 1～2 个同级候选，`siblings` 只列标题；每个候选的问题同一次写好，采用后在节点的 `suggestedQuestion` 里 |
 | `POST /regions/{region_id}/abstract/apply` | 传 `{"draftId": "..."}` 采用预览，返回新起点，不再调用模型。预览失效或起点变化返回 409 |
-| `POST /nodes/{node_id}/confirm` | 用户确认待探索的节点仍与父主题相关。至少需要一轮改写过预设提问的完整问答。返回转实的节点 |
+| `POST /nodes/{node_id}/confirm` | 用户确认待探索的节点仍与父主题相关。至少需要一轮完整问答。返回转实的节点 |
 | `PATCH /nodes/{node_id}` | 改标题 |
 | `DELETE /nodes/{node_id}` | 删除节点和它下面的整棵子树。最后一个起点不能单独删 |
 

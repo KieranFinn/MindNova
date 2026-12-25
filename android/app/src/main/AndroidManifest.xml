@@ -9,7 +9,7 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/no_backup"
         android:icon="@mipmap/icon"
-        android:label="DeepMind Query"
+        android:label="MindNova"
         android:networkSecurityConfig="@xml/network"
         android:supportsRtl="false"
         android:theme="@style/App">

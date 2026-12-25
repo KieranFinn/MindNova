@@ -42,7 +42,7 @@ export const MessageItem = memo(function MessageItem({
     >
       {highlightedAt && <span key={highlightedAt} className="highlight-flash" />}
       <div className="message-meta">
-        <span>{message.role === 'user' ? '你' : 'DeepMind'}</span>
+        <span>{message.role === 'user' ? '你' : 'MindNova'}</span>
         {message.seq > 0 && <span>#{message.seq}</span>}
         {message.status === 'interrupted' && <span className="status-badge">未完成</span>}
         {message.status === 'generating' && <span className="pulse">正在生成，请稍等…</span>}

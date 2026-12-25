@@ -111,7 +111,7 @@ function StreamingMessage({ nodeId, text }: { nodeId: string; text: string }) {
   const settled = useDeferredValue(text);
   return (
     <article className="message assistant streaming" data-testid={`stream-${nodeId}`} aria-busy="true">
-      <div className="message-meta"><span>DeepMind</span><span className="pulse">{text ? '正在回答' : '正在思考…'}</span></div>
+      <div className="message-meta"><span>MindNova</span><span className="pulse">{text ? '正在回答' : '正在思考…'}</span></div>
       <Markdown text={settled} />
     </article>
   );

@@ -2,7 +2,7 @@ import AppKit
 @preconcurrency import WebKit
 
 /// 对做好的应用做一次完整检查：用它自己的窗口、引擎和界面，走一遍真实操作。
-///     app-check <DeepMind Query.app> <临时文件夹>
+///     app-check <MindNova.app> <临时文件夹>
 /// 数据库和设置由环境变量指到临时文件夹，不碰真正的对话。
 
 var failures = 0

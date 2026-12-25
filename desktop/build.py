@@ -23,7 +23,8 @@ from packaging.requirements import Requirement
 
 DESKTOP = Path(__file__).resolve().parent
 PROJECT = DESKTOP.parent
-NAME = "DeepMind Query"
+NAME = "MindNova"
+OLD_NAME = "DeepMind Query"  # 改名前的旧版，用的是同一份对话
 VERSION = f"{sys.version_info.major}.{sys.version_info.minor}"
 PYTHON_HOME = Path(sys.base_prefix)
 # 运行时用不到的：测试、另一套界面库、安装工具
@@ -192,6 +193,8 @@ def install(app: Path) -> Path:
     home = Path("/Applications") if os.access("/Applications", os.W_OK) else Path.home() / "Applications"
     home.mkdir(exist_ok=True)
     target, incoming = home / app.name, home / f".{app.name}.new"
+    if subprocess.run(["pgrep", "-f", f"/{OLD_NAME}.app/Contents/MacOS/"], capture_output=True).returncode == 0:
+        raise SystemExit(f"改名前的 {OLD_NAME} 正开着，请先退出（⌘Q），再运行一次")
     if target.exists():
         existing = plistlib.loads((target / "Contents" / "Info.plist").read_bytes()).get("CFBundleIdentifier")
         if existing != IDENTIFIER:
@@ -209,7 +212,7 @@ def install(app: Path) -> Path:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="做出 DeepMind Query 应用")
+    parser = argparse.ArgumentParser(description="做出 MindNova 应用")
     parser.add_argument("--only-build", type=Path, metavar="文件夹", help="只做好放到这里，不安装")
     options = parser.parse_args()
     if options.only_build:
@@ -218,6 +221,8 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="deepmind-build-") as folder:
         app = install(build(Path(folder)))
         print(f"已安装：{app}")
+        if (app.parent / f"{OLD_NAME}.app").exists():
+            print(f"改名前的 {OLD_NAME} 还留着，确认新版没问题后，自己把它拖进废纸篓就行，对话不受影响")
         print(run("swift", DESKTOP / "shortcut.swift", app, Path.home() / "Desktop").strip())
 
 

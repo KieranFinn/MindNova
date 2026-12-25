@@ -45,7 +45,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScri
         web.setValue(false, forKey: "drawsBackground")  // 深色主题打开时不先闪一下白
         web.pageZoom = UserDefaults.standard.object(forKey: Self.zoomKey) as? Double ?? 1
 
-        window.title = "DeepMind Query"
+        window.title = "MindNova"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.tabbingMode = .disallowed
@@ -106,7 +106,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScri
         case "update":
             installUpdate()
         case "title":
-            window.title = (body["text"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "DeepMind Query"
+            window.title = (body["text"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "MindNova"
         default: break
         }
     }

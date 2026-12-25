@@ -193,7 +193,7 @@ async def test_the_whole_way_through_the_api(client, service):
 
 
 def test_the_manifest_made_at_release_is_what_the_app_reads(tmp_path, monkeypatch, site):
-    for name in ("DeepMind-Query-Mac.zip", "DeepMind-Query-Windows.exe"):
+    for name in ("MindNova-Mac.zip", "MindNova-Windows.exe"):
         (tmp_path / name).write_bytes(name.encode())
     manifest = json.loads(release_manifest.make(tmp_path, VERSION))
     assert manifest["version"] == VERSION and manifest["notes"]

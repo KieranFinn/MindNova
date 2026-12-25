@@ -15,7 +15,7 @@ namespace DeepMindQuery
     /// <summary>唯一的窗口。界面从应用文件夹里读，请求转给引擎；存文件这类要系统帮忙的事在这里做。</summary>
     internal sealed class MainForm : Form
     {
-        private const string Title = "DeepMind Query";
+        private const string Title = "MindNova";
         private const string Host = "app.deepmind-query.example"; // 不存在的网址，只指向应用自己的界面文件夹
         private const string Home = "https://" + Host + "/index.html";
 
@@ -51,7 +51,7 @@ namespace DeepMindQuery
             {
                 engine.Start();
                 var data = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Title, "WebView");
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Engine.DataFolder, "WebView");
                 // 自动测试靠它连上窗口；系统自带的同名开关在管理员身份下不起作用
                 var options = new CoreWebView2EnvironmentOptions(Environment.GetEnvironmentVariable("DMQ_BROWSER_ARGUMENTS"));
                 await web.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, data, options));
@@ -167,7 +167,7 @@ namespace DeepMindQuery
         }
 
         private void Backup() =>
-            Save("DeepMind Query 备份 " + DateTime.Now.ToString("yyyy-MM-dd") + ".db", "备份|*.db", path =>
+            Save("MindNova 备份 " + DateTime.Now.ToString("yyyy-MM-dd") + ".db", "备份|*.db", path =>
             {
                 File.Delete(path); // 对话框里已经问过要不要替换
                 Run("backup", path, error => Tell(error ?? "已备份到：\n" + path));

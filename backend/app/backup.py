@@ -41,7 +41,7 @@ def check(source: Path) -> None:
     if result != "ok":
         raise SystemExit("这个文件已经损坏，没有继续")
     if not OUR_TABLES <= tables:
-        raise SystemExit("这不是 DeepMind Query 的备份")
+        raise SystemExit("这不是 MindNova 的备份")
 
 
 def copy_database(source: Path, target: Path) -> None:
@@ -77,7 +77,7 @@ def _dated(database: Path, label: str) -> Path:
 
 
 def main(arguments: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="备份或恢复 DeepMind Query 的对话数据")
+    parser = argparse.ArgumentParser(description="备份或恢复 MindNova 的对话数据")
     parser.add_argument("--to", type=Path, metavar="文件", help="备份到哪里")
     parser.add_argument("--restore", type=Path, metavar="备份文件", help="用这个备份恢复")
     options = parser.parse_args(arguments)

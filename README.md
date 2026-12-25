@@ -1,8 +1,7 @@
-<h1 align="center"><img src="docs/images/banner.png" width="100%" alt="DeepMind Query：一个问题，两条独立路径"></h1>
+<h1 align="center"><img src="docs/images/banner.png" width="100%" alt="MindNova：一个问题，两条独立路径"></h1>
 
 <p align="center">
-  <a href="https://github.com/KieranFinn/MindNova/releases/latest/download/DeepMind-Query-Windows.exe"><img src="docs/images/button-windows.png" height="40" alt="下载 Windows 版"></a>&nbsp;
-  <a href="https://github.com/KieranFinn/MindNova/releases/download/v1.0/DeepMind-Query-Android.apk"><img src="docs/images/button-android.png" height="40" alt="下载安卓版"></a>&nbsp;
+  <a href="https://github.com/KieranFinn/MindNova/releases/latest/download/MindNova-Windows.exe"><img src="docs/images/button-windows.png" height="40" alt="下载 Windows 版"></a>&nbsp;
   <a href="#安装"><img src="docs/images/button-mac.png" height="40" alt="Mac 版安装方法"></a>&nbsp;
   <a href="docs/demo.mp4"><img src="docs/images/button-video.png" height="40" alt="看完整演示"></a>
 </p>
@@ -31,9 +30,9 @@
 
 ## 安装
 
-**Windows 10 / 11**：到[下载页](https://github.com/KieranFinn/MindNova/releases/latest)下载 `DeepMind-Query-Windows.exe`，双击安装，桌面会出现图标。安装包没有买签名证书，如果弹出“Windows 已保护你的电脑”，点“更多信息”→“仍要运行”。
+**Windows 10 / 11**：到[下载页](https://github.com/KieranFinn/MindNova/releases/latest)下载 `MindNova-Windows.exe`，双击安装，桌面会出现图标。安装包没有买签名证书，如果弹出“Windows 已保护你的电脑”，点“更多信息”→“仍要运行”。
 
-**安卓 8.0 以上**：到 [1.0 的下载页](https://github.com/KieranFinn/MindNova/releases/tag/v1.0)下载 `DeepMind-Query-Android.apk`，在手机上点开安装。系统会问要不要允许安装这个来源的应用，允许就行。
+**安卓 8.0 以上**：改名后的安装包还没有发布，暂时要自己从源码做，步骤见 `.github/workflows/regression.yml` 里的 `android`。
 
 **Mac**（苹果芯片，macOS 15 以上）：打开「终端」，粘贴这一行，按回车：
 
@@ -45,7 +44,7 @@ curl -fsSL https://raw.githubusercontent.com/KieranFinn/MindNova/main/desktop/in
 
 ### 更新
 
-Mac 和 Windows 版打开时会看看有没有新版，有的话左下角会提醒，点“更新并重新打开”就行，对话不受影响。不想让它自动看，可以在设置里关掉。1.0 没有这个功能，要照上面的办法再装一次。安卓版暂时不能自动更新。
+Mac 和 Windows 版打开时会看看有没有新版，有的话左下角会提醒，点“更新并重新打开”就行，对话不受影响。不想让它自动看，可以在设置里关掉。1.0（那时叫 DeepMind Query）没有这个功能，要照上面的办法再装一次。Windows 会直接换掉旧版；Mac 上旧的应用会留着，确认新版没问题后，自己把它拖进废纸篓。安卓版暂时不能自动更新。
 
 ### 自己从源码做 Mac 版
 
@@ -72,7 +71,7 @@ bash desktop/build.sh
 
 ## 打开
 
-打开 **DeepMind Query** 图标。Mac 和 Windows 的在桌面上，手机的在应用列表里。
+打开 **MindNova** 图标。Mac 和 Windows 的在桌面上，手机的在应用列表里。
 
 关掉窗口就是退出，对话都已经存好。
 

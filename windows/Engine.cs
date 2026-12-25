@@ -26,8 +26,11 @@ namespace DeepMindQuery
 
         public Engine(string root) { this.root = root; }
 
+        /// <summary>改名前就用的文件夹，里面有草稿和主题，跟着改名就会丢。</summary>
+        public const string DataFolder = "DeepMind Query";
+
         public static string LogPath => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeepMind Query", "engine.log");
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), DataFolder, "engine.log");
 
         public void Start()
         {

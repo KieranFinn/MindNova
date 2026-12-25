@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity() {
             }
             "leave" -> moveTaskToBack(true)
             "save" -> choose(message.getString("name")) { uri -> write(uri, message.getString("text").toByteArray()) }
-            "backup" -> choose("DeepMind Query 备份 ${LocalDate.now()}.db", ::backUp)
+            "backup" -> choose("MindNova 备份 ${LocalDate.now()}.db", ::backUp)
             "restore" -> open.launch(arrayOf("*/*"))
         }
     }

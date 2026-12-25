@@ -90,7 +90,7 @@ class WebUpdateSource:
 
     @staticmethod
     def _client() -> httpx2.AsyncClient:
-        return httpx2.AsyncClient(follow_redirects=True, timeout=_TIMEOUT, headers={"User-Agent": "DeepMind-Query"})
+        return httpx2.AsyncClient(follow_redirects=True, timeout=_TIMEOUT, headers={"User-Agent": "MindNova"})
 
 
 def _remove(path: Path) -> None:

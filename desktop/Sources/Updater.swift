@@ -59,7 +59,7 @@ final class Updater {
         guard renamex_np(incoming.path, app.path, UInt32(RENAME_SWAP)) == 0 else {
             let reason = String(cString: strerror(errno))
             try? FileManager.default.removeItem(at: workshop)
-            throw Failure(errorDescription: "系统不让换掉应用（\(reason)）。可以到「系统设置 → 隐私与安全性 → App 管理」里允许 DeepMind Query，再更新一次。")
+            throw Failure(errorDescription: "系统不让换掉应用（\(reason)）。可以到「系统设置 → 隐私与安全性 → App 管理」里允许 MindNova，再更新一次。")
         }
         // 自己没法等自己退出，交给一个小脚本：等退出、清掉旧版、打开新版
         let helper = Process()
@@ -86,9 +86,9 @@ final class Updater {
         try files.createDirectory(at: workshop, withIntermediateDirectories: true)
         do {
             try run("/usr/bin/ditto", "-x", "-k", package.path, workshop.path)
-            let incoming = workshop.appendingPathComponent("DeepMind Query.app")
+            let incoming = workshop.appendingPathComponent("MindNova.app")
             guard let identifier = Self.identifier(of: incoming), identifier == Self.identifier(of: app) else {
-                throw Failure(errorDescription: "下载的文件不是 DeepMind Query，没有换。")
+                throw Failure(errorDescription: "下载的文件不是 MindNova，没有换。")
             }
             try run("/usr/bin/codesign", "--verify", "--deep", "--strict", incoming.path)
             return incoming

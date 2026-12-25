@@ -7,17 +7,17 @@ enum AppMenu {
         let page = #selector(AppDelegate.tellPage)
         let bar = NSMenu()
 
-        add("DeepMind Query", to: bar, items: [
-            item("关于 DeepMind Query", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+        add("MindNova", to: bar, items: [
+            item("关于 MindNova", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
             item("检查更新…", page, "", target, command: "check-update"),
             .separator(),
             item("设置…", page, ",", target, command: "settings"),
             .separator(),
-            item("隐藏 DeepMind Query", #selector(NSApplication.hide), "h"),
+            item("隐藏 MindNova", #selector(NSApplication.hide), "h"),
             item("隐藏其他", #selector(NSApplication.hideOtherApplications), "h", modifiers: [.command, .option]),
             item("全部显示", #selector(NSApplication.unhideAllApplications)),
             .separator(),
-            item("退出 DeepMind Query", #selector(NSApplication.terminate), "q"),
+            item("退出 MindNova", #selector(NSApplication.terminate), "q"),
         ])
         add("文件", to: bar, items: [
             item("新建区域", page, "n", target, command: "new-region"),

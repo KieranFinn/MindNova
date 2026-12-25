@@ -48,7 +48,7 @@ async function openWindows() {
   return { page, saveBackup, openBackup: () => typeFile(() => sleep(1500)), close: async () => {
     execFileSync('powershell', ['-c', `(Get-Process -Id ${app.pid}).CloseMainWindow()`]);
     await until('应用退出', () => app.exitCode !== null, 15_000);
-    const left = execFileSync('powershell', ['-c', '@(Get-Process python -ErrorAction Ignore | Where-Object Path -like "*DeepMind Query*").Count'], { encoding: 'utf8' }).trim();
+    const left = execFileSync('powershell', ['-c', '@(Get-Process python -ErrorAction Ignore | Where-Object Path -like "*MindNova*").Count'], { encoding: 'utf8' }).trim();
     if (left !== '0') throw new Error(`退出后还留着 ${left} 个引擎`);
   } };
 }
@@ -77,7 +77,7 @@ async function openAndroid() {
     await sleep(3000);
   };
   const openBackup = async () => {
-    await tapOnScreen(/text="DeepMind Query 备份[^"]*\.db"/);
+    await tapOnScreen(/text="MindNova 备份[^"]*\.db"/);
     await sleep(3000);
   };
   return { page: await view.page(), saveBackup, openBackup, close: async () => { adb('shell', 'am', 'force-stop', PACKAGE); await device.close(); } };

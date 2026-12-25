@@ -11,7 +11,7 @@ from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parent.parent
 RELEASES = "https://github.com/KieranFinn/MindNova/releases/download"
-PACKAGES = {"mac": "DeepMind-Query-Mac.zip", "windows": "DeepMind-Query-Windows.exe"}
+PACKAGES = {"mac": "MindNova-Mac.zip", "windows": "MindNova-Windows.exe"}
 
 
 def notes_for(version: str) -> str:

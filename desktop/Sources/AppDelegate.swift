@@ -12,7 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let logs = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
         engine = Engine(
             program: contents.appendingPathComponent("Helpers/deepmind-engine"),
-            log: logs.appendingPathComponent("Logs/DeepMind Query/engine.log"))
+            log: logs.appendingPathComponent("Logs/MindNova/engine.log"))
         main = MainWindow(engine: engine, files: contents.appendingPathComponent("Resources/frontend"))
         data = DataActions(engine: engine, main: main)
         super.init()

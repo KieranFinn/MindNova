@@ -4,7 +4,7 @@
     <TargetFramework>net48</TargetFramework>
     <OutputType>WinExe</OutputType>
     <UseWindowsForms>true</UseWindowsForms>
-    <AssemblyName>DeepMind Query</AssemblyName>
+    <AssemblyName>MindNova</AssemblyName>
     <RootNamespace>DeepMindQuery</RootNamespace>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>

@@ -124,7 +124,7 @@ def test_restoring_the_wrong_file_changes_nothing(live_database, tmp_path):
     stranger = tmp_path / "stranger.db"
     with sqlite3.connect(stranger) as db:
         db.execute("CREATE TABLE users (name TEXT)")
-    for wrong, reason in ((broken, "损坏"), (photo, "损坏"), (stranger, "不是 DeepMind Query"),
+    for wrong, reason in ((broken, "损坏"), (photo, "损坏"), (stranger, "不是 MindNova"),
                           (tmp_path / "missing.db", "找不到"), (path, "正在使用")):
         with pytest.raises(SystemExit, match=reason):
             backup.restore(path, wrong)

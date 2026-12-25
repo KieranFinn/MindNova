@@ -13,7 +13,7 @@ final class DataActions: NSObject {
     }
 
     @objc func backUp(_ sender: Any?) {
-        main.chooseWhereToSave("DeepMind Query 备份 \(Self.today()).db") { [weak self] url in
+        main.chooseWhereToSave("MindNova 备份 \(Self.today()).db") { [weak self] url in
             self?.backUp(to: url) { self?.report($0) }
         }
     }

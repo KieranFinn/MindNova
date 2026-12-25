@@ -18,8 +18,8 @@ wait "$BUILD"
 mkdir "$WORK/data" "$WORK/site" "$WORK/newer"
 
 # 同一个应用，只把版本号改成 99.0
-NEWER="$WORK/newer/DeepMind Query.app"
-ditto "$WORK/DeepMind Query.app" "$NEWER"
+NEWER="$WORK/newer/MindNova.app"
+ditto "$WORK/MindNova.app" "$NEWER"
 plutil -replace CFBundleShortVersionString -string 99.0 "$NEWER/Contents/Info.plist"
 echo 99.0 >"$NEWER/Contents/Resources/VERSION"
 codesign --force --sign - --timestamp=none "$NEWER"
@@ -34,7 +34,7 @@ SERVER=$!
 DATABASE_URL="sqlite+aiosqlite:///$WORK/data/check.db" MODEL_SETTINGS_PATH="$WORK/data/model.json" \
   FAKE_CHUNK_DELAY=0.01 DEEPSEEK_API_KEY='' OPENAI_API_KEY='' OPENAI_BASE_URL='' LLM_PROVIDER='' \
   UPDATE_URL="$SITE/latest.json" UPDATE_DIR="$WORK/data/updates" \
-  "$WORK/app-check" "$WORK/DeepMind Query.app" "$WORK/data" && RESULT=0 || RESULT=$?
+  "$WORK/app-check" "$WORK/MindNova.app" "$WORK/data" && RESULT=0 || RESULT=$?
 if [[ $# -gt 0 ]]; then
   mkdir -p "$1"
   cp "$WORK"/data/*.png "$1"/ 2>/dev/null || true

@@ -8,14 +8,15 @@ set -euo pipefail
 # 全部包在函数里：脚本要是只下载到一半，就什么都不会执行
 main() {
   local site="${UPDATE_URL:-https://github.com/KieranFinn/MindNova/releases/latest/download/latest.json}"
-  local name='DeepMind Query.app' home=/Applications
+  local name='MindNova.app' home=/Applications
 
   [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || fail '这个安装包只支持苹果芯片的 Mac。'
   [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 15 ]] || fail '需要 macOS 15 或更新的系统。'
   [[ -w "$home" ]] || home="$HOME/Applications"
   home="${INSTALL_DIR:-$home}"
   mkdir -p "$home"
-  if pgrep -f "$home/$name/Contents/MacOS/" >/dev/null; then fail 'DeepMind Query 正开着，请先退出（⌘Q），再运行一次。'; fi
+  # 改名前的旧版用的是同一份对话，也不能同时开着
+  if pgrep -f "/(MindNova|DeepMind Query)\.app/Contents/MacOS/" >/dev/null; then fail '应用正开着，请先退出（⌘Q），再运行一次。'; fi
   if [[ -e "$home/$name" && "$(read_plist "$home/$name/Contents/Info.plist" CFBundleIdentifier)" != local.deepmind-query ]]; then
     fail "$home/$name 是另一个应用，没有动它。"
   fi
@@ -36,6 +37,7 @@ main() {
     fail '没能放进去，还是原来的样子。'
   fi
   echo "已安装 $(read_plist "$WORK/latest.json" version)：$home/$name"
+  if [[ -e "$home/DeepMind Query.app" ]]; then echo '改名前的 DeepMind Query 还留着。确认新版没问题后，自己把它拖进废纸篓就行，对话不受影响。'; fi
   [[ -n "${INSTALL_DIR:-}" ]] || open "$home/$name"
 }
 

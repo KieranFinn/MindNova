@@ -14,7 +14,7 @@ extension AppCheck {
         }
 
         let place = folder.appendingPathComponent("装在这里")
-        let installed = place.appendingPathComponent("DeepMind Query.app")
+        let installed = place.appendingPathComponent("MindNova.app")
         let workshop = place.appendingPathComponent(".deepmind-query-update")
         let opened = folder.appendingPathComponent("opened"), opener = folder.appendingPathComponent("opener")
         let updater = Updater(app: installed, opener: opener.path)

@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key><string>local.deepmind-query</string>
-  <key>CFBundleName</key><string>DeepMind Query</string>
-  <key>CFBundleDisplayName</key><string>DeepMind Query</string>
-  <key>CFBundleExecutable</key><string>DeepMind Query</string>
+  <key>CFBundleName</key><string>MindNova</string>
+  <key>CFBundleDisplayName</key><string>MindNova</string>
+  <key>CFBundleExecutable</key><string>MindNova</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>由 build.py 填写</string>

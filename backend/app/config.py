@@ -24,7 +24,7 @@ ENV_FILE = os.environ.get("ENV_FILE", str(ROOT_DIR / "backend" / ".env")) or Non
 
 
 class Settings(BaseSettings):
-    app_name: str = "DeepMind Query"
+    app_name: str = "MindNova"
     database_url: str = f"sqlite+aiosqlite:///{DATA_DIR / 'deep_mind.db'}"
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     # 只接受从本机地址访问，挡住把恶意域名指到本机来读数据的网页

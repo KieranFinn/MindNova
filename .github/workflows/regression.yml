@@ -84,7 +84,7 @@ jobs:
           node frontend/apps/check.mjs windows "$env:LOCALAPPDATA\Programs\DeepMind Query\DeepMind Query.exe" shots
       - name: 真的更新一次
         run: |
-          Set-Content build/windows/VERSION 99.0
+          Set-Content build/windows/VERSION '99.0'
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp /Obuild/newer /DAppVersion=99.0 windows/installer.iss
           node frontend/apps/update.mjs "$env:LOCALAPPDATA\Programs\DeepMind Query\DeepMind Query.exe" build/newer/DeepMind-Query-Windows.exe shots
       - uses: actions/upload-artifact@v4

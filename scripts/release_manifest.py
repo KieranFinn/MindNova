@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parent.parent
-RELEASES = "https://github.com/KieranFinn/DeepMind_Query/releases/download"
+RELEASES = "https://github.com/KieranFinn/MindNova/releases/download"
 PACKAGES = {"mac": "DeepMind-Query-Mac.zip", "windows": "DeepMind-Query-Windows.exe"}
 
 

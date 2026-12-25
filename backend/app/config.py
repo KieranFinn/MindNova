@@ -43,7 +43,7 @@ class Settings(BaseSettings):
 
     # 自动更新。外壳启动引擎时说明自己是 mac 还是 windows，别处留空，就完全不检查
     update_platform: str = ""
-    update_url: str = "https://github.com/KieranFinn/DeepMind_Query/releases/latest/download/latest.json"
+    update_url: str = "https://github.com/KieranFinn/MindNova/releases/latest/download/latest.json"
     update_dir: Path = DATA_DIR / "updates"
 
     # 聊天上下文：每个节点最多带几条原文、一次请求最多多少 token

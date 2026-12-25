@@ -1,8 +1,8 @@
 <h1 align="center"><img src="docs/images/banner.png" width="100%" alt="DeepMind Query：一个问题，两条独立路径"></h1>
 
 <p align="center">
-  <a href="https://github.com/KieranFinn/DeepMind_Query/releases/latest/download/DeepMind-Query-Windows.exe"><img src="docs/images/button-windows.png" height="40" alt="下载 Windows 版"></a>&nbsp;
-  <a href="https://github.com/KieranFinn/DeepMind_Query/releases/download/v1.0/DeepMind-Query-Android.apk"><img src="docs/images/button-android.png" height="40" alt="下载安卓版"></a>&nbsp;
+  <a href="https://github.com/KieranFinn/MindNova/releases/latest/download/DeepMind-Query-Windows.exe"><img src="docs/images/button-windows.png" height="40" alt="下载 Windows 版"></a>&nbsp;
+  <a href="https://github.com/KieranFinn/MindNova/releases/download/v1.0/DeepMind-Query-Android.apk"><img src="docs/images/button-android.png" height="40" alt="下载安卓版"></a>&nbsp;
   <a href="#安装"><img src="docs/images/button-mac.png" height="40" alt="Mac 版安装方法"></a>&nbsp;
   <a href="docs/demo.mp4"><img src="docs/images/button-video.png" height="40" alt="看完整演示"></a>
 </p>
@@ -31,14 +31,14 @@
 
 ## 安装
 
-**Windows 10 / 11**：到[下载页](https://github.com/KieranFinn/DeepMind_Query/releases/latest)下载 `DeepMind-Query-Windows.exe`，双击安装，桌面会出现图标。安装包没有买签名证书，如果弹出“Windows 已保护你的电脑”，点“更多信息”→“仍要运行”。
+**Windows 10 / 11**：到[下载页](https://github.com/KieranFinn/MindNova/releases/latest)下载 `DeepMind-Query-Windows.exe`，双击安装，桌面会出现图标。安装包没有买签名证书，如果弹出“Windows 已保护你的电脑”，点“更多信息”→“仍要运行”。
 
-**安卓 8.0 以上**：到 [1.0 的下载页](https://github.com/KieranFinn/DeepMind_Query/releases/tag/v1.0)下载 `DeepMind-Query-Android.apk`，在手机上点开安装。系统会问要不要允许安装这个来源的应用，允许就行。
+**安卓 8.0 以上**：到 [1.0 的下载页](https://github.com/KieranFinn/MindNova/releases/tag/v1.0)下载 `DeepMind-Query-Android.apk`，在手机上点开安装。系统会问要不要允许安装这个来源的应用，允许就行。
 
 **Mac**（苹果芯片，macOS 15 以上）：打开「终端」，粘贴这一行，按回车：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/KieranFinn/DeepMind_Query/main/desktop/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/KieranFinn/MindNova/main/desktop/install.sh | bash
 ```
 
 它会下载最新版，放进「应用程序」并打开。应用没有苹果的付费签名，用浏览器下载会被系统拦住，所以第一次要这样装。

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # 下载最新的 Mac 版并装好。在终端里运行：
-#   curl -fsSL https://raw.githubusercontent.com/KieranFinn/DeepMind_Query/main/desktop/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/KieranFinn/MindNova/main/desktop/install.sh | bash
 # 应用没有苹果的付费签名，用浏览器下载会被系统拦住，所以第一次用这个装；以后在应用里点更新就行。
 # 对话在 ~/.deepmind-query/，这里不碰。
 set -euo pipefail
 
 # 全部包在函数里：脚本要是只下载到一半，就什么都不会执行
 main() {
-  local site="${UPDATE_URL:-https://github.com/KieranFinn/DeepMind_Query/releases/latest/download/latest.json}"
+  local site="${UPDATE_URL:-https://github.com/KieranFinn/MindNova/releases/latest/download/latest.json}"
   local name='DeepMind Query.app' home=/Applications
 
   [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || fail '这个安装包只支持苹果芯片的 Mac。'

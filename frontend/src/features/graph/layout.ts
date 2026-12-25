@@ -3,8 +3,8 @@ import type { ConversationNode, LayoutPosition } from '../../shared/types';
 export interface Point { x: number; y: number }
 export interface Size { width: number; height: number }
 
-export const NODE_SIZE: Size = { width: 168, height: 58 };
-const GAP = { x: 26, y: 54 };
+export const NODE_SIZE: Size = { width: 168, height: 66 };
+const GAP = { x: 26, y: 46 };
 const STEP = { x: NODE_SIZE.width + GAP.x, y: NODE_SIZE.height + GAP.y };
 
 /** 父节点在前、子节点按创建时间排的分组；父节点不在列表里的当作根。 */

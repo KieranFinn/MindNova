@@ -117,15 +117,13 @@ bash desktop/build.sh
 cd frontend && npx playwright install chromium
 ```
 
-改界面时想边改边看，就开两个终端，然后用浏览器打开 http://127.0.0.1:5173 ：
+改东西时不用重新做应用，在浏览器里看就行。一条命令，会自己打开网页，改了代码马上就变：
 
 ```bash
-cd backend && .venv/bin/python -m uvicorn app.main:app --reload --port 8000
+python3 scripts/dev.py
 ```
 
-```bash
-cd frontend && npm run dev
-```
+它用一份练手的数据，和真正的对话分开，也不花钱。想拿自己的对话看效果，加上 `--mine`，会复制一份来看，原来的不会动。
 
 改完跑一遍全部检查，大约半分钟。不联网，不碰真实对话，也不会用到真实密钥：
 

@@ -24,6 +24,8 @@ interface GraphCanvasProps {
 }
 
 const nodeTypes = { topic: GraphNode };
+/** 节点多到一屏看不全，才需要小地图。 */
+const CROWDED = 20;
 
 export const GraphCanvas = memo(function GraphCanvas(props: GraphCanvasProps) {
   return <ReactFlowProvider><Graph {...props} /></ReactFlowProvider>;
@@ -52,6 +54,7 @@ function Graph({ regionId, nodes, positions, activeNodeId, generating, onSelect,
       className: path.has(node.id) ? 'active-path' : '',
       data: {
         title: node.title, rounds: node.rounds, knowledge: node.knowledgeCount, generating: generating.has(node.id),
+        root: !node.parentId,
       },
     }));
     setFlowNodes((current) => reconcile(current, next));
@@ -137,12 +140,12 @@ function Graph({ regionId, nodes, positions, activeNodeId, generating, onSelect,
           maxZoom={1.8}
           proOptions={{ hideAttribution: true }}
         >
-          <Background gap={20} />
-          <Controls showInteractive={false} />
-          {full && <MiniMap pannable zoomable />}
+          <Background gap={22} size={1.5} />
+          <Controls showInteractive={false} orientation="horizontal" />
+          {full && nodeCount > CROWDED && <MiniMap pannable zoomable />}
         </ReactFlow>
       </div>
-      <p className="graph-help">点一下切换过去，双击放大，拖动可以自己摆。粗线是你走到这里的路径，共 {path.size} 步。</p>
+      <p className="graph-help">点一下切换过去，双击放大，拖动可以自己摆。亮着的是你走到这里的路，共 {path.size} 步。</p>
     </section>
   );
 }

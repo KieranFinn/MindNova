@@ -9,36 +9,6 @@
 .analysis-section, .report-section { display: block; overflow-y: auto; }
 .full-width { margin: 10px 0; }
 
-.graph-canvas { flex: 1; min-height: 240px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
-.graph-help { margin: 10px 2px 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
-.graph-full { position: fixed; z-index: var(--z-full); inset: 0; background: var(--side); }
-.react-flow {
-  --xy-background-color: transparent;
-  --xy-background-pattern-color: var(--line);
-  --xy-edge-stroke: var(--line-strong);
-  --xy-controls-button-background-color: var(--card);
-  --xy-controls-button-background-color-hover: var(--soft);
-  --xy-controls-button-color: var(--ink-soft);
-  --xy-controls-button-color-hover: var(--accent);
-  --xy-controls-button-border-color: var(--line);
-  --xy-controls-box-shadow: 0 2px 8px var(--shadow);
-  --xy-minimap-background-color: var(--card);
-  --xy-minimap-mask-background-color: var(--scrim);
-  --xy-minimap-node-background-color: var(--line-strong);
-}
-.react-flow__node { cursor: pointer; font-family: inherit; }
-.graph-node { display: flex; flex-direction: column; justify-content: center; gap: 2px; width: 100%; height: 100%; padding: 0 13px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--card); color: var(--ink); }
-.graph-node strong { overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.graph-node-meta { display: flex; gap: 8px; color: var(--muted); font-size: 12px; }
-.graph-node-meta em { font-style: normal; }
-.graph-node .react-flow__handle { min-width: 0; min-height: 0; width: 1px; height: 1px; border: 0; opacity: 0; pointer-events: none; }
-.react-flow__node:hover .graph-node { border-color: var(--accent); }
-.react-flow__node.active-path .graph-node { border-color: var(--accent); background: var(--accent-soft); }
-.react-flow__node.active-path .graph-node-meta { color: var(--ink-soft); }
-.react-flow__node.selected .graph-node { background: var(--accent); color: var(--on-accent); }
-.react-flow__node.selected .graph-node-meta, .react-flow__node.selected .pulse { color: var(--on-accent); }
-.react-flow__edge.active-path .react-flow__edge-path { stroke: var(--accent); stroke-width: 2.4; }
-
 .knowledge-search { display: flex; align-items: center; gap: 6px; margin: 10px 0; }
 .knowledge-search input { flex: 1; }
 .knowledge-list { display: grid; gap: 10px; margin-top: 10px; }

@@ -22,13 +22,13 @@
 | `POST /regions/{region_id}/nodes` | 旧接口，必须带 `parent_id`。新代码用下面这个 |
 | `POST /nodes/{parent_node_id}/children` | 从一句回答分叉。`{"title", "fork_message_id"}` |
 | `POST /regions/{region_id}/roots` | 传 `{"title": "同级主题"}`，添加一个独立的同级起点 |
-| `POST /regions/{region_id}/abstract` | 根据全部起点生成预览，返回 `{draftId, parent, reason, siblings}`。没有共同主题时前两项为 null。只有单起点时可以建议 1～2 个同级候选 |
+| `POST /regions/{region_id}/abstract` | 根据全部起点生成预览，返回 `{draftId, parent, reason, siblings}`。没有共同主题时前两项为 null。只有单起点时可以建议 1～2 个同级候选，`siblings` 只列标题；每个候选的问题同一次写好，采用后在节点的 `suggestedQuestion` 里 |
 | `POST /regions/{region_id}/abstract/apply` | 传 `{"draftId": "..."}` 采用预览，返回新起点，不再调用模型。预览失效或起点变化返回 409 |
 | `POST /nodes/{node_id}/confirm` | 用户确认待探索的节点仍与父主题相关。至少需要一轮改写过预设提问的完整问答。返回转实的节点 |
 | `PATCH /nodes/{node_id}` | 改标题 |
 | `DELETE /nodes/{node_id}` | 删除节点和它下面的整棵子树。最后一个起点不能单独删 |
 
-所有 `parentId` 为空的节点都是起点，区域的 `rootNodeId` 是默认入口。节点的 `abstractionReason` 保存共同主题的依据，`virtual` 表示待探索，`suggestedQuestion` 是输入框里的预设提问。新建区域、分支、同级起点和灵感胶囊时，都可以带上 `id`（标准写法的小写 UUID），后台照着建；区域还可以带 `rootNodeId`。不带就由后台起。编号已经用过的返回 409（区域返回 400），格式不对的返回 422。抽象预览里的 `nodeIds` 是采用之后各节点的编号，先是上层，后面依次是建议的方向。
+所有 `parentId` 为空的节点都是起点，区域的 `rootNodeId` 是默认入口。节点的 `abstractionReason` 保存共同主题的依据，`virtual` 表示待探索，`suggestedQuestion` 是输入框里的预设提问，抽象时由模型写好，最多 100 字。新建区域、分支、同级起点和灵感胶囊时，都可以带上 `id`（标准写法的小写 UUID），后台照着建；区域还可以带 `rootNodeId`。不带就由后台起。编号已经用过的返回 409（区域返回 400），格式不对的返回 422。抽象预览里的 `nodeIds` 是采用之后各节点的编号，先是上层，后面依次是建议的方向。
 
 抽象生成的父子关系没有分叉回答，不继承对方对话。
 

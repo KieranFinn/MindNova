@@ -163,7 +163,7 @@ class NodeService:
             Node.create_root(parent_id, region_id, checked_title(proposal.parent)),
             abstraction_reason=proposal.reason,
         )
-        siblings = [parent.suggest_child(node_id, title) for node_id, title in zip(sibling_ids, proposal.siblings, strict=True)]
+        siblings = [parent.suggest_child(node_id, item.title, item.question) for node_id, item in zip(sibling_ids, proposal.siblings, strict=True)]
         try:
             # 模型分析期间不锁库。采用时先取得写锁，再核对有无增删、改名或新对话。
             changed = await self.region_repo.replace_root(region_id, region.root_node_id, parent.id)

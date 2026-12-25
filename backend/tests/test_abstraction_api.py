@@ -3,6 +3,7 @@
 import asyncio
 
 from tests.http_helpers import ask, new_region
+from tests.merge_helpers import watch
 
 
 async def test_abstract_all_roots_keeps_the_original_trees_and_context(client):
@@ -73,12 +74,18 @@ async def test_draft_rejects_changed_or_foreign_roots_and_no_match_leaves_tree_a
 async def test_virtual_peer_requires_rewritten_question_complete_answer_and_confirmation(client):
     region = await new_region(client, "梯度下降")
     url = f"/api/v1/regions/{region['id']}"
+    llm = watch({"ABSTRACTION_JSON": {"parent": "优化方法", "reason": "都用来求极值。", "siblings": [
+        {"title": "牛顿法", "question": "离最低点远的时候会发散吗？"}, {"title": "坐标下降法", "question": "什么时候会卡住不动？"},
+    ]}})
     preview = (await client.post(f"{url}/abstract")).json()
-    assert 1 <= len(preview["siblings"]) <= 2
+    assert preview["siblings"] == ["牛顿法", "坐标下降法"]
     parent = (await client.post(f"{url}/abstract/apply", json={"draftId": preview["draftId"]})).json()
+    assert len(llm.seen) == 1  # 问题和主题是同一次写好的，采用时不再调用
     tree = (await client.get(f"{url}/nodes")).json()
     peers = [node for node in tree if node["virtual"]]
-    assert len(peers) == len(preview["siblings"])
+    assert {node["title"]: node["suggestedQuestion"] for node in peers} == {
+        "牛顿法": "离最低点远的时候会发散吗？", "坐标下降法": "什么时候会卡住不动？",
+    }
     peer = peers[0]
     question = peer["suggestedQuestion"]
     assert peer["parentId"] == parent["id"] and peer["depth"] == 1 and question

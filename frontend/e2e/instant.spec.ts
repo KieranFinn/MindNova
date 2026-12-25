@@ -95,7 +95,7 @@ test('抽象：点开始线就往上汇，点采用图谱就长；确认关联�
   await expect(candidate).toBeVisible(SOON);
   // 预设提问由后台写好，存完就有
   await candidate.click();
-  await expect(composer(page)).toHaveAttribute('placeholder', /有什么联系/);
+  await expect(composer(page)).toHaveAttribute('placeholder', /牛顿法.*发散/);
   await send(page, '自己改写的问题');
   const title = (await currentTitle(page).textContent())!;
   await page.getByRole('button', { name: '确认关联' }).click();

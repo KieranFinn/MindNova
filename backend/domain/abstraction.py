@@ -7,11 +7,22 @@ from domain.message import Message
 from domain.node import Node, checked_title
 
 
+QUESTION_LIMIT = 100
+
+
+@dataclass(frozen=True)
+class Suggestion:
+    """一个待探索的方向，和用来开头的问题。"""
+
+    title: str
+    question: str
+
+
 @dataclass(frozen=True)
 class Abstraction:
     parent: str | None
     reason: str
-    siblings: list[str]
+    siblings: list[Suggestion]
 
 
 def root_examples(roots: list[Node], messages: list[Message]) -> dict[str, list[tuple[str, str]]]:
@@ -44,6 +55,12 @@ def _title(value: object) -> str:
     return checked_title(value)
 
 
+def _question(value: object) -> str | None:
+    """没写好就当没有，不拿固定的句子顶上。"""
+    text = " ".join(value.split()) if isinstance(value, str) else ""
+    return text if text.isprintable() and 0 < len(text) <= QUESTION_LIMIT else None
+
+
 def clean_abstraction(raw: dict[str, object], roots: list[Node]) -> Abstraction:
     reason = raw.get("reason")
     siblings = raw.get("siblings")
@@ -61,11 +78,12 @@ def clean_abstraction(raw: dict[str, object], roots: list[Node]) -> Abstraction:
     if title_key(parent) in seen:
         raise ValueError("上层主题不能重复已有起点")
     seen.add(title_key(parent))
-    suggestions: list[str] = []
+    suggestions: list[Suggestion] = []
     for item in siblings:
-        title = _title(item)
+        fields = item if isinstance(item, dict) else {"title": item}
+        title, question = _title(fields.get("title")), _question(fields.get("question"))
         key = title_key(title)
-        if key not in seen:
-            suggestions.append(title)
+        if question and key not in seen:
+            suggestions.append(Suggestion(title, question))
             seen.add(key)
     return Abstraction(parent, reason.strip(), suggestions[:2] if len(roots) == 1 else [])

@@ -35,7 +35,7 @@ async def test_branch_endpoint_requires_a_parent(
 
 @pytest.mark.asyncio
 async def test_abstraction_rolls_back_all_changes_on_failure(region_service, node_service, monkeypatch):
-    from domain.abstraction import Abstraction
+    from domain.abstraction import Abstraction, Suggestion
 
     region = await region_service.create_region("主题")
     await node_service.create_child_node(region.root_node_id, "子节点")
@@ -46,7 +46,7 @@ async def test_abstraction_rolls_back_all_changes_on_failure(region_service, nod
 
     monkeypatch.setattr(node_service.unit_of_work, "commit", fail)
     with pytest.raises(RuntimeError, match="模拟写入失败"):
-        await node_service.apply_abstraction(region.id, [before[0]], Abstraction("上层", "联系", ["候选"]))
+        await node_service.apply_abstraction(region.id, [before[0]], Abstraction("上层", "联系", [Suggestion("候选", "候选什么？")]))
     assert (await region_service.get_region(region.id)).root_node_id == region.root_node_id
     assert await region_service.list_nodes_by_region(region.id) == before
 

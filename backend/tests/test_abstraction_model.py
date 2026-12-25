@@ -6,6 +6,7 @@ import uuid
 import pytest
 
 from app.deps import get_analysis_service
+from domain.abstraction import Suggestion, clean_abstraction
 from domain.datetime_utils import utc_now
 from domain.message import Message
 from domain.node import Node
@@ -42,7 +43,7 @@ async def test_uses_only_complete_root_examples_and_one_model_call(db, message_r
     await exchange(message_repo, left, "中间问题", "中间答复")
     await exchange(message_repo, left, "最后一问", "最后一答")
     await exchange(message_repo, right, "另一个起点的问题", "另一个起点的答案")
-    model = Model({"parent": " 优化方法 ", "reason": "都用来求极值。", "siblings": ["多余的建议"]})
+    model = Model({"parent": " 优化方法 ", "reason": "都用来求极值。", "siblings": [{"title": "多余的建议", "question": "多余的问题？"}]})
     service = await get_analysis_service(db, model)
     result = await service.abstract_roots([left, right])
     assert result.parent == "优化方法" and result.siblings == []
@@ -77,21 +78,47 @@ async def test_too_many_titles_never_causes_a_partial_model_call(db):
     assert model.calls == []
 
 
-async def test_single_root_suggestions_are_distinct(db):
+async def test_single_root_suggestions_are_distinct_and_keep_their_own_question(db):
+    names = ["优化方法", " 梯度下降 ", "牛顿法", "牛顿法", "坐标下降法"]
     model = Model({
         "parent": "优化方法", "reason": "用于迭代求解。",
-        "siblings": ["优化方法", " 梯度下降 ", "牛顿法", "牛顿法", "坐标下降法"],
+        "siblings": [{"title": name, "question": f" 第{index}个\n问题？ "} for index, name in enumerate(names)],
     })
     service = await get_analysis_service(db, model)
     result = await service.abstract_roots([Node.create_root("n", "r", "梯度下降")])
-    assert result.siblings == ["牛顿法", "坐标下降法"]
+    assert result.siblings == [Suggestion("牛顿法", "第2个 问题？"), Suggestion("坐标下降法", "第4个 问题？")]
+    assert len(model.calls) == 1
+
+
+@pytest.mark.parametrize("unusable", [
+    "只有标题", {"title": "只有标题"}, *({"title": "问题不能用", "question": value} for value in ("", " \n ", None, 3, "长" * 101, "有\x00控制符")),
+])
+async def test_a_direction_without_a_usable_question_is_left_out_not_filled_in(db, unusable):
+    model = Model({
+        "parent": "优化方法", "reason": "用于迭代求解。",
+        "siblings": [unusable, {"title": "牛顿法", "question": "离最低点远的时候会发散吗？"}],
+    })
+    service = await get_analysis_service(db, model)
+    result = await service.abstract_roots([Node.create_root("n", "r", "梯度下降")])
+    assert result.parent == "优化方法" and result.siblings == [Suggestion("牛顿法", "离最低点远的时候会发散吗？")]
+    assert len(model.calls) == 1
+
+
+async def test_the_prompt_asks_for_a_question_that_stands_on_its_own(db):
+    model = Model({"parent": None, "reason": "材料太少。", "siblings": []})
+    await (await get_analysis_service(db, model)).abstract_roots([Node.create_root("n", "r", "梯度下降")])
+    system = model.calls[0][0]["content"]
+    example = json.loads(next(line for line in system.splitlines() if line.startswith("例如 ")).removeprefix("例如 "))
+    kept = clean_abstraction(example, [Node.create_root("n", "r", "梯度下降")])
+    # 提示词里的例子自己也要过得了检查，否则等于教模型写错
+    assert [(item.title, item.question) for item in kept.siblings] == [(item["title"], item["question"]) for item in example["siblings"]]
 
 
 @pytest.mark.parametrize("malformed", [
     {}, {"parent": None, "reason": " ", "siblings": []},
-    {"parent": None, "siblings": ["这个建议没有上层主题"]},
+    {"parent": None, "siblings": [{"title": "这个建议没有上层主题", "question": "问？"}]},
     {"parent": 1}, {"parent": " ＳＶＭ "}, {"parent": "大" * 21}, {"parent": ""},
-    {"siblings": "其他"}, {"siblings": [False]}, {"siblings": ["长" * 21]},
+    {"siblings": "其他"}, {"siblings": [False]}, {"siblings": [{"title": "长" * 21, "question": "问？"}]}, {"siblings": [{"question": "问？"}]},
     {"reason": 1}, {"reason": "长" * 201},
 ])
 async def test_invalid_model_output_is_rejected(db, malformed):
@@ -109,7 +136,7 @@ async def test_invalid_root_sets_never_reach_model(db):
     node = Node.create_root("n", "r", "起点")
     child = Node("x", "r", node.id, "子节点", 1, utc_now())
     other = Node.create_root("o", "another", "其它区域")
-    for roots in ([], [node, other], [node, child], [node, node], [node.suggest_child("p", "待探索")]):
+    for roots in ([], [node, other], [node, child], [node, node], [node.suggest_child("p", "待探索", "问？")]):
         with pytest.raises(InvalidReferenceError):
             await service.abstract_roots(roots)
     assert model.calls == []
@@ -120,7 +147,9 @@ async def test_offline_single_multiple_and_unrelated_roots(db):
     left = Node.create_root("left", "region", "梯度下降")
     right = Node.create_root("right", "region", "牛顿法")
     single = await service.abstract_roots([left])
-    assert single.parent == "优化方法" and "牛顿法" in single.siblings and "离线演示" in single.reason
+    assert single.parent == "优化方法" and "离线演示" in single.reason
+    assert [item.title for item in single.siblings] == ["牛顿法", "坐标下降法"]
+    assert len({item.question for item in single.siblings}) == 2
     multiple = await service.abstract_roots([left, right])
     assert multiple.parent == "优化方法" and multiple.siblings == []
     unrelated = await service.abstract_roots([left, right.rename("[无关联]")])
@@ -129,7 +158,7 @@ async def test_offline_single_multiple_and_unrelated_roots(db):
 
 async def test_bigbang_ignores_virtual_placeholders(db, node_repo, message_repo):
     root = Node.create_root("n", "r", "主题")
-    placeholder = root.suggest_child("p", "仅供参考的主题")
+    placeholder = root.suggest_child("p", "仅供参考的主题", "问？")
     await node_repo.save(root)
     await node_repo.save(placeholder)
     for _ in range(3):

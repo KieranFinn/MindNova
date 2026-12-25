@@ -29,8 +29,8 @@ class AbstractionDrafts:
             assert_unlocked(root)  # 反正采用不了，先说，别白花钱
         proposal = await analysis.abstract_roots(roots)
         self.pending.pop(region_id, None)
-        titles = [proposal.parent, *proposal.siblings] if proposal.parent else []
-        draft = Draft(str(uuid.uuid4()) if proposal.parent else None, [str(uuid.uuid4()) for _ in titles], roots, proposal)
+        count = 1 + len(proposal.siblings) if proposal.parent else 0
+        draft = Draft(str(uuid.uuid4()) if proposal.parent else None, [str(uuid.uuid4()) for _ in range(count)], roots, proposal)
         if draft.id:
             # 每个区域只保留最近的预览，不缓存对话正文。
             if len(self.pending) >= 16:

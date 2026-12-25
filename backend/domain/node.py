@@ -80,9 +80,9 @@ class Node:
     def rename(self, new_title: str) -> "Node":
         return replace(self, title=checked_title(new_title))
 
-    def suggest_child(self, node_id: str, title: str) -> "Node":
+    def suggest_child(self, node_id: str, title: str, question: str) -> "Node":
         return Node(
             id=node_id, region_id=self.region_id, parent_id=self.id,
             title=checked_title(title), depth=self.depth + 1, created_at=utc_now(),
-            virtual=True, suggested_question=f"「{title}」和「{self.title}」有什么联系？能举个例子吗？",
+            virtual=True, suggested_question=question,
         )

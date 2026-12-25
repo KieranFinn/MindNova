@@ -161,7 +161,11 @@ async def preview_abstraction(
 ):
     try:
         draft = await abstraction_drafts.preview(region_id, nodes, analysis)
-        return AbstractionPreview(draft_id=draft.id, node_ids=draft.node_ids, **draft.proposal.__dict__)
+        found = draft.proposal
+        return AbstractionPreview(
+            draft_id=draft.id, node_ids=draft.node_ids, parent=found.parent, reason=found.reason,
+            siblings=[item.title for item in found.siblings],
+        )
     except (ValueError, LLMError) as error:
         raise http_error(error)
 

@@ -67,10 +67,26 @@ class FakeLLMClient:
     def _abstraction(titles: list[str]) -> dict[str, object]:
         if any("[无关联]" in title for title in titles):
             return {"parent": None, "reason": "离线演示中，这些起点没有合适的共同主题。", "siblings": []}
+
+        def suggest(questions: dict[str, str]) -> list[dict[str, str]]:
+            return [{"title": title, "question": question} for title, question in questions.items()] if len(titles) == 1 else []
+
         examples = {
-            "优化方法": ["梯度下降", "牛顿法", "坐标下降法"],
-            "机器学习": ["优化方法", "模型评估", "特征工程"],
-            "人工智能": ["机器学习", "知识表示", "自动推理"],
+            "优化方法": {
+                "梯度下降": "梯度下降的步长太大时，损失为什么会来回震荡？",
+                "牛顿法": "牛顿法不用手动选步长，为什么离最低点远时还可能发散？",
+                "坐标下降法": "坐标下降法每次只改一个变量，什么情况下会停在不是最低点的地方？",
+            },
+            "机器学习": {
+                "优化方法": "训练同一个模型，换一种优化方法会让结果不同吗？",
+                "模型评估": "只看准确率来评估模型，什么时候会被误导？",
+                "特征工程": "特征工程做得好，简单模型能赶上复杂模型吗？",
+            },
+            "人工智能": {
+                "机器学习": "机器学习能从没有标注的数据里学到规律吗？",
+                "知识表示": "知识表示成图谱，比直接写成文字多了什么用处？",
+                "自动推理": "自动推理遇到互相矛盾的前提会得出什么？",
+            },
         }
         distinct = dict.fromkeys(titles)
         for parent, children in examples.items():
@@ -78,7 +94,7 @@ class FakeLLMClient:
                 return {
                     "parent": parent,
                     "reason": f"离线演示将「{'、'.join(distinct)}」归到「{parent}」下。",
-                    "siblings": [item for item in children if item not in titles] if len(titles) == 1 else [],
+                    "siblings": suggest({title: question for title, question in children.items() if title not in titles}),
                 }
         # 只演示操作。使用占位标题，以免把固定规则说成模型的判断。
         existing = {title_key(title) for title in titles}
@@ -88,7 +104,7 @@ class FakeLLMClient:
         return {
             "parent": f"上层主题示例{index}",
             "reason": "离线演示使用示例标题。接入模型后会根据起点和问答判断是否能归到一起。",
-            "siblings": ["平行主题示例一", "平行主题示例二"] if len(titles) == 1 else [],
+            "siblings": suggest({name: f"（离线示例）接入模型后，这里是关于「{name}」的一个具体问题" for name in ("平行主题示例一", "平行主题示例二")}),
         }
 
     @staticmethod

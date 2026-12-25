@@ -163,7 +163,7 @@ test('单起点抽象后，补全虚影不会发送，改写、回答、确认�
   const confirm = page.getByRole('button', { name: '确认关联' });
   await expect(input).toBeFocused();
   await expect(input).toHaveValue('');
-  await expect(input).toHaveAttribute('placeholder', /牛顿法.*优化方法/);
+  await expect(input).toHaveAttribute('placeholder', '牛顿法不用手动选步长，为什么离最低点远时还可能发散？');
   const prompt = await input.getAttribute('placeholder');
   for (const key of ['Tab', 'Enter']) {
     await input.fill('');

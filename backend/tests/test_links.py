@@ -31,7 +31,7 @@ def test_a_node_under_a_parent_always_has_a_line_from_it():
     assert node("甲", "根", "根1").sources == (Link("根", "甲", "branch", "根1"),)
     assert node("甲", "根").sources == (Link("根", "甲", "branch", None),)
     assert node("旧", "根", legacy_unanchored=True).sources[0].through is None
-    assert node("根").suggest_child("猜", "猜").sources == (Link("根", "猜", "lift", None),)
+    assert node("根").suggest_child("猜", "猜", "猜得对吗？").sources == (Link("根", "猜", "lift", None),)
     assert node("根").sources == ()
     with pytest.raises(ValueError):
         Link("甲", "甲", "related")

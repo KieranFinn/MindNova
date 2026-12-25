@@ -174,7 +174,7 @@ final class AppCheck {
         await step("从回答分支，图谱跟着变") {
             try await page("""
                 await press('从这里分支', $('.message.assistant')); fill(await until(() => $('[aria-label="分支标题"]')), '光反应');
-                await press('创建分支'); await until(() => $('.breadcrumbs .current').textContent === '光反应');
+                await press('创建分支'); await until(() => $('.breadcrumbs .current')?.textContent === '光反应');
                 await send('光反应在哪里发生？'); await answered(1);
                 await until(() => document.querySelectorAll('.react-flow__node').length === 2);
                 """)
@@ -252,9 +252,9 @@ final class AppCheck {
             }
             let count = drags
             try await click("(() => { const b = byText('光合作用', $('.breadcrumbs')).getBoundingClientRect(); return [b.x + 10, b.y + 10]; })()")
-            try await page("await until(() => $('.breadcrumbs .current').textContent === '光合作用')")
+            try await page("await until(() => $('.breadcrumbs .current')?.textContent === '光合作用')")
             try await click("(() => { const b = byText('知识').getBoundingClientRect(); return [b.x + 10, b.y + 10]; })()")
-            try await page("await until(() => $('.analysis-section')); byText('图谱').click(); byText('光反应').click(); await until(() => $('.graph-canvas') && $('.breadcrumbs .current').textContent === '光反应')")
+            try await page("await until(() => $('.analysis-section')); byText('图谱').click(); byText('光反应').click(); await until(() => $('.graph-canvas') && $('.breadcrumbs .current')?.textContent === '光反应')")
             expect(drags == count, "点按钮不该变成拖窗口")
         }
         await step("图谱里的节点能拖动") {

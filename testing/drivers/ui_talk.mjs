@@ -159,6 +159,7 @@ export const talk = {
     return { questions: body.questions };
   },
   async 'virtual.fill'(ui, { key = 'Tab' }) {
+    await ui.until('虚影出来', async () => (await ui.look()).ghost);
     const { ghost } = await ui.look();
     await composer(ui.page).press(key);
     return { filled: await composer(ui.page).inputValue(), ghost };

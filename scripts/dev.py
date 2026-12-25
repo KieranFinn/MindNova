@@ -4,7 +4,7 @@
     python3 scripts/dev.py          # 用一份练手的数据，和真正的对话分开
     python3 scripts/dev.py --mine   # 把真正的对话复制一份来看，原来的不会动
 
-按 Ctrl+C 停止。始终是离线演示，不花钱；想试真正的模型，在网页的设置里接入，也只存在练手的那份里。
+按 Ctrl+C 停止。始终是离线演示，不花钱；想试真正的模型，在网页的设置里接入，和应用的设置分开存。
 """
 
 import argparse
@@ -23,6 +23,7 @@ PROJECT = Path(__file__).resolve().parent.parent
 BACKEND, FRONTEND = PROJECT / "backend", PROJECT / "frontend"
 DATA = PROJECT / "data" / "dev"
 REAL = Path.home() / ".deepmind-query" / "deep_mind.db"
+SETTINGS = REAL.with_name("dev-model.json")
 PAGE = "http://127.0.0.1:5173"
 ENGINE = "http://127.0.0.1:8000/health"
 
@@ -62,6 +63,15 @@ def copy_mine(target: Path) -> None:
     copy.close()
 
 
+def settings_file() -> Path:
+    """调试时填的密钥放在用户目录，不进项目文件夹。以前存在项目里的，搬过来。"""
+    old = DATA / "model.json"
+    if old.exists() and not SETTINGS.exists():
+        SETTINGS.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        shutil.move(old, SETTINGS)
+    return SETTINGS
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="在浏览器里调试 MindNova")
     parser.add_argument("--mine", action="store_true", help="把真正的对话复制一份来看")
@@ -74,7 +84,7 @@ def main() -> None:
     if options.mine:
         copy_mine(database)
     settings = {
-        "ENV_FILE": "", "DATABASE_URL": f"sqlite+aiosqlite:///{database}", "MODEL_SETTINGS_PATH": str(DATA / "model.json"),
+        "ENV_FILE": "", "DATABASE_URL": f"sqlite+aiosqlite:///{database}", "MODEL_SETTINGS_PATH": str(settings_file()),
         "LLM_PROVIDER": "", "OPENAI_API_KEY": "", "DEEPSEEK_API_KEY": "", "OPENAI_BASE_URL": "",
     }
     running = [

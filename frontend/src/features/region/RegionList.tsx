@@ -3,6 +3,7 @@ import { regionColor } from '../../shared/color';
 import { relativeTime } from '../../shared/time';
 import type { Region } from '../../shared/types';
 import { useFlip } from '../../shared/useFlip';
+import { useFrozen } from '../../shared/useFrozen';
 import { usePresence } from '../../shared/usePresence';
 import type { CapsuleDrag } from '../capsule/useCapsuleDrag';
 import { useEdgeScroll } from '../capsule/useEdgeScroll';
@@ -42,8 +43,7 @@ export function RegionList({
   const holding = drag.held?.phase === 'held';
   const over = drag.held?.over;
   // 拿着胶囊时列表不换顺序：后台刚好有回答完成，对准的那一行也不会从手底下跑掉
-  const [order, setOrder] = useState(regions);
-  if (!drag.held && order !== regions) setOrder(regions);
+  const order = useFrozen(regions, Boolean(drag.held));
   const shown = usePresence(order, idOf, LEAVE_MS).filter(({ item }) => item.name.toLowerCase().includes(query.trim().toLowerCase()));
   useFlip(list);
   useEdgeScroll(list, holding, (row) => {

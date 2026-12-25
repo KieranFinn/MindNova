@@ -1,6 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { answers, artifact, composer, createRegion, currentTitle, openRegions, regionId, selectTreeNode, send } from './helpers';
 
+// 灵感胶囊是全局的，同时跑会拿错别人的，所以这个文件里一条一条来
+test.describe.configure({ mode: 'default' });
+
 const box = (page: Page) => page.getByRole('region', { name: '灵感胶囊' });
 const pill = (page: Page, title: string) => box(page).locator('.capsule-row:not(.leaving)').filter({ hasText: title });
 const row = (page: Page, name: string) => page.locator('.region-row').filter({ hasText: name });
@@ -134,7 +137,21 @@ test('灵感胶囊：手机上按住再拖，直接划是滚动', async ({ brows
   await page.goto('/');
   await createRegion(page, own('手机胶囊'));
   await openRegions(page);
+  await note(page, own('先记的'));
+  await openRegions(page);
   await note(page, own('手机上的念头'));
+  // 让先记的那条再答一次，答完它会排到最前面
+  let release = () => {};
+  const held = new Promise<void>((done) => { release = done; });
+  await page.route('**/messages?stream=v2', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await openRegions(page);
+  await pill(page, own('先记的')).locator('.capsule').tap();
+  await composer(page).fill('再问一句');
+  await page.getByRole('button', { name: '发送', exact: true }).tap();
+  const refreshed = page.waitForResponse((item) => item.url().endsWith('/capsules') && item.request().method() === 'GET', { timeout: 40_000 });
   await openRegions(page);
   const finger = await context.newCDPSession(page);
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) =>
@@ -149,6 +166,9 @@ test('灵感胶囊：手机上按住再拖，直接划是滚动', async ({ brows
 
   await touch('touchStart', from.x + 60, from.y + 16);
   await expect(page.locator('.capsule-ghost')).toBeVisible();
+  // 拖到一半，后台那条刚好答完，列表本来要重排：手里的不能掉
+  release();
+  await refreshed;
   // 停在边上列表会自己滚，那一行就会挪开；和人一样，看着它再对准一次
   await expect(async () => {
     const target = await aim(page, own('手机胶囊'));

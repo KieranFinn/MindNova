@@ -4,6 +4,7 @@ import { isSubmitKey } from '../../shared/keyboard';
 import { relativeTime } from '../../shared/time';
 import type { ConversationNode } from '../../shared/types';
 import { useFlip } from '../../shared/useFlip';
+import { useFrozen } from '../../shared/useFrozen';
 import { usePresence } from '../../shared/usePresence';
 import { CapsuleMark } from './CapsuleMark';
 import type { CapsuleDrag } from './useCapsuleDrag';
@@ -29,7 +30,8 @@ export function CapsuleList({ capsules, activeNodeId, generating, drag, onAsk, o
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const list = useRef<HTMLUListElement>(null);
-  const shown = usePresence(capsules, idOf, LEAVE_MS);
+  // 手机上拖到一半列表重排，浏览器会把这次拖动取消掉
+  const shown = usePresence(useFrozen(capsules, Boolean(drag.held)), idOf, LEAVE_MS);
   const full = capsules.length >= LIMIT;
   useFlip(list);
 
@@ -93,7 +95,7 @@ export function CapsuleList({ capsules, activeNodeId, generating, drag, onAsk, o
                 <CapsuleMark />
                 <span className="capsule-title">{capsule.title}</span>
                 {generating.has(capsule.id)
-                  ? <span className="pulse capsule-time">回答中</span>
+                  ? <span className="waiting capsule-time">回答中</span>
                   : <span className="capsule-time">{relativeTime(capsule.lastActiveAt ?? capsule.createdAt)}</span>}
               </button>
               <button type="button" className="tree-action delete" aria-label={`删除灵感胶囊 ${capsule.title}`} onClick={() => onDelete(capsule)}>×</button>

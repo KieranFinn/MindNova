@@ -4,7 +4,7 @@
 .tree-section { min-height: 170px; }
 .capsule-section { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 118px; max-height: 32%; padding: 12px 14px 8px; border-top: 1px solid var(--line); }
 .capsule-mark { flex: 0 0 auto; width: 15px; height: 15px; }
-.capsule-input { display: flex; flex: 0 0 auto; align-items: center; gap: 7px; padding: 0 4px 0 11px; border: 1px solid var(--line-strong); border-radius: 18px; background: var(--card); color: var(--muted); transition: border-color var(--t-touch), box-shadow var(--t-move); }
+.capsule-input { display: flex; flex: 0 0 auto; align-items: center; gap: 7px; padding: 0 4px 0 11px; border: 1px solid var(--line-strong); border-radius: 18px; background: var(--card); color: var(--muted); transition: border-color var(--t-quick), box-shadow var(--t-move); }
 .capsule-input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); color: var(--accent); }
 .capsule-input input { flex: 1; padding: 8px 0; border: 0; background: transparent; outline: none; color: var(--ink); }
 .capsule-input .text-button { border-radius: 14px; color: var(--accent); }
@@ -15,8 +15,7 @@
 .capsule-row:hover { background: var(--soft); }
 .capsule-row.active { background: var(--accent-soft); color: var(--accent); }
 .capsule { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: 32px; padding: 0 6px 0 9px; border-radius: 17px; font-size: 13px; text-align: left; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.capsule .capsule-mark { color: var(--accent); transition: transform var(--t-move) var(--ease-spring); }
-.capsule:hover .capsule-mark { transform: rotate(-24deg) scale(1.14); }
+.capsule .capsule-mark { color: var(--accent); }
 .capsule-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .capsule-row.active .capsule-title { font-weight: 650; }
 .capsule-time { flex: 0 0 auto; color: var(--muted); font-size: 12px; }
@@ -27,45 +26,30 @@
 .capsule-row.held { border: 1px dashed var(--line-strong); background: transparent; }
 .capsule-row.held > * { opacity: 0; }
 
-/* 新胶囊：从输入框里落下来。消失的：缩成一点散掉 */
-.capsule-row.entering { animation: drop-in var(--t-enter) var(--ease-spring); }
-@keyframes drop-in { from { opacity: 0; transform: translateY(-16px) scale(.86); } }
-.capsule-row.leaving { animation: dissolve .34s var(--ease-flow) forwards; pointer-events: none; }
-@keyframes dissolve { 55% { opacity: .5; filter: blur(1px); } to { opacity: 0; filter: blur(5px); transform: scale(.7); } }
-
 /* 手里的那颗。位置由 useCapsuleDrag 每帧写在外层，这里只管样子 */
 .app-shell.dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; }
 .app-shell.dragging .capsule { cursor: grabbing; }
 .capsule-ghost { position: fixed; z-index: var(--z-drag); top: 0; left: 0; pointer-events: none; will-change: transform; }
-.capsule-ghost-body { display: flex; align-items: center; gap: 9px; overflow: hidden; padding: 0 14px; border: 1px solid var(--accent); border-radius: 34px; background: var(--card); box-shadow: 0 18px 38px -12px var(--shadow), 0 0 0 5px var(--accent-soft); color: var(--ink); animation: pick-up var(--t-move) var(--ease-spring); transition: width .3s var(--ease-spring), height .3s var(--ease-spring), transform .3s var(--ease-settle), background-color var(--t-move), box-shadow var(--t-move), opacity .22s; }
-@keyframes pick-up { from { transform: scale(.94); box-shadow: none; } }
+.capsule-ghost-body { display: flex; align-items: center; gap: 9px; overflow: hidden; padding: 0 14px; border: 1px solid var(--accent); border-radius: 34px; background: var(--card); box-shadow: 0 10px 26px -10px var(--shadow); color: var(--ink); transition: width var(--t-quick) var(--ease), height var(--t-quick) var(--ease), transform var(--t-move) var(--ease), opacity var(--t-quick); }
 .capsule-ghost-body .capsule-mark { color: var(--accent); }
 .capsule-ghost-body > span { display: grid; min-width: 0; }
 .capsule-ghost-body strong { overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.capsule-ghost-body small { height: 0; opacity: 0; color: var(--ink-soft); font-size: 11px; line-height: 1.2; transition: height var(--t-move), opacity var(--t-move); }
-.capsule-ghost.as-node .capsule-ghost-body { background: var(--accent-soft); box-shadow: 0 26px 50px -16px var(--shadow), 0 0 0 5px var(--accent-soft); }
+.capsule-ghost-body small { display: none; color: var(--ink-soft); font-size: 10px; line-height: 1.2; }
 .capsule-ghost.as-node .capsule-ghost-body { gap: 7px; padding: 0 10px; }
 .capsule-ghost.as-node .capsule-ghost-body strong { display: -webkit-box; font-size: 12px; line-height: 1.15; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.capsule-ghost.as-node .capsule-ghost-body small { height: 12px; opacity: 1; font-size: 10px; }
-.capsule-ghost.as-seed .capsule-ghost-body { transform: scale(.74); }
-.capsule-ghost.landing.as-seed .capsule-ghost-body { opacity: 0; transform: scale(.06); transition-duration: .3s; }
-.capsule-ghost.landing.as-node .capsule-ghost-body { box-shadow: 0 6px 16px -12px var(--shadow); }
-.capsule-ghost.returning .capsule-ghost-body { box-shadow: none; }
+.capsule-ghost.as-node .capsule-ghost-body small { display: block; }
+.capsule-ghost.landing.as-seed .capsule-ghost-body { opacity: 0; transform: scale(.2); }
 
-/* 能放的区域都醒过来；经过的那个张开口，收下之后荡一圈 */
-.region-list.receiving .region-row { box-shadow: inset 0 0 0 1px var(--line-strong); }
+/* 能放的区域描出边来，经过的那个亮起来 */
 .region-list { margin: 0 -14px; padding: 2px 8px; }
 .region-list.receiving .row-actions { visibility: hidden; }
-.region-row { transition: background-color var(--t-move), box-shadow var(--t-move), transform var(--t-move) var(--ease-spring); }
-.region-row.over { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent) !important; transform: scale(1.025); }
+.region-list.receiving .region-row { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.region-list.receiving .region-row.over { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
 .region-row.over .region-time, .region-row.absorbed .region-time { color: var(--accent); font-weight: 650; }
-.region-dot { transition: transform var(--t-move) var(--ease-spring); }
-.region-row.over .region-dot { transform: scale(1.7); }
-.region-row.absorbed { animation: swallow .6s var(--ease-settle); }
-@keyframes swallow { 25% { transform: scale(1.035, .94); } 60% { transform: scale(.992, 1.02); } }
-.region-row.absorbed::after { position: absolute; inset: 0; border: 2px solid var(--accent); border-radius: 9px; content: ""; pointer-events: none; animation: ripple-row .8s var(--ease-settle) forwards; }
-@keyframes ripple-row { to { inset: -7px -9px; border-radius: 15px; opacity: 0; } }
-.region-row.absorbed .region-dot { animation: gulp .6s var(--ease-spring); }
-@keyframes gulp { 40% { transform: scale(2.3); } }
+
+/* 图谱等着它落下 */
+.graph-canvas { transition: box-shadow var(--t-quick); }
+.graph-section.receiving .graph-canvas { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.graph-section.receiving.over .graph-canvas { box-shadow: inset 0 0 0 2px var(--accent); }
 
 @media (hover: none) { .capsule-row .tree-action { width: 26px; opacity: 1; } }

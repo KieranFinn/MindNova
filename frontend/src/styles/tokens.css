@@ -14,14 +14,11 @@
   --z-drag: 45;
   --z-toast: 50;
 
-  /* 动效：四种时长，三条曲线，全项目只用这些。用在哪里见 DESIGN.md「动效」 */
-  --t-touch: .14s;
-  --t-move: .26s;
-  --t-enter: .46s;
-  --t-grand: .9s;
-  --ease-settle: cubic-bezier(.22, 1, .36, 1);
-  --ease-spring: cubic-bezier(.34, 1.45, .5, 1);
-  --ease-flow: cubic-bezier(.65, 0, .35, 1);
+  /* 动效：碰到、变化各一种时长，一条曲线，一种呼吸。全项目只用这些 */
+  --t-quick: .16s;
+  --t-move: .32s;
+  --ease: cubic-bezier(.22, 1, .36, 1);
+  --breath: 2.4s;
 
   /* 区域的六种颜色，来自 V1 */
   --region-1: #d4a574;

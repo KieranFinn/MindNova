@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import {
   Background, Controls, MiniMap, ReactFlow, ReactFlowProvider, applyNodeChanges, useReactFlow, useStore,
-  type NodeChange,
+  type Edge, type NodeChange,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { calm } from '../../shared/motion';
 import type { LayoutPosition } from '../../shared/types';
-import { BranchEdge, type Branch } from './BranchEdge';
 import { GraphNode, type TopicNode } from './GraphNode';
 import { NODE_SIZE, ancestorPath, clearSpot, placeNodes, type Point, type Size, type Topic } from './layout';
 import { graphClass, reconcile } from './reconcile';
@@ -26,8 +25,6 @@ interface GraphViewProps {
   positions: LayoutPosition[];
   activeNodeId: string | null;
   generating?: Set<string>;
-  /** 正在等它的新分支建好。 */
-  growingId?: string | null;
   /** 刚从外面落进来的节点。 */
   landedId?: string | null;
   /** 刚建好的区域，画布先展开。 */
@@ -42,11 +39,11 @@ interface GraphViewProps {
 }
 
 const nodeTypes = { topic: GraphNode };
-const edgeTypes = { branch: BranchEdge };
 const NONE = new Set<string>();
-const GLIDE = 560;
-/** 一次性的动作（退场、转实）最长的有这么久，放完再清掉。 */
-const SETTLE = 900;
+/** 位置变化走多久，和 tokens.css 的 --t-move 一致。 */
+const GLIDE = 320;
+/** 退场、转实放完再清掉。 */
+const SETTLE = 340;
 
 /** 图谱的画布。平时和回放时用的是同一个，看到的样子才一致。 */
 export function GraphView(props: GraphViewProps) {
@@ -54,7 +51,7 @@ export function GraphView(props: GraphViewProps) {
 }
 
 function Canvas({
-  scene, cast = scene, nodes, positions, activeNodeId, generating = NONE, growingId = null, landedId = null,
+  scene, cast = scene, nodes, positions, activeNodeId, generating = NONE, landedId = null,
   unfolding = false, miniMap = false, glide = GLIDE, onSelect, onMove, locate,
 }: GraphViewProps) {
   const [flowNodes, setFlowNodes] = useState<TopicNode[]>([]);
@@ -68,7 +65,7 @@ function Canvas({
   const [stored, setStage] = useState(EMPTY_STAGE);
   let stage = stored;
   if (stored.nodes !== nodes || stored.cast !== cast) {
-    stage = advance(stored, nodes, cast, { unfolding, landed: landedId });
+    stage = advance(stored, nodes, cast, landedId);
     setStage(stage);
   }
   const busy = isBusy(stage);
@@ -99,8 +96,7 @@ function Canvas({
         title: node.title, rounds: node.rounds, knowledge: node.knowledgeCount,
         generating: generating.has(node.id), virtual: Boolean(node.virtual),
         root: !node.parentId,
-        entrance: stage.births.get(node.id)?.entrance ?? 'cascade', delay: stage.births.get(node.id)?.delay ?? 0,
-        reaching: stage.reaching.has(node.id), growing: node.id === growingId, solid: stage.solid.has(node.id),
+        entrance: stage.births.get(node.id) ?? 'still', solid: stage.solid.has(node.id),
       },
     });
     const next = [
@@ -109,20 +105,18 @@ function Canvas({
     ];
     lastSeen.current = new Map(next.map((node) => [node.id, node.position]));
     setFlowNodes((current) => reconcile(current, next));
-  }, [nodes, placed, shown, path, activeNodeId, generating, growingId, stage]);
+  }, [nodes, placed, shown, path, activeNodeId, generating, stage]);
 
-  const edges = useMemo<Branch[]>(() => {
+  const edges = useMemo<Edge[]>(() => {
     const all: Record<string, Topic> = { ...stage.leaving, ...nodes };
     return Object.values(all).filter((node) => node.parentId && all[node.parentId]).map((node) => ({
       id: `${node.parentId}-${node.id}`,
-      type: 'branch',
       source: node.parentId!,
       target: node.id,
       className: `${graphClass(path.has(node.id), node.virtual, !nodes[node.id])}${stage.solid.has(node.id) ? ' solidifying' : ''}`,
       zIndex: path.has(node.id) ? 1 : 0,
-      data: { flowing: generating.has(node.id) },
     }));
-  }, [nodes, path, stage, generating]);
+  }, [nodes, path, stage]);
 
   // 换区域、节点增减、画布大小变了：重新决定看哪里。只是换当前节点：看不见时才挪过去
   const nodeCount = placed.size;
@@ -136,7 +130,7 @@ function Canvas({
       viewed.current = { cast, view };
       void flow.setViewport(chooseViewport([...placed.values()], focus, size), { duration, interpolate: 'linear' });
     } else if (focus && !isInView(focus, flow.getViewport(), size)) {
-      void flow.setViewport(focusViewport(focus, size, flow.getZoom()), { duration: calm() ? 0 : 320 });
+      void flow.setViewport(focusViewport(focus, size, flow.getZoom()), { duration: calm() ? 0 : GLIDE });
     }
   }, [flow, scene, cast, nodeCount, width, height, activeNodeId, placed, glide]);
 
@@ -169,11 +163,10 @@ function Canvas({
         nodes={flowNodes}
         edges={edges}
         nodeTypes={nodeTypes}
-        edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onNodeClick={(_, node) => { if (nodes[node.id]) onSelect(node.id); }}
         onNodeDoubleClick={(_, node) => {
-          void flow.setViewport(focusViewport(node.position, { width, height }), { duration: calm() ? 0 : 320 });
+          void flow.setViewport(focusViewport(node.position, { width, height }), { duration: calm() ? 0 : GLIDE });
         }}
         onNodeDragStop={(_, node) => {
           place(node.id, node.position);

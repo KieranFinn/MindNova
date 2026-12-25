@@ -4,7 +4,7 @@ import type { ConversationNode } from '../../shared/types';
 import { useEvent } from '../../shared/useEvent';
 import type { Locate } from '../graph/GraphView';
 import type { Point, Size } from '../graph/layout';
-import { pull, resting, tilt, type Body } from './spring';
+import { pull, resting, type Body } from './spring';
 
 export type Spot = { kind: 'region'; id: string } | { kind: 'graph' };
 
@@ -20,7 +20,7 @@ export interface CapsuleDrag {
   held: Held | null;
   /** 已经放出去的那条：列表里只剩一个空位在收拢，不要再显出文字。 */
   takenId: string | null;
-  /** 刚收下胶囊的区域，给它一点反应。 */
+  /** 刚收下胶囊的区域，说一声“收下了”。 */
   absorbedBy: string | null;
   ghost: RefObject<HTMLDivElement>;
   grab: (capsule: ConversationNode, event: Press<HTMLElement>) => void;
@@ -87,7 +87,7 @@ export function useCapsuleDrag(
       body = calm() ? { at: target, speed: { x: 0, y: 0 } } : pull(body, target, before ? (now - before) / 1000 : 1 / 60);
       before = now;
       if (ghost.current) {
-        ghost.current.style.transform = `translate(${body.at.x}px, ${body.at.y}px) translate(-50%, -50%) rotate(${tilt(body)}deg)`;
+        ghost.current.style.transform = `translate(${body.at.x}px, ${body.at.y}px) translate(-50%, -50%)`;
       }
       if (arrived && resting(body, target)) arrived();
       frame = requestAnimationFrame(animate);

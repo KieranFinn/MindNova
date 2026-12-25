@@ -90,6 +90,16 @@ def colors(root: Path) -> Iterator[Finding]:
     return matches(frontend(root, ".css", ".ts", ".tsx"), COLOR, "颜色只能写在 styles/tokens.css，这里用 var(--名字)", tokens)
 
 
+def shadowed(root: Path) -> Iterator[Finding]:
+    """组件里写的样式变量，名字不能和 tokens.css 里的一样，否则里面用到那个颜色的地方全都失效。"""
+    tokens = set(re.findall(r"--[\w-]+(?=:)", "".join(text for name, text in frontend(root, ".css") if name.endswith("/tokens.css"))))
+    for name, text in frontend(root, ".tsx"):
+        code = without_comments(text)
+        for match in re.finditer(r"['\"](--[\w-]+)['\"]\s*:", code):
+            if match.group(1) in tokens:
+                yield name, code.count("\n", 0, match.start()) + 1, f"变量 {match.group(1)} 和 tokens.css 里的重名，会盖掉那个颜色"
+
+
 def layers(root: Path) -> Iterator[Finding]:
     return matches(frontend(root, ".css", ".tsx"), Z_INDEX, "层级只能用 tokens.css 里的 --z-…")
 
@@ -167,7 +177,7 @@ def secrets(root: Path) -> Iterator[Finding]:
 
 
 RULES: list[Callable[[Path], Iterator[Finding]]] = [
-    file_length, architecture, colors, layers, types, dom, network, enter_key, paid_effects, events, secrets,
+    file_length, architecture, colors, shadowed, layers, types, dom, network, enter_key, paid_effects, events, secrets,
 ]
 
 

@@ -14,7 +14,7 @@ export function useFlip(list: RefObject<HTMLElement | null>): void {
       after.set(id, top);
       const old = before.get(id);
       if (old !== undefined && old !== top) {
-        play(child, [{ transform: `translateY(${old - top}px)` }, { transform: 'none' }], { duration: 380 });
+        play(child, [{ transform: `translateY(${old - top}px)` }, { transform: 'none' }], { duration: 320 });
       }
     }
     places.current = after;

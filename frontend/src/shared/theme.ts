@@ -17,7 +17,7 @@ export function readTheme(): ThemeId {
 }
 
 /** 换主题时颜色慢慢过渡的时长，和 styles/motion.css 里的一致。 */
-const SHIFT_MS = 420;
+const SHIFT_MS = 340;
 let shifting: ReturnType<typeof setTimeout> | undefined;
 
 export function applyTheme(theme: ThemeId): void {

@@ -1,4 +1,3 @@
-import type { CSSProperties } from 'react';
 import { CapsuleMark } from './CapsuleMark';
 import type { CapsuleDrag } from './useCapsuleDrag';
 
@@ -9,7 +8,7 @@ export function CapsuleGhost({ held, ghost }: Pick<CapsuleDrag, 'held' | 'ghost'
   const shape = over?.kind === 'graph' ? 'as-node' : over ? 'as-seed' : '';
   return (
     <div ref={ghost} className={`capsule-ghost ${phase} ${shape}`} aria-hidden="true">
-      <div className="capsule-ghost-body" style={{ width: size.width, height: size.height, '--unit': `${size.height / 66}px` } as CSSProperties}>
+      <div className="capsule-ghost-body" style={{ width: size.width, height: size.height }}>
         <CapsuleMark />
         <span>
           <strong>{capsule.title}</strong>

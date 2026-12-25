@@ -89,7 +89,7 @@ export const NodeTree = memo(function NodeTree({
               <>
                 <button className="tree-select" title={node.title} onClick={() => onSelect(node.id)}>{node.title}</button>
                 {generating.has(node.id)
-                  ? <span className="pulse tree-count">生成中</span>
+                  ? <span className="waiting tree-count">生成中</span>
                   : node.virtual ? <span className="tree-count">{node.rounds ? '待确认' : '待探索'}</span>
                     : node.rounds > 0 && <span className="tree-count" key={node.rounds} title={`${node.rounds} 轮对话`}>{node.rounds}</span>}
                 {!node.virtual && (

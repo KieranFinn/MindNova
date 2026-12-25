@@ -13,7 +13,6 @@ interface GraphCanvasProps {
   positions: LayoutPosition[];
   activeNodeId: string | null;
   generating: Set<string>;
-  growingId: string | null;
   landedId: string | null;
   unfolding: boolean;
   /** 手里拿着灵感胶囊时才有：这里可以放。 */
@@ -30,7 +29,7 @@ interface GraphCanvasProps {
 const CROWDED = 20;
 
 export const GraphCanvas = memo(function GraphCanvas({
-  regionId, nodes, positions, activeNodeId, generating, growingId, landedId, unfolding, drop, locate, onRootAction, onReplay, onSelect, onMove, onTidy,
+  regionId, nodes, positions, activeNodeId, generating, landedId, unfolding, drop, locate, onRootAction, onReplay, onSelect, onMove, onTidy,
 }: GraphCanvasProps) {
   const [full, setFull] = useState(false);
   const [error, setError] = useState('');
@@ -82,7 +81,6 @@ export const GraphCanvas = memo(function GraphCanvas({
           positions={positions}
           activeNodeId={activeNodeId}
           generating={generating}
-          growingId={growingId}
           landedId={landedId}
           unfolding={unfolding}
           locate={locate}

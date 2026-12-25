@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePresence } from '../../shared/usePresence';
-import { Skeleton } from '../../shared/Thinking';
+import { Thinking } from '../../shared/Thinking';
 import { deleteKnowledge, errorText, extractKnowledge, getKnowledge } from '../../shared/api';
 import type { ConversationNode, KnowledgeCard } from '../../shared/types';
 
@@ -83,7 +83,7 @@ export function KnowledgeCards({ nodeId, nodes, sourceMessageId, onNavigate, onC
         }, '知识提取失败')}>从所选回答提取 / 刷新</button>
       )}
       {notice && <p className="muted" role="status">{notice}</p>}
-      {busy && <Skeleton lines={2} label="正在处理…" />}
+      {busy && <Thinking label="正在处理…" />}
       {error && <div className="inline-error" role="alert"><span>{error}</span></div>}
       {!busy && !cards.length && (
         <div className="empty-panel">

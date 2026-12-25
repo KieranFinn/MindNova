@@ -1,12 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Anchor } from '../../app/useWorkspace';
 import type { NodeDensity, Region, ReportSource } from '../../shared/types';
-import { BURST_SECONDS } from '../../shared/nova';
 import { BigBang } from './BigBang';
 import { EMPTY_REPORT, type ReportState } from './useReports';
 
 /** 聊得太少看不出是怎么走过来的。和引擎里的 MIN_REPORT_ROUNDS 是同一个数。 */
 const MIN_ROUNDS = 3;
+/** 圆散开要这么久，放完就拿掉。 */
+const OPEN_MS = 700;
 
 interface ReportProps {
   region: Region;
@@ -27,7 +28,7 @@ export function Report({
   region, rounds, nodeCount, state = EMPTY_REPORT, onLoad, onGenerate, onCancel, onNavigate, onAsk, onDraft, onClose,
 }: ReportProps) {
   const { report, loading, generating, progress, stage, error } = state;
-  // 眼看着它写好的那一刻才炸开；停止、出错、切回来看旧报告都不算
+  // 眼看着它写好的那一刻才散开；停止、出错、切回来看旧报告都不算
   const [watching, setWatching] = useState<string | null | false>(false);
   const [bornId, setBornId] = useState<string | null>(null);
   if (generating && watching === false) setWatching(report?.id ?? null);
@@ -37,7 +38,7 @@ export function Report({
   }
   useEffect(() => {
     if (!bornId) return;
-    const timer = setTimeout(() => setBornId(null), BURST_SECONDS * 1000);
+    const timer = setTimeout(() => setBornId(null), OPEN_MS);
     return () => clearTimeout(timer);
   }, [bornId]);
 
@@ -59,7 +60,7 @@ export function Report({
         </button>
       )}
       {(generating || bornId) && (
-        <BigBang generating={generating} progress={progress} stage={stage} nodeCount={nodeCount} rounds={rounds} />
+        <BigBang generating={generating} progress={progress} stage={stage} />
       )}
       {error && <div className="inline-error" role="alert"><span>{error}</span></div>}
       {report?.stale && <div className="warning-banner">生成报告后，探索路径有了变化。可以重新生成报告来查看最新路径。</div>}
@@ -87,7 +88,7 @@ export function Report({
 
 type BodyProps = Pick<ReportProps, 'onNavigate' | 'onAsk' | 'onDraft'> & {
   report: NonNullable<ReportState['report']>;
-  /** 刚写好：各段从中间依次落下来。 */
+  /** 刚写好：淡入，不是啪一下换上。 */
   born: boolean;
 };
 

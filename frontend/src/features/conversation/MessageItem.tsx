@@ -48,7 +48,7 @@ export const MessageItem = memo(function MessageItem({
         <span>{message.role === 'user' ? '你' : 'MindNova'}</span>
         {message.seq > 0 && <span>#{message.seq}</span>}
         {message.status === 'interrupted' && <span className="status-badge">未完成</span>}
-        {message.status === 'generating' && <span className="pulse">正在生成，请稍等…</span>}
+        {message.status === 'generating' && <span className="waiting">正在生成，请稍等…</span>}
       </div>
       <Markdown text={message.content} keepLineBreaks={message.role === 'user'} />
       {complete && message.context && <p className="receipt">{receiptText(message.context)}</p>}

@@ -295,7 +295,6 @@ export default function App() {
             positions={workspace.positions}
             activeNodeId={activeNodeId}
             generating={generating}
-            growingId={workspace.growingId}
             landedId={capsuleFlow.landedId}
             unfolding={workspace.unfoldingId === activeRegion.id}
             drop={drag.held?.phase === 'held' ? { enter: drag.enter, leave: drag.leave, over: drag.held.over?.kind === 'graph' } : null}

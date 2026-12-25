@@ -68,6 +68,13 @@ def test_events_need_both_a_publisher_and_a_consumer(tmp_path):
     assert list(rules.events(tmp_path)) == []
 
 
+def test_a_component_may_not_reuse_the_name_of_a_color(tmp_path):
+    """踩过：标签切换用了 --side，把侧栏底色盖掉，全屏图谱就成了透明的。"""
+    write(tmp_path, "frontend/src/styles/tokens.css", ":root { --side: #f7faf8; }")
+    write(tmp_path, "frontend/src/a.tsx", "const s = { '--tab': 1 };\nconst t = { '--side': 0 };")
+    assert [item[:2] for item in rules.shadowed(tmp_path)] == [("frontend/src/a.tsx", 2)]
+
+
 def test_correct_code_is_not_reported(tmp_path):
     for name, text in CLEAN:
         write(tmp_path, name, text)
@@ -75,7 +82,7 @@ def test_correct_code_is_not_reported(tmp_path):
 
 
 def test_every_rule_has_a_case():
-    covered = {case[0] for case in CASES} | {"events"}
+    covered = {case[0] for case in CASES} | {"events", "shadowed"}
     assert {rule.__name__ for rule in rules.RULES} == covered
 
 

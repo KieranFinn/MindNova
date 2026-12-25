@@ -2,9 +2,9 @@ import type { Point } from '../graph/layout';
 
 export interface Body { at: Point; speed: Point }
 
-/** 手感：跟得紧，又带一点点惯性。阻尼比约 0.8，停下来时只轻轻晃一下。 */
-const STIFFNESS = 520;
-const DAMPING = 36;
+/** 手感：跟得紧，停得稳。临界阻尼，不会冲过头再晃回来。 */
+const STIFFNESS = 900;
+const DAMPING = 60;
 /** 一步太长会算飞，掉帧时拆成几小步。 */
 const STEP = 1 / 120;
 
@@ -20,9 +20,6 @@ export function pull({ at, speed }: Body, target: Point, seconds: number): Body 
   }
   return { at: { x, y }, speed: { x: vx, y: vy } };
 }
-
-/** 横着甩得越快，歪得越多，最多这么多度。 */
-export const tilt = (body: Body) => Math.max(-9, Math.min(9, body.speed.x * 0.007));
 
 export const resting = (body: Body, target: Point) =>
   Math.hypot(target.x - body.at.x, target.y - body.at.y) < 0.8 && Math.hypot(body.speed.x, body.speed.y) < 14;

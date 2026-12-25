@@ -30,8 +30,8 @@ type NodeMap = Record<string, ConversationNode>;
 
 const indexed = (nodes: ConversationNode[]): NodeMap => Object.fromEntries(nodes.map((node) => [node.id, node]));
 
-/** 新区域的画布展开、起点绽开，一共这么久；放完就把标记收掉。 */
-const UNFOLD_MS = 1600;
+/** 新区域的画布展开完，就把标记收掉。 */
+const UNFOLD_MS = 700;
 
 const activeAt = (region: Region) => region.lastActiveAt ?? region.createdAt;
 const byActivity = (regions: Region[]) => [...regions].sort((a, b) => activeAt(b).localeCompare(activeAt(a)));
@@ -47,7 +47,6 @@ export function useWorkspace(openNode: (nodeId: string) => void) {
   const [nodesLoading, setNodesLoading] = useState(false);
   const [regionError, setRegionError] = useState('');
   const [nodeError, setNodeError] = useState('');
-  const [growingId, setGrowingId] = useState<string | null>(null);
   const [unfoldingId, setUnfoldingId] = useState<string | null>(null);
   // 只认最后一次打开的区域：先点 A 再点 B，A 的响应后到也不会盖住 B
   const opened = useRef(0);
@@ -148,8 +147,7 @@ export function useWorkspace(openNode: (nodeId: string) => void) {
   });
 
   const addChild = useEvent(async (anchor: Anchor, title: string) => {
-    setGrowingId(anchor.nodeId); // 从点下去的那一刻起，图谱上的父节点就开始往下伸
-    const child = await createChild(anchor.nodeId, title, anchor.messageId).finally(() => setGrowingId(null));
+    const child = await createChild(anchor.nodeId, title, anchor.messageId);
     changes.current += 1;
     // 创建期间可能已经切到别的区域，那边的树里不能混进这个节点
     setNodes((current) => (current[anchor.nodeId] ? { ...current, [child.id]: child } : current));
@@ -256,7 +254,7 @@ export function useWorkspace(openNode: (nodeId: string) => void) {
   });
 
   return {
-    regions, nodes, positions, regionsLoading, nodesLoading, regionError, nodeError, growingId, unfoldingId,
+    regions, nodes, positions, regionsLoading, nodesLoading, regionError, nodeError, unfoldingId,
     load, refresh, openRegion, addRegion, renameRegion, removeRegion,
     addChild, addRoot, adopt, receive, confirmVirtual, renameNode, removeNodes, savePosition, tidy,
   };

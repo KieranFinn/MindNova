@@ -155,6 +155,8 @@ test('单起点抽象后，补全虚影不会发送，改写、回答、确认�
   await expect(graph.locator('.react-flow__node.virtual')).toHaveCount(2);
   await expect(graph.locator('.react-flow__edge.virtual')).toHaveCount(2);
   await graph.getByRole('button', { name: '全屏', exact: true }).click();
+  // 踩过：底色丢了，下面的界面全透上来
+  await expect(page.locator('.graph-full')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await candidate.click();
   await expect(page.locator('.graph-full')).toHaveCount(0);
   const input = page.getByRole('textbox', { name: '输入消息' });

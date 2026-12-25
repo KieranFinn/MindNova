@@ -1,6 +1,6 @@
 import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { play } from '../../shared/motion';
-import { Skeleton, Thinking } from '../../shared/Thinking';
+import { Thinking } from '../../shared/Thinking';
 import type { Anchor } from '../../app/useWorkspace';
 import type { ConversationNode, Message, StreamState } from '../../shared/types';
 import { Markdown } from './Markdown';
@@ -50,14 +50,9 @@ export const MessageList = memo(function MessageList({
     if (!highlight) box.scrollTop = place ?? box.scrollHeight;
   }, [node.id, ready, highlight]);
 
-  // 往深处走，内容从下面上来；回到上层，从上面下来。和图谱上的方向一致
-  const depth = useRef(node.depth);
+  // 换了节点，内容到齐了再淡入
   useLayoutEffect(() => {
-    if (!ready) return;
-    const from = Math.sign(node.depth - depth.current) * 18;
-    depth.current = node.depth;
-    play(column.current, [{ opacity: 0, transform: `translateY(${from}px)` }, { opacity: 1, transform: 'none' }], { duration: 300 });
-    // 只在换了节点、内容到齐的那一刻放一次
+    if (ready) play(column.current, [{ opacity: 0 }, { opacity: 1 }], { duration: 160 });
   }, [node.id, ready]);
 
   // 自己刚发出提问，一定要看到
@@ -90,7 +85,7 @@ export const MessageList = memo(function MessageList({
       }}
     >
       <div className="message-column" ref={column}>
-        {!ready && <Skeleton lines={5} label="正在加载当前节点消息…" />}
+        {!ready && <Thinking label="正在加载当前节点消息…" />}
         {loadError && (
           <div className="center-state error-text" role="alert">
             {loadError}<button className="text-button" onClick={onRetryLoad}>重试</button>
@@ -133,7 +128,7 @@ function StreamingMessage({ nodeId, text }: { nodeId: string; text: string }) {
   const settled = useDeferredValue(text);
   return (
     <article className="message assistant streaming" data-testid={`stream-${nodeId}`} aria-busy="true">
-      <div className="message-meta"><span>MindNova</span>{text && <span className="pulse">正在回答</span>}</div>
+      <div className="message-meta"><span>MindNova</span>{text && <span className="waiting">正在回答</span>}</div>
       {text ? <Markdown text={settled} /> : <Thinking label="正在思考…" />}
     </article>
   );

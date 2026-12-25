@@ -65,6 +65,8 @@ async function tapOnScreen(mark) {
 }
 
 async function openAndroid() {
+  // 模拟器慢的时候系统会弹“没有响应”，它会抢走后面按的返回键
+  adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1');
   adb('install', '-r', target);
   adb('shell', 'pm', 'clear', PACKAGE);
   adb('shell', 'am', 'start', '-W', '-n', `${PACKAGE}/local.deepmind.query.MainActivity`);
@@ -190,6 +192,7 @@ try {
       // 键盘开着时，返回键按系统的规矩先收键盘
       await page.evaluate(() => document.activeElement?.blur());
       await until('键盘收起', () => adb('shell', 'dumpsys', 'input_method').includes('mInputShown=false'), 15_000);
+      await until('应用在最前面', () => adb('shell', 'dumpsys', 'window').match(/mCurrentFocus=.*/)?.[0].includes(PACKAGE), 15_000);
       await press('打开区域栏');
       await soon(page.locator('.left-sidebar')).toHaveClass(/drawer-open/);
       adb('shell', 'input', 'keyevent', 'BACK');

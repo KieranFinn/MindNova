@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Logo } from './Logo';
 
 interface SidebarProps {
   open: boolean;
@@ -15,7 +16,7 @@ export function Sidebar({ open, modelLabel, onOpenSettings, onClose, notice, chi
   return (
     <aside className={`left-sidebar ${open ? 'drawer-open' : ''}`} aria-label="区域和路径">
       <div className="brand-row">
-        <div><span className="brand-mark">M/</span><strong>MindNova</strong></div>
+        <div><Logo /><strong>MindNova</strong></div>
         <button className="icon-button drawer-close" onClick={onClose} aria-label="关闭区域栏">×</button>
       </div>
       {children}

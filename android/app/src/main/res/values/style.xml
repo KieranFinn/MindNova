@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="icon_background">#0D6B5F</color>
+    <color name="icon_background">#050506</color>
+    <color name="accent">#0D6B5F</color>
     <color name="paper">#F7FAF8</color>
     <style name="App" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/paper</item>
-        <item name="android:colorAccent">@color/icon_background</item>
+        <item name="android:colorAccent">@color/accent</item>
     </style>
 </resources>

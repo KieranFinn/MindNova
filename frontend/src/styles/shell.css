@@ -8,7 +8,7 @@
 .brand-row { display: flex; align-items: center; justify-content: space-between; padding: 18px 18px 14px; }
 .brand-row > div { display: flex; align-items: center; gap: 9px; }
 .brand-row strong { font-size: 16px; letter-spacing: -.02em; }
-.brand-mark { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 800; }
+.brand-mark { width: 30px; height: 30px; fill: currentColor; }
 
 .region-section { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; max-height: 52%; padding: 6px 14px 14px; }
 .region-list { flex: 0 1 auto; min-height: 40px; overflow-y: auto; margin: 0 -6px; }

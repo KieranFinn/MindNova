@@ -41,7 +41,7 @@ window.fill = (input, value) => {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 };
 window.box = () => $('[aria-label="输入消息"]');
-window.send = async (text) => { fill(await until(box), text); await until(() => !byText('发送').disabled); byText('发送').click(); };
+window.send = async (text) => { fill(await until(box), text); await until(() => byText('发送')?.disabled === false); byText('发送').click(); };
 window.answered = (count) => until(() => !$('.streaming') && document.querySelectorAll('.message.assistant[data-status="completed"]').length === count);
 """
 
@@ -82,9 +82,17 @@ final class AppCheck {
         print("\(failures == before ? "✓" : "✗") \(name)（\(Int(Date().timeIntervalSince(started) * 1000)) 毫秒）")
     }
 
-    /// 页面里某处的坐标，从左上角算起。
+    /// 页面里某处的坐标，从左上角算起。东西还没画出来，或者还在挪位置，就等它停稳。
     func point(_ script: String) async throws -> CGPoint {
-        let spot = try await page("return \(script)") as? [Double] ?? [0, 0]
+        let spot = try await page("""
+            const read = () => { try { return \(script); } catch { return null; } };
+            let last = '', since = 0;
+            return until(() => {
+              const spot = read(), now = JSON.stringify(spot);
+              if (now !== last) { last = now; since = performance.now(); }
+              return performance.now() - since > 150 && spot;
+            });
+            """) as? [Double] ?? [0, 0]
         return CGPoint(x: spot[0], y: spot[1])
     }
 
@@ -178,7 +186,7 @@ final class AppCheck {
                 await send('光反应在哪里发生？'); await answered(1);
                 await until(() => document.querySelectorAll('.react-flow__node').length === 2);
                 """)
-            expect(try await page("return $('.receipt').textContent.includes('来源路径 2 条')") as? Bool == true, "小票")
+            try await page("await until(() => $('.receipt')?.textContent.includes('来源路径 2 条'))")
             try await shot("对话")
         }
         await step("按 Esc 停止，半截回答还在，节点马上能用") {
@@ -254,10 +262,11 @@ final class AppCheck {
             try await click("(() => { const b = byText('光合作用', $('.breadcrumbs')).getBoundingClientRect(); return [b.x + 10, b.y + 10]; })()")
             try await page("await until(() => $('.breadcrumbs .current')?.textContent === '光合作用')")
             try await click("(() => { const b = byText('知识').getBoundingClientRect(); return [b.x + 10, b.y + 10]; })()")
-            try await page("await until(() => $('.analysis-section')); byText('图谱').click(); byText('光反应').click(); await until(() => $('.graph-canvas') && $('.breadcrumbs .current')?.textContent === '光反应')")
+            try await page("await until(() => $('.analysis-section')); await press('图谱'); await press('光反应'); await until(() => $('.graph-canvas') && $('.breadcrumbs .current')?.textContent === '光反应')")
             expect(drags == count, "点按钮不该变成拖窗口")
         }
         await step("图谱里的节点能拖动") {
+            try await page("await until(() => document.querySelectorAll('.react-flow__node').length === 2)")
             let place = "(() => { const b = $('.react-flow__node').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })()"
             let from = try await point(place)
             mouse(.leftMouseDown, at: from)
@@ -304,7 +313,7 @@ final class AppCheck {
             guard case .success(let text) = restored, text.contains("恢复前") else { return expect(false, "恢复：\(restored)") }
             try await opened()
             try await page("await until(() => document.querySelectorAll('.tree-select').length === 2)")
-            try await page("byText('光反应').click(); await answered(2)")
+            try await page("await press('光反应'); await answered(2)")
         }
         await step("选错文件恢复不了，也不会丢现在的对话") {
             let wrong = folder.appendingPathComponent("导出.md")

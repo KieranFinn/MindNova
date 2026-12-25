@@ -70,9 +70,19 @@ async function openAndroid() {
   adb('install', '-r', target);
   adb('shell', 'pm', 'clear', PACKAGE);
   adb('shell', 'am', 'start', '-W', '-n', `${PACKAGE}/local.deepmind.query.MainActivity`);
-  const [device] = await _android.devices();
-  device.setDefaultTimeout(60_000);
-  const view = await device.webView({ pkg: PACKAGE });
+  const connect = async () => {
+    const [found] = await _android.devices();
+    found.setDefaultTimeout(60_000);
+    return { device: found, view: await found.webView({ pkg: PACKAGE }) };
+  };
+  const { device, view } = await connect().catch((error) => {
+    // 应用自己没打开或崩了，就是真的没过；应用好好的，只是调试工具没连上，才再连一次
+    const crash = adb('logcat', '-d', '-b', 'crash');
+    const front = adb('shell', 'dumpsys', 'window').match(/mCurrentFocus=.*/)?.[0] ?? '';
+    if (crash.includes(PACKAGE) || !front.includes(PACKAGE)) throw new Error(`${error.message}\n${front}\n${crash.slice(-1500)}`);
+    console.log('应用已经打开，调试工具没连上，再连一次');
+    return connect();
+  });
   // 系统的选文件界面不是网页，要按它自己的按钮
   const saveBackup = async () => {
     await tapOnScreen(/resource-id="android:id\/button1"/);

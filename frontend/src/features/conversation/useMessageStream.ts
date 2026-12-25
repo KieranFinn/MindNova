@@ -4,6 +4,23 @@ import type { Message, StreamState } from '../../shared/types';
 import { useEvent } from '../../shared/useEvent';
 
 const RECHECK_MS = 1000;
+/** 刚停止时后端还在收尾，马上再发会被说“正在生成”。隔一会儿再试，最多等这么久。 */
+const BUSY_RETRY_MS = 200;
+const BUSY_LIMIT_MS = 4000;
+
+/** 后端说这个节点正忙就等一等再发；等太久了才当成真的在别处生成。 */
+async function whenFree(attempt: () => Promise<unknown>, signal: AbortSignal) {
+  const giveUp = Date.now() + BUSY_LIMIT_MS;
+  for (;;) {
+    try {
+      return await attempt();
+    } catch (error) {
+      const busy = error instanceof ApiError && error.status === 409;
+      if (!busy || signal.aborted || Date.now() > giveUp) throw error;
+      await new Promise((done) => { setTimeout(done, BUSY_RETRY_MS); });
+    }
+  }
+}
 
 /** 乐观显示的提问：后端确认之前先画出来，没有正式编号。 */
 export const isPending = (message: Message) => message.id.startsWith('pending-');
@@ -81,10 +98,10 @@ export function useMessageStream({ onSettled, onRejected }: StreamCallbacks) {
     });
 
     try {
-      await sendMessage(nodeId, content, requestId, (text) => {
+      await whenFree(() => sendMessage(nodeId, content, requestId, (text) => {
         stream = { ...stream, content: stream.content + text };
         if (live.current[nodeId]?.requestId === requestId) setStream(nodeId, stream);
-      }, controller.signal);
+      }, controller.signal), controller.signal);
       // 先读到存好的回答再撤掉临时那份，中间不会闪一下空白
       if (await loadMessages(nodeId)) setStream(nodeId, null);
       else setStream(nodeId, { ...stream, status: 'error', error: '回答已经保存，但读取失败，重试即可看到' });

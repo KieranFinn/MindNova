@@ -44,6 +44,24 @@ test('生成中可以写下一句，Esc 停止后半截还在，刷新后仍能�
   await expect(composer(page)).toHaveValue('下一句草稿');
 });
 
+test('刚按停止就点重新生成：后端还没收尾，也不会白点', async ({ page }) => {
+  await page.goto('/');
+  await createRegion(page, '停止后马上重试');
+  await composer(page).fill(`很长的问题${'，再补充一点背景'.repeat(300)}`);
+  await composer(page).press('Enter');
+  await expect(page.locator('.streaming .markdown')).toContainText('离线回答');
+  let busy = 3;
+  await page.route('**/messages?stream=v2', (route) => {
+    busy -= 1;
+    return busy >= 0 ? route.fulfill({ status: 409, json: { detail: '这个节点正在生成回答，请等它完成' } }) : route.continue();
+  });
+  await composer(page).press('Escape');
+  await page.getByRole('button', { name: '重新生成' }).click();
+  await expect(answers(page)).toHaveCount(1);
+  await expect(page.locator('.message.user')).toHaveCount(1);
+  await expect(composer(page)).toHaveValue('');
+});
+
 test('后端没收下的问题退回输入框，不会凭空消失', async ({ page }) => {
   await page.goto('/');
   await createRegion(page, '被拒绝的问题');

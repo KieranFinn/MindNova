@@ -1,4 +1,4 @@
-<h1 align="center"><img src="docs/images/banner.png" width="100%" alt="MindNova：一个问题，两条独立路径"></h1>
+<h1 align="center"><img src="docs/images/banner.png" width="100%" alt="MindNova：一个问题，两条独立路径。标志是一个黑圆，光从背后炸开"></h1>
 
 <p align="center">
   <a href="https://github.com/KieranFinn/MindNova/releases/latest/download/MindNova-Windows.exe"><img src="docs/images/button-windows.png" height="40" alt="下载 Windows 版"></a>&nbsp;

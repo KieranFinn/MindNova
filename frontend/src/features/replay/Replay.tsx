@@ -1,5 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { errorText, getTimeline } from '../../shared/api';
+import { useLeaving } from '../../shared/Linger';
+import { Thinking } from '../../shared/Thinking';
 import { dayLabel } from '../../shared/time';
 import type { TimelineStep } from '../../shared/types';
 import { useEvent } from '../../shared/useEvent';
@@ -23,12 +25,14 @@ export function Replay({ regionId, regionName, present, onOpen, onClose }: Repla
   const dialog = useRef<HTMLDialogElement>(null);
   const [steps, setSteps] = useState<TimelineStep[]>();
   const [error, setError] = useState('');
+  const leaving = useLeaving();
 
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
     return () => element?.close();
   }, []);
+  useEffect(() => { if (leaving) dialog.current?.close(); }, [leaving]);
 
   const load = useEvent(async () => {
     setError('');
@@ -44,7 +48,8 @@ export function Replay({ regionId, regionName, present, onOpen, onClose }: Repla
   return (
     <dialog
       ref={dialog}
-      className="replay"
+      className={`replay ${leaving ? 'leaving' : ''}`}
+      aria-hidden={leaving || undefined}
       aria-label="演化回放"
       onCancel={(event) => {
         event.preventDefault();
@@ -55,7 +60,7 @@ export function Replay({ regionId, regionName, present, onOpen, onClose }: Repla
         <>
           <ReplayHeader title={regionName} onClose={onClose} />
           <div className={`center-state ${error ? 'error-text' : ''}`} role={error ? 'alert' : 'status'}>
-            {error || (frames ? '还没有可以回放的内容。' : '正在读取演化记录…')}
+            {error || (frames ? '还没有可以回放的内容。' : <Thinking label="正在读取演化记录…" />)}
             {error && <button className="text-button" onClick={() => void load()}>重试</button>}
           </div>
         </>
@@ -108,6 +113,7 @@ function Player({ frames, present, onOpen, onClose }: Pick<ReplayProps, 'present
         <StepList frames={frames} index={index} onSeek={seek} />
         <GraphView
           scene={`${index}`}
+          cast="replay"
           nodes={frame.nodes}
           positions={frame.positions}
           activeNodeId={pickedId ?? frame.focusId}

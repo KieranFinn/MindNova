@@ -171,7 +171,7 @@ function ModelForm({ settings, onSaved }: { settings: ModelSettings; onSaved: (s
       {result && <p role="status" className={result.ok ? 'result-ok' : 'error-text'}>{result.message}</p>}
       <div className="modal-actions">
         {provider === 'openai' && (
-          <button type="button" className="button secondary" disabled={busy} onClick={() => void run(testModelSettings)}>
+          <button type="button" className="button secondary" disabled={busy} aria-busy={busy} onClick={() => void run(testModelSettings)}>
             {busy ? '请稍等…' : '测试连接'}
           </button>
         )}

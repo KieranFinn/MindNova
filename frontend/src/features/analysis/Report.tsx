@@ -1,12 +1,12 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Anchor } from '../../app/useWorkspace';
 import type { NodeDensity, Region, ReportSource } from '../../shared/types';
+import { BURST_SECONDS } from '../../shared/nova';
+import { BigBang } from './BigBang';
 import { EMPTY_REPORT, type ReportState } from './useReports';
 
 /** 聊得太少看不出是怎么走过来的。和引擎里的 MIN_REPORT_ROUNDS 是同一个数。 */
 const MIN_ROUNDS = 3;
-
-const STAGES: Record<string, string> = { snapshot: '整理记录', model: '模型正在分析', saved: '保存完成' };
 
 interface ReportProps {
   region: Region;
@@ -27,6 +27,19 @@ export function Report({
   region, rounds, nodeCount, state = EMPTY_REPORT, onLoad, onGenerate, onCancel, onNavigate, onAsk, onDraft, onClose,
 }: ReportProps) {
   const { report, loading, generating, progress, stage, error } = state;
+  // 眼看着它写好的那一刻才炸开；停止、出错、切回来看旧报告都不算
+  const [watching, setWatching] = useState<string | null | false>(false);
+  const [bornId, setBornId] = useState<string | null>(null);
+  if (generating && watching === false) setWatching(report?.id ?? null);
+  if (!generating && watching !== false) {
+    setWatching(false);
+    if (report && report.id !== watching) setBornId(report.id);
+  }
+  useEffect(() => {
+    if (!bornId) return;
+    const timer = setTimeout(() => setBornId(null), BURST_SECONDS * 1000);
+    return () => clearTimeout(timer);
+  }, [bornId]);
 
   // 区域里有了新对话就重读一次，“新增了几轮”才是准的
   useEffect(() => { onLoad(region.id); }, [onLoad, region.id, region.lastActiveAt, region.rootNodeId, nodeCount]);
@@ -45,11 +58,8 @@ export function Report({
           {report ? '重新生成报告' : '生成区域报告'}
         </button>
       )}
-      {generating && (
-        <div className="progress-wrap" role="status">
-          <div className="progress-bar" style={{ width: `${progress}%` }} />
-          <span>{STAGES[stage] ?? '准备中'}…</span>
-        </div>
+      {(generating || bornId) && (
+        <BigBang generating={generating} progress={progress} stage={stage} nodeCount={nodeCount} rounds={rounds} />
       )}
       {error && <div className="inline-error" role="alert"><span>{error}</span></div>}
       {report?.stale && <div className="warning-banner">生成报告后，探索路径有了变化。可以重新生成报告来查看最新路径。</div>}
@@ -63,6 +73,8 @@ export function Report({
       )}
       {report && (
         <ReportBody
+          key={report.id}
+          born={report.id === bornId}
           report={report}
           onNavigate={onNavigate}
           onAsk={onAsk}
@@ -73,10 +85,15 @@ export function Report({
   );
 }
 
-type BodyProps = Pick<ReportProps, 'onNavigate' | 'onAsk' | 'onDraft'> & { report: NonNullable<ReportState['report']> };
+type BodyProps = Pick<ReportProps, 'onNavigate' | 'onAsk' | 'onDraft'> & {
+  report: NonNullable<ReportState['report']>;
+  /** 刚写好：各段从中间依次落下来。 */
+  born: boolean;
+};
 
-function ReportBody({ report, onNavigate, onAsk, onDraft }: BodyProps) {
+function ReportBody({ report, born, onNavigate, onAsk, onDraft }: BodyProps) {
   const { content } = report;
+  const [arriving] = useState(born);
   const sources = new Map(report.sources.map((source) => [source.messageId, source]));
 
   const cite = (ids: string[] = []) => {
@@ -104,7 +121,7 @@ function ReportBody({ report, onNavigate, onAsk, onDraft }: BodyProps) {
   };
 
   return (
-    <div className="report-content" data-testid="bigbang-report">
+    <div className={`report-content ${arriving ? 'arriving' : ''}`} data-testid="bigbang-report">
       <p className="report-overview">{content.overview}</p>
       {content.stats && <Stats stats={content.stats} onNavigate={onNavigate} />}
 

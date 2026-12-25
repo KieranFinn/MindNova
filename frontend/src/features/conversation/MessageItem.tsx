@@ -6,11 +6,13 @@ import { FollowUps } from '../analysis/FollowUps';
 import { BranchForm } from './BranchForm';
 import { Markdown } from './Markdown';
 import { receiptText } from './receipt';
+import { isPending } from './useMessageStream';
 
 export interface MessageActions {
   onBranch: (anchor: Anchor, title: string) => Promise<void>;
   onAsk: (anchor: Anchor, question: string) => Promise<void>;
-  onKnowledge: (message: Message) => void;
+  /** 灵感胶囊里没有知识卡，就不给。 */
+  onKnowledge?: (message: Message) => void;
   onRetry: (nodeId: string, requestId: string) => void;
 }
 
@@ -39,7 +41,7 @@ export const MessageItem = memo(function MessageItem({
       ref={article}
       data-message-id={message.id}
       data-status={message.status}
-      className={`message ${message.role} ${highlightedAt ? 'highlighted' : ''}`}
+      className={`message ${message.role} ${highlightedAt ? 'highlighted' : ''} ${isPending(message) ? 'arriving' : ''}`}
     >
       {highlightedAt && <span key={highlightedAt} className="highlight-flash" />}
       <div className="message-meta">
@@ -65,7 +67,7 @@ export const MessageItem = memo(function MessageItem({
               <FollowUps anchor={anchor} onAsk={onAsk} />
             </>
           )}
-          <button type="button" className="text-button" onClick={() => onKnowledge(message)}>知识卡</button>
+          {onKnowledge && <button type="button" className="text-button" onClick={() => onKnowledge(message)}>知识卡</button>}
           <CopyButton text={() => message.content} />
         </div>
       )}

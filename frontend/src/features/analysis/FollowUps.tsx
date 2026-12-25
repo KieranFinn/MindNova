@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Anchor } from '../../app/useWorkspace';
 import { errorText, getFollowUps } from '../../shared/api';
+import { Skeleton } from '../../shared/Thinking';
 
 interface FollowUpsProps {
   anchor: Anchor;
@@ -58,7 +59,7 @@ export function FollowUps({ anchor, onAsk }: FollowUpsProps) {
           {questions.map((question) => (
             <button type="button" key={question} disabled={asking} onClick={() => void ask(question)}>{question}</button>
           ))}
-          {loading && <span className="muted">正在想可以往哪问…</span>}
+          {loading && <Skeleton label="正在想可以往哪问…" />}
           {error && (
             <div className="error-text">
               {error}
@@ -78,7 +79,7 @@ export function FollowUps({ anchor, onAsk }: FollowUpsProps) {
               value={own}
               onChange={(event) => setOwn(event.target.value)}
             />
-            <button className="button secondary" disabled={asking || !own.trim()}>分支追问</button>
+            <button className="button secondary" disabled={asking || !own.trim()} aria-busy={asking}>分支追问</button>
           </form>
         </div>
       )}

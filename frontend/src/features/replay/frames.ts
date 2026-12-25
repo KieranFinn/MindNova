@@ -1,4 +1,4 @@
-import type { LayoutPosition, TimelineStep } from '../../shared/types';
+import type { Asked, LayoutPosition, TimelineStep } from '../../shared/types';
 import type { Topic } from '../graph/layout';
 
 /** 走完某一步之后，区域是什么样子。 */
@@ -17,7 +17,7 @@ export interface Frame {
 export type StepTone = 'talk' | 'grow' | 'gain' | 'cut' | 'minor';
 
 const TONES: Record<TimelineStep['kind'], StepTone> = {
-  start: 'grow', root: 'grow', branch: 'grow', abstract: 'grow', confirm: 'grow',
+  start: 'grow', root: 'grow', capsule: 'grow', branch: 'grow', abstract: 'grow', confirm: 'grow',
   ask: 'talk',
   knowledge: 'gain', report: 'gain',
   delete: 'cut', forget: 'cut',
@@ -58,6 +58,14 @@ export function buildFrames(steps: TimelineStep[]): Frame[] {
       case 'root':
         add(topic(step.nodeId, step.data.title, step.at));
         return `添加同级起点「${step.data.title}」`;
+      case 'capsule': {
+        const { title, asked, position } = step.data;
+        const done = asked.filter((item) => item.status === 'completed');
+        done.forEach((item) => answered.add(item.question));
+        add(topic(step.nodeId, title, step.at, { rounds: done.length }));
+        if (position) positions = [...positions, position];
+        return `把灵感胶囊「${title}」放进来${done.length ? `，带着 ${done.length} 轮对话` : ''}`;
+      }
       case 'branch':
         add(topic(step.nodeId, step.data.title, step.at, { parentId: step.data.parent, forkMessageId: step.data.fork }));
         return nodes[step.data.parent]
@@ -131,9 +139,11 @@ export function buildFrames(steps: TimelineStep[]): Frame[] {
 
 /** 到某一步为止，这个节点里聊过的问题；重新生成过的只算一次，以最后那次为准。 */
 export function askedBy(frames: Frame[], index: number, nodeId: string) {
-  const asked = new Map<string, Extract<TimelineStep, { kind: 'ask' }>['data']>();
+  const asked = new Map<string, Asked>();
   for (const { step } of frames.slice(0, index + 1)) {
-    if (step.kind === 'ask' && step.nodeId === nodeId) asked.set(step.data.question, step.data);
+    if (step.nodeId !== nodeId) continue;
+    if (step.kind === 'ask') asked.set(step.data.question, step.data);
+    else if (step.kind === 'capsule') step.data.asked.forEach((item) => asked.set(item.question, item));
   }
   return [...asked.values()];
 }

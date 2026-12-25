@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { useLeaving } from './Linger';
 
 interface ModalProps {
   title: string;
@@ -12,6 +13,7 @@ interface ModalProps {
 export function Modal({ title, role = 'dialog', busy = false, onClose, children }: ModalProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const pressedOutside = useRef(false);
+  const leaving = useLeaving();
 
   useEffect(() => {
     const element = dialog.current;
@@ -20,18 +22,21 @@ export function Modal({ title, role = 'dialog', busy = false, onClose, children 
     element?.querySelector<HTMLInputElement>('input[data-modal-focus]')?.focus();
     return () => element?.close();
   }, []);
+  // 退场的那一小会儿已经不算对话框了：背后马上能点，画面还在淡出
+  useEffect(() => { if (leaving) dialog.current?.close(); }, [leaving]);
 
   return (
     <dialog
       ref={dialog}
-      className="modal"
+      className={`modal ${leaving ? 'leaving' : ''}`}
+      aria-hidden={leaving || undefined}
       role={role}
       aria-label={title}
       onCancel={(event) => {
         event.preventDefault();
         if (!busy) onClose();
       }}
-      onClose={() => { if (!dialog.current?.open) onClose(); }}
+      onClose={() => { if (!leaving && !dialog.current?.open) onClose(); }}
       // 按下和松开都在外面才算“点了外面”；在输入框里拖选文字、松手时滑出去，不能把填到一半的内容关掉
       onMouseDown={(event) => { pressedOutside.current = event.target === dialog.current; }}
       onClick={(event) => { if (event.target === dialog.current && pressedOutside.current && !busy) onClose(); }}

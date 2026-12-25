@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { errorText, previewAbstraction } from '../../shared/api';
 import { Modal } from '../../shared/Modal';
 import type { AbstractionPreview, ConversationNode, Region } from '../../shared/types';
+import { Converge } from './Converge';
 import { NameForm } from './NameForm';
 
 export type RootAction = 'peer' | 'abstract';
@@ -30,6 +31,8 @@ export function RootDialog({ action, region, nodes, offline, onAdd, onAdopt, onC
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const roots = Object.values(nodes).filter((node) => !node.parentId);
+  // 采用之后图谱已经变了，窗口还在退场，标题不能跟着变
+  const [titles] = useState(() => roots.map((node) => node.title));
 
   if (action === 'peer') {
     return (
@@ -65,23 +68,11 @@ export function RootDialog({ action, region, nodes, offline, onAdd, onAdopt, onC
   return (
     <Modal title="抽象父主题" busy={busy} onClose={onClose}>
       {!preview && (
-        <p>{roots.length === 1
+        <p>{titles.length === 1
           ? '尝试找出更上层的主题，并建议 1～2 个同级方向。虚线表示这些方向还需要你探索。'
           : '寻找能涵盖全部起点的共同主题。找不到明确联系时，起点会保持并列。'}</p>
       )}
-      {preview && (
-        <div className="abstraction-result">
-          <strong>{preview.parent ?? '暂未找到共同主题'}</strong>
-          <p>{preview.reason}</p>
-        </div>
-      )}
-      <div className="root-preview">
-        <div className="muted">{preview?.parent ? '归入这个主题的节点' : `当前全部起点 · ${roots.length}`}</div>
-        <div className="root-topics">
-          {roots.map((node) => <span key={node.id}>{node.title}</span>)}
-          {preview?.siblings.map((title) => <span key={title} className="suggestion">{title} · 待探索</span>)}
-        </div>
-      </div>
+      <Converge titles={titles} preview={preview} searching={busy && !preview} />
       {!preview && <p className="muted">{offline
         ? '离线演示使用预设示例。采用前图谱保持原样。'
         : '将向当前模型发送各起点的标题和首尾问答摘录。采用前图谱保持原样。'}</p>}
@@ -90,7 +81,7 @@ export function RootDialog({ action, region, nodes, offline, onAdd, onAdopt, onC
       <div className="modal-actions">
         <button className="button secondary" onClick={onClose} disabled={busy}>{preview && !preview.parent ? '关闭' : '取消'}</button>
         {(!preview || preview.draftId) && (
-          <button className="button primary" disabled={busy} onClick={() => void proceed()}>
+          <button className="button primary" disabled={busy} aria-busy={busy} onClick={() => void proceed()}>
             {preview ? (busy ? '正在保存…' : '采用抽象') : (busy ? '正在寻找联系…' : '开始抽象')}
           </button>
         )}

@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 StepKind = Literal[
     "start", "rename_region",
-    "root", "branch", "abstract", "confirm", "rename", "delete",
+    "root", "capsule", "branch", "abstract", "confirm", "rename", "delete",
     "ask", "knowledge", "forget", "report",
     "move", "tidy",
 ]
@@ -45,6 +45,28 @@ class MessageOutline:
     status: str
     created_at: datetime
     opening: str = ""
+
+
+def rounds_of(messages: list[MessageOutline]) -> list[tuple[MessageOutline, MessageOutline | None]]:
+    """一问一答配成对。还没答完的不算，等它答完自己记。消息要按节点和先后排好。"""
+    result: list[tuple[MessageOutline, MessageOutline | None]] = []
+    for question, answer in zip(messages, [*messages[1:], None]):
+        if question.role != "user":
+            continue
+        if answer and (answer.role != "assistant" or answer.node_id != question.node_id):
+            answer = None
+        if not answer or answer.status != "generating":
+            result.append((question, answer))
+    return result
+
+
+def asked_data(question: MessageOutline, answer: MessageOutline | None) -> dict[str, Any]:
+    done = answer is not None and answer.status == "completed"
+    return {
+        "question": question.id,
+        "answer": answer.id if answer else None,
+        "status": "completed" if done else "interrupted",
+    }
 
 
 def positions_data(positions: dict[str, tuple[float, float]]) -> dict[str, Any]:

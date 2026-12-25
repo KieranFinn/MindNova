@@ -104,6 +104,12 @@ class NodeRepository(SQLiteRepository):
         )
         return result.rowcount == 1
 
+    async def move(self, node_id: str, region_id: str, at: datetime) -> None:
+        await self.db.execute(
+            update(DBNode).where(DBNode.id == node_id).values(region_id=region_id, created_at=at)
+        )
+        await self._flush()
+
     async def touch(self, node_id: str, at: datetime) -> None:
         await self.db.execute(update(DBNode).where(DBNode.id == node_id).values(last_active_at=at))
         await self._flush()

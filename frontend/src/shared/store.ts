@@ -10,6 +10,8 @@ interface AppState {
   panel: PanelSelection;
   selectRegion: (regionId: string | null) => void;
   selectNode: (nodeId: string | null) => void;
+  /** 打开灵感胶囊：它不属于这个区域，不记成区域里上次停留的地方。 */
+  selectCapsule: (capsuleId: string) => void;
   selectPanel: (panel: PanelSelection) => void;
 }
 
@@ -37,5 +39,6 @@ export const useAppStore = create<AppState>((set) => ({
     }
     return { activeNodeId };
   }),
+  selectCapsule: (activeNodeId) => set({ activeNodeId }),
   selectPanel: (panel) => set({ panel }),
 }));

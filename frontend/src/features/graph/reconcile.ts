@@ -7,9 +7,9 @@ interface FlowLike {
   dragging?: boolean;
 }
 
-/** 节点和通往它的线共用这两种互相独立的状态。 */
-export function graphClass(onPath: boolean, virtual = false): string {
-  return [onPath && 'active-path', virtual && 'virtual'].filter(Boolean).join(' ');
+/** 节点和通往它的线共用这几种互相独立的状态。 */
+export function graphClass(onPath: boolean, virtual = false, leaving = false): string {
+  return [onPath && 'active-path', virtual && 'virtual', leaving && 'leaving'].filter(Boolean).join(' ');
 }
 
 const sameData = (a: object, b: object) => {

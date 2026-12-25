@@ -62,7 +62,13 @@ export function useMessageStream({ onSettled, onRejected }: StreamCallbacks) {
     try {
       const messages = await getMessages(nodeId);
       if (!latest()) return true;
-      setMessagesByNode((current) => ({ ...current, [nodeId]: messages }));
+      // 刚打开就发问时，读到的可能还是发问之前的样子，不能把刚画出来的提问盖掉
+      const saved = new Set(messages.map((message) => message.requestId));
+      const asking = live.current[nodeId]?.status === 'generating';
+      setMessagesByNode((current) => ({
+        ...current,
+        [nodeId]: [...messages, ...(asking ? (current[nodeId] ?? []).filter((item) => isPending(item) && !saved.has(item.requestId)) : [])],
+      }));
       // 后端还在生成，但不是本窗口发起的（刚刷新过，或开了两个窗口）：隔一会儿再看，直到有结果
       clearTimeout(rechecks.current.get(nodeId));
       const elsewhere = messages.some((message) => message.status === 'generating')

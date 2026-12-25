@@ -32,11 +32,13 @@ interface ConversationPanelProps extends MessageActions {
   onRetryLoad: () => void;
   onQuote: (text: string) => void;
   onBranchText: (anchor: Anchor, text: string) => Promise<void>;
+  /** 打开的是灵感胶囊；regionName 是现在打开的区域，可以直接放进去。 */
+  capsule?: { regionName?: string; onAdopt: () => Promise<void> };
 }
 
 export function ConversationPanel(props: ConversationPanelProps) {
-  const { node, nodes, stream, onNavigate } = props;
-  const path = useMemo(() => ancestorPath(nodes, node.id), [node.id, nodes]);
+  const { node, nodes, stream, capsule, onNavigate } = props;
+  const path = useMemo(() => (nodes[node.id] ? ancestorPath(nodes, node.id) : [node]), [node, nodes]);
   const parent = node.parentId ? nodes[node.parentId] : undefined;
   const answered = node.virtual && props.messages.some((item) => item.role === 'assistant' && item.status === 'completed');
   const exploring = node.virtual && !props.loading && !props.loadError
@@ -63,12 +65,18 @@ export function ConversationPanel(props: ConversationPanelProps) {
           </nav>
           <span className="depth-label">
             {node.virtual && (answered ? '待确认 · ' : '待探索 · ')}
-            {node.depth ? `第 ${node.depth} 层分支` : '起点'} · {node.rounds ? `${node.rounds} 轮对话` : '还没有对话'}
+            {capsule ? '灵感胶囊' : node.depth ? `第 ${node.depth} 层分支` : '起点'} · {node.rounds ? `${node.rounds} 轮对话` : '还没有对话'}
           </span>
         </div>
         <button className="icon-button tools-button" onClick={props.onOpenTools} aria-label="打开探索工具">探索</button>
       </header>
 
+      {capsule && (
+        <div className="source-banner">
+          <span>临时对话，不属于任何区域。{capsule.regionName ? '想留下，就拖进区域。' : '想留下，先建一个区域，再拖进去。'}</span>
+          {capsule.regionName && <button onClick={() => void capsule.onAdopt().catch(() => undefined)}>放进「{capsule.regionName}」→</button>}
+        </div>
+      )}
       {parent && node.forkMessageId && (
         <div className="source-banner">
           <span>来源：{parent.title} 的回答</span>
@@ -95,6 +103,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
         onRetryLoad={props.onRetryLoad}
         onQuote={props.onQuote}
         onBranchText={props.onBranchText}
+        canBranch={!node.virtual && !capsule}
         onBranch={props.onBranch}
         onAsk={props.onAsk}
         onKnowledge={props.onKnowledge}
@@ -144,7 +153,7 @@ function ConfirmLink({ parentTitle, onConfirm }: { parentTitle: string; onConfir
         <p>仍与「{parentTitle}」有关吗？</p>
         {error && <p className="error-text" role="alert">{error}</p>}
       </div>
-      <button type="button" className="button primary" onClick={confirm} disabled={busy}>
+      <button type="button" className="button primary" onClick={confirm} disabled={busy} aria-busy={busy}>
         {busy ? '确认中…' : '确认关联'}
       </button>
     </div>

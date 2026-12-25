@@ -9,7 +9,7 @@ export interface Point { x: number; y: number }
 export interface Size { width: number; height: number }
 
 export const NODE_SIZE: Size = { width: 168, height: 66 };
-const GAP = { x: 26, y: 46 };
+export const GAP = { x: 26, y: 46 };
 const STEP = { x: NODE_SIZE.width + GAP.x, y: NODE_SIZE.height + GAP.y };
 export const THREE_COLUMN_WIDTH = 2 * STEP.x + NODE_SIZE.width;
 
@@ -106,6 +106,21 @@ export function placeNodes(nodes: Topic[], saved: LayoutPosition[]): Map<string,
     placed.set(node.id, point);
   }
   return placed;
+}
+
+/** 离想放的地方最近的空位：一圈圈往外找，不和已有的节点叠在一起。 */
+export function clearSpot(wanted: Point, taken: Iterable<Point>): Point {
+  const others = [...taken];
+  const free = (point: Point) => !others.some((other) => overlaps(point, other));
+  for (let radius = 0; radius < 2400; radius += 30) {
+    const count = Math.max(1, Math.round(radius / 12));
+    for (let index = 0; index < count; index += 1) {
+      const angle = (index / count) * 2 * Math.PI;
+      const point = { x: wanted.x + Math.cos(angle) * radius, y: wanted.y + Math.sin(angle) * radius };
+      if (free(point)) return { x: Math.round(point.x), y: Math.round(point.y) };
+    }
+  }
+  return wanted;
 }
 
 /** 从根到当前节点的路径。坏数据里有环也会停下。 */

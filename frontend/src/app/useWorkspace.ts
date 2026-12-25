@@ -30,6 +30,9 @@ type NodeMap = Record<string, ConversationNode>;
 
 const indexed = (nodes: ConversationNode[]): NodeMap => Object.fromEntries(nodes.map((node) => [node.id, node]));
 
+/** 新区域的画布展开、起点绽开，一共这么久；放完就把标记收掉。 */
+const UNFOLD_MS = 1600;
+
 const activeAt = (region: Region) => region.lastActiveAt ?? region.createdAt;
 const byActivity = (regions: Region[]) => [...regions].sort((a, b) => activeAt(b).localeCompare(activeAt(a)));
 
@@ -44,6 +47,8 @@ export function useWorkspace(openNode: (nodeId: string) => void) {
   const [nodesLoading, setNodesLoading] = useState(false);
   const [regionError, setRegionError] = useState('');
   const [nodeError, setNodeError] = useState('');
+  const [growingId, setGrowingId] = useState<string | null>(null);
+  const [unfoldingId, setUnfoldingId] = useState<string | null>(null);
   // 只认最后一次打开的区域：先点 A 再点 B，A 的响应后到也不会盖住 B
   const opened = useRef(0);
   const changes = useRef(0);
@@ -116,8 +121,14 @@ export function useWorkspace(openNode: (nodeId: string) => void) {
     const region = await createRegion(name);
     changes.current += 1;
     setRegions((current) => byActivity([...current, region]));
+    setUnfoldingId(region.id);
     await openRegion(region);
   });
+  useEffect(() => {
+    if (!unfoldingId) return;
+    const timer = setTimeout(() => setUnfoldingId(null), UNFOLD_MS);
+    return () => clearTimeout(timer);
+  }, [unfoldingId]);
 
   const renameRegion = useEvent(async (region: Region, name: string) => {
     const updated = await updateRegion(region.id, name);
@@ -137,7 +148,8 @@ export function useWorkspace(openNode: (nodeId: string) => void) {
   });
 
   const addChild = useEvent(async (anchor: Anchor, title: string) => {
-    const child = await createChild(anchor.nodeId, title, anchor.messageId);
+    setGrowingId(anchor.nodeId); // 从点下去的那一刻起，图谱上的父节点就开始往下伸
+    const child = await createChild(anchor.nodeId, title, anchor.messageId).finally(() => setGrowingId(null));
     changes.current += 1;
     // 创建期间可能已经切到别的区域，那边的树里不能混进这个节点
     setNodes((current) => (current[anchor.nodeId] ? { ...current, [child.id]: child } : current));
@@ -160,10 +172,27 @@ export function useWorkspace(openNode: (nodeId: string) => void) {
     changes.current += 1;
     setRegions((current) => current.map((item) => item.id === region.id
       ? { ...item, rootNodeId: parent.id } : item));
-    // 层数、同级候选和坐标以引擎保存的完整图谱为准。
-    if (useAppStore.getState().activeRegionId === region.id) {
-      await openRegion({ ...region, rootNodeId: parent.id }, parent.id);
+    if (useAppStore.getState().activeRegionId !== region.id) return;
+    // 层数、同级候选和坐标以引擎保存的完整图谱为准。不先清空，图谱才能从原来的样子长成新的样子。
+    const current = ++opened.current;
+    try {
+      const [list, layout] = await Promise.all([getNodes(region.id), getLayout(region.id)]);
+      if (current !== opened.current) return;
+      setNodes(indexed(list));
+      setPositions(layout);
+      setNodesLoading(false);
+      openNode(parent.id);
+    } catch {
+      if (current === opened.current) await openRegion({ ...region, rootNodeId: parent.id }, parent.id);
     }
+  });
+
+  /** 灵感胶囊放进了打开着的区域。 */
+  const receive = useEvent((node: ConversationNode, place?: { x: number; y: number }) => {
+    if (useAppStore.getState().activeRegionId !== node.regionId) return;
+    changes.current += 1;
+    setNodes((current) => ({ ...current, [node.id]: node }));
+    if (place) setPositions((current) => [...current, { nodeId: node.id, ...place }]);
   });
 
   const confirmVirtual = useEvent(async (node: ConversationNode) => {
@@ -227,8 +256,8 @@ export function useWorkspace(openNode: (nodeId: string) => void) {
   });
 
   return {
-    regions, nodes, positions, regionsLoading, nodesLoading, regionError, nodeError,
+    regions, nodes, positions, regionsLoading, nodesLoading, regionError, nodeError, growingId, unfoldingId,
     load, refresh, openRegion, addRegion, renameRegion, removeRegion,
-    addChild, addRoot, adopt, confirmVirtual, renameNode, removeNodes, savePosition, tidy,
+    addChild, addRoot, adopt, receive, confirmVirtual, renameNode, removeNodes, savePosition, tidy,
   };
 }

@@ -24,7 +24,7 @@ export function VersionNote({ update }: { update: UpdateState }) {
       {status.notes && <p className="panel-description update-notes">{status.notes}</p>}
       {status.stage === 'none' ? (
         <div className="preset-row">
-          <button type="button" className="button secondary" disabled={update.checking} onClick={() => void update.check()}>
+          <button type="button" className="button secondary" disabled={update.checking} aria-busy={update.checking} onClick={() => void update.check()}>
             {update.checking ? '正在检查…' : '检查更新'}
           </button>
         </div>

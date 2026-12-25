@@ -1,7 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { regionColor } from '../../shared/color';
 import { relativeTime } from '../../shared/time';
 import type { Region } from '../../shared/types';
+import { useFlip } from '../../shared/useFlip';
+import { usePresence } from '../../shared/usePresence';
+import type { CapsuleDrag } from '../capsule/useCapsuleDrag';
+import { useEdgeScroll } from '../capsule/useEdgeScroll';
 import { NameForm } from './NameForm';
 
 export interface RegionListProps {
@@ -13,6 +17,7 @@ export interface RegionListProps {
   reporting: boolean;
   /** 数字一变就打开“新建区域”，给菜单栏的快捷键用。 */
   createRequest: number;
+  drag: CapsuleDrag;
   onRetry: () => void;
   onSelect: (region: Region) => void;
   onCreate: (name: string) => Promise<void>;
@@ -22,15 +27,29 @@ export interface RegionListProps {
   onReport: () => void;
 }
 
+const LEAVE_MS = 340;
+const idOf = (region: Region) => region.id;
+
 export function RegionList({
-  regions, activeRegionId, loading, error, reporting, createRequest,
+  regions, activeRegionId, loading, error, reporting, createRequest, drag,
   onRetry, onSelect, onCreate, onRename, onDelete, onExport, onReport,
 }: RegionListProps) {
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   useEffect(() => { if (createRequest) setCreating(true); }, [createRequest]);
-  const filtered = regions.filter((region) => region.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const list = useRef<HTMLDivElement>(null);
+  const holding = drag.held?.phase === 'held';
+  const over = drag.held?.over;
+  // 拿着胶囊时列表不换顺序：后台刚好有回答完成，对准的那一行也不会从手底下跑掉
+  const [order, setOrder] = useState(regions);
+  if (!drag.held && order !== regions) setOrder(regions);
+  const shown = usePresence(order, idOf, LEAVE_MS).filter(({ item }) => item.name.toLowerCase().includes(query.trim().toLowerCase()));
+  useFlip(list);
+  useEdgeScroll(list, holding, (row) => {
+    const id = row.dataset.flip;
+    if (id && !(over?.kind === 'region' && over.id === id)) drag.enter({ kind: 'region', id }, row);
+  });
 
   return (
     <section className="region-section">
@@ -60,9 +79,19 @@ export function RegionList({
       {!loading && !error && !regions.length && (
         <p className="empty-note">一个区域就是一个研究主题。建好之后，直接在里面提问。</p>
       )}
-      <div className="region-list">
-        {filtered.map((region) => (
-          <div className={`region-row ${region.id === activeRegionId ? 'active' : ''}`} key={region.id} data-testid={`region-${region.id}`}>
+      <div className={`region-list ${holding ? 'receiving' : ''}`} ref={list}>
+        {shown.map(({ item: region, leaving, entering }) => (
+          <div
+            className={[
+              'region-row', region.id === activeRegionId && 'active', leaving && 'leaving', entering && 'entering',
+              over?.kind === 'region' && over.id === region.id && 'over', drag.absorbedBy === region.id && 'absorbed',
+            ].filter(Boolean).join(' ')}
+            key={region.id}
+            data-flip={region.id}
+            data-testid={`region-${region.id}`}
+            onPointerEnter={holding ? (event) => drag.enter({ kind: 'region', id: region.id }, event.currentTarget) : undefined}
+            onPointerLeave={holding ? drag.leave : undefined}
+          >
             {editingId === region.id ? (
               <NameForm
                 className="inline-form" label="重命名区域" submitLabel="保存" initial={region.name}
@@ -73,7 +102,10 @@ export function RegionList({
                 <button className="region-select" onClick={() => onSelect(region)}>
                   <span className="region-dot" style={{ background: regionColor(region) }} />
                   <span className="region-name">{region.name}</span>
-                  <span className="region-time">{relativeTime(region.lastActiveAt ?? region.createdAt)}</span>
+                  <span className="region-time">
+                    {over?.kind === 'region' && over.id === region.id ? '放进这里'
+                      : drag.absorbedBy === region.id ? '收下了' : relativeTime(region.lastActiveAt ?? region.createdAt)}
+                  </span>
                 </button>
                 <div className="row-actions">
                   <button aria-label={`重命名区域 ${region.name}`} onClick={() => setEditingId(region.id)}>改名</button>
@@ -84,7 +116,7 @@ export function RegionList({
             )}
           </div>
         ))}
-        {query && !filtered.length && <p className="empty-note">没有名字里带「{query}」的区域。</p>}
+        {query && !shown.length && <p className="empty-note">没有名字里带「{query}」的区域。</p>}
       </div>
       {activeRegionId && (
         <button className="report-link" onClick={onReport}>

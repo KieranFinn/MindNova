@@ -1,0 +1,77 @@
+/*
+ * 图谱里的动作。规矩：新东西从它的来处出来，走的时候收回去；等待时，光顺着事情进行的方向走。
+ * 节点的位移由 useGlide 逐帧算（连线要跟着），这里只管每个节点自己的样子。
+ */
+
+/* 新建区域：画布像卷轴一样从上往下展开，展到底，起点从中间绽开 */
+.graph-canvas.unfold { animation: unfold var(--t-grand) var(--ease-flow) both; }
+.graph-canvas.unfold::after { position: absolute; right: 0; left: 0; height: 22px; border-radius: 11px; background: linear-gradient(var(--soft), var(--card) 35%, var(--line-strong) 88%, var(--line)); box-shadow: 0 12px 22px -4px var(--shadow); content: ""; pointer-events: none; animation: unroll var(--t-grand) var(--ease-flow) both; }
+@keyframes unfold { from { clip-path: inset(0 0 calc(100% - 22px) 0 round 16px); } to { clip-path: inset(0 0 0 0 round 16px); } }
+@keyframes unroll { 0% { top: 0; } 86% { opacity: 1; } 100% { top: calc(100% - 10px); height: 10px; opacity: 0; } }
+
+/* 登场和退场都在外面一层，和卡片自己的状态互不干扰 */
+.node-stage { position: relative; width: 100%; height: 100%; border-radius: 16px; }
+.node-stage.root-stage { border-radius: 33px; }
+
+/* 打开区域：一层一层浮上来 */
+.enter-cascade { animation: rise-in var(--t-enter) var(--ease-settle) var(--delay) backwards; }
+@keyframes rise-in { from { opacity: 0; transform: translateY(12px); } }
+
+/* 新的起点：先是一点光，再绽开成节点，余波散出去 */
+.enter-bloom { animation: bloom .72s var(--ease-spring) var(--delay) backwards; }
+@keyframes bloom { from { opacity: 0; transform: scale(.12); filter: blur(7px); } 45% { opacity: 1; filter: blur(0); } }
+/* 分支：父节点下沿冒出一点光，牵着线往下走；走到了，才绽开成节点 */
+.enter-sprout { animation: sprout .92s linear var(--delay) backwards; transform-origin: 50% 0; }
+@keyframes sprout { 0% { opacity: 0; transform: scale(.05, .12); } 12% { opacity: 1; } 52% { transform: scale(.07, .17); animation-timing-function: var(--ease-spring); } 100% { transform: none; } }
+/* 还是一点光的时候盖住里面的字。单独一层，不能写在卡片上：卡片换状态时会把它再放一遍 */
+.node-seed { position: absolute; inset: 0; border-radius: inherit; background: var(--accent); opacity: 0; pointer-events: none; animation: seed .92s linear var(--delay) backwards; }
+@keyframes seed { 0%, 54% { opacity: 1; } 100% { opacity: 0; } }
+.enter-sprout::after { animation: ripple .8s var(--ease-settle) calc(var(--delay) + .56s); }
+/* 抽象：从孩子们的头顶升起来 */
+.enter-rise { animation: lift .74s var(--ease-spring) backwards; transform-origin: 50% 100%; }
+@keyframes lift { from { opacity: 0; transform: scale(.5, .2); filter: blur(5px); } 45% { opacity: 1; filter: blur(0); } }
+/* 灵感胶囊：人看着它飞过来的，落下时只压一下 */
+.enter-land { animation: land .5s var(--ease-settle) backwards; }
+@keyframes land { 0% { transform: scale(1.06); } 38% { transform: scale(.955); } 70% { transform: scale(1.012); } }
+
+/* 余波：绽开、升起、落下、转实、答完，都用同一圈光 */
+.graph-node::after, .node-stage::after { position: absolute; inset: -1px; border: 2px solid var(--accent); border-radius: inherit; opacity: 0; content: ""; pointer-events: none; }
+.enter-bloom::after, .enter-rise::after, .enter-land::after { animation: ripple .85s var(--ease-settle) calc(var(--delay) + .16s); }
+.graph-node.solidifying::after, .graph-node.answered::after { animation: ripple .9s var(--ease-settle) var(--ripple-delay, 0s); }
+@keyframes ripple { 0% { inset: -1px; opacity: .75; } 100% { inset: -24px; border-width: 1px; border-radius: 40px; opacity: 0; } }
+
+/* 当前节点往下伸：先沉一下，把新的一段送出去 */
+.graph-node.reaching { animation: reach .56s var(--ease-settle); transform-origin: 50% 0; }
+@keyframes reach { 30% { transform: scale(.985, 1.12); } 62% { transform: scale(1.012, .97); } }
+/* 还在等新分支建好：芽一直在往下探 */
+.node-stage.growing::before { position: absolute; top: 100%; left: 50%; width: 2px; height: 40px; margin-left: -1px; border-radius: 1px; background: linear-gradient(var(--accent), transparent); content: ""; transform-origin: 50% 0; animation: stem 1s var(--ease-flow) infinite; }
+@keyframes stem { 0% { opacity: 0; transform: scaleY(0); } 45% { opacity: 1; } 100% { opacity: 0; transform: scaleY(1); } }
+
+/* 由虚转实：虚线的缺口一段段合上，光填满，再散开 */
+.graph-node.solidifying { --ripple-delay: .42s; animation: firm .9s var(--ease-settle); }
+@keyframes firm { 0%, 42% { transform: none; } 58% { transform: scale(1.07); } }
+.solidifying .node-outline rect { stroke: var(--accent); stroke-dasharray: 10 0; animation: close-gap .55s var(--ease-flow), outline-off .3s ease .58s forwards; }
+@keyframes close-gap { from { stroke: var(--muted); stroke-dasharray: 5 5; } to { stroke: var(--accent); stroke-dasharray: 10 0; } }
+@keyframes outline-off { to { opacity: 0; } }
+.react-flow__edge.solidifying .react-flow__edge-path { animation: close-gap .55s var(--ease-flow); }
+
+/* 离开：收成一点光，线也跟着收 */
+.react-flow__node.leaving { pointer-events: none; }
+.react-flow__node.leaving .node-stage { animation: vanish .34s var(--ease-flow) forwards; }
+@keyframes vanish { to { opacity: 0; transform: scale(.4); filter: blur(6px); } }
+.react-flow__edge.leaving { opacity: 0; transition: opacity .22s; }
+
+/* 正在回答：节点轻轻呼吸，光顺着线一趟趟往下送；答完最后一个点弹出来 */
+.graph-node.generating { animation: breathe 2.2s var(--ease-flow) infinite; }
+@keyframes breathe { 50% { box-shadow: 0 0 0 7px var(--accent-soft), 0 14px 34px -8px var(--accent); } }
+.edge-comet { stroke: var(--accent); stroke-width: 6; stroke-linecap: round; stroke-dasharray: .1 1.2; animation: comet 1.25s var(--ease-flow) infinite; }
+@keyframes comet { from { stroke-dashoffset: .1; } to { stroke-dashoffset: -1.05; } }
+.graph-node.answered .round-dots i:last-child { animation: dot-in .5s var(--ease-spring); }
+@keyframes dot-in { from { transform: scale(0); } 55% { transform: scale(1.9); } }
+
+.react-flow__edge-path { transition: stroke var(--t-move), stroke-width var(--t-move); }
+
+/* 灵感胶囊拖到图谱上方：画布亮起来，等着它落下 */
+.graph-section.receiving .graph-canvas { box-shadow: inset 0 0 0 2px var(--line-strong); }
+.graph-section.receiving.over .graph-canvas { box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 60px -10px var(--accent-soft); }
+.graph-canvas { transition: box-shadow var(--t-move); }

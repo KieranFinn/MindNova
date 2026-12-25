@@ -226,7 +226,7 @@ async def test_random_use_never_drifts_from_the_real_tree(client, seed):
         nodes = (await client.get(f"{url}/nodes")).json()
         node = dice.choice(nodes)
         path = f"/api/v1/nodes/{node['id']}"
-        action = dice.choice(["ask", "ask", "child", "root", "rename", "delete", "abstract", "confirm", "card", "forget", "move", "tidy", "report", "stop"])
+        action = dice.choice(["ask", "ask", "child", "root", "rename", "delete", "abstract", "confirm", "card", "forget", "move", "tidy", "report", "stop", "capsule"])
         if action == "ask":
             await ask(client, node["id"], f"问题{turn}")
         elif action == "stop":
@@ -255,6 +255,13 @@ async def test_random_use_never_drifts_from_the_real_tree(client, seed):
             await client.put(f"{url}/layout", json={"positions": [{"nodeId": node["id"], "x": turn, "y": 0.1 * turn}]})
         elif action == "tidy":
             await client.delete(f"{url}/layout")
+        elif action == "capsule":
+            capsule = (await client.post("/api/v1/capsules", json={"title": f"灵感{turn}"})).json()
+            await ask(client, capsule["id"], f"灵感问题{turn}")
+            if dice.random() < 0.5:
+                await stop_midway(client, capsule["id"], f"灵感半截{turn}", f"capsule{turn}")
+            place = {"x": turn, "y": turn} if dice.random() < 0.5 else {}
+            await client.post(f"/api/v1/capsules/{capsule['id']}/adopt", json={"regionId": region["id"], **place})
         elif action == "report":
             await client.post(f"{url}/analysis/bigbang")
 

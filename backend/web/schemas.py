@@ -110,6 +110,13 @@ class MessageResponse(_ApiModel):
     context: ContextTraceResponse | None = None
 
 
+class AdoptCapsuleRequest(_ApiModel):
+    region_id: str = Field(..., min_length=1, max_length=64)
+    # 在图谱上放下的位置；放到区域名字上就不带，由程序排
+    x: float | None = Field(None, allow_inf_nan=False)
+    y: float | None = Field(None, allow_inf_nan=False)
+
+
 class StepResponse(_ApiModel):
     seq: int
     kind: str

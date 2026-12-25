@@ -1,19 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { DeletionDialog } from './app/Deletion';
+import { Notice, Scrim } from './app/Overlay';
 import { Sidebar } from './app/Sidebar';
 import { ToolsPanel } from './app/ToolsPanel';
 import { useAsk } from './app/useAsk';
-import { useDrafts } from './app/useDrafts';
+import { useBackAndMenu } from './app/useBackAndMenu';
+import { useCapsuleFlow } from './app/useCapsuleFlow';
+import { useCapsules } from './app/useCapsules';
+import { useComposer } from './app/useComposer';
+import { useDeletion } from './app/useDeletion';
 import { useWorkspace, type Anchor } from './app/useWorkspace';
 import { Welcome } from './app/Welcome';
 import { KnowledgeCards } from './features/analysis/KnowledgeCards';
 import { Report } from './features/analysis/Report';
 import { useReports } from './features/analysis/useReports';
+import { CapsuleGhost } from './features/capsule/CapsuleGhost';
+import { CapsuleList } from './features/capsule/CapsuleList';
 import { ConversationPanel } from './features/conversation/ConversationPanel';
 import type { Highlight } from './features/conversation/MessageList';
 import { useMessageStream } from './features/conversation/useMessageStream';
 import { GraphCanvas } from './features/graph/GraphCanvas';
-import { subtreeIds } from './features/graph/layout';
-import { DeleteDialog } from './features/region/DeleteDialog';
 import { NodeTree } from './features/region/NodeTree';
 import { RegionList } from './features/region/RegionList';
 import { RootDialog, type RootAction } from './features/region/RootActions';
@@ -23,34 +29,29 @@ import { useModelSettings } from './features/settings/useModelSettings';
 import { UpdateNotice, VersionNote } from './features/update/UpdateNotice';
 import { useUpdate } from './features/update/useUpdate';
 import { errorText, exportRegion } from './shared/api';
-import { tellShell, useShellCommands, useWindowDrag, type ShellCommand } from './shared/shell';
-import { useAppStore } from './shared/store';
+import { Linger } from './shared/Linger';
+import { tellShell, useWindowDrag } from './shared/shell';
+import { rememberedNode, useAppStore } from './shared/store';
 import { quote, shortTitle } from './shared/text';
-import type { ConversationNode, Message, PanelSelection, Region } from './shared/types';
+import type { Message, PanelSelection } from './shared/types';
 import { useEvent } from './shared/useEvent';
-
-type Deletion =
-  | { type: 'region'; region: Region }
-  | { type: 'node'; node: ConversationNode; subtree: Set<string> };
 
 const NO_MESSAGES: Message[] = [];
 
 /** 只负责把各块拼起来：数据在各个 use… 里，画面在 features 里。 */
 export default function App() {
-  const { activeRegionId, activeNodeId, panel, selectNode, selectPanel } = useAppStore();
+  const { activeRegionId, activeNodeId, panel, selectNode, selectCapsule, selectPanel } = useAppStore();
   const [drawer, setDrawer] = useState<'left' | 'right' | null>(null);
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   const [knowledgeSource, setKnowledgeSource] = useState<Message | null>(null);
-  const [deletion, setDeletion] = useState<Deletion | null>(null);
   const [rootAction, setRootAction] = useState<RootAction | null>(null);
   const [replaying, setReplaying] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notice, setNotice] = useState('');
-  const [focusRequest, setFocusRequest] = useState(0);
   const [createRequest, setCreateRequest] = useState(0);
   // 打开报告之前所在的节点：顺着引用逛了一圈之后，关掉报告能回到原处
   const beforeReport = useRef<string | null>(null);
-  const { drafts, setDraft, dropDrafts } = useDrafts();
+  const composer = useComposer();
   const { settings, setSettings } = useModelSettings();
   const update = useUpdate();
   const { reports, loadReport, generateReport, cancelReport } = useReports();
@@ -62,34 +63,48 @@ export default function App() {
     beforeReport.current = null;
     void chat.loadMessages(nodeId);
   });
+  const openCapsule = useEvent((capsuleId: string) => {
+    selectCapsule(capsuleId);
+    setHighlight(null);
+    setDrawer(null);
+    void chat.loadMessages(capsuleId);
+  });
   const workspace = useWorkspace(openNode);
+  const { capsules, ...capsuleBox } = useCapsules();
   const { regions, nodes } = workspace;
   const chat = useMessageStream({
-    onSettled: useEvent(() => void workspace.refresh()),
-    onRejected: useEvent((nodeId: string, content: string) => {
-      setDraft(nodeId, drafts[nodeId] ? `${content}\n\n${drafts[nodeId]}` : content);
+    onSettled: useEvent(() => {
+      void workspace.refresh();
+      void capsuleBox.refresh();
     }),
+    onRejected: composer.giveBack,
   });
   const ask = useAsk({ nodes, addChild: workspace.addChild, openNode, send: chat.send });
 
   const activeRegion = regions.find((region) => region.id === activeRegionId);
-  const activeNode = activeNodeId ? nodes[activeNodeId] : undefined;
+  const capsule = capsules.find((item) => item.id === activeNodeId);
+  const activeNode = activeNodeId ? nodes[activeNodeId] ?? capsule : undefined;
   const generatingKey = Object.values(chat.streams)
     .filter((stream) => stream.status === 'generating').map((stream) => stream.nodeId).sort().join(',');
   const generating = useMemo(() => new Set(generatingKey.split(',')), [generatingKey]);
 
-  const focusComposer = () => setFocusRequest((count) => count + 1);
   const selectPath = useEvent((nodeId: string) => {
     openNode(nodeId);
-    if (nodes[nodeId]?.virtual) focusComposer();
+    if (nodes[nodeId]?.virtual) composer.focus();
   });
+
+  const { drag, ...capsuleFlow } = useCapsuleFlow({
+    box: capsuleBox, workspace, openCapsule, send: chat.send, onError: setNotice,
+  });
+  // 拿起胶囊时右栏先换成图谱，才有地方放
+  const shownPanel = drag.held && activeRegion ? 'graph' : panel;
 
   const branch = useEvent(async (anchor: Anchor, title: string, draft?: string) => {
     const child = await workspace.addChild(anchor, title);
-    if (draft) setDraft(child.id, draft);
+    if (draft) composer.setDraft(child.id, draft);
     if (useAppStore.getState().activeRegionId !== child.regionId) return;
     openNode(child.id);
-    focusComposer();
+    composer.focus();
   });
   const branchText = useEvent(async (anchor: Anchor, text: string) => {
     try {
@@ -99,20 +114,20 @@ export default function App() {
     }
   });
   const addToDraft = useEvent((text: string) => {
-    if (!activeNodeId) return;
-    const draft = drafts[activeNodeId]?.trimEnd();
-    setDraft(activeNodeId, draft ? `${draft}\n\n${text}` : text);
+    composer.add(text);
     setDrawer(null);
-    focusComposer();
+  });
+  const quoteText = useEvent((text: string) => {
+    composer.addQuote(text);
+    setDrawer(null);
   });
   const sendDraft = useEvent(() => {
-    const content = activeNodeId ? drafts[activeNodeId] : '';
+    const content = activeNodeId ? composer.drafts[activeNodeId] : '';
     if (!activeNodeId || !content?.trim() || generating.has(activeNodeId)) return;
-    setDraft(activeNodeId, '');
+    composer.setDraft(activeNodeId, '');
     void chat.send(activeNodeId, content);
   });
 
-  const quoteText = useEvent((text: string) => addToDraft(quote(text)));
   const reloadMessages = useEvent(() => { if (activeNodeId) void chat.loadMessages(activeNodeId); });
 
   const showPanel = useEvent((next: PanelSelection) => {
@@ -143,53 +158,44 @@ export default function App() {
       setNotice(errorText(error, '导出失败'));
     }
   });
-  /** 安卓的返回键：先收起盖在上面的东西，再回到父节点，都没有了才离开应用。 */
-  const goBack = () => {
-    if (deletion) setDeletion(null);
-    else if (rootAction) setRootAction(null);
-    else if (replaying) setReplaying(false);
-    else if (settingsOpen) setSettingsOpen(false);
-    else if (drawer) setDrawer(null);
-    else if (activeNode?.parentId) openNode(activeNode.parentId);
-    else tellShell({ kind: 'leave' });
+  /** 离开灵感胶囊时回到区域里上次停的地方。 */
+  const homeNode = () => {
+    const last = activeRegion && rememberedNode(activeRegion.id);
+    return last && nodes[last] ? last : activeRegion?.rootNodeId ?? null;
   };
-  useShellCommands(useEvent((command: ShellCommand) => {
-    if (command === 'settings') setSettingsOpen(true);
-    else if (command === 'check-update') {
-      setSettingsOpen(true);
-      void update.check();
-    } else if (command === 'new-region') {
+  const removal = useDeletion({ workspace, capsuleBox, chat, dropDrafts: composer.dropDrafts, openNode, homeNode });
+  const { deletion, setDeletion } = removal;
+  /** 收得掉就收掉。 */
+  const closing = (open: unknown, close: () => void) => () => {
+    if (open) close();
+    return Boolean(open);
+  };
+  useBackAndMenu({
+    openSettings: () => setSettingsOpen(true),
+    checkUpdate: () => void update.check(),
+    newRegion: () => {
       setDrawer('left');
       setCreateRequest((count) => count + 1);
-    } else if (command === 'export') {
-      if (activeRegionId) void exportFile(activeRegionId);
-    } else if (command === 'back') {
-      goBack();
-    } else showPanel(command === 'panel-graph' ? 'graph' : command === 'panel-knowledge' ? 'knowledge' : 'report');
-  }));
+    },
+    exportRegion: () => { if (activeRegionId) void exportFile(activeRegionId); },
+    showPanel,
+    back: [
+      closing(deletion, () => setDeletion(null)),
+      closing(rootAction, () => setRootAction(null)),
+      closing(replaying, () => setReplaying(false)),
+      closing(settingsOpen, () => setSettingsOpen(false)),
+      closing(drawer, () => setDrawer(null)),
+      closing(activeNode?.parentId, () => openNode(activeNode!.parentId!)),
+      closing(capsule && homeNode(), () => openNode(homeNode()!)),
+    ],
+  });
   useWindowDrag();
   const title = activeRegion?.name ?? '';
   useEffect(() => tellShell({ kind: 'title', text: title }), [title]);
 
   const openReplay = useEvent(() => setReplaying(true));
-  const askDeleteNode = useEvent((node: ConversationNode) => {
-    setDeletion({ type: 'node', node, subtree: subtreeIds(nodes, node.id) });
-  });
-  async function confirmDeletion(target: Deletion) {
-    if (target.type === 'region') {
-      const own = target.region.id === activeRegionId ? Object.keys(nodes) : [];
-      chat.forget(own);
-      await workspace.removeRegion(target.region);
-      dropDrafts(own); // 删成功了才丢草稿
-      return;
-    }
-    chat.forget(target.subtree);
-    await workspace.removeNodes(target.node, target.subtree);
-    dropDrafts(target.subtree);
-  }
-
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${drag.held ? 'dragging' : ''}`}>
       <Sidebar
         open={drawer === 'left'}
         modelLabel={!settings ? '' : settings.provider === 'fake' ? '离线演示' : settings.model}
@@ -203,17 +209,27 @@ export default function App() {
           loading={workspace.regionsLoading}
           error={workspace.regionError}
           createRequest={createRequest}
+          drag={drag}
           reporting={Boolean(activeRegionId && reports[activeRegionId]?.generating)}
           onRetry={workspace.load}
           onSelect={workspace.openRegion}
           onCreate={async (name) => {
             await workspace.addRegion(name);
-            focusComposer();
+            composer.focus();
           }}
           onRename={workspace.renameRegion}
           onDelete={(region) => setDeletion({ type: 'region', region })}
           onExport={(region) => void exportFile(region.id)}
           onReport={() => showPanel('report')}
+        />
+        <CapsuleList
+          capsules={capsules}
+          activeNodeId={activeNodeId}
+          generating={generating}
+          drag={drag}
+          onAsk={capsuleFlow.ask}
+          onOpen={openCapsule}
+          onDelete={(item) => setDeletion({ type: 'capsule', capsule: item })}
         />
         {activeRegion && (
           <NodeTree
@@ -225,7 +241,7 @@ export default function App() {
             onRootAction={setRootAction}
             onSelect={selectPath}
             onRename={workspace.renameNode}
-            onDelete={askDeleteNode}
+            onDelete={removal.askNode}
           />
         )}
       </Sidebar>
@@ -238,16 +254,16 @@ export default function App() {
           stream={chat.streams[activeNode.id]}
           loading={chat.loading[activeNode.id] ?? true}
           loadError={chat.loadErrors[activeNode.id]}
-          draft={drafts[activeNode.id] ?? ''}
+          draft={composer.drafts[activeNode.id] ?? ''}
           highlight={highlight}
           offline={settings?.provider === 'fake'}
-          focusRequest={focusRequest}
+          focusRequest={composer.focusRequest}
           onOpenRegions={() => setDrawer('left')}
           onOpenTools={() => setDrawer('right')}
           onOpenSettings={() => setSettingsOpen(true)}
           onNavigate={openNode}
           onConfirmVirtual={workspace.confirmVirtual}
-          onDraft={(value) => setDraft(activeNode.id, value)}
+          onDraft={(value) => composer.setDraft(activeNode.id, value)}
           onSend={sendDraft}
           onCancel={() => chat.cancel(activeNode.id)}
           onRetryLast={() => chat.retry(activeNode.id)}
@@ -257,7 +273,8 @@ export default function App() {
           onBranch={branch}
           onAsk={ask}
           onRetry={chat.retry}
-          onKnowledge={openKnowledge}
+          onKnowledge={capsule ? undefined : openKnowledge}
+          capsule={capsule && { regionName: activeRegion?.name, onAdopt: () => capsuleFlow.adopt(capsule, activeRegion!.id) }}
         />
       ) : (
         <Welcome
@@ -269,15 +286,20 @@ export default function App() {
         />
       )}
 
-      <ToolsPanel open={drawer === 'right'} panel={panel} onSelect={showPanel} onClose={() => setDrawer(null)}>
+      <ToolsPanel open={drawer === 'right'} panel={shownPanel} onSelect={showPanel} onClose={() => setDrawer(null)}>
         {!activeRegion && <div className="empty-panel">打开一个区域后，这里会显示图谱、知识和报告。</div>}
-        {panel === 'graph' && activeRegion && (
+        {shownPanel === 'graph' && activeRegion && (
           <GraphCanvas
             regionId={activeRegion.id}
             nodes={nodes}
             positions={workspace.positions}
             activeNodeId={activeNodeId}
             generating={generating}
+            growingId={workspace.growingId}
+            landedId={capsuleFlow.landedId}
+            unfolding={workspace.unfoldingId === activeRegion.id}
+            drop={drag.held?.phase === 'held' ? { enter: drag.enter, leave: drag.leave, over: drag.held.over?.kind === 'graph' } : null}
+            locate={capsuleFlow.locate}
             onRootAction={setRootAction}
             onReplay={openReplay}
             onSelect={selectPath}
@@ -285,7 +307,8 @@ export default function App() {
             onTidy={workspace.tidy}
           />
         )}
-        {panel === 'knowledge' && activeNode && (
+        {shownPanel === 'knowledge' && capsule && <div className="empty-panel">灵感胶囊还没有知识卡。放进区域后，就能从回答里提取。</div>}
+        {shownPanel === 'knowledge' && activeNode && !capsule && (
           <KnowledgeCards
             key={activeNode.id}
             nodeId={activeNode.id}
@@ -295,7 +318,7 @@ export default function App() {
             onChanged={workspace.refresh}
           />
         )}
-        {panel === 'report' && activeRegion && (
+        {shownPanel === 'report' && activeRegion && (
           <Report
             region={activeRegion}
             rounds={Object.values(nodes).reduce((sum, node) => sum + (node.virtual ? 0 : node.rounds), 0)}
@@ -312,48 +335,47 @@ export default function App() {
         )}
       </ToolsPanel>
 
-      {drawer && <button className="drawer-scrim" aria-label="关闭抽屉" onClick={() => setDrawer(null)} />}
-      {notice && (
-        <div className="global-error" role="alert">{notice}<button onClick={() => setNotice('')} aria-label="关闭提示">×</button></div>
-      )}
-      {settingsOpen && (
-        <SettingsDialog settings={settings} onSaved={setSettings} onClose={() => setSettingsOpen(false)}>
-          <VersionNote update={update} />
-        </SettingsDialog>
-      )}
-      {rootAction && activeRegion && (
-        <RootDialog
-          key={activeRegion.id}
-          action={rootAction}
-          region={activeRegion}
-          nodes={nodes}
-          offline={settings?.provider === 'fake'}
-          onAdd={workspace.addRoot}
-          onAdopt={workspace.adopt}
-          onClose={() => setRootAction(null)}
-        />
-      )}
-      {replaying && activeRegion && (
-        <Replay
-          key={activeRegion.id}
-          regionId={activeRegion.id}
-          regionName={activeRegion.name}
-          present={nodes}
-          onOpen={openNode}
-          onClose={() => setReplaying(false)}
-        />
-      )}
-      {deletion && (
-        <DeleteDialog
-          title={deletion.type === 'region' ? '删除研究区域' : '删除节点和它的分支'}
-          name={deletion.type === 'region' ? deletion.region.name : deletion.node.title}
-          impact={deletion.type === 'region'
-            ? '区域里的全部节点、对话、知识卡和报告都会删除。想留底的话，可以先导出。'
-            : `将删除它和所有后代，共 ${deletion.subtree.size} 个节点，连同里面的对话和知识卡。演化回放里只留下标题。别的分支不受影响。`}
-          onConfirm={() => confirmDeletion(deletion)}
-          onClose={() => setDeletion(null)}
-        />
-      )}
+      <Linger>{drawer && <Scrim onClose={() => setDrawer(null)} />}</Linger>
+      <Linger>{notice && <Notice text={notice} onClose={() => setNotice('')} />}</Linger>
+      <Linger>
+        {settingsOpen && (
+          <SettingsDialog settings={settings} onSaved={setSettings} onClose={() => setSettingsOpen(false)}>
+            <VersionNote update={update} />
+          </SettingsDialog>
+        )}
+      </Linger>
+      <Linger>
+        {rootAction && activeRegion && (
+          <RootDialog
+            key={activeRegion.id}
+            action={rootAction}
+            region={activeRegion}
+            nodes={nodes}
+            offline={settings?.provider === 'fake'}
+            onAdd={workspace.addRoot}
+            onAdopt={workspace.adopt}
+            onClose={() => setRootAction(null)}
+          />
+        )}
+      </Linger>
+      <Linger duration={320}>
+        {replaying && activeRegion && (
+          <Replay
+            key={activeRegion.id}
+            regionId={activeRegion.id}
+            regionName={activeRegion.name}
+            present={nodes}
+            onOpen={openNode}
+            onClose={() => setReplaying(false)}
+          />
+        )}
+      </Linger>
+      <Linger>
+        {deletion && (
+          <DeletionDialog target={deletion} onConfirm={() => removal.confirm(deletion)} onClose={() => setDeletion(null)} />
+        )}
+      </Linger>
+      <CapsuleGhost held={drag.held} ghost={drag.ghost} />
     </div>
   );
 }

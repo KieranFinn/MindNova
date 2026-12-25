@@ -43,7 +43,3 @@
 .hljs-strong { font-weight: 700; }
 
 .markdown .katex-display { overflow: auto hidden; padding: 4px 0; }
-
-/* 光标跟在正在输出的最后一段后面 */
-.streaming .markdown:empty::after,
-.streaming .markdown > :last-child::after { display: inline-block; width: 7px; height: 1em; margin-left: 4px; background: var(--accent); content: ""; vertical-align: -2px; animation: pulse 1s infinite; }

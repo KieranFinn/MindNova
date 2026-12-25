@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { usePresence } from '../../shared/usePresence';
+import { Skeleton } from '../../shared/Thinking';
 import { deleteKnowledge, errorText, extractKnowledge, getKnowledge } from '../../shared/api';
 import type { ConversationNode, KnowledgeCard } from '../../shared/types';
+
+const LEAVE_MS = 340;
+const idOf = (card: KnowledgeCard) => card.id;
 
 interface KnowledgeCardsProps {
   nodeId: string;
@@ -20,6 +25,7 @@ export function KnowledgeCards({ nodeId, nodes, sourceMessageId, onNavigate, onC
   const [error, setError] = useState('');
   const [confirming, setConfirming] = useState<string | null>(null);
   const latest = useRef(0);
+  const shown = usePresence(cards, idOf, LEAVE_MS);
 
   const run = useCallback(async (work: () => Promise<KnowledgeCard[]>, fallback: string) => {
     const current = ++latest.current;
@@ -77,7 +83,7 @@ export function KnowledgeCards({ nodeId, nodes, sourceMessageId, onNavigate, onC
         }, '知识提取失败')}>从所选回答提取 / 刷新</button>
       )}
       {notice && <p className="muted" role="status">{notice}</p>}
-      {busy && <div className="panel-state">正在处理…</div>}
+      {busy && <Skeleton lines={2} label="正在处理…" />}
       {error && <div className="inline-error" role="alert"><span>{error}</span></div>}
       {!busy && !cards.length && (
         <div className="empty-panel">
@@ -85,8 +91,8 @@ export function KnowledgeCards({ nodeId, nodes, sourceMessageId, onNavigate, onC
         </div>
       )}
       <div className="knowledge-list">
-        {cards.map((card) => (
-          <article className="knowledge-card" key={card.id}>
+        {shown.map(({ item: card, leaving, entering }) => (
+          <article className={`knowledge-card ${leaving ? 'leaving' : ''} ${entering ? 'entering' : ''}`} key={card.id}>
             {!!card.matchedKeywords?.length && <span className="match-keywords">匹配：{card.matchedKeywords.join(' / ')}</span>}
             <p>{card.content}</p>
             <div className="card-footer">

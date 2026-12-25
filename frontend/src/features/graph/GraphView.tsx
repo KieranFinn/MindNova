@@ -1,33 +1,52 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import {
   Background, Controls, MiniMap, ReactFlow, ReactFlowProvider, applyNodeChanges, useReactFlow, useStore,
-  type Edge, type NodeChange,
+  type NodeChange,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import { calm } from '../../shared/motion';
 import type { LayoutPosition } from '../../shared/types';
+import { BranchEdge, type Branch } from './BranchEdge';
 import { GraphNode, type TopicNode } from './GraphNode';
-import { NODE_SIZE, ancestorPath, placeNodes, type Topic } from './layout';
+import { NODE_SIZE, ancestorPath, clearSpot, placeNodes, type Point, type Size, type Topic } from './layout';
 import { graphClass, reconcile } from './reconcile';
+import { EMPTY_STAGE, advance, isBusy, settle } from './stage';
 import { useGlide } from './useGlide';
 import { chooseViewport, focusViewport, isInView } from './viewport';
+
+/** 屏幕上的一点对应图谱里的哪个空位，以及落下后在屏幕上占的那一块。 */
+export type Locate = (x: number, y: number) => { place: Point; rect: Point & Size };
 
 interface GraphViewProps {
   /** 换了场景就重新决定看哪里；同一个场景里，只有当前节点看不见时才挪过去。 */
   scene: string;
+  /** 演的是哪一台戏：同一台里的增减有登场和退场，换一台就整个换掉。不写就和 scene 一样。 */
+  cast?: string;
   nodes: Record<string, Topic>;
   positions: LayoutPosition[];
   activeNodeId: string | null;
   generating?: Set<string>;
+  /** 正在等它的新分支建好。 */
+  growingId?: string | null;
+  /** 刚从外面落进来的节点。 */
+  landedId?: string | null;
+  /** 刚建好的区域，画布先展开。 */
+  unfolding?: boolean;
   miniMap?: boolean;
-  /** 位置变化时滑过去要多久，毫秒。平时不滑，自己摆的时候才跟手。 */
+  /** 位置变化时滑过去要多久，毫秒。 */
   glide?: number;
   onSelect: (nodeId: string) => void;
   /** 不给就不能拖动。 */
   onMove?: (position: LayoutPosition) => void;
+  locate?: MutableRefObject<Locate | null>;
 }
 
 const nodeTypes = { topic: GraphNode };
+const edgeTypes = { branch: BranchEdge };
 const NONE = new Set<string>();
+const GLIDE = 560;
+/** 一次性的动作（退场、转实）最长的有这么久，放完再清掉。 */
+const SETTLE = 900;
 
 /** 图谱的画布。平时和回放时用的是同一个，看到的样子才一致。 */
 export function GraphView(props: GraphViewProps) {
@@ -35,44 +54,75 @@ export function GraphView(props: GraphViewProps) {
 }
 
 function Canvas({
-  scene, nodes, positions, activeNodeId, generating = NONE, miniMap = false, glide = 0, onSelect, onMove,
+  scene, cast = scene, nodes, positions, activeNodeId, generating = NONE, growingId = null, landedId = null,
+  unfolding = false, miniMap = false, glide = GLIDE, onSelect, onMove, locate,
 }: GraphViewProps) {
   const [flowNodes, setFlowNodes] = useState<TopicNode[]>([]);
   const flow = useReactFlow();
   const width = useStore((state) => state.width);
   const height = useStore((state) => state.height);
   const compact = useStore((state) => state.transform[2] < 0.76);
-  const viewed = useRef('');
+  const viewed = useRef({ cast: '', view: '' });
+
+  // 画出来之前就要知道谁是新来的，否则第一帧会先闪一下
+  const [stored, setStage] = useState(EMPTY_STAGE);
+  let stage = stored;
+  if (stored.nodes !== nodes || stored.cast !== cast) {
+    stage = advance(stored, nodes, cast, { unfolding, landed: landedId });
+    setStage(stage);
+  }
+  const busy = isBusy(stage);
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setTimeout(() => setStage(settle), SETTLE);
+    return () => clearTimeout(timer);
+  }, [busy, stage.nodes]);
 
   const placed = useMemo(() => placeNodes(Object.values(nodes), positions), [nodes, positions]);
-  const shown = useGlide(placed, (id) => nodes[id]?.parentId ?? null, glide);
+  const { shown, place } = useGlide(placed, {
+    births: stage.births, parentOf: (id) => nodes[id]?.parentId ?? null, duration: glide,
+  });
+  const lastSeen = useRef(new Map<string, Point>());
   const path = useMemo(() => new Set(ancestorPath(nodes, activeNodeId).map((node) => node.id)), [nodes, activeNodeId]);
 
   useEffect(() => {
-    const next = Object.values(nodes).map((node): TopicNode => ({
+    const at = (id: string) => shown.get(id) ?? placed.get(id) ?? lastSeen.current.get(id) ?? { x: 0, y: 0 };
+    const draw = (node: Topic, leaving: boolean): TopicNode => ({
       id: node.id,
       type: 'topic',
-      position: shown.get(node.id) ?? placed.get(node.id) ?? { x: 0, y: 0 },
+      position: at(node.id),
       width: NODE_SIZE.width,
       height: NODE_SIZE.height,
       selected: node.id === activeNodeId,
-      className: graphClass(path.has(node.id), node.virtual),
+      className: graphClass(path.has(node.id), node.virtual, leaving),
       data: {
         title: node.title, rounds: node.rounds, knowledge: node.knowledgeCount,
         generating: generating.has(node.id), virtual: Boolean(node.virtual),
         root: !node.parentId,
+        entrance: stage.births.get(node.id)?.entrance ?? 'cascade', delay: stage.births.get(node.id)?.delay ?? 0,
+        reaching: stage.reaching.has(node.id), growing: node.id === growingId, solid: stage.solid.has(node.id),
       },
-    }));
+    });
+    const next = [
+      ...Object.values(nodes).map((node) => draw(node, false)),
+      ...Object.values(stage.leaving).map((node) => draw(node, true)),
+    ];
+    lastSeen.current = new Map(next.map((node) => [node.id, node.position]));
     setFlowNodes((current) => reconcile(current, next));
-  }, [nodes, placed, shown, path, activeNodeId, generating]);
+  }, [nodes, placed, shown, path, activeNodeId, generating, growingId, stage]);
 
-  const edges = useMemo<Edge[]>(() => Object.values(nodes).filter((node) => node.parentId && nodes[node.parentId]).map((node) => ({
-    id: `${node.parentId}-${node.id}`,
-    source: node.parentId!,
-    target: node.id,
-    className: graphClass(path.has(node.id), node.virtual),
-    zIndex: path.has(node.id) ? 1 : 0,
-  })), [nodes, path]);
+  const edges = useMemo<Branch[]>(() => {
+    const all: Record<string, Topic> = { ...stage.leaving, ...nodes };
+    return Object.values(all).filter((node) => node.parentId && all[node.parentId]).map((node) => ({
+      id: `${node.parentId}-${node.id}`,
+      type: 'branch',
+      source: node.parentId!,
+      target: node.id,
+      className: `${graphClass(path.has(node.id), node.virtual, !nodes[node.id])}${stage.solid.has(node.id) ? ' solidifying' : ''}`,
+      zIndex: path.has(node.id) ? 1 : 0,
+      data: { flowing: generating.has(node.id) },
+    }));
+  }, [nodes, path, stage, generating]);
 
   // 换区域、节点增减、画布大小变了：重新决定看哪里。只是换当前节点：看不见时才挪过去
   const nodeCount = placed.size;
@@ -80,15 +130,29 @@ function Canvas({
     if (!width || !height || !nodeCount) return;
     const size = { width, height };
     const focus = activeNodeId ? placed.get(activeNodeId) : undefined;
-    const current = `${scene}:${nodeCount}:${width}x${height}`;
-    if (viewed.current !== current) {
-      const first = !viewed.current;
-      viewed.current = current;
-      void flow.setViewport(chooseViewport([...placed.values()], focus, size), { duration: first ? 0 : glide });
+    const view = `${scene}:${nodeCount}:${width}x${height}`;
+    if (viewed.current.view !== view) {
+      const duration = viewed.current.cast === cast && !calm() ? glide : 0;
+      viewed.current = { cast, view };
+      void flow.setViewport(chooseViewport([...placed.values()], focus, size), { duration, interpolate: 'linear' });
     } else if (focus && !isInView(focus, flow.getViewport(), size)) {
-      void flow.setViewport(focusViewport(focus, size, flow.getZoom()), { duration: 250 });
+      void flow.setViewport(focusViewport(focus, size, flow.getZoom()), { duration: calm() ? 0 : 320 });
     }
-  }, [flow, scene, nodeCount, width, height, activeNodeId, placed, glide]);
+  }, [flow, scene, cast, nodeCount, width, height, activeNodeId, placed, glide]);
+
+  useEffect(() => {
+    if (!locate) return;
+    locate.current = (x, y) => {
+      const center = flow.screenToFlowPosition({ x, y });
+      const spot = clearSpot({ x: center.x - NODE_SIZE.width / 2, y: center.y - NODE_SIZE.height / 2 }, placed.values());
+      const zoom = flow.getZoom();
+      return {
+        place: spot,
+        rect: { ...flow.flowToScreenPosition(spot), width: NODE_SIZE.width * zoom, height: NODE_SIZE.height * zoom },
+      };
+    };
+    return () => { locate.current = null; };
+  }, [locate, flow, placed]);
 
   const onNodesChange = useCallback((changes: NodeChange<TopicNode>[]) => {
     // 只接受移动和尺寸；选中由当前节点决定，节点也不能在这里被按键删掉
@@ -97,17 +161,24 @@ function Canvas({
   }, []);
 
   return (
-    <div className={`graph-canvas${compact ? ' compact' : ''}`} data-testid="graph-canvas">
+    <div
+      className={['graph-canvas', compact && 'compact', unfolding && 'unfold'].filter(Boolean).join(' ')}
+      data-testid="graph-canvas"
+    >
       <ReactFlow
         nodes={flowNodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
-        onNodeClick={(_, node) => onSelect(node.id)}
+        onNodeClick={(_, node) => { if (nodes[node.id]) onSelect(node.id); }}
         onNodeDoubleClick={(_, node) => {
-          void flow.setViewport(focusViewport(node.position, { width, height }), { duration: 250 });
+          void flow.setViewport(focusViewport(node.position, { width, height }), { duration: calm() ? 0 : 320 });
         }}
-        onNodeDragStop={(_, node) => onMove?.({ nodeId: node.id, x: node.position.x, y: node.position.y })}
+        onNodeDragStop={(_, node) => {
+          place(node.id, node.position);
+          onMove?.({ nodeId: node.id, x: node.position.x, y: node.position.y });
+        }}
         nodesDraggable={Boolean(onMove)}
         nodesConnectable={false}
         nodesFocusable={false}

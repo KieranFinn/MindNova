@@ -8,6 +8,18 @@ const drawn = (page: Page, where: string) => page.locator(`${where} .react-flow_
   virtual: node.classList.contains('virtual'),
 })).sort((a, b) => String(a.text).localeCompare(String(b.text))));
 
+/** 等节点都滑到位了再看。 */
+async function settled(page: Page, where: string) {
+  let before = await drawn(page, where);
+  await expect.poll(async () => {
+    const now = await drawn(page, where);
+    const still = JSON.stringify(now) === JSON.stringify(before);
+    before = now;
+    return still;
+  }, { intervals: [250] }).toBe(true);
+  return before;
+}
+
 const replay = (page: Page) => page.getByRole('dialog', { name: '演化回放' });
 const slider = (page: Page) => replay(page).getByRole('slider', { name: '时间轴' });
 const steps = (page: Page) => replay(page).getByRole('list', { name: '全部步骤' }).getByRole('button');
@@ -33,7 +45,7 @@ test('回放：每一步都能重现，删掉的分支也会再长出来，走�
   await page.getByRole('button', { name: '开始抽象' }).click();
   await page.getByRole('button', { name: '采用抽象' }).click();
   await expect(currentTitle(page)).toHaveText('优化方法');
-  const live = await drawn(page, '.graph-section');
+  const live = await settled(page, '.graph-section');
   expect(live).toHaveLength(5);
 
   const writes: string[] = [];

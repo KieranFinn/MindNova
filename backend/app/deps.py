@@ -28,6 +28,7 @@ from infra.update_source import source_for
 from services.activity_service import ActivityService
 from services.abstraction_drafts import AbstractionDrafts
 from services.analysis_service import AnalysisService
+from services.capsule_service import CapsuleService
 from services.context_manager import ContextManager, ContextWindowConfig, MessageSummarizer
 from services.conversation_service import ConversationService
 from services.export_service import ExportService
@@ -143,6 +144,24 @@ async def get_node_service(
         KnowledgeRepository(db),
         ReportRepository(db),
         GenerationRepository(db),
+        history,
+        SQLAlchemyUnitOfWork(db),
+    )
+
+
+async def get_capsule_service(
+    db: AsyncSession = Depends(get_db),
+    nodes: NodeService = Depends(get_node_service),
+    history: HistoryService = Depends(get_history_service),
+) -> CapsuleService:
+    return CapsuleService(
+        NodeRepository(db),
+        MessageRepository(db),
+        RegionRepository(db),
+        LayoutRepository(db),
+        ReportRepository(db),
+        GenerationRepository(db),
+        nodes,
         history,
         SQLAlchemyUnitOfWork(db),
     )

@@ -58,6 +58,13 @@ export interface LayoutPosition {
   y: number;
 }
 
+/** 问过的一句，和当时有没有答完。 */
+export interface Asked {
+  question: string;
+  answer: string | null;
+  status: 'completed' | 'interrupted';
+}
+
 interface StepBase {
   seq: number;
   at: string;
@@ -71,6 +78,7 @@ interface StepBase {
 export type TimelineStep = StepBase & (
   | { kind: 'start'; nodeId: string; data: { title: string; name: string } }
   | { kind: 'root'; nodeId: string; data: { title: string } }
+  | { kind: 'capsule'; nodeId: string; data: { title: string; asked: Asked[]; position: LayoutPosition | null } }
   | { kind: 'branch'; nodeId: string; data: { title: string; parent: string; fork: string | null } }
   | {
     kind: 'abstract'; nodeId: string;
@@ -79,7 +87,7 @@ export type TimelineStep = StepBase & (
   | { kind: 'confirm'; nodeId: string; data: { title: string } }
   | { kind: 'rename'; nodeId: string; data: { before: string; title: string } }
   | { kind: 'delete'; nodeId: string; data: { title: string; nodes: string[] } }
-  | { kind: 'ask'; nodeId: string; data: { question: string; answer: string | null; status: 'completed' | 'interrupted' } }
+  | { kind: 'ask'; nodeId: string; data: Asked }
   | { kind: 'knowledge' | 'forget'; nodeId: string; data: { cards: string[] } }
   | { kind: 'report'; nodeId: null; data: { report: string } }
   | { kind: 'move'; nodeId: null; data: { positions: LayoutPosition[] } }

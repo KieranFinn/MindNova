@@ -2,6 +2,7 @@ import uuid
 from dataclasses import replace
 
 from domain.abstraction import Abstraction
+from domain.capsule import CAPSULES
 from domain.datetime_utils import utc_now
 from domain.node import Node, checked_title
 from domain.ports import (
@@ -74,6 +75,8 @@ class NodeService:
         if parent is None:
             raise NotFoundError("父节点不存在，可能已被删除")
 
+        if parent.region_id == CAPSULES:
+            raise ConflictError("先把灵感胶囊放进一个区域，再从这里分支")
         if parent.virtual:
             raise ConflictError("请先确认这个主题和上层的关联，再从这里分支")
 
@@ -222,11 +225,15 @@ class NodeService:
                 if not await self.region_repo.replace_root(region.id, node.id, other_roots[0].id):
                     raise ConflictError("区域起点已变化，请重新打开区域")
 
-        await self.knowledge_repo.delete_by_nodes(subtree)
-        await self.layout_repo.delete_by_nodes(subtree)
-        await self.summary_repo.delete_by_nodes(subtree)
-        await self.message_repo.delete_by_nodes(subtree)
-        await self.node_repo.delete_many(subtree)
-        await self.generation_repo.delete_by_nodes(subtree)
+        await self.erase(subtree)
         await self.report_repo.mark_region_stale(node.region_id)
         await self.unit_of_work.commit()
+
+    async def erase(self, node_ids: list[str]) -> None:
+        """删掉这些节点和里面的一切，由调用方提交。"""
+        await self.knowledge_repo.delete_by_nodes(node_ids)
+        await self.layout_repo.delete_by_nodes(node_ids)
+        await self.summary_repo.delete_by_nodes(node_ids)
+        await self.message_repo.delete_by_nodes(node_ids)
+        await self.node_repo.delete_many(node_ids)
+        await self.generation_repo.delete_by_nodes(node_ids)

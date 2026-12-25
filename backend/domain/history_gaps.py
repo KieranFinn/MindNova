@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from domain.analysis import BigBangReport, KnowledgeCard, LayoutPosition
-from domain.history import MessageOutline, Step, StepKind, positions_data
+from domain.history import MessageOutline, Step, StepKind, asked_data, positions_data, rounds_of
 from domain.node import Node
 from domain.region import Region
 
@@ -37,7 +37,7 @@ class _Known:
 
     def apply(self, step: Step) -> None:
         data, node = step.data, step.node_id or ""
-        if step.kind in ("start", "root", "branch", "abstract", "rename"):
+        if step.kind in ("start", "root", "capsule", "branch", "abstract", "rename"):
             self.titles[node] = data["title"]
         if step.kind in ("start", "rename_region"):
             self.name = data["name"]
@@ -45,6 +45,10 @@ class _Known:
             for item in data["suggestions"]:
                 self.titles[item["id"]] = item["title"]
                 self.virtual.add(item["id"])
+        elif step.kind == "capsule":
+            self.asked.update({item["question"]: item["status"] for item in data["asked"]})
+            if place := data["position"]:
+                self.positions[node] = (place["x"], place["y"])
         elif step.kind == "confirm":
             self.virtual.discard(node)
         elif step.kind == "ask":
@@ -139,22 +143,15 @@ def _births(now: RegionNow, known: _Known) -> list[Step]:
 def _answers(now: RegionNow, known: _Known, births: list[Step]) -> list[Step]:
     found: list[Step] = []
     first: dict[str, datetime] = {}
-    for question, answer in zip(now.messages, [*now.messages[1:], None]):
-        if question.role != "user":
-            continue
-        if answer and (answer.role != "assistant" or answer.node_id != question.node_id):
-            answer = None
-        if answer and answer.status == "generating":
-            continue  # 还没答完，等它自己记
-        status = "completed" if answer and answer.status == "completed" else "interrupted"
-        at = (answer or question).created_at
-        if status == "completed":
+    joined = {node.id: node.created_at for node in now.nodes}
+    for question, answer in rounds_of(now.messages):
+        asked = asked_data(question, answer)
+        # 灵感胶囊里的对话比它放进区域还早，回放时总得先有节点
+        at = max((answer or question).created_at, joined[question.node_id])
+        if asked["status"] == "completed":
             first.setdefault(question.node_id, at)
-        if known.asked.get(question.id) not in (status, "completed"):
-            found.append(_step(
-                now, "ask", at, question.node_id,
-                question=question.id, answer=answer.id if answer else None, status=status,
-            ))
+        if known.asked.get(question.id) not in (asked["status"], "completed"):
+            found.append(_step(now, "ask", at, question.node_id, **asked))
     waiting = known.virtual | {item["id"] for step in births for item in step.data.get("suggestions", [])}
     for node in now.nodes:
         # 确认的时间没有记下来，最早也要等到第一轮回答之后

@@ -1,12 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { ApiError, errorText, getMessages } from '../../shared/api';
 import { clockTime, dayLabel } from '../../shared/time';
-import type { Message, TimelineStep } from '../../shared/types';
+import type { Asked, Message, TimelineStep } from '../../shared/types';
 import { Markdown } from '../conversation/Markdown';
 import { askedBy, type Frame } from './frames';
 
 type Loaded = Message[] | 'gone' | { error: string };
-type Asked = Extract<TimelineStep, { kind: 'ask' }>['data'];
 
 interface StepDetailProps {
   frames: Frame[];
@@ -36,7 +35,7 @@ function useOriginals(nodeId: string | null): Loaded | undefined {
 
 /** 这一步的原文在哪个节点里。 */
 function sourceNode(step: TimelineStep): string | null {
-  if (step.kind === 'ask') return step.nodeId;
+  if (step.kind === 'ask' || step.kind === 'capsule') return step.nodeId;
   return step.kind === 'branch' && step.data.fork ? step.data.parent : null;
 }
 
@@ -78,6 +77,9 @@ export function StepDetail({ frames, index, pickedId, onBack, onOpen }: StepDeta
       </p>
       <h3>{headline}</h3>
       {step.kind === 'ask' && original((messages) => <Round asked={step.data} messages={messages} />)}
+      {step.kind === 'capsule' && step.data.asked.length > 0 && original((messages) => (
+        step.data.asked.map((item) => <Round key={item.question} asked={item} messages={messages} />)
+      ))}
       {step.kind === 'branch' && step.data.fork && original((messages) => {
         const answer = messages.get(step.data.fork!);
         return answer ? (

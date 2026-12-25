@@ -49,7 +49,7 @@ export function NameForm({
         onChange={(event) => setName(event.target.value)}
         onKeyDown={(event) => { if (event.key === 'Escape' && !isComposingKey(event.nativeEvent)) onDone(); }}
       />
-      <button className={buttonClass} disabled={busy || !name.trim()}>{busy ? '请稍等…' : submitLabel}</button>
+      <button className={buttonClass} disabled={busy || !name.trim()} aria-busy={busy}>{busy ? '请稍等…' : submitLabel}</button>
       {error && <span className="error-text" role="alert">{error}</span>}
     </form>
   );

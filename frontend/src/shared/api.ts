@@ -99,6 +99,12 @@ export const updateNode = (nodeId: string, title: string) =>
   request<ConversationNode>(`/nodes/${nodeId}`, 'PATCH', { title });
 export const deleteNode = (nodeId: string) => request<Status>(`/nodes/${nodeId}`, 'DELETE');
 
+export const getCapsules = () => request<ConversationNode[]>('/capsules');
+export const createCapsule = (title: string) => request<ConversationNode>('/capsules', 'POST', { title });
+export const deleteCapsule = (capsuleId: string) => request<Status>(`/capsules/${capsuleId}`, 'DELETE');
+export const adoptCapsule = (capsuleId: string, regionId: string, place?: { x: number; y: number }) =>
+  request<ConversationNode>(`/capsules/${capsuleId}/adopt`, 'POST', { regionId, ...place });
+
 export const getLayout = (regionId: string) =>
   request<{ positions: LayoutPosition[] }>(`/regions/${regionId}/layout`).then((data) => data.positions);
 export const saveLayout = (regionId: string, positions: LayoutPosition[]) =>

@@ -78,6 +78,19 @@ test('没答完的不算一轮，重新生成成功只算一轮', () => {
   assert.deepEqual(askedBy(frames, 4, '别的'), []);
 });
 
+test('灵感胶囊放进来时带着已有的对话，之后接着数', () => {
+  const asked = [
+    { question: 'c1', answer: 'c1-答', status: 'completed' as const }, { question: 'c2', answer: null, status: 'interrupted' as const },
+  ];
+  const frames = buildFrames([
+    start, step('capsule', 'c', { title: '牛顿法', asked, position: { nodeId: 'c', x: 9, y: 8 } }), ask('c', 'c3'),
+  ]);
+  assert.equal(frames[1].headline, '把灵感胶囊「牛顿法」放进来，带着 1 轮对话');
+  assert.deepEqual([frames[1].nodes.c.parentId, frames[1].nodes.c.rounds, frames[2].nodes.c.rounds], [null, 1, 2]);
+  assert.deepEqual(frames[1].positions, [{ nodeId: 'c', x: 9, y: 8 }]);
+  assert.deepEqual(askedBy(frames, 2, 'c').map((item) => item.question), ['c1', 'c2', 'c3']);
+});
+
 test('记录残缺时照样放得下去，不会整页出错', () => {
   const frames = buildFrames([
     ask('没有这个节点', 'q'),

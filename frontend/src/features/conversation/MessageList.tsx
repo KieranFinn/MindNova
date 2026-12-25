@@ -1,4 +1,6 @@
 import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { play } from '../../shared/motion';
+import { Skeleton, Thinking } from '../../shared/Thinking';
 import type { Anchor } from '../../app/useWorkspace';
 import type { ConversationNode, Message, StreamState } from '../../shared/types';
 import { Markdown } from './Markdown';
@@ -21,13 +23,15 @@ interface MessageListProps extends MessageActions {
   onRetryLoad: () => void;
   onQuote: (text: string) => void;
   onBranchText: (anchor: Anchor, text: string) => Promise<void>;
+  /** 待探索的方向、灵感胶囊都还不能分支。 */
+  canBranch: boolean;
 }
 
 /** 离底部这么近就算“正在看最新的”，新内容出来时跟着往下走。 */
 const FOLLOW_DISTANCE = 60;
 
 export const MessageList = memo(function MessageList({
-  node, messages, stream, loading, loadError, highlight, onRetryLoad, onQuote, onBranchText, ...actions
+  node, messages, stream, loading, loadError, highlight, onRetryLoad, onQuote, onBranchText, canBranch, ...actions
 }: MessageListProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLDivElement>(null);
@@ -45,6 +49,16 @@ export const MessageList = memo(function MessageList({
     following.current = !highlight && place === undefined;
     if (!highlight) box.scrollTop = place ?? box.scrollHeight;
   }, [node.id, ready, highlight]);
+
+  // 往深处走，内容从下面上来；回到上层，从上面下来。和图谱上的方向一致
+  const depth = useRef(node.depth);
+  useLayoutEffect(() => {
+    if (!ready) return;
+    const from = Math.sign(node.depth - depth.current) * 18;
+    depth.current = node.depth;
+    play(column.current, [{ opacity: 0, transform: `translateY(${from}px)` }, { opacity: 1, transform: 'none' }], { duration: 300 });
+    // 只在换了节点、内容到齐的那一刻放一次
+  }, [node.id, ready]);
 
   // 自己刚发出提问，一定要看到
   useLayoutEffect(() => {
@@ -76,7 +90,7 @@ export const MessageList = memo(function MessageList({
       }}
     >
       <div className="message-column" ref={column}>
-        {!ready && <div className="center-state">正在加载当前节点消息…</div>}
+        {!ready && <Skeleton lines={5} label="正在加载当前节点消息…" />}
         {loadError && (
           <div className="center-state error-text" role="alert">
             {loadError}<button className="text-button" onClick={onRetryLoad}>重试</button>
@@ -98,7 +112,7 @@ export const MessageList = memo(function MessageList({
           <MessageItem
             key={message.id}
             message={message}
-            canBranch={!node.virtual}
+            canBranch={canBranch}
             retryRequestId={retryRequestId}
             highlightedAt={highlight?.messageId === message.id ? highlight.at : null}
             {...actions}
@@ -107,7 +121,7 @@ export const MessageList = memo(function MessageList({
         {generating && <StreamingMessage nodeId={node.id} text={stream.content} />}
         <SelectionToolbar
           container={column} nodeId={node.id} messages={messages} onQuote={onQuote}
-          onBranch={node.virtual ? undefined : onBranchText}
+          onBranch={canBranch ? onBranchText : undefined}
         />
       </div>
     </div>
@@ -119,8 +133,8 @@ function StreamingMessage({ nodeId, text }: { nodeId: string; text: string }) {
   const settled = useDeferredValue(text);
   return (
     <article className="message assistant streaming" data-testid={`stream-${nodeId}`} aria-busy="true">
-      <div className="message-meta"><span>MindNova</span><span className="pulse">{text ? '正在回答' : '正在思考…'}</span></div>
-      <Markdown text={settled} />
+      <div className="message-meta"><span>MindNova</span>{text && <span className="pulse">正在回答</span>}</div>
+      {text ? <Markdown text={settled} /> : <Thinking label="正在思考…" />}
     </article>
   );
 }

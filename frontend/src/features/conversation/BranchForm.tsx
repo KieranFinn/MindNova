@@ -38,7 +38,7 @@ export function BranchForm({ defaultTitle, onCreate, onDone }: BranchFormProps) 
         onFocus={(event) => event.target.select()}
         onChange={(event) => setTitle(event.target.value)}
       />
-      <button className="button primary" disabled={saving || !title.trim()}>{saving ? '创建中…' : '创建分支'}</button>
+      <button className="button primary" disabled={saving || !title.trim()} aria-busy={saving}>{saving ? '创建中…' : '创建分支'}</button>
       <button type="button" className="text-button" onClick={onDone}>取消</button>
       {error && <span className="error-text">{error}</span>}
     </form>

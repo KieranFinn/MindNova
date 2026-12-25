@@ -17,7 +17,7 @@ from domain.ports import (
 from services.errors import NotFoundError
 
 logger = logging.getLogger(__name__)
-_CREATES: set[StepKind] = {"root", "branch", "abstract"}
+_CREATES: set[StepKind] = {"root", "capsule", "branch", "abstract"}
 
 
 class HistoryService:
@@ -73,6 +73,7 @@ class HistoryService:
             found = [
                 questions.get(step.data.get("question", "")),
                 reports.get(step.data.get("report", "")),
+                *(questions.get(item["question"]) for item in step.data.get("asked", [])),
                 *(cards.get(card) for card in step.data.get("cards", [])),
             ]
             return [text for text in found if text]

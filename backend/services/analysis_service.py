@@ -5,6 +5,7 @@ from typing import Any, AsyncIterator
 
 from domain.abstraction import Abstraction, clean_abstraction, root_examples
 from domain.analysis import BigBangReport, KnowledgeCard
+from domain.capsule import CAPSULES
 from domain.datetime_utils import naive_utc, utc_now
 from domain.knowledge_search import KnowledgeMatch, rank_knowledge
 from domain.message import LLMMessage, Message
@@ -112,6 +113,8 @@ class AnalysisService:
         source = await self._completed_assistant(node_id, message_id)
         node = await self.node_repo.get_by_id(node_id)
         assert node is not None
+        if node.region_id == CAPSULES:
+            raise ConflictError("先把灵感胶囊放进一个区域，再提取知识")
         answer = await self._ask(
             prompts.KNOWLEDGE_SYSTEM,
             prompts.knowledge_user(source.id, await self._question_of(source), source.content),

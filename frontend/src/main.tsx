@@ -7,12 +7,15 @@ import { applyTheme, readTheme } from './shared/theme';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/shell.css';
+import './styles/capsule.css';
 import './styles/conversation.css';
 import './styles/markdown.css';
 import './styles/tools.css';
 import './styles/graph.css';
+import './styles/graph-motion.css';
 import './styles/replay.css';
 import './styles/dialog.css';
+import './styles/motion.css';
 
 // 画第一帧之前就换好主题，不会先闪一下白
 markShell();

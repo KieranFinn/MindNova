@@ -29,7 +29,20 @@
 
 所有 `parentId` 为空的节点都是起点，区域的 `rootNodeId` 是默认入口。节点的 `abstractionReason` 保存共同主题的依据，`virtual` 表示待探索，`suggestedQuestion` 是输入框里的预设提问。抽象生成的父子关系没有分叉回答，不继承对方对话。
 
-演化记录的 `kind` 有这几种：`start` 建立区域、`root` 添加同级、`branch` 分支、`abstract` 抽象、`confirm` 确认关联、`rename` 节点改名、`delete` 删节点、`ask` 提问、`knowledge` 记知识、`forget` 删知识、`report` 生成报告、`move` 拖动、`tidy` 重新整理、`rename_region` 区域改名。`data` 是重做这一步需要的内容，从头依次重做，就得到任何一刻的图谱。`inferred` 为真表示那时没有记录，是推算的。`texts` 是问题开头（最多 200 字）、知识或报告概览里现在还在的部分。连着拖动的几下合成一步。
+## 灵感胶囊
+
+| 接口 | 作用 |
+|---|---|
+| `GET /capsules` | 全部灵感胶囊，最近聊过的在前，带轮数 `rounds`。字段和节点一样 |
+| `POST /capsules` | 新建一条。`{"title"}`。超过 20 条时，排在最后的连同对话一起删掉；正在回答的先不删 |
+| `DELETE /capsules/{capsule_id}` | 删除一条和它的对话 |
+| `POST /capsules/{capsule_id}/adopt` | 放进区域，变成一个独立的起点，编号和对话不变。`{"regionId", "x", "y"}`，`x`、`y` 是在图谱上的位置，可以不传。已经放进区域的返回 409 |
+
+提问、停止、重试都用节点的接口，把胶囊的编号当节点编号。胶囊不能分支，也不能提取知识，放进区域之后才可以，否则返回 409。
+
+## 演化记录
+
+演化记录的 `kind` 有这几种：`start` 建立区域、`root` 添加同级、`capsule` 放进灵感胶囊、`branch` 分支、`abstract` 抽象、`confirm` 确认关联、`rename` 节点改名、`delete` 删节点、`ask` 提问、`knowledge` 记知识、`forget` 删知识、`report` 生成报告、`move` 拖动、`tidy` 重新整理、`rename_region` 区域改名。`data` 是重做这一步需要的内容，从头依次重做，就得到任何一刻的图谱。`inferred` 为真表示那时没有记录，是推算的。`texts` 是问题开头（最多 200 字）、知识或报告概览里现在还在的部分。连着拖动的几下合成一步。
 
 `fork_message_id` 必须是父节点里一条完整的回答。不传时取父节点最后一条完整回答；父节点还没有回答，就建一个不继承内容的分支。
 

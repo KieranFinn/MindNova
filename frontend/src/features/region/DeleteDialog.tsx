@@ -25,6 +25,7 @@ export function DeleteDialog({ title, name, impact, onConfirm, onClose }: Delete
         <button
           className="button danger-button"
           disabled={busy}
+          aria-busy={busy}
           onClick={async () => {
             setBusy(true);
             setError('');

@@ -187,10 +187,13 @@ class ConversationService:
             raise
 
     async def _record(self, node: Node, question: Message, answer: Message | None, status: str) -> None:
-        await self.history.record(
-            node.region_id, "ask", node.id,
-            question=question.id, answer=answer.id if answer else None, status=status,
-        )
+        # 回答期间，灵感胶囊可能已经放进了某个区域
+        current = await self.node_repo.get_by_id(node.id)
+        if current:
+            await self.history.record(
+                current.region_id, "ask", node.id,
+                question=question.id, answer=answer.id if answer else None, status=status,
+            )
 
     async def _interrupt(
         self, node: Node, question: Message, assistant_message: Message, chunks: list[str]

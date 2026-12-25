@@ -10,7 +10,7 @@
 .brand-row strong { font-size: 16px; letter-spacing: -.02em; }
 .brand-mark { width: 30px; height: 30px; fill: currentColor; }
 
-.region-section { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; max-height: 52%; padding: 6px 14px 14px; }
+.region-section { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; padding: 6px 14px 14px; }
 .region-list { flex: 0 1 auto; min-height: 40px; overflow-y: auto; margin: 0 -6px; }
 .create-region-form { display: grid; gap: 8px; margin: 2px 0 12px; padding: 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--card); }
 .search-input { width: 100%; margin: 0 0 8px; }

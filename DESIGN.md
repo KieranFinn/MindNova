@@ -576,3 +576,4 @@ Windows 和安卓用不了 Mac 那种套接字，所以请求写成一条条 JSO
 | 2026-12-25 | Mac 和 Windows 版能自动更新；Mac 版也在 GitHub 上打包，改版本号就自动发布 | 每次更新都要自己重新打包 |
 | 2026-12-25 | 改名叫 MindNova。存对话的 `~/.deepmind-query`、应用编号、Windows 的 `%LOCALAPPDATA%\DeepMind Query` 都不改 | 旧名字容易和谷歌的 DeepMind 混淆；内部名字一改，旧对话、草稿和主题就接不上了 |
 | 2026-12-25 | 换新标志：一个黑圆，光从背后炸开。图标和界面左上角都由 `frontend/apps/icon.mjs` 画出来，去掉只能在 Mac 上跑的 `desktop/icon.swift` | 旧标志像倒过来的 Git；新名字要有自己的样子 |
+| 2026-12-25 | 图谱换新样子；`scripts/dev.py` 一条命令在浏览器里调试；`desktop/move.sh` 帮改名前的 Mac 一次换好，保留本地改动 | 图谱太素；每次调试都要重做应用；旧仓库已经删了，本地还连着它 |

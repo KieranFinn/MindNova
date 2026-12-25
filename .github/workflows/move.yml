@@ -1,0 +1,34 @@
+name: 老用户一次换好
+on:
+  push:
+    paths: [desktop/move.sh, desktop/install.sh, desktop/shortcut.swift, .github/workflows/move.yml]
+permissions:
+  contents: read
+jobs:
+  move:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v6
+      # 桌面上放一份有改动的旧项目，和真的用户一样从管道里运行，装的是已经发布的那版
+      - run: |
+          DESK="$RUNNER_TEMP/桌面"; OLD="$DESK/DeepMind_Query"
+          mkdir -p "$OLD/desktop" "$OLD/docs"
+          cp DESIGN.md "$OLD/"; cp desktop/build.py "$OLD/desktop/"; cp docs/API.md "$OLD/docs/"
+          cd "$OLD"
+          git init -q; git config user.name test; git config user.email test@example.com
+          git add -A; git commit -qm 旧; git update-ref refs/remotes/origin/main HEAD
+          echo 我提交过的 >> docs/API.md; git commit -qam 改
+          echo 我的笔记 > '我的 笔记.md'
+          cd "$GITHUB_WORKSPACE"
+          MOVE_FROM="$GITHUB_WORKSPACE" MOVE_DESK="$DESK" /bin/bash < desktop/move.sh
+          ls -la "$DESK"
+          tail -1 "$DESK/MindNova-project/docs/API.md" | grep -q 我提交过的
+          grep -q 我的笔记 "$DESK/MindNova-project/我的 笔记.md"
+          test -d /Applications/MindNova.app
+          test -f "$DESK/MindNova"
+          sleep 5
+          pgrep -f /Applications/MindNova.app/Contents/MacOS/
+          # 应用开着的时候再来一次：会先退出它，再重新装好
+          MOVE_FROM="$GITHUB_WORKSPACE" MOVE_DESK="$DESK" /bin/bash < desktop/move.sh
+          sleep 5
+          pgrep -f /Applications/MindNova.app/Contents/MacOS/

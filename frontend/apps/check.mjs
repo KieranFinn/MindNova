@@ -64,14 +64,14 @@ async function tapOnScreen(mark) {
   adb('shell', 'input', 'tap', String((left + right) / 2 | 0), String((top + bottom) / 2 | 0));
 }
 
-/** 按键只送给最前面的窗口。模拟器慢时，系统自带的应用会弹“没有响应”挡在前面，关掉它；是我们自己没响应就算没过。 */
+/** 按键只送给最前面的窗口。模拟器慢时，系统自带的应用会弹“没有响应”挡在前面，结束它；是我们自己没响应就算没过。 */
 async function inFront() {
   const windows = adb('shell', 'dumpsys', 'window').match(/mCurrentFocus=.*/g) ?? [];
   if (windows.some((line) => line.includes(`${PACKAGE}/`))) return true;
   const stuck = windows.join('\n').match(/Application Not Responding: ([\w.]+)/)?.[1];
   if (stuck && stuck !== PACKAGE) {
-    console.log(`  ${stuck} 没有响应，挡在前面，先关掉`);
-    await tapOnScreen(/resource-id="android:id\/aerr_close"/);
+    console.log(`  ${stuck} 没有响应，挡在前面，结束它`);
+    adb('shell', 'am', 'force-stop', stuck); // 程序没了，它的弹窗也跟着消失
   }
   throw new Error(`最前面是 ${windows.join('；')}`);
 }

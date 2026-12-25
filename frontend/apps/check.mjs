@@ -64,6 +64,18 @@ async function tapOnScreen(mark) {
   adb('shell', 'input', 'tap', String((left + right) / 2 | 0), String((top + bottom) / 2 | 0));
 }
 
+/** 按键只送给最前面的窗口。模拟器慢时，系统自带的应用会弹“没有响应”挡在前面，关掉它；是我们自己没响应就算没过。 */
+async function inFront() {
+  const windows = adb('shell', 'dumpsys', 'window').match(/mCurrentFocus=.*/g) ?? [];
+  if (windows.some((line) => line.includes(`${PACKAGE}/`))) return true;
+  const stuck = windows.join('\n').match(/Application Not Responding: ([\w.]+)/)?.[1];
+  if (stuck && stuck !== PACKAGE) {
+    console.log(`  ${stuck} 没有响应，挡在前面，先关掉`);
+    await tapOnScreen(/resource-id="android:id\/aerr_close"/);
+  }
+  throw new Error(`最前面是 ${windows.join('；')}`);
+}
+
 async function openAndroid() {
   // 模拟器慢的时候系统会弹“没有响应”，它会抢走后面按的返回键
   adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1');
@@ -202,7 +214,7 @@ try {
       // 键盘开着时，返回键按系统的规矩先收键盘
       await page.evaluate(() => document.activeElement?.blur());
       await until('键盘收起', () => adb('shell', 'dumpsys', 'input_method').includes('mInputShown=false'), 15_000);
-      await until('应用在最前面', () => adb('shell', 'dumpsys', 'window').match(/mCurrentFocus=.*/)?.[0].includes(PACKAGE), 15_000);
+      await until('应用在最前面', inFront, 30_000);
       await press('打开区域栏');
       await soon(page.locator('.left-sidebar')).toHaveClass(/drawer-open/);
       adb('shell', 'input', 'keyevent', 'BACK');

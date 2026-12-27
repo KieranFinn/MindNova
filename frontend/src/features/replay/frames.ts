@@ -1,5 +1,9 @@
-import type { Asked, LayoutPosition, TimelineStep } from '../../shared/types';
+import { trimView } from '../views/projection.ts';
+import { diagramLabels } from '../diagrams/presentation.ts';
+import type { Lens, SavedView, Asked, LayoutPosition, RelationOutline, TimelineStep } from '../../shared/types';
+import { relationLabels, symmetric } from '../relations/kinds.ts';
 import type { Topic } from '../graph/layout';
+import { NodeHistory } from './nodeHistory.ts';
 
 /** 走完某一步之后，区域是什么样子。 */
 export interface Frame {
@@ -9,6 +13,9 @@ export interface Frame {
   regionName: string;
   nodes: Record<string, Topic>;
   positions: LayoutPosition[];
+  views: Partial<Record<Lens, SavedView>>;
+  relations: Record<string, RelationOutline>;
+  diagrams: Record<string, string>;
   /** 这一步发生在哪个节点；说的是整个区域时，沿用上一步的。 */
   focusId: string | null;
 }
@@ -17,9 +24,12 @@ export interface Frame {
 export type StepTone = 'talk' | 'grow' | 'gain' | 'cut' | 'minor';
 
 const TONES: Record<TimelineStep['kind'], StepTone> = {
+  capsule_return: 'cut',
   start: 'grow', root: 'grow', capsule: 'grow', branch: 'grow', abstract: 'grow', confirm: 'grow', merge: 'grow', extend: 'grow',
   ask: 'talk',
-  knowledge: 'gain', report: 'gain',
+  view_tree: 'gain', group: 'gain', view_move: 'minor', view_tidy: 'minor',
+  knowledge: 'gain', report: 'gain', diagram: 'gain',
+  relation_save: 'gain', relation_remove: 'cut',
   delete: 'cut', forget: 'cut',
   rename: 'minor', rename_region: 'minor', dissolve: 'minor', move: 'minor', tidy: 'minor', placement: 'minor',
 };
@@ -36,17 +46,21 @@ export function buildFrames(steps: TimelineStep[]): Frame[] {
   const frames: Frame[] = [];
   // 只有完整答完的才算一轮；同一个问题重新生成，不多算
   const answered = new Set<string>();
-  let nodes: Record<string, Topic> = {};
+  const history = new NodeHistory();
+  const nodes = history.current;
   let positions: LayoutPosition[] = [];
+  let views: Frame['views'] = {};
+  let relations: Record<string, RelationOutline> = {};
+  let diagrams: Record<string, string> = {};
   let regionName = '';
   let focusId: string | null = null;
 
   const named = (id: string) => `「${nodes[id]?.title ?? '已删除的节点'}」`;
   const change = (id: string, more: Partial<Topic>) => {
-    if (nodes[id]) nodes = { ...nodes, [id]: { ...nodes[id], ...more } };
+    if (nodes[id]) history.set({ ...nodes[id], ...more });
   };
   const add = (...fresh: Topic[]) => {
-    nodes = { ...nodes, ...Object.fromEntries(fresh.map((node) => [node.id, node])) };
+    fresh.forEach((node) => history.set(node));
   };
 
   function redo(step: TimelineStep): string {
@@ -62,9 +76,10 @@ export function buildFrames(steps: TimelineStep[]): Frame[] {
         const { title, asked, position } = step.data;
         const done = asked.filter((item) => item.status === 'completed');
         done.forEach((item) => answered.add(item.question));
-        add(topic(step.nodeId, title, step.at, { rounds: done.length }));
+        const rounds = step.data.withdrawnRounds ?? done.length;
+        add(topic(step.nodeId, title, step.at, { rounds }));
         if (position) positions = [...positions, position];
-        return `把灵感胶囊「${title}」放进来${done.length ? `，带着 ${done.length} 轮对话` : ''}`;
+        return `把灵感胶囊「${title}」放进来${rounds ? `，带着 ${rounds} 轮对话` : ''}`;
       }
       case 'branch':
         add(topic(step.nodeId, step.data.title, step.at, {
@@ -107,10 +122,28 @@ export function buildFrames(steps: TimelineStep[]): Frame[] {
       case 'rename':
         change(step.nodeId, { title: step.data.title });
         return `把「${step.data.before}」改名为「${step.data.title}」`;
+      case 'relation_save':
+      case 'relation_remove': {
+        const { relation, affected } = step.data;
+        const { id, fromId, toId, kind, status } = relation;
+        const remove = step.kind === 'relation_remove';
+        const action = remove ? '撤下' : status === 'review' ? '待复核' : relations[id] ? '修改' : '保留';
+        relations = { ...relations };
+        if (remove) delete relations[id];
+        else relations[id] = relation;
+        for (const edge of affected) relations[edge.id] = edge;
+        const connector = symmetric.has(kind) ? '和' : ' → ';
+        return `${action}${named(fromId)}${connector}${named(toId)}的${relationLabels[kind]}联系`;
+      }
+      case 'capsule_return':
       case 'delete': {
         const gone = new Set(step.data.nodes);
-        nodes = Object.fromEntries(Object.entries(nodes).filter(([id]) => !gone.has(id)));
+        diagrams = Object.fromEntries(Object.entries(diagrams).filter(([, id]) => !gone.has(id)));
+        relations = Object.fromEntries(Object.entries(relations).filter(([, edge]) =>
+          !gone.has(edge.fromId) && !gone.has(edge.toId)));
+        gone.forEach((id) => history.remove(id));
         positions = positions.filter((item) => !gone.has(item.nodeId));
+        if (step.kind === 'capsule_return') return `把「${step.data.title}」撤回到灵感胶囊`;
         return gone.size > 1
           ? `删掉「${step.data.title}」和它下面的 ${gone.size - 1} 个节点` : `删掉「${step.data.title}」`;
       }
@@ -132,6 +165,29 @@ export function buildFrames(steps: TimelineStep[]): Frame[] {
       }
       case 'report':
         return '生成 BigBang 报告';
+      case 'diagram':
+        diagrams = { ...diagrams, [step.data.diagram]: step.nodeId };
+        return `在${named(step.nodeId)}保存${diagramLabels[step.data.template]}`;
+      case 'view_tree':
+      case 'group':
+      case 'view_move':
+      case 'view_tidy': {
+        const { view, version } = step.data;
+        const previous = views[view] ?? {
+          view, version: 0, template: 'all', positions: [], groups: [], primary: [], pinned: {}, roots: [],
+        } satisfies SavedView;
+        const name = view === 'network' ? '关系网' : '知识层级';
+        if (step.kind === 'view_move' || step.kind === 'view_tidy') {
+          const moved = new Map(step.kind === 'view_move' ? step.data.positions.map(p => [p.nodeId, p]) : []);
+          const coords = step.kind === 'view_tidy' ? [] :
+            [...previous.positions.filter(p => !moved.has(p.nodeId)), ...moved.values()];
+          views = { ...views, [view]: { ...previous, version, positions: coords } };
+          return step.kind === 'view_tidy' ? `整理${name}` : `在${name}中移动 ${moved.size} 个节点`;
+        }
+        views = { ...views, [view]: { ...step.data, positions: previous.positions } };
+        if (step.kind === 'group') return `调整主题分组，现有 ${step.data.groups.length} 组`;
+        return view === 'network' ? '切换关系网模板' : `采用分类树，保留 ${step.data.primary.length} 条上位关系`;
+      }
       case 'move': {
         const moved = new Map(step.data.positions.map((item) => [item.nodeId, item]));
         positions = [...positions.filter((item) => !moved.has(item.nodeId)), ...moved.values()];
@@ -152,11 +208,16 @@ export function buildFrames(steps: TimelineStep[]): Frame[] {
   for (const step of steps) {
     const parent: string | null = step.nodeId ? nodes[step.nodeId]?.parentId ?? null : null;
     const headline = redo(step);
+    if ('nodes' in step.data || step.kind === 'relation_remove' || step.kind === 'relation_save') {
+      const gone = new Set<string>('nodes' in step.data ? step.data.nodes : []);
+      views = Object.fromEntries(Object.entries(views).map(([name, view]) => [name, trimView(view, gone, relations)]));
+    }
     const moved = step.kind === 'move' && step.data.positions.length === 1 ? step.data.positions[0].nodeId : null;
-    const root = Object.values(nodes).find((node) => !node.parentId)?.id;
-    const wanted: Array<string | null | undefined> = [step.kind === 'delete' ? parent : step.nodeId ?? moved, focusId, root];
-    focusId = wanted.find((id) => id && nodes[id]) ?? null;
-    frames.push({ step, headline, regionName, nodes, positions, focusId });
+    const target = step.kind === 'capsule_return' ? step.data.rootNodeId : step.kind === 'delete' ? parent : step.nodeId ?? moved;
+    const wanted: Array<string | null | undefined> = [target, focusId];
+    focusId = wanted.find((id) => id && nodes[id]) ?? Object.values(nodes).find((node) => !node.parentId)?.id ?? null;
+    const read = history.capture();
+    frames.push({ step, headline, regionName, get nodes() { return read(); }, positions, views, relations, diagrams, focusId });
   }
   return frames;
 }
@@ -164,9 +225,11 @@ export function buildFrames(steps: TimelineStep[]): Frame[] {
 /** 到某一步为止，这个节点里聊过的问题；重新生成过的只算一次，以最后那次为准。 */
 export function askedBy(frames: Frame[], index: number, nodeId: string) {
   const asked = new Map<string, Asked>();
-  for (const { step } of frames.slice(0, index + 1)) {
+  for (let i = 0; i <= index && i < frames.length; i += 1) {
+    const { step } = frames[i];
     if (step.nodeId !== nodeId) continue;
     if (step.kind === 'ask') asked.set(step.data.question, step.data);
+    else if (step.kind === 'capsule_return') asked.clear();
     else if (step.kind === 'capsule') step.data.asked.forEach((item) => asked.set(item.question, item));
   }
   return [...asked.values()];

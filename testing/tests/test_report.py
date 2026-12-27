@@ -78,7 +78,8 @@ def test_plans_say_what_cannot_be_tested():
     full = plan.build("full-offline")
     assert {"windows", "android"} <= set(full["missingPlatforms"]) and full["tasks"][0] == "rules" and full["budget"]["externalCalls"] == 0
     assert {item["caseId"] for item in plan.build("smoke")["instances"]} == {"CORE-BRANCH-001"}
-    assert {item["caseId"] for item in plan.build(features=["capsule"])["instances"]} == {"CORE-JOURNEY-001"}
+    capsule = {item["caseId"] for item in plan.build(features=["capsule"])["instances"]}
+    assert {"CORE-JOURNEY-001", "FAULT-S02"} <= capsule and "CORE-BRANCH-001" not in capsule
     assert len(plan.build(cases=["CORE-BRANCH-001"], platforms=["api"], times=2)["instances"]) == 2
     with pytest.raises(ValueError):
         plan.build("everything")
@@ -93,3 +94,28 @@ def test_the_command_line_answers_with_codes(root, capsys):
     run = next(path for path in root.iterdir() if path.name != "pages")
     assert (run / "report.html").is_file() and json.loads((run / "report.json").read_text())["overall"] == "passed"
     assert main(["report", "--run", run.name, "--compare", run.name, "--root", str(root)]) == 0
+
+
+def test_failure_screenshot_requires_a_bounded_source_and_a_real_image(tmp_path):
+    from base64 import b64decode
+
+    root = tmp_path / "case-01"
+    proof = root / "evidence"
+    capture = proof / "failure"
+    capture.mkdir(parents=True)
+    png = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+lmwoAAAAASUVORK5CYII=")
+    source = capture / "A01.png"
+    source.write_bytes(png)
+    item = {**result("X-1", "failed", failure=FAILURE), "evidence": str(proof)}
+    report = build("r1", a_plan(), [item], [], "t", 5, True)
+    assert "data:image/png" not in render(report)
+    assert "data:image/png" in render(report, root)
+    assert "data:image/png" not in render(report, tmp_path / "case-02")
+    source.write_bytes(b"not a png")
+    assert "data:image/png" not in render(report, root)
+    source.unlink()
+    other = tmp_path / "other.png"
+    other.write_bytes(png)
+    source.symlink_to(other)
+    assert "data:image/png" not in render(report, root)
+    assert "data:image/png" not in render({**report, "failures": [{**report["failures"][0], "actionId": str(other.with_suffix(""))}]}, root)

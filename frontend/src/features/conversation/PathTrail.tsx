@@ -1,0 +1,118 @@
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { isSubmitKey } from '../../shared/keyboard';
+import { Modal } from '../../shared/Modal';
+import type { ConversationNode } from '../../shared/types';
+
+interface PathProps {
+  path: ConversationNode[];
+  onChoose: (id: string) => void;
+}
+
+const MORE_WIDTH = 36;
+
+/** 方向键只移动焦点。确认切换前保留当前对话和草稿。 */
+function follow(event: KeyboardEvent<HTMLElement>) {
+  if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+  const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
+  if (!keys.includes(event.key)) return;
+  const buttons = [...event.currentTarget.querySelectorAll('button')];
+  const index = buttons.findIndex(button => button === event.target);
+  if (index < 0) return;
+  event.preventDefault();
+  if (event.key === 'Home') buttons[0]?.focus();
+  else if (event.key === 'End') buttons[buttons.length - 1]?.focus();
+  else buttons[index + (event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1)]?.focus();
+}
+
+/** 只移动路径条。换到很深的分支时，不能把下面的对话或上面的窗口拖动区一起滚走。 */
+export function PathTrail({ path, onChoose, onOpen }: PathProps & { onOpen: () => void }) {
+  const trail = useRef<HTMLElement>(null);
+  const [limit, setLimit] = useState<number>();
+  const current = path[path.length - 1]?.id;
+  const titles = path.map(node => node.title).join('\n');
+  useLayoutEffect(() => {
+    const nav = trail.current;
+    const row = nav?.parentElement;
+    if (!nav || !row) return;
+    const reveal = () => {
+      // 留下能完整放下的最近几级。避免左端只露半行，完整路径和键盘顺序仍保留。
+      const widths = [...nav.querySelectorAll('button')].map(button =>
+        button.parentElement!.getBoundingClientRect().width + button.scrollWidth - button.clientWidth);
+      const total = row.clientWidth;
+      if (widths.reduce((sum, value) => sum + value, 0) > total + 1) {
+        const room = Math.max(0, total - MORE_WIDTH);
+        let width = 0;
+        for (const item of widths.reverse()) {
+          if (width + item > room) break;
+          width += item;
+        }
+        setLimit(width || room);
+      } else setLimit(undefined);
+      nav.scrollLeft = nav.scrollWidth;
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [current, titles]);
+  useLayoutEffect(() => {
+    if (trail.current) trail.current.scrollLeft = trail.current.scrollWidth;
+  }, [limit]);
+
+  return (
+    <div className="path-row">
+      {limit !== undefined && (
+        <button type="button" className="path-all" style={{ width: MORE_WIDTH }} aria-label="查看完整路径" title="查看完整路径"
+          aria-haspopup="dialog" onClick={onOpen}>…</button>
+      )}
+      <nav ref={trail} className="breadcrumbs" style={{ maxWidth: limit }} aria-label="当前路径" onKeyDown={follow}
+        onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.scrollLeft = event.currentTarget.scrollWidth;
+        }}>
+        {path.map(({ id, title }, index) => (
+          <span key={id}>
+            {index > 0 && <span className="breadcrumb-separator" aria-hidden="true">/</span>}
+            <button type="button" onClick={() => onChoose(id)} title={title}
+              className={id === current ? 'current' : ''} aria-current={id === current ? 'page' : undefined}>
+              {title}
+            </button>
+          </span>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+export function PathDialog({ path, onChoose, onClose }: PathProps & { onClose: () => void }) {
+  const [find, setFind] = useState('');
+  const current = path[path.length - 1]?.id;
+  const query = find.trim().toLocaleLowerCase();
+  const matches = path.filter(node => node.title.toLocaleLowerCase().includes(query)).reverse();
+
+  return (
+    <Modal title="完整路径" onClose={onClose}>
+      {path.length > 7 && (
+        <input className="search-input path-find" type="search" aria-label="在当前路径中查找" data-modal-focus
+          placeholder="在当前路径中查找" value={find} onChange={e => setFind(e.target.value)}
+          onKeyDown={event => {
+            if (matches.length === 1 && isSubmitKey(event.nativeEvent)) {
+              event.preventDefault();
+              onChoose(matches[0].id);
+            }
+          }} />
+      )}
+      {matches.length === 0 && <p className="empty-note" role="status">当前路径里没有这个标题</p>}
+      <ol className="path-choices" onKeyDown={follow}>
+        {matches.map(({ id, depth, title }) => (
+          <li key={id}>
+            <button type="button" aria-current={id === current ? 'page' : undefined} onClick={() => onChoose(id)}
+              aria-label={title} aria-describedby={'level-' + id}>
+              <small id={'level-' + id}>{depth ? '第 ' + depth + ' 层' : '起点'}</small>
+              <span>{title}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
+    </Modal>
+  );
+}

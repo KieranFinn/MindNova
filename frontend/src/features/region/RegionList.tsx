@@ -85,7 +85,7 @@ export function RegionList({
           <div
             className={[
               'region-row', region.id === activeRegionId && 'active', leaving && 'leaving', entering && 'entering',
-              over?.kind === 'region' && over.id === region.id && 'over', drag.absorbedBy === region.id && 'absorbed',
+              over?.kind === 'region' && over.id === region.id && 'over', drag.receipt?.regionId === region.id && 'absorbed',
             ].filter(Boolean).join(' ')}
             key={region.id}
             data-flip={region.id}
@@ -105,7 +105,7 @@ export function RegionList({
                   <span className="region-name">{region.name}</span>
                   <span className="region-time">
                     {over?.kind === 'region' && over.id === region.id ? '放进这里'
-                      : drag.absorbedBy === region.id ? '收下了' : relativeTime(region.lastActiveAt ?? region.createdAt)}
+                      : drag.receipt?.regionId === region.id ? (drag.receipt.saved ? '收下了' : '收纳中…') : relativeTime(region.lastActiveAt ?? region.createdAt)}
                   </span>
                 </button>
                 <div className="row-actions">

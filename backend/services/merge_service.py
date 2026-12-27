@@ -5,6 +5,8 @@ from itertools import groupby
 
 from anyio import CancelScope
 
+from domain.analysis import KnowledgeCard
+from domain.capsule import CAPSULES
 from domain.datetime_utils import utc_now
 from domain.evidence import Evidence, Turn, completed_turns, content_revision, revision_of
 from domain.link import Link
@@ -20,6 +22,7 @@ from domain.merge import (
 )
 from domain.message import Message
 from domain.node import Node
+from domain.operation import fingerprint_of
 from domain.ports import (
     GenerationRepository,
     History,
@@ -36,7 +39,7 @@ from domain.ports import (
 from services import prompts
 from services.ask_json import BAD_FORMAT, ask_json
 from services.errors import AnalysisValidationError, ConflictError, InvalidReferenceError, NotFoundError
-from services.merge_drafts import MergeDraft, MergeDrafts
+from services.merge_drafts import MergeDraft, MergeDrafts, MergeRecipient
 from services.operations import Settle, unregistered
 
 _CHANGED = "打开之后，来源又有了变化。请关掉重新打开，再挑一次"
@@ -56,6 +59,7 @@ class _Sources:
     nodes: tuple[Node, Node]
     turns: dict[str, list[Turn]]
     revision: str
+    cards: list[KnowledgeCard]
 
 
 class MergeService:
@@ -71,6 +75,7 @@ class MergeService:
         llm_client: LLMClient,
         history: History,
         unit_of_work: UnitOfWork,
+        recipient: MergeRecipient,
     ):
         self.region_repo = region_repo
         self.node_repo = node_repo
@@ -82,30 +87,57 @@ class MergeService:
         self.llm_client = llm_client
         self.history = history
         self.unit_of_work = unit_of_work
+        self.recipient = recipient
 
-    async def preview(self, region_id: str, source_ids: list[str], use_model: bool, drafts: MergeDrafts) -> MergeDraft:
-        sources = await self._sources(region_id, source_ids)
+    def _check_recipient(self, draft: MergeDraft) -> None:
+        if draft.recipient != self.recipient:
+            raise ConflictError("模型设置已变化，请重新读取并确认融合模板", "profiles_changed")
+
+    async def preview(
+        self, region_id: str, source_ids: list[str], use_model: bool, drafts: MergeDrafts,
+        previous_draft_id: str | None = None, recent_turns: list[int] | None = None,
+    ) -> MergeDraft:
+        revision = None
+        if use_model and previous_draft_id:
+            previous = drafts.find(region_id, previous_draft_id)
+            self._check_recipient(previous)
+            if previous.source_ids != tuple(source_ids):
+                raise ConflictError(_CHANGED)
+            revision = previous.revision
+        sources = await self._sources(region_id, source_ids, revision)
         turns = {node.id: (len(sources.turns[node.id]),) * 2 for node in sources.nodes}
         if use_model:
-            readings = {side: (node.id, reading_of(node.id, side, sources.turns[node.id])) for side, node in zip(SIDES, sources.nodes)}
+            readings = {
+                side: (node.id, reading_of(node.id, side, sources.turns[node.id], recent_turns[i] if recent_turns else None))
+                for i, (side, node) in enumerate(zip(SIDES, sources.nodes))
+            }
             for node, (_, reading) in zip(sources.nodes, readings.values()):
+                if not reading.turns_read:
+                    raise ConflictError(f"「{node.title}」最近一轮太长，超出提炼上限，请改用本地摘录")
                 if not reading.lines:
-                    raise ConflictError(f"「{node.title}」里的话太短，提炼不出要点")
+                    raise ConflictError(f"「{node.title}」选中的话太短，提炼不出要点")
             user = prompts.merge_points_user([(node.title, readings[side][1].lines) for side, node in zip(SIDES, sources.nodes)])
+            await self.unit_of_work.rollback()
             try:
                 options = clean_points(await ask_json(self.llm_client, prompts.MERGE_POINTS_SYSTEM, user), readings)
             except ValueError as error:
                 raise error if isinstance(error, AnalysisValidationError) else AnalysisValidationError(BAD_FORMAT) from error
+            # 等待模型时另一窗口可能改动或融合了来源。过时的选项不发布。
+            await self._sources(region_id, source_ids, sources.revision)
             turns = {node_id: (reading.turns_read, reading.turns) for node_id, reading in readings.values()}
         else:
-            cards = await self.knowledge_repo.list_by_region(region_id)
             options = [
                 option for side, node in zip(SIDES, sources.nodes)
-                for option in local_options(node.id, side, sources.turns[node.id], [card for card in cards if card.node_id == node.id])
+                for option in local_options(node.id, side, sources.turns[node.id], [card for card in sources.cards if card.node_id == node.id])
             ]
         first, second = sources.nodes
-        draft = MergeDraft(region_id, (first.id, second.id), sources.revision, options, turns)
+        draft = MergeDraft(region_id, (first.id, second.id), sources.revision, options, turns, self.recipient)
         return drafts.keep(region_id, draft.id, draft)
+
+    async def recover(self, draft: MergeDraft) -> MergeDraft:
+        # 草稿含可能已经删除的原句。重连时先检查当前版本，不能直接返回内存副本。
+        await self._sources(draft.region_id, list(draft.source_ids), draft.revision)
+        return draft
 
     async def quotes_of(self, draft: MergeDraft) -> dict[str, list[Evidence]]:
         return await self._evidence({option.id: option.quotes for option in draft.options}, list(draft.source_ids))
@@ -114,16 +146,20 @@ class MergeService:
         self, draft: MergeDraft, selected_ids: list[str], question: str,
         merge_id: str, node_id: str, settle: Settle = unregistered,
     ) -> MergeView:
+        self._check_recipient(draft)
         chosen = [option for option in draft.options if option.id in selected_ids]
-        if len(chosen) != len(set(selected_ids)):
+        if len(chosen) != len(selected_ids):
             raise InvalidReferenceError("选中的内容不在这份草稿里")
         if {option.node_id for option in chosen} != set(draft.source_ids):
             raise InvalidReferenceError("两边各选至少一条，才能融合")
         # 先核对一遍再花钱
         sources = await self._sources(draft.region_id, list(draft.source_ids), draft.revision)
+        if await self.node_repo.get_by_id(node_id) or await self.merge_repo.get(merge_id):
+            raise ConflictError("融合或节点编号已经使用，请重新打开")
         user = prompts.merge_user(question, [
             (node.title, [(option.id, option.text) for option in chosen if option.node_id == node.id]) for node in sources.nodes
         ])
+        await self.unit_of_work.rollback()
         try:
             title, sections, disputes = clean_summary(await ask_json(self.llm_client, prompts.MERGE_SYSTEM, user), chosen)
         except ValueError as error:
@@ -183,9 +219,11 @@ class MergeService:
 
     async def describe(self, merge: Merge) -> MergeView:
         titles = {
-            node_id: node.title if (node := await self.node_repo.get_by_id(node_id)) else None for node_id in merge.source_ids
+            key: node.title if (node := await self.node_repo.get_by_id(key)) and node.region_id == merge.region_id else None
+            for key in merge.source_ids
         }
-        return MergeView(merge, titles, await self._evidence(merge.quotes, list(merge.source_ids)))
+        live = [key for key in merge.source_ids if titles[key] is not None]
+        return MergeView(merge, titles, await self._evidence(merge.quotes, live))
 
     async def _evidence(self, quotes: dict[str, tuple[Quote, ...]], node_ids: list[str]) -> dict[str, list[Evidence]]:
         """把位置换成原话。原话删了、改了的，不列。"""
@@ -193,7 +231,8 @@ class MergeService:
 
         def read(quote: Quote) -> Evidence | None:
             message = messages.get(quote.message_id)
-            if message is None or content_revision(message.content) != quote.revision:
+            if (message is None or message.node_id != quote.node_id or content_revision(message.content) != quote.revision
+                    or not 0 <= quote.start < quote.end <= len(message.content)):
                 return None
             return Evidence(
                 quote.node_id, message.id, message.seq, message.role, quote.start, quote.end, quote.revision,
@@ -206,6 +245,8 @@ class MergeService:
         """两个来源现在能不能融合。给了 revision，还要和那时一模一样。"""
         if len(source_ids) != 2 or source_ids[0] == source_ids[1]:
             raise InvalidReferenceError("融合要选两个不同的节点")
+        if region_id == CAPSULES:
+            raise InvalidReferenceError("请先将胶囊收纳进同一个研究区域")
         nodes: list[Node] = []
         for node_id in source_ids:
             node = await self.node_repo.get_by_id(node_id)
@@ -227,7 +268,9 @@ class MergeService:
         for node in nodes:
             if not turns[node.id]:
                 raise ConflictError(f"「{node.title}」还没有完整的问答，没有内容可以融合")
-        now = revision_of(nodes, messages)
+        cards = [card for card in await self.knowledge_repo.list_by_region(region_id) if card.node_id in source_ids]
+        salt = fingerprint_of({card.id: [card.node_id, card.source_message_id, card.content] for card in cards})
+        now = revision_of(nodes, messages, salt)
         if revision and now != revision:
             raise ConflictError(_CHANGED)
-        return _Sources((nodes[0], nodes[1]), turns, now)
+        return _Sources((nodes[0], nodes[1]), turns, now, cards)

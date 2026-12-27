@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import {
-  Background, Controls, MiniMap, ReactFlow, ReactFlowProvider, ViewportPortal, applyNodeChanges, useReactFlow, useStore,
+  Background, Controls, MarkerType, MiniMap, Position, ReactFlow, ReactFlowProvider, ViewportPortal, applyNodeChanges, useReactFlow, useStore,
   type Edge, type NodeChange,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import { NetworkWire } from '../views/NetworkWire';
+import type { Wire } from '../views/projection';
 import { calm } from '../../shared/motion';
 import { MeetZones } from '../merge/MeetZones';
 import { useMeet, type MeetRules } from '../merge/useMeet';
@@ -14,7 +16,7 @@ import { NODE_SIZE, ancestorPath, clearSpot, type Point, type Size, type Topic }
 import { graphClass, reconcile } from './reconcile';
 import { EMPTY_STAGE, advance, growsFrom, isBusy, settle } from './stage';
 import { useGlide } from './useGlide';
-import { chooseViewport, focusViewport, isInView, uncovered, type Covered, type Viewport } from './viewport';
+import { chooseViewport, focusViewport, hasUpwardCurve, isInView, uncovered, type Covered, type Viewport } from './viewport';
 
 /** 屏幕上的一点对应图谱里的哪个空位，以及落下后在屏幕上占的那一块。 */
 export type Locate = (x: number, y: number) => { place: Point; rect: Point & Size };
@@ -47,14 +49,27 @@ interface GraphViewProps {
   locate?: MutableRefObject<Locate | null>;
   /** 拖到另一个节点上能做什么。不给就只是拖动。 */
   meet?: MeetRules;
+  wires?: Wire[];
+  onWire?: (key: string) => void;
+  viewportKey?: string;
 }
 
+const remembered = new Map<string, { position: Viewport; size: string; count: number }>();
+const edgeTypes = { network: NetworkWire };
 const nodeTypes = { topic: GraphNode };
 const NONE = new Set<string>();
 /** 位置变化走多久，和 tokens.css 的 --t-move 一致。 */
 const GLIDE = 320;
 /** 退场、转实放完再清掉。 */
 const SETTLE = 340;
+/** 小图直接画完。大图保留完整排版、拖动与小地图数据，只挂载视口内的节点和相交的连线。 */
+const VIEWPORT_LIMIT = 320;
+// GraphNode 的上下接口各宽高 1px，居中压在卡片边缘。即使端点不在视口，连线也能准确落到它上面。
+const HANDLE_X = (NODE_SIZE.width - 1) / 2;
+const HANDLES: TopicNode['handles'] = [
+  { type: 'target', position: Position.Top, x: HANDLE_X, y: -0.5, width: 1, height: 1 },
+  { type: 'source', position: Position.Bottom, x: HANDLE_X, y: NODE_SIZE.height - 0.5, width: 1, height: 1 },
+];
 
 /** 图谱的画布。平时和回放时用的是同一个，看到的样子才一致。 */
 export function GraphView(props: GraphViewProps) {
@@ -63,7 +78,7 @@ export function GraphView(props: GraphViewProps) {
 
 function Canvas({
   scene, cast = scene, nodes, positions, activeNodeId, generating = NONE, landedId = null,
-  unfolding = false, miniMap = false, glide = GLIDE, covered = null, onSelect, onMove, onPlace, onFold, locate, meet,
+  unfolding = false, miniMap = false, glide = GLIDE, covered = null, onSelect, onMove, onPlace, onFold, locate, meet, wires, onWire, viewportKey,
 }: GraphViewProps) {
   const [flowNodes, setFlowNodes] = useState<TopicNode[]>([]);
   const flow = useReactFlow();
@@ -71,6 +86,9 @@ function Canvas({
   const height = useStore((state) => state.height);
   const compact = useStore((state) => state.transform[2] < 0.76);
   const viewed = useRef({ cast: '', view: '', moved: false });
+  // 刚抽象或添节点时，数据会分几次到达。重算焦点时用动画的终点，
+  // 避免按第一帧的倍率又开始居中，把原本能露出的两个同级节点裁掉。
+  const aiming = useRef<Viewport | null>(null);
   const before = useRef<{ view: string; nodeId: string | null; viewport: Viewport } | null>(null);
 
   // 画出来之前就要知道谁是新来的，否则第一帧会先闪一下
@@ -80,7 +98,7 @@ function Canvas({
     stage = advance(stored, nodes, cast, landedId);
     setStage(stage);
   }
-  const busy = isBusy(stage);
+  const busy = useMemo(() => isBusy(stage), [stage]);
   useEffect(() => {
     if (!busy) return;
     const timer = setTimeout(() => setStage(settle), SETTLE);
@@ -114,6 +132,10 @@ function Canvas({
   }, [flow, place]);
   const { meeting, start, drag, stop, cancelled } = useMeet({ flow, canvas: box, rules: meet, onCancel: goBack, scene });
   const metId = meeting?.targetId;
+  // 从末帧直接回到开头时，大量节点仍在退场。直到下一批图形真正接替它们之前都继续裁剪。
+  const largeTree = !wires && (flowNodes.length > VIEWPORT_LIMIT
+    || placed.size + Object.keys(stage.leaving).length > VIEWPORT_LIMIT);
+  const viewportOnly = useMemo(() => largeTree && !hasUpwardCurve(nodes, placed), [largeTree, nodes, placed]);
 
   useEffect(() => {
     const at = (id: string) => shown.get(id) ?? placed.get(id) ?? lastSeen.current.get(id) ?? { x: 0, y: 0 };
@@ -123,12 +145,15 @@ function Canvas({
       position: at(node.id),
       width: NODE_SIZE.width,
       height: NODE_SIZE.height,
+      ...(viewportOnly ? { measured: NODE_SIZE, handles: HANDLES } : {}),
       selected: node.id === activeNodeId,
+      draggable: node.groupSize ? false : undefined,
       className: [graphClass(path.has(node.id), node.virtual, leaving), node.id === metId && 'meeting'].filter(Boolean).join(' '),
       data: {
         title: node.title, rounds: node.rounds, knowledge: node.knowledgeCount,
         generating: generating.has(node.id), virtual: Boolean(node.virtual),
-        root: !node.parentId, locked: Boolean(node.lockedBy),
+        groupSize: node.groupSize,
+        root: !node.parentId && !wires && !node.groupSize, locked: Boolean(node.lockedBy),
         entrance: stage.births.get(node.id) ?? 'still', solid: stage.solid.has(node.id),
       },
     });
@@ -138,9 +163,18 @@ function Canvas({
     ];
     lastSeen.current = new Map(next.map((node) => [node.id, node.position]));
     setFlowNodes((current) => reconcile(current, next));
-  }, [nodes, placed, shown, path, activeNodeId, generating, stage, metId]);
+  }, [nodes, placed, shown, path, activeNodeId, generating, stage, metId, wires, viewportOnly]);
 
   const edges = useMemo<Edge[]>(() => {
+    if (wires) return wires.map((edge) => {
+      const lit = edge.source === activeNodeId || edge.target === activeNodeId;
+      const marker = { type: MarkerType.ArrowClosed, width: 18, height: 18, color: lit ? 'var(--accent)' : 'var(--muted)' };
+      return {
+        id: edge.id, source: edge.source, target: edge.target, type: 'network',
+        label: (lit || wires.length <= 24) ? edge.label : undefined, className: 'network-wire' + (lit ? ' active-path' : ''),
+        markerEnd: edge.end ? marker : undefined, markerStart: edge.start ? marker : undefined,
+      };
+    });
     const all: Record<string, Topic> = { ...stage.leaving, ...nodes };
     return Object.values(all).flatMap((node) => node.sources.filter(({ sourceId }) => all[sourceId]).map(({ sourceId, kind }) => {
       const onPath = path.has(node.id) && path.has(sourceId);
@@ -155,7 +189,7 @@ function Canvas({
         zIndex: onPath ? 0 : -1,
       };
     }));
-  }, [nodes, path, stage, inside]);
+  }, [nodes, path, stage, inside, wires, activeNodeId]);
 
   // 换区域、节点增减、画布大小变了，或者刚整理过：重新决定看哪里。只是换当前节点：看不见时才挪过去
   const nodeCount = placed.size;
@@ -164,6 +198,12 @@ function Canvas({
     if (!width || !height || !nodeCount) return;
     const size = { width, height };
     const focus = activeNodeId ? placed.get(activeNodeId) : undefined;
+    const move = (viewport: Viewport, duration = calm() ? 0 : GLIDE) => {
+      aiming.current = viewport;
+      void flow.setViewport(viewport, { duration, interpolate: 'linear' }).finally(() => {
+        if (aiming.current === viewport) aiming.current = null;
+      });
+    };
     const view = `${scene}:${nodeCount}:${inside.size}:${width}x${height}`;
     const tidied = viewed.current.moved && !moved;
     viewed.current.moved = moved;
@@ -173,18 +213,21 @@ function Canvas({
       // 主图不会因为旁边放了东西就缩得看不清；正看着独立区时，主图的边也还露着
       const beside = Boolean(activeNodeId && inside.has(activeNodeId));
       const near = [...placed].filter(([id]) => beside || !inside.has(id) || inside.size === placed.size).map(([, point]) => point);
-      void flow.setViewport(chooseViewport(near, focus, size), { duration, interpolate: 'linear' });
+      const old = viewportKey && !tidied ? remembered.get(viewportKey) : undefined;
+      const wanted = old && old.count === nodeCount && old.size === width + 'x' + height && (!focus || isInView(focus, old.position, size))
+        ? old.position : chooseViewport(near, focus, size);
+      move(wanted, duration);
       return;
     }
-    const move = (viewport: Viewport) => void flow.setViewport(viewport, { duration: calm() ? 0 : GLIDE });
+    const current = aiming.current ?? flow.getViewport();
     const open = uncovered(size, covered);
-    if (covered) before.current ??= { view, nodeId: activeNodeId, viewport: flow.getViewport() };
+    if (covered) before.current ??= { view, nodeId: activeNodeId, viewport: current };
     const back = covered ? null : before.current;
     if (!covered) before.current = null;
     // 中途自己点开了别的节点，就以它为准
     if (back?.view === view && back.nodeId === activeNodeId) move(back.viewport);
-    else if (focus && !isInView(focus, flow.getViewport(), open)) move(focusViewport(focus, open, flow.getZoom()));
-  }, [flow, scene, cast, nodeCount, width, height, activeNodeId, placed, inside, moved, glide, covered]);
+    else if (focus && !isInView(focus, current, open)) move(focusViewport(focus, open, current.zoom));
+  }, [flow, scene, cast, nodeCount, width, height, activeNodeId, placed, inside, moved, glide, covered, viewportKey]);
 
   useEffect(() => {
     if (!locate) return;
@@ -228,12 +271,22 @@ function Canvas({
       ref={box}
       className={['graph-canvas', compact && 'compact', unfolding && 'unfold', meeting && 'meeting'].filter(Boolean).join(' ')}
       data-testid="graph-canvas"
+      data-node-count={nodeCount}
     >
       <ReactFlow
         nodes={flowNodes}
         edges={edges}
+        onlyRenderVisibleElements={viewportOnly}
+        edgeTypes={edgeTypes}
         nodeTypes={nodeTypes}
         onNodesChange={onNodesChange}
+        onEdgeClick={onWire ? (_, edge) => onWire(edge.id) : undefined}
+        onMoveStart={event => { if (event) aiming.current = null; }}
+        onMoveEnd={(event, position) => {
+          if (!viewportKey || !event || !width || !height) return;
+          if (remembered.size > 120) remembered.delete(remembered.keys().next().value ?? '');
+          remembered.set(viewportKey, { position, size: width + 'x' + height, count: nodeCount });
+        }}
         onNodeClick={(_, node) => { if (nodes[node.id]) onSelect(node.id); }}
         onNodeDoubleClick={(_, node) => {
           void flow.setViewport(focusViewport(node.position, { width, height }), { duration: calm() ? 0 : GLIDE });

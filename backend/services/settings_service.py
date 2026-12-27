@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from typing import AsyncIterator, Callable
 
 from domain.model_settings import ModelSettings, Provider
-from domain.ports import LLMClient, LLMError, ModelSettingsStore
+from domain.ports import LLMClient, LLMError, ModelSettingsStore, ProfileVersionError
 from services.errors import ConflictError
 
 
@@ -13,6 +13,7 @@ class ConnectionCheck:
     ok: bool
     message: str
     latency_ms: int | None = None
+    version: int | None = None
 
 
 class SettingsService:
@@ -31,30 +32,51 @@ class SettingsService:
         return self.store.locked_by_environment()
 
     def draft(
-        self, provider: Provider, model: str, base_url: str, api_key: str | None
+        self, provider: Provider, model: str, base_url: str, api_key: str | None,
+        expected_version: int | None = None,
     ) -> ModelSettings:
         """把界面提交的内容合成一份设置。
 
         没填密钥时，只会用属于这个地址的那一把：地址换了，别家的密钥不会跟着发过去。
         """
+        snapshot = self.store.load_profiles()
+        # 旧版测试请求若显式带了临时密钥可照常试连。环境变量锁下禁止借用启动凭据。
+        if snapshot.locked and provider == "openai" and not (api_key or "").strip():
+            raise ConflictError(snapshot.problem or "当前设置由启动环境指定，无法复用密钥测试其他模型", "profiles_locked")
+        if expected_version is not None:
+            if snapshot.locked:
+                raise ConflictError(snapshot.problem or "启动时已经指定模型，当前只能查看设置", "profiles_locked")
+            if snapshot.version != expected_version:
+                raise ConflictError("另一窗口已修改模型，请重新加载设置再操作", "profiles_changed")
+        current = snapshot.chat.settings
         if provider == "fake":
-            return replace(self.store.load(), provider="fake")
+            return replace(current, provider="fake")
         cleaned = ModelSettings(provider, model.strip(), base_url.strip().rstrip("/"), None)
         typed = (api_key or "").strip()
-        return replace(cleaned, api_key=typed or self.store.known_keys().get(cleaned.origin))
+        own = current.api_key if current.origin == cleaned.origin else None
+        return replace(cleaned, api_key=typed or own or self.store.environment_key(cleaned.origin))
 
-    def save(self, provider: Provider, model: str, base_url: str, api_key: str | None) -> ModelSettings:
+    def save(
+        self, provider: Provider, model: str, base_url: str, api_key: str | None,
+        expected_version: int | None = None,
+    ) -> ModelSettings:
         if self.store.locked_by_environment():
             raise ConflictError("模型由启动时的环境变量 LLM_PROVIDER 指定，界面里改不了")
-        settings = self.draft(provider, model, base_url, api_key)
+        settings = self.draft(provider, model, base_url, api_key, expected_version)
         if not settings.ready:
             raise ValueError("请填写这个地址对应的 API 密钥")
-        self.store.save(settings)
+        try:
+            self.store.save(settings, expected_version)
+        except ProfileVersionError as error:
+            raise ConflictError("另一窗口已修改模型，请重新加载设置再操作", "profiles_changed") from error
         return settings
 
-    async def check(self, provider: Provider, model: str, base_url: str, api_key: str | None) -> ConnectionCheck:
+    async def check(
+        self, provider: Provider, model: str, base_url: str, api_key: str | None,
+        expected_version: int | None = None,
+    ) -> ConnectionCheck:
         """真的发一句话试试，而不是只看格式。"""
-        settings = self.draft(provider, model, base_url, api_key)
+        settings = self.draft(provider, model, base_url, api_key, expected_version)
         if settings.provider == "fake":
             return ConnectionCheck(True, "离线演示不联网，随时可用")
         if not settings.ready:
@@ -62,7 +84,7 @@ class SettingsService:
         started = time.monotonic()
         question = [{"role": "user", "content": "只回复两个字：正常"}]
         try:
-            async with aclosing(self.client_factory(settings).chat_stream(question)) as stream:
+            async with aclosing(self.client_factory(replace(settings, output_limit=256)).chat_stream(question)) as stream:
                 # 收到第一个字就够了，不等它说完
                 answered = any([chunk async for chunk in _first(stream)])
         except LLMError as error:

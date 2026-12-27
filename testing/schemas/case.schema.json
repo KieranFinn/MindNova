@@ -65,6 +65,7 @@
         "calls": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } },
         "allows": { "description": "这一步页面上允许出现的报错，写其中一段文字", "type": "array", "items": { "type": "string" } },
         "refused": { "type": "integer", "minimum": 400, "maximum": 599 },
+        "refusedCode": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
         "expect": { "type": "array", "items": { "$ref": "#/$defs/check" } },
         "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 120000 },
         "next": { "type": "array", "items": { "type": "string" } }

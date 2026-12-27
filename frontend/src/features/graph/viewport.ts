@@ -1,10 +1,23 @@
-import { NODE_SIZE, THREE_COLUMN_WIDTH, type Point, type Size } from './layout.ts';
+import { NODE_SIZE, THREE_COLUMN_WIDTH, type Point, type Size, type Topic } from './layout.ts';
 
 export interface Viewport extends Point { zoom: number }
 
 const PADDING = 26;
 /** 大图优先保证当前节点可读。 */
 const READABLE = 0.62;
+
+/** XYFlow 用端点所在的两张卡片包围框判断连线是否在场。反向曲线会绕到框外，须完整保留。 */
+export function hasUpwardCurve(nodes: Record<string, Topic>, placed: Map<string, Point>): boolean {
+  for (const node of Object.values(nodes)) {
+    const target = placed.get(node.id);
+    if (!target) continue;
+    for (const { sourceId } of node.sources) {
+      const start = placed.get(sourceId);
+      if (start && start.y + NODE_SIZE.height > target.y) return true;
+    }
+  }
+  return false;
+}
 
 /**
  * 打开图谱时看哪里：整棵树放得下就全放进来；放不下就保证字看得清，

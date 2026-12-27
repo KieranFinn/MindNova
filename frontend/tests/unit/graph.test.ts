@@ -3,7 +3,7 @@ import test from 'node:test';
 import { arrange, asideRoot, contains } from '../../src/features/graph/aside.ts';
 import { NODE_SIZE, ancestorPath, placeNodes, subtreeIds, treeLayout, type Point } from '../../src/features/graph/layout.ts';
 import { graphClass, reconcile } from '../../src/features/graph/reconcile.ts';
-import { chooseViewport, focusViewport, isInView } from '../../src/features/graph/viewport.ts';
+import { chooseViewport, focusViewport, hasUpwardCurve, isInView } from '../../src/features/graph/viewport.ts';
 import type { ConversationNode, Source } from '../../src/shared/types/index.ts';
 
 const from = (sourceId: string, kind: Source['kind'] = 'lift', through: string | null = null): Source[] => [{ sourceId, kind, through }];
@@ -218,6 +218,14 @@ test('小树整棵显示，大树以当前节点为中心且字看得清', () =>
 const aside = (item: ConversationNode): ConversationNode => ({ ...item, placement: 'independent' });
 const byId = (nodes: ConversationNode[]) => Object.fromEntries(nodes.map((item) => [item.id, item]));
 
+test('手动反排和横跨独立区的曲线可能绕出端点外框，不能裁掉', () => {
+  assert.equal(hasUpwardCurve(byId(sample), placeNodes(sample, [])), false);
+  const moved = placeNodes(sample, [{ nodeId: 'c', x: -200, y: -500 }]);
+  assert.equal(hasUpwardCurve(byId(sample), moved), true);
+  const beside = sample.map(item => item.id === 'e' ? aside(item) : item);
+  assert.equal(hasUpwardCurve(byId(beside), arrange(beside, []).places), true);
+});
+
 test('独立区：放到一边的连同它下面的，另排在右边的框里；主图和没有它们时一模一样', () => {
   const nodes = sample.map((item) => (item.id === 'b' ? aside(item) : item));
   const { places, area, inside } = arrange(nodes, []);
@@ -257,4 +265,50 @@ test('独立区：随机的树、随机放几个，都不重叠，都在该在�
     assertNoOverlap([...places.values()]);
     nodes.forEach((item) => assert.equal(Boolean(area && contains(area, places.get(item.id)!)), inside.has(item.id)));
   }
+});
+
+test('向上抽象时复用空位，三列内放下两层主题、一个同级和三个原方向', () => {
+  const original = [node('梯度下降', '优化方法'), node('牛顿法', '优化方法', 1),
+    { ...node('坐标下降', '优化方法', 1), virtual: true }];
+  const root = abstraction('优化方法', null, 1);
+  const extra = node('模型评估', null, 2);
+  const together = [...original, root, extra];
+  const lifted = [...original, abstraction(root.id, '机器学习', 1), node(extra.id, '机器学习', 2), abstraction('机器学习', null, 3)];
+  const before = placeNodes([...original, root], []);
+  const peers = placeNodes(together, []);
+  const done = placeNodes(lifted, []);
+  for (const [id, pos] of before) assert.deepEqual(peers.get(id), pos);
+  for (const [id, pos] of peers) assert.deepEqual(done.get(id), pos);
+  assert.equal(done.get('机器学习')!.x, (done.get(root.id)!.x + done.get(extra.id)!.x) / 2);
+  for (const graph of [peers, done]) {
+    const points = [...graph.values()];
+    assertNoOverlap(points);
+    for (const width of [270, 290, 320, 330, 355]) {
+      const panel = { width, height: 420 };
+      for (const active of points) {
+        const view = chooseViewport(points, active, panel);
+        assert.ok(points.every(point => isInView(point, view, panel)), '窄栏里早先的起点被挤掉了');
+      }
+    }
+  }
+  const saved = [{ nodeId: extra.id, x: 680, y: -304 }];
+  const moved = placeNodes(lifted, saved);
+  assert.deepEqual(moved.get(extra.id), { x: 680, y: -304 });
+  assertNoOverlap([...moved.values()]);
+});
+
+test('复用空位的同级长出分支，给后代另留位置，保留其他节点和手动移动的坐标', () => {
+  const tree = [abstraction('主题'), node('左', '主题', 1), node('中', '主题', 2), node('右', '主题', 3)];
+  const extra = node('同级', null, 4);
+  const old = placeNodes([...tree, extra], []);
+  const grown = [...tree, extra, { ...node('新问题', '同级', 5), sources: from('同级', 'branch', '答复') }];
+  const next = placeNodes(grown, []);
+  assertNoOverlap([...next.values()]);
+  for (const item of tree) assert.deepEqual(next.get(item.id), old.get(item.id));
+  assert.ok(next.get('新问题')!.x > next.get('右')!.x);
+  assert.equal(next.get('新问题')!.x, next.get('同级')!.x);
+  const pinned = placeNodes(grown, [{ nodeId: extra.id, ...old.get(extra.id)! }]);
+  assert.deepEqual(pinned.get(extra.id), old.get(extra.id));
+  for (const item of tree) assert.deepEqual(pinned.get(item.id), old.get(item.id));
+  assertNoOverlap([...pinned.values()]);
 });

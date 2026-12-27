@@ -2,7 +2,7 @@ import { expect, type Locator, type Page, type Request } from '@playwright/test'
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 
-const artifacts = path.resolve(process.cwd(), 'artifacts');
+const artifacts = path.resolve(process.env.MINDNOVA_RECORD_DIR ?? process.cwd(), 'artifacts');
 mkdirSync(artifacts, { recursive: true });
 export const artifact = (name: string) => path.join(artifacts, name);
 
@@ -60,8 +60,21 @@ export async function nodeId(page: Page, title: string) {
 }
 
 export async function regionId(page: Page, name: string) {
+  const active = page.locator('.region-row.active').filter({ has: page.getByText(name, { exact: true }) });
+  const id = await active.count() === 1 && await active.getAttribute('data-testid');
+  if (id) {
+    // 列表会提前显示刚创建的区域，直接调引擎之前还得等它真正写入。
+    const key = id.replace('region-', '');
+    await expect.poll(async () => {
+      const result = await page.request.get('/api/v1/regions');
+      return result.ok() && (await result.json()).regions.some((item: { id: string }) => item.id === key);
+    }, { message: '当前区域应已写入引擎' }).toBe(true);
+    return key;
+  }
   const body = await (await page.request.get('/api/v1/regions')).json();
-  return body.regions.find((region: { name: string }) => region.name === name).id as string;
+  const matching = body.regions.filter((region: { name: string }) => region.name === name);
+  expect(matching, '按标题查找非当前区域时，应只有一项符合').toHaveLength(1);
+  return matching[0].id as string;
 }
 
 export async function selectRegion(page: Page, name: string) {

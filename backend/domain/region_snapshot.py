@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Callable, Sequence
 
 from domain.message import Message
+from domain.figure_blocks import for_context
 from domain.node import Node
 
 # 放不下时逐级缩短每条消息；还放不下就按重要程度挑
@@ -104,7 +105,7 @@ def joined_from(node: Node, titles: dict[str, str]) -> str:
 
 
 def _render(row: _Row, limit: int | None) -> tuple[str, bool]:
-    content = row.message.content.strip()
+    content = for_context(row.message).content.strip()
     cut = limit is not None and len(content) > limit
     if cut:
         content = content[:limit] + "…"

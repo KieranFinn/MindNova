@@ -9,6 +9,8 @@ from datetime import datetime, timedelta
 from domain.analysis import BigBangReport, KnowledgeCard, LayoutPosition
 from domain.history import MessageOutline, Step, StepKind, asked_data, positions_data, rounds_of
 from domain.node import Node
+from domain.graph_view import GraphView
+from domain.view_history import replay_view, missing_views
 from domain.region import Region
 
 # 抽象时建议的方向和新起点一起保存，前后只差几毫秒；之后才加的节点不会这么近
@@ -23,6 +25,9 @@ class RegionNow:
     cards: list[KnowledgeCard]
     reports: list[BigBangReport]
     positions: list[LayoutPosition]
+    views: list[GraphView] = field(default_factory=list)
+    relations: list[dict[str, object]] = field(default_factory=list)
+    diagrams: list[tuple[str, str, str, datetime]] = field(default_factory=list)
 
 
 @dataclass
@@ -33,13 +38,18 @@ class _Known:
     asked: dict[str, str] = field(default_factory=dict)
     cards: dict[str, str] = field(default_factory=dict)
     reports: set[str] = field(default_factory=set)
+    diagrams: set[str] = field(default_factory=set)
     positions: dict[str, tuple[float, float]] = field(default_factory=dict)
     # 放在独立区的节点
     aside: set[str] = field(default_factory=set)
     # 还没消解的融合：编号对应它的结果和来源
     merges: dict[str, tuple[str, list[str]]] = field(default_factory=dict)
+    relations: dict[str, dict[str, object]] = field(default_factory=dict)
+
+    views: dict[str, GraphView] = field(default_factory=dict)
 
     def apply(self, step: Step) -> None:
+        replay_view(self.views, step)
         data, node = step.data, step.node_id or ""
         if step.kind in ("start", "root", "capsule", "branch", "abstract", "merge", "extend", "rename"):
             self.titles[node] = data["title"]
@@ -51,6 +61,13 @@ class _Known:
                 self.virtual.add(item["id"])
         elif step.kind == "merge":
             self.merges[data["merge"]] = (node, data["sources"])
+        elif step.kind in ("relation_save", "relation_remove"):
+            edge = data["relation"]
+            if step.kind == "relation_save":
+                self.relations[edge["id"]] = edge
+            else:
+                self.relations.pop(edge["id"], None)
+            self.relations.update({item["id"]: item for item in data.get("affected", [])})
         elif step.kind == "dissolve":
             self.merges.pop(data["merge"], None)
         elif step.kind == "capsule":
@@ -68,19 +85,25 @@ class _Known:
                 self.cards.pop(card, None)
         elif step.kind == "report":
             self.reports.add(data["report"])
+        elif step.kind == "diagram":
+            self.diagrams.add(data["diagram"])
         elif step.kind == "move":
             self.positions.update({item["nodeId"]: (item["x"], item["y"]) for item in data["positions"]})
         elif step.kind == "tidy":
             self.positions.clear()
         elif step.kind == "placement":
             (self.aside.add if data["to"] == "independent" else self.aside.discard)(node)
-        elif step.kind == "delete":
+        elif step.kind in ("delete", "capsule_return"):
             for key in data["nodes"]:
                 self.titles.pop(key, None)
                 self.virtual.discard(key)
                 self.aside.discard(key)
                 self.positions.pop(key, None)
             self.cards = {card: owner for card, owner in self.cards.items() if owner not in data["nodes"]}
+            self.relations = {
+                key: edge for key, edge in self.relations.items()
+                if edge["fromId"] not in data["nodes"] and edge["toId"] not in data["nodes"]
+            }
 
 
 def missing_steps(now: RegionNow, steps: list[Step]) -> list[Step]:
@@ -94,7 +117,10 @@ def missing_steps(now: RegionNow, steps: list[Step]) -> list[Step]:
         known.apply(step)
     # 下面这些只看得出改过，看不出什么时候改的，都放在最后
     times = [step.at for step in [*steps, *found]] or [now.region.created_at]
-    return [*found, *_changes(now, known, max(times))]
+    changed = _changes(now, known, max(times))
+    for item in changed:
+        replay_view(known.views, item)
+    return [*found, *changed, *missing_views(now.views, known.views, max(times))]
 
 
 def _step(now: RegionNow, kind: StepKind, at: datetime, node_id: str | None = None, **data: object) -> Step:
@@ -187,6 +213,8 @@ def _findings(now: RegionNow, known: _Known) -> list[Step]:
           for cards in groups.values()),
         *(_step(now, "report", report.created_at, report=report.id)
           for report in now.reports if report.id not in known.reports),
+        *(_step(now, "diagram", at, node, diagram=key, template=kind)
+          for key, node, kind, at in now.diagrams if key not in known.diagrams),
     ]
 
 
@@ -197,6 +225,13 @@ def _changes(now: RegionNow, known: _Known, at: datetime) -> list[Step]:
     if gone:
         found.append(_step(now, "delete", at, gone[0], title=known.titles[gone[0]], nodes=gone))
     held = {node.locked_by for node in now.nodes}
+    current = {edge["id"]: edge for edge in now.relations}
+    for edge_id, edge in known.relations.items():
+        if edge_id not in current and edge["fromId"] in present and edge["toId"] in present:
+            found.append(_step(now, "relation_remove", at, str(edge["fromId"]), relation=edge, affected=[]))
+    for edge in now.relations:
+        if known.relations.get(str(edge["id"])) != edge:
+            found.append(_step(now, "relation_save", at, str(edge["fromId"]), relation=edge, affected=[]))
     found += [_step(now, "dissolve", at, result, merge=merge, sources=sources)
               for merge, (result, sources) in known.merges.items() if merge not in held and result in present]
     forgotten: dict[str, list[str]] = {}

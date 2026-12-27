@@ -1,36 +1,51 @@
 import type { BigBangReport, KnowledgeCard } from '../types';
 import { ApiError, openStream, paid, request, type Status } from './core';
 
-export const getFollowUps = (nodeId: string, messageId: string) =>
-  paid((requestId) => request<{ questions: string[] }>(`/nodes/${nodeId}/follow-ups`, 'POST', { messageId, requestId }))
-    .then((data) => data.questions);
+interface AnalysisTask { version: number; signal: AbortSignal }
 
-export const getKnowledge = (nodeId: string, query = '') => {
-  const search = query.trim() ? `?query=${encodeURIComponent(query.trim())}&limit=20` : '';
-  return request<KnowledgeCard[]>(`/nodes/${nodeId}/knowledge${search}`);
+/** 停止和写入可能同时发生。只读找回已提交的结果，不能凭浏览器中断就断言引擎已停止。 */
+function analyze<T>(
+  { signal }: AnalysisTask, send: (id: string) => Promise<T>, recall: (id: string) => Promise<T>,
+) {
+  const requestId = crypto.randomUUID();
+  return paid(send, { requestId, signal, again: () => recall(requestId) });
+}
+
+export const getFollowUps = (nodeId: string, messageId: string, task: AnalysisTask) => {
+  const path = `/nodes/${nodeId}/follow-ups`;
+  type Suggestions = { questions: string[] };
+  return analyze(task,
+    (requestId) => request<Suggestions>(path, 'POST', { messageId, requestId, modelVersion: task.version }, task.signal),
+    (requestId) => request<Suggestions>(`${path}?messageId=${encodeURIComponent(messageId)}&requestId=${requestId}`),
+  ).then((data) => data.questions);
 };
-export const extractKnowledge = (nodeId: string, messageId: string) =>
-  paid((requestId) => request<KnowledgeCard[]>(`/nodes/${nodeId}/knowledge`, 'POST', { messageId, requestId }));
+
+export const getKnowledge = (nodeId: string, query = '', signal?: AbortSignal) => {
+  const search = query.trim() ? `?query=${encodeURIComponent(query.trim())}&limit=20` : '';
+  return request<KnowledgeCard[]>(`/nodes/${nodeId}/knowledge${search}`, 'GET', undefined, signal);
+};
+export const extractKnowledge = (nodeId: string, messageId: string, task: AnalysisTask) =>
+  analyze(task, (requestId) => request<KnowledgeCard[]>(`/nodes/${nodeId}/knowledge`, 'POST', {
+    messageId, requestId, modelVersion: task.version,
+  }, task.signal), () => getKnowledge(nodeId));
 export const deleteKnowledge = (nodeId: string, cardId: string) =>
   request<Status>(`/nodes/${nodeId}/knowledge/${cardId}`, 'DELETE');
 
 export const getBigBang = (regionId: string) =>
   request<BigBangReport | null>(`/regions/${regionId}/analysis/bigbang`);
 
-const newestReport = async (regionId: string) => {
-  const report = await getBigBang(regionId);
-  if (!report) throw new ApiError('报告不在了，请重新生成', 404);
-  return report;
-};
-
 export const generateBigBang = (
-  regionId: string, onProgress: (progress: number, stage: string) => void, signal: AbortSignal,
-) => paid(async (requestId) => {
-  const received: BigBangReport[] = [];
-  await openStream(`/regions/${regionId}/analysis/bigbang`, { body: JSON.stringify({ requestId }), signal }, '报告生成失败', (event, payload, raw) => {
-    if (event === 'progress') onProgress(payload.progress ?? 0, payload.stage ?? '');
-    if (event === 'report') received.push(JSON.parse(raw) as BigBangReport);
-  });
-  if (!received.length) throw new ApiError('报告响应中断', 200, 'incomplete');
-  return received[0];
-}, { signal, again: () => newestReport(regionId) });
+  regionId: string, onProgress: (progress: number, stage: string) => void, task: AnalysisTask,
+) => {
+  const path = `/regions/${regionId}/analysis/bigbang`;
+  return analyze(task, async (requestId) => {
+    const body = JSON.stringify({ requestId, modelVersion: task.version });
+    const received: BigBangReport[] = [];
+    await openStream(path, { body, signal: task.signal }, '报告生成失败', (event, payload, raw) => {
+      if (event === 'progress') onProgress(payload.progress ?? 0, payload.stage ?? '');
+      if (event === 'report') received.push(JSON.parse(raw) as BigBangReport);
+    });
+    if (!received.length) throw new ApiError('报告响应中断', 200, 'incomplete');
+    return received[0];
+  }, (requestId) => request<BigBangReport>(`${path}?requestId=${requestId}`));
+};

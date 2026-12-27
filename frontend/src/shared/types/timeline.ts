@@ -1,4 +1,7 @@
 import type { LayoutPosition, Placement } from './structure';
+import type { SavedView } from './views';
+import type { RelationOutline } from './relations';
+import type { DiagramKind } from './diagrams';
 
 /** 问过的一句，和当时有没有答完。 */
 export interface Asked {
@@ -20,7 +23,12 @@ interface StepBase {
 export type TimelineStep = StepBase & (
   | { kind: 'start'; nodeId: string; data: { title: string; name: string } }
   | { kind: 'root'; nodeId: string; data: { title: string } }
-  | { kind: 'capsule'; nodeId: string; data: { title: string; asked: Asked[]; position: LayoutPosition | null } }
+  | { kind: 'capsule'; nodeId: string; data: {
+    title: string; asked: Asked[]; position: LayoutPosition | null; withdrawnRounds?: number;
+  } }
+  | { kind: 'capsule_return'; nodeId: string; data: {
+    title: string; nodes: string[]; regionId: string; rootNodeId: string; adoptionVersion: number;
+  } }
   | { kind: 'branch'; nodeId: string; data: { title: string; parent: string; fork: string | null } }
   | {
     kind: 'abstract'; nodeId: string;
@@ -35,6 +43,11 @@ export type TimelineStep = StepBase & (
   | { kind: 'ask'; nodeId: string; data: Asked }
   | { kind: 'knowledge' | 'forget'; nodeId: string; data: { cards: string[] } }
   | { kind: 'report'; nodeId: null; data: { report: string } }
+  | { kind: 'diagram'; nodeId: string; data: { diagram: string; template: DiagramKind } }
+  | { kind: 'relation_save' | 'relation_remove'; nodeId: string; data: { relation: RelationOutline; affected: RelationOutline[] } }
+  | { kind: 'view_tree' | 'group'; nodeId: null; data: Omit<SavedView, 'positions'> }
+  | { kind: 'view_move'; nodeId: null; data: Pick<SavedView, 'view' | 'version' | 'positions'> }
+  | { kind: 'view_tidy'; nodeId: null; data: Pick<SavedView, 'view' | 'version'> }
   | { kind: 'move'; nodeId: null; data: { positions: LayoutPosition[] } }
   | { kind: 'tidy'; nodeId: null; data: Record<string, never> }
   | { kind: 'placement'; nodeId: string; data: { to: Placement } }

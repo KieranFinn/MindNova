@@ -5,7 +5,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from testing.runner import actions, actions_more, actions_tools  # noqa: F401  导入就登记了全部动作
+from testing.runner import actions, actions_more, actions_recovery, actions_tools  # noqa: F401  导入就登记了全部动作
+from testing.runner import actions_knowledge, actions_views  # noqa: F401
 from testing.runner.bindings import refs
 from testing.runner.checks import CHECKS
 from testing.runner.registry import ACTIONS, KIND_OF, find
@@ -85,6 +86,8 @@ def _mistakes(case: dict[str, Any]) -> list[str]:
         return [str(error)]
     for step in steps:
         where = f"{step['id']} {step['type']}"
+        if "refusedCode" in step and "refused" not in step:
+            found.append(f"{where}：指定 refusedCode 时必须写出 refused 状态码")
         if step["type"] not in ACTIONS:
             found.append(f"{where}：没有登记过这个动作")
             continue

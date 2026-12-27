@@ -1,9 +1,10 @@
 """付费请求的登记。"""
 
-from sqlalchemy import insert, select, update
+from sqlalchemy import select, update
+from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
 
-from domain.operation import Operation, State
+from domain.operation import CANCELLED_FINAL, Operation, State
 from domain.ports import RepositoryIntegrityError
 from infra.db import DBOperation
 from infra.repositories.base import SQLiteRepository
@@ -17,10 +18,21 @@ class OperationRepository(SQLiteRepository):
             row.request_id, row.region_id, row.action, row.fingerprint, row.state, row.created_at, row.result_id, row.error_code,
         ) if row else None
 
+    async def prevent_start(self, marker: Operation) -> None:
+        # 与 start 竞争同一个主键。不能用 REPLACE，否则会丢掉已经提交的结果。
+        await self.db.execute(insert(DBOperation).values(**vars(marker)).on_conflict_do_update(
+            index_elements=[DBOperation.request_id], set_={"error_code": CANCELLED_FINAL},
+            where=(DBOperation.state == "cancelled") & (DBOperation.action != "prevent_start"),
+        ))
+
     async def start(self, operation: Operation) -> None:
         # 上次明确没做成的可以重来，正在做的、做成的、说不清的都不行
         again = await self.db.execute(
-            update(DBOperation).where(DBOperation.request_id == operation.request_id, DBOperation.state.in_(("failed", "cancelled")))
+            update(DBOperation).where(
+                DBOperation.request_id == operation.request_id, DBOperation.state.in_(("failed", "cancelled")),
+                DBOperation.region_id == operation.region_id, DBOperation.action == operation.action,
+                DBOperation.fingerprint == operation.fingerprint, DBOperation.error_code.is_distinct_from(CANCELLED_FINAL),
+            )
             .values(state="running", result_id=None, error_code=None)
         )
         if again.rowcount:

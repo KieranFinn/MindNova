@@ -2,12 +2,14 @@
 
 import json
 import platform
+import re
 import statistics
 from pathlib import Path
 from typing import Any
 
 from testing.runner.journal import now
 from testing.runner.schema import load, problems
+from testing.runner.sandbox import inside
 
 
 def _counts(statuses: list[str], extra: bool = False) -> dict[str, int]:
@@ -24,7 +26,11 @@ def overall(plan: dict[str, Any], results: list[dict[str, Any]], tasks: list[dic
         return "cancelled"
     if "failed" in statuses or not cleaned:
         return "failed"
-    if "unverified" in statuses or plan["missingPlatforms"] or plan["blocked"] or len(results) < len(plan["instances"]) or not statuses:
+    if (any(status != "passed" for status in statuses) or plan["missingPlatforms"] or plan["blocked"]
+            or len(results) != len(plan["instances"]) or not statuses):
+        return "incomplete"
+    planned = plan.get("tasks", [])
+    if planned and (set(planned) != {item.get("task") for item in tasks} or len(tasks) != len(planned)):
         return "incomplete"
     return "passed"
 
@@ -74,23 +80,41 @@ def compare(report: dict[str, Any], base: dict[str, Any] | None) -> dict[str, An
     """和上一次逐条配对。少了的不当作变好，没有上一次就直说。"""
     if base is None:
         return {"status": "no_comparable_baseline"}
-    key = lambda item: f"{item['caseId']} {item['platform']}"  # noqa: E731
+    if base["plan"]["mode"] != report["plan"]["mode"]:
+        return {"status": "no_comparable_baseline", "reason": "两次运行的模型方式不同"}
+    if base["plan"].get("manifest") != report["plan"].get("manifest"):
+        return {"status": "no_comparable_baseline", "reason": "样本版本不同"}
+
+    def key(item):
+        attempt = item.get("attempt", "a1")
+        tail = "" if attempt == "a1" else f" {attempt}"
+        return f"{item['caseId']} {item['platform']}{tail}"
     before, after = {key(item): item for item in base["cases"]}, {key(item): item for item in report["cases"]}
     both = before.keys() & after.keys()
+    consistent = {name for name in both if before[name]["digest"] == after[name]["digest"]}
     return {
         "status": "compared", "baselineRun": base["runId"], "baselineVersion": base["app"],
-        "regressions": sorted(name for name in both if before[name]["status"] == "passed" != after[name]["status"]),
-        "improvements": sorted(name for name in both if before[name]["status"] != "passed" == after[name]["status"]),
+        "regressions": sorted(name for name in consistent if before[name]["status"] == "passed" and after[name]["status"] == "failed"),
+        "improvements": sorted(name for name in consistent if before[name]["status"] == "failed" and after[name]["status"] == "passed"),
+        "unverified": sorted(name for name in consistent if {before[name]["status"], after[name]["status"]} - {"passed", "failed"}),
         "added": sorted(after.keys() - before.keys()), "missing": sorted(before.keys() - after.keys()),
         "changedCases": sorted(name for name in both if before[name]["digest"] != after[name]["digest"]),
     }
 
 
 def find(root: Path, run_id: str) -> dict[str, Any]:
-    path = root / run_id / "report.json"
-    if not path.is_file():
-        raise ValueError(f"没有这次运行的报告：{run_id}")
-    return json.loads(path.read_text(encoding="utf-8"))
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", run_id):
+        raise ValueError("运行编号无效")
+    folder = inside(root / run_id, root)
+    path = inside(folder / "report.json", folder)
+    if not path.is_file() or path.stat().st_size > 100_000_000:
+        raise ValueError(f"没有这次运行的有效报告：{run_id}")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or data.get("runId") != run_id or problems(data, load("report.schema.json")):
+        raise ValueError("报告的编号或格式无效")
+    for failure in data["failures"]:
+        inside(Path(failure["evidenceRoot"]) / "failure" / (failure["actionId"] + ".png"), folder)
+    return data
 
 
 def same_failure(first: dict[str, Any], again: dict[str, Any] | None) -> bool:

@@ -1,7 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { Anchor, NodeDensity, Region, ReportSource } from '../../shared/types';
 import { Hint } from '../../shared/Hint';
 import { BigBang } from './BigBang';
+import { Disclosure, useTarget, type Target } from './AnalysisAccess';
 import { EMPTY_REPORT, type ReportState } from './useReports';
 
 /** 聊得太少看不出是怎么走过来的。和引擎里的 MIN_REPORT_ROUNDS 是同一个数。 */
@@ -16,7 +17,7 @@ interface ReportProps {
   nodeCount: number;
   state?: ReportState;
   onLoad: (regionId: string) => void;
-  onGenerate: (regionId: string) => void;
+  onGenerate: (regionId: string, target: Target) => void;
   onCancel: (regionId: string) => void;
   onNavigate: (nodeId: string, messageId?: string) => void;
   onAsk: (anchor: Anchor, question: string) => Promise<void>;
@@ -28,6 +29,9 @@ export function Report({
   region, rounds, nodeCount, state = EMPTY_REPORT, onLoad, onGenerate, onCancel, onNavigate, onAsk, onDraft, onClose,
 }: ReportProps) {
   const { report, loading, generating, progress, stage, error } = state;
+  const current = useTarget('report');
+  const target = state.target ?? current;
+  const description = useId();
   // 眼看着它写好的那一刻才散开；停止、出错、切回来看旧报告都不算
   const [watching, setWatching] = useState<string | null | false>(false);
   const [bornId, setBornId] = useState<string | null>(null);
@@ -52,10 +56,13 @@ export function Report({
         <button className="icon-button" onClick={onClose} aria-label="关闭报告">×</button>
       </div>
       <Hint id="report.what" className="panel-description">不分析你知道了什么，而是看你是怎么一步步走到这里的。每条结论都能点回原话。</Hint>
+      <Disclosure id={description} target={target} />
       {generating ? (
-        <button className="button secondary full-width" onClick={() => onCancel(region.id)}>停止生成</button>
+        <button className="button secondary full-width" onClick={() => onCancel(region.id)}
+          disabled={state.stopping}>{state.stopping ? '正在确认结果…' : '停止生成'}</button>
       ) : (
-        <button className="button primary full-width" disabled={rounds < MIN_ROUNDS} onClick={() => onGenerate(region.id)}>
+        <button className="button primary full-width" disabled={rounds < MIN_ROUNDS || !target}
+          aria-describedby={target?.note ? description : undefined} onClick={() => target && onGenerate(region.id, target)}>
           {report ? '重新生成报告' : '生成区域报告'}
         </button>
       )}
@@ -63,6 +70,7 @@ export function Report({
         <BigBang generating={generating} progress={progress} stage={stage} />
       )}
       {error && <div className="inline-error" role="alert"><span>{error}</span></div>}
+      {state.notice && <p role="status" className="muted">{state.notice}</p>}
       {report?.stale && <div className="warning-banner">生成报告后，探索路径有了变化。可以重新生成报告来查看最新路径。</div>}
       {report && report.newRounds > 0 && (
         <div className="notice-banner">报告之后又多了 {report.newRounds} 轮对话，重新生成才会包含它们。</div>

@@ -1,8 +1,11 @@
-import { useState } from 'react';
-import { errorText, previewAbstraction } from '../../shared/api';
+import { useEffect, useRef, useState } from 'react';
+import { useLeaving } from '../../shared/Linger';
+import { localAddress, originOf } from '../../shared/profileTemplate';
+import { ApiError, errorText, previewAbstraction } from '../../shared/api';
 import { Hint } from '../../shared/Hint';
 import { Modal } from '../../shared/Modal';
-import type { AbstractionPreview, ConversationNode, Region } from '../../shared/types';
+import type { AbstractionPreview, ConversationNode, ModelSettings, Region } from '../../shared/types';
+import { ModelPending } from '../settings/ModelPending';
 import { Converge } from './Converge';
 import { NameForm } from './NameForm';
 
@@ -21,19 +24,32 @@ interface RootDialogProps {
   action: RootAction;
   region: Region;
   nodes: Record<string, ConversationNode>;
-  offline: boolean;
+  model?: Pick<ModelSettings, 'provider' | 'model' | 'baseUrl'> | null;
+  retrySettings?: () => void;
+  onRefresh: () => Promise<void>;
   onAdd: (region: Region, title: string) => void;
   onAdopt: (region: Region, preview: AbstractionPreview) => void;
   onClose: () => void;
 }
 
-export function RootDialog({ action, region, nodes, offline, onAdd, onAdopt, onClose }: RootDialogProps) {
+export function RootDialog({ action, region, nodes, model, retrySettings, onRefresh, onAdd, onAdopt, onClose }: RootDialogProps) {
   const [preview, setPreview] = useState<AbstractionPreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const roots = Object.values(nodes).filter((node) => !node.parentId);
-  // 采用之后图谱已经变了，窗口还在退场，标题不能跟着变
-  const [titles] = useState(() => roots.map((node) => node.title));
+  const remote = model?.provider === 'openai' && !localAddress(model.baseUrl);
+  const [submitted, setSubmitted] = useState<string[]>();
+  const titles = submitted ?? roots.map((node) => node.title);
+  const request = useRef<AbortController | null>(null);
+  const leaving = useLeaving();
+  useEffect(() => {
+    if (leaving) request.current?.abort();
+    return () => request.current?.abort();
+  }, [leaving]);
+  const close = () => {
+    request.current?.abort();
+    onClose();
+  };
 
   if (action === 'peer') {
     return (
@@ -49,40 +65,49 @@ export function RootDialog({ action, region, nodes, offline, onAdd, onAdopt, onC
   }
 
   async function proceed() {
-    if (busy) return;
+    if (busy || request.current) return;
     if (preview?.draftId) {
       onClose();
       onAdopt(region, preview); // 图谱马上就长，后台同时去存
       return;
     }
+    const mine = new AbortController();
+    request.current = mine;
     setBusy(true);
     setError('');
+    setSubmitted(titles);
     try {
-      setPreview(await previewAbstraction(region.id));
+      const proposal = await previewAbstraction(region.id, roots, mine.signal);
+      if (!mine.signal.aborted) setPreview(proposal);
     } catch (cause) {
+      if (mine.signal.aborted) return;
       setError(errorText(cause, '抽象失败'));
+      if (cause instanceof ApiError && cause.status === 409) await onRefresh();
+      setSubmitted(undefined);
     } finally {
-      setBusy(false);
+      request.current = null;
+      if (!mine.signal.aborted) setBusy(false);
     }
   }
 
   return (
-    <Modal title="抽象父主题" busy={busy} onClose={onClose}>
+    <Modal title="抽象父主题" onClose={close}>
       {!preview && (
         <Hint id="abstract.what">{titles.length === 1
           ? '尝试找出更上层的主题，并建议 1～2 个同级方向。虚线表示这些方向还需要你探索。'
           : '寻找能涵盖全部起点的共同主题。找不到明确联系时，起点会保持并列。'}</Hint>
       )}
       <Converge titles={titles} preview={preview} searching={busy && !preview} />
-      {!preview && <p className="muted">{offline
+      {!preview && !model && <ModelPending retry={retrySettings} />}
+      {!preview && model && <p className="muted">{model.provider === 'fake'
         ? '离线演示使用预设示例。采用前图谱保持原样。'
-        : '将向当前模型发送各起点的标题和首尾问答摘录。采用前图谱保持原样。'}</p>}
+        : `向${remote ? '远程' : '本机'}模型 ${model.model}（${originOf(model.baseUrl)}）发送以上 ${titles.length} 个起点的标题和首尾问答摘录。最多调用 1 次${remote ? '，可能收费' : ''}。可点「停止抽象」中止，采用前图谱保持原样。`}</p>}
       {preview?.parent && <p className="muted">采用后，原有对话、分支和草稿会保留。各起点之间不共享对话。</p>}
       {error && <p role="alert" className="error-text">{error}</p>}
       <div className="modal-actions">
-        <button className="button secondary" onClick={onClose} disabled={busy}>{preview && !preview.parent ? '关闭' : '取消'}</button>
+        <button className="button secondary" onClick={close}>{busy ? '停止抽象' : preview && !preview.parent ? '关闭' : '取消'}</button>
         {(!preview || preview.draftId) && (
-          <button className="button primary" disabled={busy} aria-busy={busy} onClick={() => void proceed()}>
+          <button className="button primary" disabled={busy || !roots.length || !model} aria-busy={busy} onClick={() => void proceed()}>
             {preview ? '采用抽象' : busy ? '正在寻找联系…' : '开始抽象'}
           </button>
         )}

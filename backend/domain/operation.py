@@ -6,9 +6,17 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
 
-Action = Literal["abstract", "follow_ups", "knowledge", "report", "merge_points", "merge"]
+Action = Literal[
+    "model_test", "prevent_start",
+    "abstract", "follow_ups", "knowledge", "report", "merge_points", "merge",
+    "view_tree", "view_move", "view_tidy", "group", "group_name", "relation_judge", "diagram", "illustration",
+    "relation_save", "relation_remove", "relation_dismiss", "relation_restore",
+]
 # unknown：发出去以后程序意外退出了，不知道模型有没有收费，所以绝不替人再发一次
 State = Literal["running", "committed", "failed", "cancelled", "unknown"]
+
+# 明确要求拦截迟到请求后，本次编号不再允许重用。旧的普通取消仍允许原号重试。
+CANCELLED_FINAL = "cancelled_final"
 
 
 @dataclass(frozen=True)

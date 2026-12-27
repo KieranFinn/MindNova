@@ -1,0 +1,267 @@
+import { expect, test, type Page } from '@playwright/test';
+import { addRoot, artifact, branchLast, createRegion, currentTitle, nodeId, regionId, send } from './helpers';
+
+const panel = (page: Page) => page.getByRole('region', { name: '寻找联系' });
+const find = (page: Page) => page.locator('.graph-section').getByRole('button', { name: '寻找联系', exact: true }).click();
+const click = (page: Page, name: string) => panel(page).getByRole('button', { name, exact: true }).click();
+
+async function prepare(page: Page, name: string) {
+  await page.goto('/');
+  await createRegion(page, name);
+  await send(page, '😀 步长太大会导致损失曲线震荡吗？');
+  await addRoot(page, '样本数量');
+  await send(page, '样本太少时损失曲线为什么也会震荡？');
+  return `/api/v1/regions/${await regionId(page, name)}/relations`;
+}
+
+test('保留联系 · 定位原话、改类型与方向、撤下、逐步回放', async ({ page }) => {
+  const api = await prepare(page, '损失曲线');
+  const left = await nodeId(page, '损失曲线');
+  const right = await nodeId(page, '样本数量');
+  await find(page);
+  await click(page, '标注联系');
+  const choose = panel(page).getByRole('combobox', { name: '联系类型' });
+  await expect(choose.locator('option')).toHaveCount(10);
+  await choose.selectOption('hierarchy');
+  await click(page, '交换方向');
+  const reason = panel(page).getByRole('textbox', { name: '判断理由' });
+  await reason.fill('样本数量如何影响训练误差，是损失曲线的一个子问题。');
+  await click(page, '保留联系');
+  await expect(panel(page)).toContainText('已保留联系');
+  const saved = (await (await page.request.get(api)).json())[0];
+  expect([saved.fromId, saved.toId, saved.kind]).toEqual([left, right, 'hierarchy']);
+  await expect(panel(page).getByRole('heading')).toContainText('包含');
+  await page.screenshot({ path: artifact('已确认联系.png') });
+
+  await click(page, '修改联系');
+  await choose.selectOption('analogy');
+  await expect(panel(page).getByRole('button', { name: '保存修改' })).toBeDisabled();
+  await panel(page).getByRole('textbox', { name: '两边对应的机制' }).fill('步长和噪声都可能使更新跨过稳定区间');
+  await reason.fill('两种不同来源的训练波动。');
+  await click(page, '保存修改');
+  await expect(panel(page)).toContainText('已修改联系');
+  await expect(panel(page).getByRole('heading')).toContainText('类比');
+  await click(page, '撤下');
+  await click(page, '取消');
+  await click(page, '撤下');
+  await click(page, '确认撤下');
+  await expect(panel(page)).toContainText('已撤下这条联系');
+  expect(await (await page.request.get(api)).json()).toEqual([]);
+  await click(page, '关闭寻找联系');
+  await page.getByRole('button', { name: '回放', exact: true }).click();
+  const steps = page.getByRole('list', { name: '全部步骤' });
+  await expect(steps).toContainText('包含联系');
+  await expect(steps).toContainText('类比联系');
+  await steps.getByRole('button', { name: /保留.*包含/ }).click();
+  await expect(steps.locator('[aria-current="step"]')).toContainText('包含');
+  await steps.getByRole('button', { name: /撤下.*类比/ }).click();
+  await expect(steps.locator('[aria-current="step"]')).toContainText('撤下');
+});
+
+test('忽略与恢复 · 手机窄屏可操作，偏好不改动演化', async ({ page }) => {
+  const api = await prepare(page, '移动端对照');
+  const timeline = api.replace(/relations$/, 'timeline');
+  const before = await (await page.request.get(timeline)).text();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: '打开探索工具' }).click();
+  await find(page);
+  await click(page, '忽略本条');
+  await expect(panel(page)).toContainText('已忽略这组原话');
+  await click(page, '已忽略');
+  await click(page, '恢复线索');
+  await expect(panel(page)).toContainText('已恢复');
+  await click(page, '线索');
+  await click(page, '标注联系');
+  await panel(page).getByRole('combobox', { name: '联系类型' }).selectOption('contradiction');
+  await panel(page).getByRole('textbox', { name: '判断理由' }).fill('两种情况不满足相同前提');
+  await expect(panel(page).getByRole('button', { name: '保留联系' })).toBeDisabled();
+  await expect(panel(page).getByRole('textbox', { name: /适用条件/ })).toHaveCount(2);
+  await expect(panel(page).locator('.relations-body')).toHaveCSS('opacity', '1');
+  await page.screenshot({ path: artifact('窄屏联系.png') });
+  const fits = await panel(page).locator('.relations-body').evaluate((body) => body.scrollWidth <= body.clientWidth + 1);
+  expect(fits).toBe(true);
+  await click(page, '取消');
+  expect(await (await page.request.get(timeline)).text()).toBe(before);
+});
+
+test('手动比较 · 已分支也能更换证据并保留两种关系', async ({ page }) => {
+  await page.goto('/');
+  await createRegion(page, '优化器');
+  await send(page, '先介绍一阶方法。');
+  await send(page, '再介绍二阶方法。');
+  await branchLast(page, '梯度下降');
+  await send(page, '如何选择初始步长？');
+  const api = `/api/v1/regions/${await regionId(page, '优化器')}`;
+  const before = await (await page.request.get(api + '/nodes')).text();
+  await find(page);
+  await click(page, '手动比较');
+  await panel(page).getByRole('combobox', { name: '第二个节点' }).selectOption({ label: '优化器' });
+  await click(page, '比较原话');
+  await click(page, '更换原话');
+  await panel(page).getByRole('combobox', { name: '第二段原话' }).selectOption({ index: 0 });
+  await click(page, '比较这两段');
+  await expect(panel(page)).toContainText('先介绍一阶方法');
+  await panel(page).getByRole('combobox', { name: '联系类型' }).selectOption('hierarchy');
+  await click(page, '交换方向');
+  await panel(page).getByRole('textbox', { name: '判断理由' }).fill('梯度下降是一阶优化器');
+  await click(page, '保留联系');
+  await click(page, '再加一种');
+  await panel(page).getByRole('combobox', { name: '联系类型' }).selectOption('complement');
+  await panel(page).getByRole('textbox', { name: '判断理由' }).fill('理论分类与实际选参互补');
+  await click(page, '保留联系');
+  await expect(panel(page).getByRole('heading')).toHaveCount(2);
+  expect(await (await page.request.get(api + '/nodes')).text()).toBe(before);
+  expect(await (await page.request.get(api + '/relations')).json()).toHaveLength(2);
+});
+
+test('窄屏键盘 · 从长消息选择重复原话的后一处，编辑后可定位', async ({ page }) => {
+  await page.goto('/');
+  await createRegion(page, '手选范围');
+  await send(page, '🌱' + '前文'.repeat(205) + '。同一要点。先排除干扰。\n同一要点。');
+  await addRoot(page, '用法');
+  await send(page, '在哪里可以用？');
+  const api = `/api/v1/regions/${await regionId(page, '手选范围')}/relations`;
+  const other = await nodeId(page, '手选范围');
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.getByRole('button', { name: '打开探索工具' }).click();
+  await find(page);
+  const manual = panel(page).getByRole('button', { name: '手动比较' });
+  await manual.press('Enter');
+  const first = panel(page).getByRole('combobox', { name: '第一个节点' });
+  const second = panel(page).getByRole('combobox', { name: '第二个节点' });
+  await expect(first).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(second).toBeFocused();
+  await expect(second).toHaveValue(other);
+  await page.keyboard.press('Tab');
+  await expect(panel(page).getByRole('button', { name: '比较原话' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  const kind = panel(page).getByRole('combobox', { name: '联系类型' });
+  await expect(kind).toBeFocused();
+  await panel(page).getByRole('button', { name: '更换原话' }).press('Enter');
+  const part = panel(page).getByRole('combobox', { name: '第二段引用范围' });
+  await expect(panel(page).getByRole('combobox', { name: '第一段原话' })).toBeFocused();
+  await part.selectOption({ index: await part.locator('option').count() - 1 });
+  await expect(panel(page).locator('blockquote').last()).toHaveText('同一要点。');
+  await expect(panel(page).locator('.relations-body')).toHaveCSS('opacity', '1');
+  expect(await panel(page).locator('.relations-body').evaluate((body) => body.scrollWidth <= body.clientWidth + 1)).toBe(true);
+  await page.screenshot({ path: artifact('窄屏手选后半段.png') });
+  await panel(page).getByRole('button', { name: '比较这两段' }).press('Enter');
+  await expect(part).toHaveCount(0);
+  await kind.selectOption('application');
+  await panel(page).getByRole('textbox', { name: '判断理由' }).fill('方法与应用');
+  await panel(page).getByRole('button', { name: '保留联系' }).press('Enter');
+  await expect(panel(page)).toContainText('已保留联系');
+  await click(page, '修改联系');
+  await panel(page).getByRole('textbox', { name: '判断理由' }).fill('补上适用背景');
+  await click(page, '保存修改');
+  await expect(panel(page)).toContainText('已修改联系');
+  const saved = (await (await page.request.get(api)).json())[0];
+  expect(saved.evidence.to[0].start).toBeGreaterThan(415);
+  expect(saved.evidence.to[0].quote).toBe('同一要点。');
+  await panel(page).getByRole('button', { name: /^手选范围 #1/ }).press('Enter');
+  await expect(currentTitle(page)).toHaveText('手选范围');
+  await expect.poll(() => page.evaluate(() => {
+    const [range] = [...(CSS.highlights.get('evidence') ?? [])];
+    if (!range) return '';
+    const preceding = document.createRange();
+    const article = range.startContainer.parentElement?.closest('.markdown');
+    if (!article) return '';
+    preceding.selectNodeContents(article);
+    preceding.setEnd(range.startContainer, range.startOffset);
+    return preceding.toString();
+  })).toContain('先排除干扰');
+  await page.getByRole('button', { name: '回到比较' }).click();
+  await expect(panel(page)).toContainText('补上适用背景');
+});
+
+test('出处变化 · 页面仍打开时原文已改，禁止跳转到同一位置的新内容', async ({ page }) => {
+  await prepare(page, '原文变更');
+  const left = await nodeId(page, '原文变更');
+  await find(page);
+  const quote = panel(page).getByRole('button', { name: /^原文变更 #1/ });
+  await expect(quote).toBeVisible();
+  await page.route('**/nodes/' + left + '/messages*', async (route) => {
+    const response = await route.fetch();
+    const items = await response.json();
+    items[0] = { ...items[0], content: '已替换消息', revision: '0000000000000000' };
+    await route.fulfill({ response, json: items });
+  });
+  await quote.click();
+  await expect(panel(page).getByRole('alert')).toContainText('原消息有变化');
+  await expect(currentTitle(page)).toHaveText('样本数量');
+  await expect(page.locator('.highlighted')).toHaveCount(0);
+});
+
+test('跳转竞态 · 关闭清单后，旧请求再返回也不能切换节点', async ({ page }) => {
+  await prepare(page, '延迟定位');
+  const left = await nodeId(page, '延迟定位');
+  await find(page);
+  const quote = panel(page).getByRole('button', { name: /^延迟定位 #1/ });
+  await expect(quote).toBeVisible();
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => { release = resolve; });
+  let waiting = false;
+  await page.route('**/nodes/' + left + '/messages*', async (route) => {
+    const response = await route.fetch();
+    waiting = true;
+    await ready;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await quote.click();
+  await expect.poll(() => waiting).toBe(true);
+  await click(page, '关闭寻找联系');
+  release();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(currentTitle(page)).toHaveText('样本数量');
+});
+
+test('小屏全屏 · 编辑时只显示一次选择器，返回保留输入，忽略与恢复可键盘操作', async ({ page }) => {
+  const api = await prepare(page, '边界检查');
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.getByRole('button', { name: '打开探索工具' }).click();
+  await page.getByRole('button', { name: '全屏', exact: true }).click();
+  await find(page);
+  await expect(panel(page).getByRole('button', { name: '标注联系' })).toBeVisible();
+  const bounds = await panel(page).boundingBox();
+  expect(bounds?.width).toBeLessThanOrEqual(360);
+  expect(bounds?.x).toBeGreaterThanOrEqual(0);
+  await panel(page).getByRole('button', { name: '忽略本条' }).press('Enter');
+  await expect(panel(page)).toContainText('已忽略这组原话');
+  await panel(page).getByRole('button', { name: '已忽略', exact: true }).press('Enter');
+  await panel(page).getByRole('button', { name: '恢复线索' }).press('Enter');
+  await expect(panel(page)).toContainText('已恢复');
+  await panel(page).getByRole('button', { name: '线索', exact: true }).press('Enter');
+  await click(page, '标注联系');
+  const kind = panel(page).getByRole('combobox', { name: '联系类型' });
+  const reason = panel(page).getByRole('textbox', { name: '判断理由' });
+  await kind.selectOption('application');
+  await reason.fill('仔细检查两端原话后再保存');
+  await click(page, '更换原话');
+  await expect(reason).toHaveCount(0);
+  await expect(panel(page).locator('.relation-choices')).toContainText(['样本数量', '边界检查']);
+  await click(page, '← 返回');
+  await expect(kind).toBeFocused();
+  await expect(reason).toHaveValue('仔细检查两端原话后再保存');
+  await expect(panel(page).locator('.relations-body')).toHaveCSS('opacity', '1');
+  await page.screenshot({ path: artifact('小屏全屏编辑联系.png') });
+  await click(page, '保留联系');
+  await expect(panel(page)).toContainText('已保留联系');
+  expect(await (await page.request.get(api)).json()).toHaveLength(1);
+});
+
+test('双方证据数量不同时仍能逐条查看', async ({ page }) => {
+  const api = await prepare(page, '引用数量');
+  await page.route('**' + api + '/preview', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const left = body.items[0].evidence.from;
+    left.push({ ...left[0], quote: '同一侧还有第二段已经核对过的依据' });
+    await route.fulfill({ response, json: body });
+  });
+  await find(page);
+  await expect(panel(page)).not.toContainText('原话有变化');
+  await click(page, '还有一处');
+  await expect(panel(page).locator('.relation-quote')).toHaveCount(3);
+  await expect(panel(page)).toContainText('同一侧还有第二段已经核对过的依据');
+});

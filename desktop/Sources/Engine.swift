@@ -38,8 +38,7 @@ final class Engine {
         let process = Process(), lifeline = Pipe(), output = Pipe()
         process.executableURL = program
         process.arguments = ["app.desktop", socket]
-        // 说明自己是 Mac 应用，引擎才会检查更新
-        process.environment = ProcessInfo.processInfo.environment.merging(["UPDATE_PLATFORM": "mac"]) { $1 }
+        process.environment = Edition.environment(ProcessInfo.processInfo.environment, serving: true)
         process.standardInput = lifeline
         process.standardOutput = output
         process.standardError = openLog()
@@ -87,6 +86,7 @@ final class Engine {
         let task = Process(), output = Pipe(), errors = Pipe()
         task.executableURL = program
         task.arguments = arguments
+        task.environment = Edition.environment(ProcessInfo.processInfo.environment, serving: false)
         task.standardInput = FileHandle.nullDevice
         task.standardOutput = output
         task.standardError = errors

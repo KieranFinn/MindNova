@@ -7,6 +7,7 @@
 #include <libgen.h>
 #include <limits.h>
 #include <mach-o/dyld.h>
+#include <signal.h>
 #include <stdlib.h>
 
 static void stop_on_error(PyStatus status) {
@@ -25,6 +26,13 @@ int main(int argc, char **argv) {
     if (_NSGetExecutablePath(raw, &size) != 0 || realpath(raw, program) == NULL) return 2;
     char *contents = dirname(dirname(program));
     snprintf(resources, sizeof resources, "%s/Resources", contents);
+
+    /* 隔离模式不装 Python 的默认信号处理。窗口取消请求后，写到已关闭的套接字
+     * 只应让这一条连接报 EPIPE，不能让其他对话共用的引擎也跟着退出。 */
+    if (signal(SIGPIPE, SIG_IGN) == SIG_ERR) {
+        perror("SIGPIPE");
+        return 1;
+    }
 
     PyPreConfig before;
     PyPreConfig_InitIsolatedConfig(&before);

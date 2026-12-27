@@ -68,15 +68,16 @@
 .solidifying .node-outline rect, .react-flow__edge.solidifying .react-flow__edge-path { stroke-dasharray: 10 0; animation: close-gap var(--t-move) var(--ease); }
 @keyframes close-gap { from { stroke-dasharray: 5 5; } }
 
-/* 向上抽象：点下去线就从每个起点往上伸，汇到一个圆；找到了，圆的位置就是那个主题 */
-.converge { position: relative; }
-.converge.linked .root-preview { margin-top: var(--s-48); }
+/* 连线单独占一行，标题换行或滚动时仍在留白内。 */
+.converge.linked .root-preview { margin-top: 0; }
+.converge.linked .root-summary { justify-self: center; }
 .converge.linked .root-topics { justify-content: center; }
 .converge .root-topics span { background: var(--card); }
 .converge-core { display: grid; justify-items: center; gap: var(--s-12); margin: var(--s-8) 0 0; color: var(--muted); text-align: center; animation: fade-in var(--t-quick) ease; }
 .converge-core i { width: 20px; height: 20px; border: 2px solid var(--accent); border-radius: 50%; animation: breathe var(--breath) ease-in-out infinite; }
-.converge-threads { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.converge-threads { display: block; width: 100%; height: var(--s-48); overflow: hidden; pointer-events: none; }
 .converge-threads path { fill: none; stroke: var(--line-strong); stroke-width: 1.4; stroke-dasharray: 1; animation: reach-up calc(var(--t-move) * 2) var(--ease); }
+.converge-threads path.virtual { stroke: var(--muted); stroke-dasharray: 5 5; animation: fade-in var(--t-move) ease; }
 @keyframes reach-up { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 .abstraction-result { animation: fade-in var(--t-move) ease; }
 
@@ -118,5 +119,13 @@
 .streaming .markdown > :last-child::after { display: inline-block; width: 7px; height: 7px; margin-left: var(--s-4); border-radius: 50%; background: var(--accent); content: ""; animation: breathe var(--breath) ease-in-out infinite; }
 .composer textarea { transition: border-color var(--t-quick); }
 
-/* 换主题：颜色慢慢化过去，不闪 */
-[data-shifting] *, [data-shifting] *::before, [data-shifting] *::after { transition: background-color var(--t-move) ease, color var(--t-move) ease, border-color var(--t-move) ease, fill var(--t-move) ease, stroke var(--t-move) ease !important; }
+/* 同为浅底或深底时，只在根元素上变色。跨明暗直接切换，避免中途前景与背景同色。 */
+:root[data-shifting="blend"] {
+  transition-property: --bg, --side, --card, --soft, --bubble, --line, --line-strong, --ink, --ink-soft, --muted, --accent, --accent-hover, --accent-soft, --on-accent, --danger, --danger-soft, --on-danger, --warn, --warn-soft, --mark, --shadow, --scrim;
+  transition-duration: var(--t-move);
+  transition-timing-function: ease;
+}
+/* 继承同一帧的颜色，避免按钮、子元素各自再追一次新色。保留面板的位移。 */
+[data-shifting] *, [data-shifting] *::before, [data-shifting] *::after {
+  transition-property: transform, opacity !important;
+}

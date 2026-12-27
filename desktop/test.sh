@@ -35,6 +35,10 @@ DATABASE_URL="sqlite+aiosqlite:///$WORK/data/check.db" MODEL_SETTINGS_PATH="$WOR
   FAKE_CHUNK_DELAY=0.01 DEEPSEEK_API_KEY='' OPENAI_API_KEY='' OPENAI_BASE_URL='' LLM_PROVIDER='' \
   UPDATE_URL="$SITE/latest.json" UPDATE_DIR="$WORK/data/updates" \
   "$WORK/app-check" "$WORK/MindNova.app" "$WORK/data" && RESULT=0 || RESULT=$?
+if [[ -n "${MINDNOVA_RECORD_DIR:-}" ]]; then
+  mkdir -p "$MINDNOVA_RECORD_DIR/artifacts"
+  cp "$WORK"/data/*.png "$MINDNOVA_RECORD_DIR/artifacts"/ 2>/dev/null || true
+fi
 if [[ $# -gt 0 ]]; then
   mkdir -p "$1"
   cp "$WORK"/data/*.png "$1"/ 2>/dev/null || true

@@ -5,14 +5,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let engine: Engine
     private let main: MainWindow
     private let data: DataActions
-    private let updater = Updater(app: Bundle.main.bundleURL)
+    private let updater: Updater? = Edition.preview ? nil : Updater(app: Bundle.main.bundleURL)
 
     override init() {
         let contents = Bundle.main.bundleURL.appendingPathComponent("Contents")
         let logs = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
         engine = Engine(
             program: contents.appendingPathComponent("Helpers/deepmind-engine"),
-            log: logs.appendingPathComponent("Logs/MindNova/engine.log"))
+            log: logs.appendingPathComponent("Logs/\(Edition.name)/engine.log"))
         main = MainWindow(engine: engine, files: contents.appendingPathComponent("Resources/frontend"))
         data = DataActions(engine: engine, main: main)
         super.init()
@@ -42,12 +42,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.addButton(withTitle: "继续等")
             alert.addButton(withTitle: "退出")
             guard alert.runModal() == .alertSecondButtonReturn else {
-                updater.forget()
+                updater?.forget()
                 return .terminateCancel
             }
         }
         engine.stop { [updater] in
-            do { try updater.finish() } catch {
+            do { try updater?.finish() } catch {
                 let alert = NSAlert()
                 alert.alertStyle = .warning
                 alert.messageText = "没能更新"
@@ -61,7 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// 界面说新版已经下载好了。先检查，没问题再走正常的退出，正在生成时照样会问。
     private func installUpdate() {
-        updater.prepare { [main] result in
+        updater?.prepare { [main] result in
             switch result {
             case .success: NSApp.terminate(nil)
             case .failure(let failure): main.complain("没能更新，还是原来的版本", failure.localizedDescription)
@@ -81,7 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func zoomReset(_ sender: Any?) { main.zoom(by: nil) }
 
     @objc func openDataFolder(_ sender: Any?) {
-        NSWorkspace.shared.open(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".deepmind-query"))
+        NSWorkspace.shared.open(Edition.data)
     }
 
     @objc func openLog(_ sender: Any?) {

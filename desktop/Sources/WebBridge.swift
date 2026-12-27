@@ -7,6 +7,9 @@ final class WebBridge: NSObject, WKURLSchemeHandler {
     static let scheme = "dmq"
     static let home = URL(string: "dmq://localhost/")!
 
+    let previews = PreviewPages()
+    let client = UUID().uuidString
+
     private final class Transfer {
         let task: WKURLSchemeTask
         /// 逐段推送的请求，也就是正在生成回答或报告。
@@ -26,7 +29,7 @@ final class WebBridge: NSObject, WKURLSchemeHandler {
     ]
     /// 界面只许用应用包里的东西。就算模型的回答里混进了外部图片或脚本，也加载不出去。
     private static let policy = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-        + "font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-src 'none'"
+        + "font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-src mindnova-preview:; worker-src blob:"
 
     private let files: URL
     private let engine: Engine
@@ -41,8 +44,25 @@ final class WebBridge: NSObject, WKURLSchemeHandler {
     var isGenerating: Bool { transfers.values.contains { $0.isGeneration } }
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
-        let path = task.request.url?.path ?? "/"
-        if path.hasPrefix("/api/") { forward(task) } else { serve(path == "/" ? "/index.html" : path, to: task) }
+        let request = task.request
+        guard let url = request.url, url.scheme == Self.scheme, url.host == Self.home.host,
+              url.port == nil, url.user == nil, url.password == nil else {
+            return task.didFailWithError(URLError(.unsupportedURL))
+        }
+        let path = url.path
+        if path.hasPrefix("/api/") || path == PreviewPages.registration {
+            // 令牌只注入本窗口主文档，不进入引擎或模型请求。
+            guard request.value(forHTTPHeaderField: "X-MindNova-Client") == client else {
+                return reply(to: task, status: 403, type: "text/plain", body: Data())
+            }
+            if path == PreviewPages.registration {
+                let address = previews.register(request)
+                return reply(to: task, status: address == nil ? 422 : 200, type: "text/plain", body: address ?? Data())
+            }
+            forward(task)
+        } else {
+            serve(path == "/" ? "/index.html" : path, to: task)
+        }
     }
 
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {
@@ -93,7 +113,8 @@ final class WebBridge: NSObject, WKURLSchemeHandler {
 
     private func refuse(_ id: ObjectIdentifier) {
         guard let transfer = remove(id) else { return }
-        let text = #"{"detail":"程序内部没有响应。按 ⌘R 重新载入，还不行就重新打开应用"}"#
+        // 与引擎主动返回的错误区分开。未收到回复的写入可能已完成，界面可以按原编号核对。
+        let text = #"{"detail":{"code":"engine_unreachable","message":"程序内部没有响应。按 ⌘R 重新载入，还不行就重新打开应用"}}"#
         reply(to: transfer.task, status: 503, type: "application/json", body: Data(text.utf8))
     }
 

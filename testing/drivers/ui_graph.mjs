@@ -131,6 +131,14 @@ export const graph = {
     await pillOf(ui.page, id).getByRole('button', { name: /^删除灵感胶囊/ }).click();
     await ui.saved('DELETE', /^\/capsules\/[^/]+$/, () => button(ui.page, '确认删除').click());
   },
+  async 'capsule.return'(ui, _, id) {
+    await button(ui.page, '撤回收纳').click();
+    const dialog = ui.page.getByRole('dialog', { name: '撤回到灵感胶囊' });
+    const { sent, body } = await ui.saved('POST', /\/return-to-capsules$/, () => button(dialog, '确认撤回').click());
+    if (body.id !== id || body.regionId !== 'capsules') throw new Error('撤回时丢失了胶囊编号或归属');
+    await pillOf(ui.page, id).locator('.capsule-title').waitFor();
+    return { version: sent.expectedVersion };
+  },
   async 'relations.preview'(ui) {
     await toGraph(ui);
     const { body } = await ui.saved('POST', /\/relations\/preview$/, () => button(graphOf(ui.page), '寻找联系').click());

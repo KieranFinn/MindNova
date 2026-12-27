@@ -47,7 +47,27 @@ export function lifted(nodes: NodeMap, regionId: string, preview: AbstractionPre
       : { ...node, ...under, sources: [...node.sources, ...under.sources], depth: 1 };
   }
   siblingIds.forEach((id, index) => {
-    result[id] = newNode(id, regionId, preview.siblings[index], { ...under, depth: 1, virtual: true });
+    result[id] = newNode(id, regionId, preview.siblings[index], {
+      ...under, depth: 1, virtual: true, suggestedQuestion: preview.siblingQuestions?.[index] ?? null,
+    });
   });
   return result;
+}
+
+/** 抽象没存成，只撤销这次加的上层和候选。期间改过的名字、位置和其他节点保持原样。 */
+export function undoLift(current: NodeMap, before: NodeMap, ids: string[]): NodeMap {
+  const [parent] = ids;
+  if (!current[parent]) return current;
+  const added = new Set(ids);
+  const next: NodeMap = {};
+  for (const node of Object.values(current)) {
+    if (added.has(node.id)) continue;
+    if (node.parentId === parent) {
+      next[node.id] = { ...node, parentId: null, depth: 0,
+        sources: node.sources.filter(source => source.sourceId !== parent || source.kind !== 'lift') };
+    } else if (before[node.id] && node.depth === before[node.id].depth + 1) {
+      next[node.id] = { ...node, depth: node.depth - 1 };
+    } else next[node.id] = node;
+  }
+  return next;
 }

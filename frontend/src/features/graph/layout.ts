@@ -3,7 +3,7 @@ import type { ConversationNode, LayoutPosition } from '../../shared/types';
 /** 画图要用到的那几项。回放时的节点没有别的信息，也就不必编。 */
 export type Topic = Pick<ConversationNode,
   'id' | 'parentId' | 'sources' | 'virtual' | 'abstractionReason'
-  | 'title' | 'createdAt' | 'rounds' | 'knowledgeCount' | 'lockedBy' | 'placement'>;
+  | 'title' | 'createdAt' | 'rounds' | 'knowledgeCount' | 'lockedBy' | 'placement'> & { groupSize?: number };
 
 /** 是抽象时归拢到它下面的，不是从它分出去的。 */
 const liftedBy = (node: Topic, parentId: string) =>
@@ -48,21 +48,33 @@ function rows(nodes: Topic[]) {
 }
 
 /**
- * 自上而下的整齐树：每个叶子占一列，父节点居中于自己的子节点。
- * 子树占用的列互不重叠，所以节点不会压在一起。
+ * 父节点居中于自己的子节点。没有分支的新同级只占本行的空位，
+ * 不必绕过相邻节点下方的整棵树。例如三条旧方向上面仍放得下两个起点。
  */
 export function treeLayout(nodes: Topic[]): LayoutPosition[] {
   const { roots, merged, children } = rows(nodes);
   const result: LayoutPosition[] = [];
-  let column = 0;
-  const place = (node: Topic, level: number): number => {
-    const below = children.get(node.id) ?? [];
-    const columns = below.map((child) => place(child, level + 1));
-    const own = columns.length ? (columns[0] + columns[columns.length - 1]) / 2 : column++;
-    result.push({ nodeId: node.id, x: own * STEP.x, y: level * STEP.y });
-    return own;
+  let next = 0;
+  const placeRow = (peers: Topic[], level: number): number[] => {
+    const columns: number[] = [];
+    for (const node of peers) {
+      const below = children.get(node.id);
+      let own: number;
+      if (below?.length) {
+        const span = placeRow(below, level + 1);
+        own = (span[0] + span[span.length - 1]) / 2;
+      } else {
+        // 一棵新子树从全图右边开始。本行接着排的叶子，只需避开左边的同级。
+        const left = columns[columns.length - 1];
+        own = left === undefined ? next : Math.ceil(left) + 1;
+        next = Math.max(next, own + 1);
+      }
+      columns.push(own);
+      result.push({ nodeId: node.id, x: own * STEP.x, y: level * STEP.y });
+    }
+    return columns;
   };
-  [...roots, ...merged].forEach((root) => place(root, 0));
+  placeRow([...roots, ...merged], 0);
   return result;
 }
 

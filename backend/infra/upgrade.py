@@ -103,8 +103,29 @@ def ensure_merges(conn) -> None:
     )
 
 
+def ensure_figures(conn) -> None:
+    """1.12 和更早的版本还能删节点。图示只跟随原节点的完整回答，不能落到同名新节点。"""
+    # 仅在用户首次改图时按需保存过去的结构。旧存档不批量重写。
+    if "spec" not in {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(inline_figure_versions)")}:
+        conn.exec_driver_sql("ALTER TABLE inline_figure_versions ADD COLUMN spec TEXT")
+    conn.exec_driver_sql("""
+        DELETE FROM inline_figures
+        WHERE NOT EXISTS (
+            SELECT 1 FROM inline_figure_versions v
+            JOIN messages m ON m.id = v.message_id AND m.role = 'assistant' AND m.status = 'completed'
+            JOIN nodes n ON n.id = m.node_id
+            WHERE v.figure_id = inline_figures.id AND v.version = 1 AND m.node_id = inline_figures.node_id
+        )
+    """)
+    for table in ("inline_figure_versions", "inline_figure_edits"):
+        conn.exec_driver_sql(f"DELETE FROM {table} WHERE figure_id NOT IN (SELECT id FROM inline_figures)")
+
+
 async def upgrade_existing_tables(conn) -> None:
     await conn.run_sync(ensure_abstraction_columns)
+    proof_columns = await _columns(conn, "relation_evidence")
+    if proof_columns and "exact" not in proof_columns:
+        await conn.execute(text("ALTER TABLE relation_evidence ADD COLUMN exact BOOLEAN NOT NULL DEFAULT 0"))
     region_columns = await _columns(conn, "regions")
     for name, ddl in (
         ("color", "TEXT"),

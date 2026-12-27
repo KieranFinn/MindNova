@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "1.0",
+  "caseId": "GRAPH-P01",
+  "title": "确认图示、重复导出、重启和删除",
+  "featureIds": ["diagrams", "node", "replay", "restart"],
+  "requires": ["region.create@1", "region.addRoot@1", "chat.send@1", "diagram.create@1", "diagram.export@1", "test.checkpoint@1", "app.restart@1", "page.reload@1", "node.select@1", "node.delete@1"],
+  "platforms": ["api", "browser"],
+  "modelModes": ["fake"],
+  "fixture": "empty-v1",
+  "seed": 1001,
+  "limits": { "wallMs": 160000, "maxActions": 14, "maxLogicalCalls": 2, "maxExternalCalls": 0 },
+  "steps": [
+    {"id": "A01", "type": "region.create", "input": {"name": "离线图示"}, "bind": {"region.r": "result.regionId", "node.a": "result.rootNodeId"}},
+    {"id": "A02", "type": "region.addRoot", "target": {"$ref": "region.r"}, "input": {"title": "训练流程"}, "bind": {"node.b": "result.nodeId"}},
+    {"id": "A03", "type": "chat.send", "target": {"$ref": "node.b"}, "input": {"text": "上轮的隐私标记，不要带上这段"}, "bind": {"message.old": "result.userId", "answer.old": "result.answerId"}},
+    {"id": "A04", "type": "chat.send", "target": {"$ref": "node.b"}, "input": {"text": "1. 固定批次 🌱\n2. 记录 <script>alert(1)</script>\n3. 比对步长与损失"}, "bind": {"message.b": "result.userId", "answer.b": "result.answerId"}},
+    {"id": "A05", "type": "diagram.create", "target": {"$ref": "node.b"}, "input": {"message": {"$ref": "message.b"}, "labels": ["固定批次 🌱", "记录 <script>alert(1)</script>", "比对步长与损失"], "cancel": true}},
+    {"id": "A06", "type": "diagram.create", "target": {"$ref": "node.b"}, "input": {"message": {"$ref": "message.b"}, "labels": ["固定批次 🌱", "记录 <script>alert(1)</script>", "比对步长与损失"], "cancel": false}, "bind": {"diagram.first": "result.diagramId"}},
+    {"id": "A07", "type": "diagram.export", "target": {"$ref": "diagram.first"}, "input": {"same": false, "exclude": ["不要带上这段"]}},
+    {"id": "A08", "type": "test.checkpoint"},
+    {"id": "A09", "type": "app.restart"},
+    {"id": "A10", "type": "page.reload"},
+    {"id": "A11", "type": "node.select", "target": {"$ref": "node.b"}},
+    {"id": "A12", "type": "diagram.export", "target": {"$ref": "diagram.first"}, "input": {"same": true, "exclude": ["不要带上这段"]}},
+    {"id": "A13", "type": "node.delete", "target": {"$ref": "node.b"}},
+    {"id": "A14", "type": "test.checkpoint"}
+  ]
+}

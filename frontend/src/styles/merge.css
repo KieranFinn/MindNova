@@ -34,13 +34,24 @@
 .merge-option.off .merge-choice { cursor: not-allowed; }
 .merge-partners { max-height: 40dvh; margin: var(--s-16) 0 0; overflow-y: auto; }
 .merge-ask { display: flex; align-items: center; flex-wrap: wrap; margin: 0 0 var(--s-16) calc(-1 * var(--s-8)); }
+.merge-range { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-8) var(--s-16); min-width: 0; margin: var(--s-8) 0; padding: 0; border: 0; color: var(--ink-soft); font-size: var(--f-12); }
+.merge-range legend { padding: 0; margin-bottom: var(--s-4); }
+.merge-range label { display: flex; min-width: 0; align-items: center; gap: var(--s-4); white-space: nowrap; }
+.merge-range label span { max-width: 9em; overflow: hidden; text-overflow: ellipsis; }
+.merge-range input { width: 5em; min-width: 0; padding: var(--s-4) var(--s-8); }
+.merge-quotes { display: flex; flex-direction: column; }
+.merge-quotes button { min-height: 28px; }
+.merge-body:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.merge-side legend small { font-weight: 400; color: var(--muted); }
 .merge-question { width: 100%; margin-top: var(--s-12); }
 .merge-actions { align-items: center; margin-top: var(--s-16); }
 .merge-actions .muted { flex: 1; margin: 0; font-size: var(--f-12); }
+.merge-recipient { display: block; margin-bottom: var(--s-4); color: var(--ink-soft); overflow-wrap: anywhere; }
 .merge-draft { display: grid; gap: var(--s-4); margin-top: var(--s-12); }
 .merge-draft span { color: var(--muted); font-size: var(--f-12); }
 .merge-draft textarea { padding: var(--s-8) var(--s-12); font-size: var(--f-13); line-height: 1.6; }
 .source-talk .message { margin-bottom: var(--s-24); font-size: var(--f-13); }
+.source-talk .message[aria-current] { box-shadow: inset 3px 0 var(--accent); padding-left: var(--s-8); }
 
 /* 新节点的开头 */
 .merge-card { margin: 0 0 var(--s-32); padding: var(--s-16) var(--s-24); border: 1px solid var(--line); border-radius: var(--r-16); background: var(--side); }

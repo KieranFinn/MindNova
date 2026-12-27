@@ -11,10 +11,20 @@ export function LeftSide({ app }: { app: AppModel }) {
   return (
     <Sidebar
       open={app.drawer === 'left'}
-      modelLabel={!settings ? '' : settings.provider === 'fake' ? '离线演示' : settings.model}
+      modelLabel={!settings ? (app.retrySettings ? '读取失败' : '正在读取…') : settings.provider !== 'fake' ? settings.model :
+        Object.values(settings.taskModels ?? {}).some((task) => task.provider === 'openai') ? '离线对话 · 任务另配' : '离线演示'}
       onOpenSettings={() => app.setSettingsOpen(true)}
       onClose={() => app.setDrawer(null)}
-      notice={<UpdateNotice update={app.update} />}
+      notice={(
+        <>
+          <UpdateNotice update={app.update} />
+          {app.composer.unsentCount > 0 && (
+            <button className="unsent-link" onClick={() => app.composer.setFinding(true)}>
+              未发送的草稿 · {app.composer.unsentCount}
+            </button>
+          )}
+        </>
+      )}
     >
       <RegionList
         regions={app.regions}
@@ -36,10 +46,13 @@ export function LeftSide({ app }: { app: AppModel }) {
         onReport={() => app.showPanel('report')}
       />
       <CapsuleList
+        regions={app.regions}
         capsules={app.capsules}
         activeNodeId={activeNodeId}
         generating={generating}
         drag={drag}
+        waiting={!settings}
+        retrySettings={app.retrySettings}
         onAsk={app.capsuleFlow.ask}
         onOpen={app.openCapsule}
         onDelete={(capsule) => app.removal.setDeletion({ type: 'capsule', capsule })}

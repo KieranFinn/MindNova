@@ -12,6 +12,8 @@ export function receiptText(trace: ContextTrace): string {
   if (trace.inheritedMessages) seen.push(`来源路径 ${trace.inheritedMessages} 条消息`);
   if (trace.summarizedNodes.length) seen.push(`${named(trace.summarizedNodes)}较早内容的摘要`);
   if (trace.knowledgeIds.length) seen.push(`${trace.knowledgeIds.length} 条相关知识`);
+  if (trace.figureId) seen.push('本轮指定的图示参数');
+  if (trace.referenceIds?.length) seen.push(`${trace.referenceIds.length} 张手动参考卡`);
   return [
     seen.length ? `依据：${seen.join('、')}` : '依据：只有这个问题本身，没有带上文',
     trace.shortened?.length ? `${named(trace.shortened)}还有较早的内容放不下，没有全带上` : '',
@@ -21,6 +23,9 @@ export function receiptText(trace: ContextTrace): string {
 
 /** 发出去之前的那一行：会带多少、要不要压缩、放不放得下。 */
 export function describeLoad({ used, limit, missing, parts }: ContextEstimate): string {
+  if (missing && parts.some((part) => part.kind === 'reference')) {
+    return `超出约 ${amount(missing)}。把问题写短些，或者少选几张参考卡`;
+  }
   if (missing) return `放不下，超出约 ${amount(missing)}。把问题写短些，或者拆开问`;
   if (parts.every((part) => part.kind === 'question')) return '这一问只带问题本身，没有上文';
   const unwritten = parts.filter((part) => part.kind === 'summary' && !part.ready).length;

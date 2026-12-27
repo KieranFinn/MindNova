@@ -6,6 +6,7 @@ from app.deps import (
     abstraction_drafts, get_analysis_service, get_export_service,
     get_history_service, get_layout_service, get_node_service, get_operations, get_region_service,
 )
+from domain.abstraction import ExpectedRoot
 from domain.analysis import LayoutPosition
 from domain.ports import LLMError
 from services.abstraction_drafts import AbstractionDraft
@@ -15,11 +16,12 @@ from services.history_service import HistoryService
 from services.layout_service import LayoutService
 from services.node_service import NodeService
 from services.operations import Operations, Settle
+from services.profile_service import require_model_version
 from services.region_service import RegionService
 from web.errors import http_error
-from web.schemas.base import PaidRequest
 from web.schemas.structure import (
     AbstractionPreview,
+    AbstractionRequest,
     ApplyAbstractionRequest,
     CreateChildNodeRequest,
     CreateNodeRequest,
@@ -160,14 +162,21 @@ async def add_root(
 @router.post("/regions/{region_id}/abstract", response_model=AbstractionPreview)
 async def preview_abstraction(
     region_id: str,
-    req: PaidRequest | None = None,
+    req: AbstractionRequest | None = None,
     nodes: NodeService = Depends(get_node_service),
     analysis: AnalysisService = Depends(get_analysis_service),
     operations: Operations = Depends(get_operations),
 ):
     """调用一次模型。同一个编号再来一次，只把已有的预览还回去。"""
+    expected = None
+    inputs = {}
+    if req and req.expected_roots is not None:
+        expected = [ExpectedRoot(r.id, r.title, r.rounds) for r in req.expected_roots]
+        inputs["roots"] = [(r.id, r.title, r.rounds) for r in sorted(expected, key=lambda item: item.id)]
+
     async def work(settle: Settle) -> AbstractionDraft:
-        made = await abstraction_drafts.preview(region_id, nodes, analysis)
+        require_model_version(analysis.model_version, req and req.model_version)
+        made = await abstraction_drafts.preview(region_id, nodes, analysis, expected)
         await settle(made.id)
         return made
 
@@ -175,13 +184,16 @@ async def preview_abstraction(
         return abstraction_drafts.recall(region_id, draft_id)
 
     try:
-        draft = await operations.run(req and req.request_id, region_id, "abstract", {}, work, recall)
+        draft = await operations.run(req and req.request_id, region_id, "abstract", inputs, work, recall)
+        # 先把已完成的模型调用登记为成功，再校验期间是否有变化。旧请求的重读走同样校验，不再付费。
+        await abstraction_drafts.recheck(region_id, draft, nodes)
     except (ValueError, LLMError) as error:
         raise http_error(error)
     found = draft.proposal
     return AbstractionPreview(
         draft_id=draft.id if found.parent else None, node_ids=draft.node_ids, parent=found.parent, reason=found.reason,
         siblings=[item.title for item in found.siblings],
+        sibling_questions=[item.question for item in found.siblings],
     )
 
 
@@ -220,7 +232,10 @@ async def update_node(
 @router.put("/nodes/{node_id}/placement", response_model=NodeResponse)
 async def place_node(node_id: str, req: PlacementRequest, service: NodeService = Depends(get_node_service)):
     try:
-        return await service.place(node_id, req.placement)
+        return await service.place(
+            node_id, req.placement, region_id=req.region_id, companion_id=req.companion_id,
+            at=(req.at.x, req.at.y) if req.at is not None else None,
+        )
     except ValueError as error:
         raise http_error(error)
 

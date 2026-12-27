@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { checkUpdate, downloadUpdate, errorText, getUpdate } from '../../shared/api';
 import { tellShell } from '../../shared/shell';
+import { preferences } from '../../shared/preferences';
 import type { UpdateStatus } from '../../shared/types';
 import { useEvent } from '../../shared/useEvent';
 
@@ -26,7 +27,7 @@ export function useUpdate(): UpdateState {
   const [checking, setChecking] = useState(false);
   const [upToDate, setUpToDate] = useState(false);
   const [error, setError] = useState('');
-  const [automatic, setAutomaticState] = useState(() => localStorage.getItem(KEY) !== 'off');
+  const [automatic, setAutomaticState] = useState(() => preferences.getItem(KEY, 'off') !== 'off');
   // 点过更新才会在下载好之后重新打开，不会自己突然关掉窗口
   const wanted = useRef(false);
 
@@ -43,7 +44,7 @@ export function useUpdate(): UpdateState {
     getUpdate().then(async (current) => {
       receive(current);
       // 没有网也不用说：这是顺便看一眼，不是你要做的事
-      if (current.supported && localStorage.getItem(KEY) !== 'off') receive(await checkUpdate());
+      if (current.supported && preferences.getItem(KEY, 'off') !== 'off') receive(await checkUpdate());
     }).catch(() => undefined);
   }, [receive]);
 
@@ -61,7 +62,7 @@ export function useUpdate(): UpdateState {
     error,
     automatic,
     setAutomatic: (on) => {
-      localStorage.setItem(KEY, on ? 'on' : 'off');
+      preferences.setItem(KEY, on ? 'on' : 'off');
       setAutomaticState(on);
     },
     check: useEvent(async () => {

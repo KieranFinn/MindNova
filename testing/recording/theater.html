@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f4f6f3">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src file: 'self'; img-src file: data: 'self'; style-src 'unsafe-inline'; script-src 'sha256-__HASH__'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>MindNova · 测试回放</title>
+<style>__STYLE__</style>
+</head>
+<body>
+<a class="skip" href="#main">跳到当前测试</a>
+<header>
+  <div class="brand"><a class="mark" __HOME__><svg width="32" height="32" aria-hidden="true" viewBox="6 6 88 88">
+    <path fill="currentColor" d="M65.68,20.89A36,36 0 1,0 79.11,34.32L66.22,47.21A23.5,23.5 0 1,1 52.79,33.78Z" />
+    <circle cx="79.66" cy="20.34" r="8.5" fill="var(--accent)" />
+  </svg><b translate="no">MindNova</b></a><span>测试回放</span><small id="version"></small></div>
+  <nav><span id="totals"></span><a id="acceptance" hidden href="验收结果.html">验收结果 ↗</a>
+  <a class="compact" href="#catalog">选择测试 ↓</a></nav>
+</header>
+<main id="main" tabindex="-1">
+ <section class="current" aria-labelledby="title">
+  <div class="meta"><span id="mode"></span><span id="date"></span><span id="status"></span></div>
+  <h1 id="title" tabindex="-1">正在读取本机记录…</h1>
+  <div class="viewer" id="viewer"></div>
+  <div class="controls">
+   <button type="button" id="prev" aria-label="上一条测试">← 上一条</button>
+   <button type="button" id="next" aria-label="下一条测试">下一条 →</button>
+   <div class="spacer"></div>
+   <label>速度 <select id="speed" name="speed" aria-label="播放速度">
+    <option value=".25">0.25×</option><option value=".5">0.5×</option><option value=".75">0.75×</option>
+    <option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+    <option value="4">4×</option><option value="8">8×</option>
+   </select></label>
+   <a id="file" title="在新窗口打开" target="_blank" rel="noopener">打开原片 ↗</a>
+  </div>
+  <p class="description" id="description"></p>
+  <div id="chapters" class="chapters"></div>
+  <section class="attachments" aria-label="本次检查的其他证据">
+    <div id="links"></div><div id="gallery"></div>
+    <details id="logs">
+      <summary>命令输出</summary>
+      <div id="logrows"></div>
+    </details>
+  </section>
+ </section>
+ <aside id="catalog" aria-label="测试目录">
+  <div class="find">
+   <div class="row"><h2>测试目录</h2><output id="total" aria-live="polite"></output></div>
+   <div class="search"><svg width="17" height="17" aria-hidden="true" viewBox="0 0 20 20"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m13 13 5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    <input type="search" id="query" name="query" autocomplete="off" spellcheck="false" aria-label="搜索测试名、文件或命令输出" placeholder="搜索虚节点、压测或文件名…">
+    <kbd>/</kbd>
+   </div>
+   <div class="filters" id="filters" aria-label="选择测试范围">
+    <button data-filter="focus" type="button">精选</button>
+    <button data-filter="final" type="button">验收</button>
+    <button data-filter="all" type="button">全部</button>
+    <button data-filter="failed" type="button">失败记录</button>
+   </div>
+   <div class="row selects">
+    <select name="medium" id="medium" aria-label="记录类型">
+      <option value="all">所有类型</option><option value="video">浏览器录像</option>
+      <option value="native">原生窗口</option><option value="console">命令回放</option>
+    </select>
+    <select id="source" name="source" aria-label="执行方式">
+      <option value="all">所有方式</option><option value="live">真实 API</option>
+      <option value="replay">模型回放</option><option value="stress">压力测试</option>
+      <option value="mac">macOS</option><option value="android">Android WebView</option>
+      <option value="local">其他本机检查</option>
+    </select>
+   </div>
+   <p id="list-note"></p>
+  </div>
+  <div id="list" tabindex="0" aria-label="匹配结果"></div>
+ </aside>
+</main>
+<footer><span>本机离线记录 · 仅显示测试窗口和已脱敏输出</span><span>按 <kbd>/</kbd> 搜索，按 <kbd>K</kbd> 播放或暂停</span></footer>
+<dialog id="zoom" aria-labelledby="picture-title">
+ <div class="row"><b id="picture-title"></b><button type="button" id="close">关闭 <kbd>Esc</kbd></button></div>
+ <img width="1440" height="960" alt="" id="large">
+ <div class="row"><button id="left" type="button">← 上一张</button><a id="full" target="_blank" rel="noopener">打开原图 ↗</a><button id="right" type="button">下一张 →</button></div>
+</dialog>
+<noscript>使用浏览器打开此页并允许本地脚本，即可选择要看的测试。也可以直接打开旁边“测试记录”文件夹里的 MP4 和日志。</noscript>
+<script type="application/json" id="data">__DATA__</script>
+<script>__PLAYER__</script>
+</body>
+</html>

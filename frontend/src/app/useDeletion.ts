@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { subtreeIds } from '../features/graph/layout';
+import { pendingDrafts } from '../features/interactive/pendingDrafts';
 import { isMerging } from '../features/merge/eligible';
 import type { useMessageStream } from '../features/conversation/useMessageStream';
 import { useAppStore } from '../shared/store';
@@ -25,7 +26,11 @@ export function useDeletion({ workspace, capsuleBox, chat, dropDrafts, leaveCaps
     const subtree = subtreeIds(workspace.nodes, node.id);
     const busy = Object.values(workspace.nodes).find((item) => subtree.has(item.id) && isMerging(item, workspace.nodes));
     if (busy) onError(`「${busy.title}」正在一次融合里，先消解，再删除`);
-    else setDeletion({ type: 'node', node, subtree });
+    else {
+      const retained = Object.values(workspace.nodes).filter((other) =>
+        !subtree.has(other.id) && other.sources.some((source) => source.kind === 'merge' && subtree.has(source.sourceId))).length;
+      setDeletion({ type: 'node', node, subtree, retained });
+    }
   });
 
   async function confirm(target: Deletion) {
@@ -45,7 +50,10 @@ export function useDeletion({ workspace, capsuleBox, chat, dropDrafts, leaveCaps
       done = capsuleBox.remove(target.capsule);
       leaveCapsule(target.capsule.id);
     }
-    if (await done) dropDrafts(own);
+    if (await done) {
+      pendingDrafts.remove(own, target.type === 'region' ? target.region.id : undefined);
+      dropDrafts(own);
+    }
   }
 
   return { deletion, setDeletion, askNode, confirm };

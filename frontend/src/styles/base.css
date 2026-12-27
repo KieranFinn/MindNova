@@ -4,7 +4,7 @@
 html, body, #root { width: 100%; height: 100%; margin: 0; }
 body { overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--font-ui); font-size: var(--f-15); font-synthesis: none; }
 button, input, textarea { font: inherit; color: inherit; }
-button { border: 0; background: transparent; cursor: pointer; }
+button { border: 0; background: transparent; cursor: pointer; -webkit-user-select: none; user-select: none; }
 button:disabled { cursor: not-allowed; opacity: .5; }
 :focus { outline: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

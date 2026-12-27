@@ -1,8 +1,10 @@
 import { defineConfig } from '@playwright/test';
 import path from 'node:path';
 
-const databasePath = path.resolve(process.cwd(), '../data/e2e.db');
-const modelSettingsPath = path.resolve(process.cwd(), '../data/e2e-model.json');
+const recording = process.env.MINDNOVA_RECORD_DIR;
+const data = recording ?? path.resolve(process.cwd(), '../data');
+const databasePath = path.join(data, 'e2e.db');
+const modelSettingsPath = path.join(data, 'e2e-model.json');
 // 和 scripts/dev.py 用的端口错开：开着网页调试版也能跑测试
 const pagePort = process.env.E2E_PAGE_PORT ?? '5273';
 const enginePort = process.env.E2E_ENGINE_PORT ?? '8100';
@@ -19,13 +21,17 @@ export default defineConfig({
   workers: process.env.CI ? 2 : 4,
   projects: [
     { name: 'first-run', testMatch: 'first-run.spec.ts' },
-    { name: 'main', testMatch: ['workbench.spec.ts', 'experience.spec.ts', 'replay.spec.ts', 'capsule.spec.ts', 'instant.spec.ts', 'relations.spec.ts', 'merge.spec.ts', 'update.spec.ts', 'hints.spec.ts', 'context.spec.ts', 'aside.spec.ts'], dependencies: ['first-run'] },
+    // 新增的普通测试自动进入主组。独占环境的四个测试文件仍按后面的依赖顺序运行。
+    { name: 'main', testMatch: '**/*.spec.ts',
+      testIgnore: ['first-run.spec.ts', 'model-settings.spec.ts', 'model-profiles.spec.ts', 'speed.spec.ts'], dependencies: ['first-run'] },
     // 会改动全局的模型设置，等别人都跑完再跑
     { name: 'settings', testMatch: 'model-settings.spec.ts', dependencies: ['main'] },
+    { name: 'profiles', testMatch: 'model-profiles.spec.ts', dependencies: ['settings'] },
     // 测快慢要独占电脑，和别的测试一起跑就量不准
-    { name: 'speed', testMatch: 'speed.spec.ts', dependencies: ['settings'] },
+    { name: 'speed', testMatch: 'speed.spec.ts', dependencies: ['profiles'] },
   ],
-  reporter: [['list']],
+  reporter: recording ? [['list'], ['json', { outputFile: path.join(recording, 'playwright.json') }]] : [['list']],
+  outputDir: recording ? path.join(recording, 'browser') : undefined,
   use: {
     baseURL: `http://127.0.0.1:${pagePort}`,
     // 预装了别的浏览器的机器，从外面告诉它在哪
@@ -33,6 +39,7 @@ export default defineConfig({
     viewport: { width: 1440, height: 960 },
     actionTimeout: 12_000,
     screenshot: 'only-on-failure',
+    video: recording ? { mode: 'on', size: { width: 1440, height: 960 } } : 'off',
     trace: 'retain-on-failure',
   },
   webServer: [
@@ -43,7 +50,7 @@ export default defineConfig({
       reuseExistingServer: false,
       env: {
         // 不读 backend/.env，也不带上本人电脑里的密钥：测试绝不能花到真钱
-        ENV_FILE: '', LLM_PROVIDER: '', DEEPSEEK_API_KEY: '', OPENAI_API_KEY: '',
+        ENV_FILE: '', LLM_PROVIDER: '', DEEPSEEK_API_KEY: '', OPENAI_API_KEY: '', OPENAI_BASE_URL: '',
         DATABASE_URL: `sqlite+aiosqlite:///${databasePath}`,
         MODEL_SETTINGS_PATH: modelSettingsPath,
         FAKE_CHUNK_DELAY: '0.01',
@@ -52,7 +59,7 @@ export default defineConfig({
     {
       command: `npm run dev -- --port ${pagePort} --strictPort`,
       url: `http://127.0.0.1:${pagePort}`,
-      env: { ENGINE_PORT: enginePort },
+      env: { ENGINE_PORT: enginePort, MINDNOVA_TEST_BROWSER: '1' },
       timeout: 120_000,
       reuseExistingServer: false,
     },

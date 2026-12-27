@@ -1,5 +1,28 @@
 import type { Message, StreamState } from '../../shared/types';
 
+/** 对话流中断只说明窗口没有收到回执。按原编号读回已经落盘的问答，不能借用上轮的回答。 */
+export function checkReply(stream: StreamState, messages: Message[]): StreamState | null {
+  const own = messages.filter(item => item.nodeId === stream.nodeId && item.requestId === stream.requestId);
+  const question = own.find(item => item.role === 'user');
+  const answer = own.find(item => item.role === 'assistant');
+  if (question?.content === stream.prompt && answer?.status === 'completed') return null;
+  // 停止与最后一次提交可能同时到达。未完成时保留原来的停止或业务错误提示。
+  if (!stream.checkReply) return stream;
+  if ((question && question.content !== stream.prompt) || (answer && !question)) {
+    return { ...stream, retryable: false, error: '读到的提问与原请求不符，请重新打开对话核对。' };
+  }
+  if (answer?.status === 'generating') {
+    return { ...stream, retryable: false, error: '连接中断，原回答还在生成。完成后会自动显示。' };
+  }
+  if (stream.checkReply === 'saved') {
+    return { ...stream, retryable: false, error: '回答已经保存，请重新打开对话核对。' };
+  }
+  return {
+    ...stream, retryable: true,
+    error: question ? '这次回答没有完成，可以用原问题重试。' : '没有查到这次提问。可以用原编号重试。',
+  };
+}
+
 export interface ThreadItem {
   message: Message;
   /** 这条之后可以“重新生成”：提问没有得到完整回答，而且现在也没有正在生成。 */
@@ -37,7 +60,8 @@ export function threadItems(messages: Message[], stream?: StreamState): ThreadIt
   return visible.map((message) => {
     const reply = replies.get(message.requestId);
     const unanswered = message.role === 'user' ? !reply : message.status === 'interrupted';
-    const retryRequestId = !generating && message.requestId && unanswered ? message.requestId : null;
+    const checking = stream?.checkReply && stream.requestId === message.requestId;
+    const retryRequestId = !generating && !checking && message.requestId && unanswered ? message.requestId : null;
     return { message, retryRequestId };
   });
 }

@@ -8,9 +8,12 @@ from datetime import datetime
 from typing import Any, Literal
 
 StepKind = Literal[
+    "capsule_return",
     "start", "rename_region",
     "root", "capsule", "branch", "abstract", "confirm", "rename", "delete",
     "merge", "dissolve", "extend",
+    "view_tree", "view_move", "view_tidy", "group", "diagram",
+    "relation_save", "relation_remove",
     "ask", "knowledge", "forget", "report",
     "move", "tidy", "placement",
 ]

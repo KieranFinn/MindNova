@@ -9,10 +9,18 @@ from app.deps import get_analysis_service
 from domain.abstraction import Suggestion, clean_abstraction
 from domain.datetime_utils import utc_now
 from domain.message import Message
+from domain.model_profiles import ModelProfiles
+from domain.model_settings import ModelSettings
 from domain.node import Node
 from infra.llm_client import FakeLLMClient
 from services.errors import AnalysisValidationError, ConflictError, InvalidReferenceError
 from tests.conftest import history_for
+
+
+async def analysis_with(db, model):
+    # 绕过 FastAPI 时显式传入所有依赖，保持这一批测试共用同一个离线客户端。
+    profiles = ModelProfiles.single(ModelSettings("fake", "offline", ""))
+    return await get_analysis_service(db=db, llm_client=model, profiles=profiles, history=history_for(db))
 
 
 class Model:
@@ -44,7 +52,7 @@ async def test_uses_only_complete_root_examples_and_one_model_call(db, message_r
     await exchange(message_repo, left, "最后一问", "最后一答")
     await exchange(message_repo, right, "另一个起点的问题", "另一个起点的答案")
     model = Model({"parent": " 优化方法 ", "reason": "都用来求极值。", "siblings": [{"title": "多余的建议", "question": "多余的问题？"}]})
-    service = await get_analysis_service(db, model)
+    service = await analysis_with(db, model)
     result = await service.abstract_roots([left, right])
     assert result.parent == "优化方法" and result.siblings == []
     assert len(model.calls) == 1
@@ -60,7 +68,7 @@ async def test_long_histories_leave_room_for_every_root(db, message_repo):
     for node in roots:
         await exchange(message_repo, node, f"问{node.id}号" + "长" * 5000, f"答{node.id}号" + "长" * 5000)
     model = Model({"parent": None, "reason": "各自探索的问题没有共同机制。", "siblings": []})
-    service = await get_analysis_service(db, model)
+    service = await analysis_with(db, model)
     result = await service.abstract_roots(roots)
     assert result.parent is None and result.siblings == [] and "没有共同机制" in result.reason
     user = model.calls[0][-1]["content"]
@@ -71,7 +79,7 @@ async def test_long_histories_leave_room_for_every_root(db, message_repo):
 
 async def test_too_many_titles_never_causes_a_partial_model_call(db):
     model = Model({})
-    service = await get_analysis_service(db, model)
+    service = await analysis_with(db, model)
     roots = [Node.create_root(str(i), "region", "旧" * 100) for i in range(61)]
     with pytest.raises(ConflictError, match="起点太多"):
         await service.abstract_roots(roots)
@@ -84,7 +92,7 @@ async def test_single_root_suggestions_are_distinct_and_keep_their_own_question(
         "parent": "优化方法", "reason": "用于迭代求解。",
         "siblings": [{"title": name, "question": f" 第{index}个\n问题？ "} for index, name in enumerate(names)],
     })
-    service = await get_analysis_service(db, model)
+    service = await analysis_with(db, model)
     result = await service.abstract_roots([Node.create_root("n", "r", "梯度下降")])
     assert result.siblings == [Suggestion("牛顿法", "第2个 问题？"), Suggestion("坐标下降法", "第4个 问题？")]
     assert len(model.calls) == 1
@@ -98,7 +106,7 @@ async def test_a_direction_without_a_usable_question_is_left_out_not_filled_in(d
         "parent": "优化方法", "reason": "用于迭代求解。",
         "siblings": [unusable, {"title": "牛顿法", "question": "离最低点远的时候会发散吗？"}],
     })
-    service = await get_analysis_service(db, model)
+    service = await analysis_with(db, model)
     result = await service.abstract_roots([Node.create_root("n", "r", "梯度下降")])
     assert result.parent == "优化方法" and result.siblings == [Suggestion("牛顿法", "离最低点远的时候会发散吗？")]
     assert len(model.calls) == 1
@@ -106,7 +114,7 @@ async def test_a_direction_without_a_usable_question_is_left_out_not_filled_in(d
 
 async def test_the_prompt_asks_for_a_question_that_stands_on_its_own(db):
     model = Model({"parent": None, "reason": "材料太少。", "siblings": []})
-    await (await get_analysis_service(db, model)).abstract_roots([Node.create_root("n", "r", "梯度下降")])
+    await (await analysis_with(db, model)).abstract_roots([Node.create_root("n", "r", "梯度下降")])
     system = model.calls[0][0]["content"]
     example = json.loads(next(line for line in system.splitlines() if line.startswith("例如 ")).removeprefix("例如 "))
     kept = clean_abstraction(example, [Node.create_root("n", "r", "梯度下降")])
@@ -124,7 +132,7 @@ async def test_the_prompt_asks_for_a_question_that_stands_on_its_own(db):
 async def test_invalid_model_output_is_rejected(db, malformed):
     data = {"parent": "分类算法", "reason": "可以用于分类。", "siblings": []}
     model = Model({**data, **malformed} if malformed else {})
-    service = await get_analysis_service(db, model)
+    service = await analysis_with(db, model)
     with pytest.raises(AnalysisValidationError):
         await service.abstract_roots([Node.create_root("n", "r", "SVM")])
     assert len(model.calls) == 1
@@ -132,7 +140,7 @@ async def test_invalid_model_output_is_rejected(db, malformed):
 
 async def test_invalid_root_sets_never_reach_model(db):
     model = Model({})
-    service = await get_analysis_service(db, model)
+    service = await analysis_with(db, model)
     node = Node.create_root("n", "r", "起点")
     child = Node("x", "r", node.id, "子节点", 1, utc_now())
     other = Node.create_root("o", "another", "其它区域")
@@ -143,7 +151,7 @@ async def test_invalid_root_sets_never_reach_model(db):
 
 
 async def test_offline_single_multiple_and_unrelated_roots(db):
-    service = await get_analysis_service(db, FakeLLMClient(chunk_delay=0), history_for(db))
+    service = await analysis_with(db, FakeLLMClient(chunk_delay=0))
     left = Node.create_root("left", "region", "梯度下降")
     right = Node.create_root("right", "region", "牛顿法")
     single = await service.abstract_roots([left])
@@ -164,7 +172,7 @@ async def test_bigbang_ignores_virtual_placeholders(db, node_repo, message_repo)
     for _ in range(3):
         await exchange(message_repo, root, "问", "答")
     model = Model({"overview": "概览", "path": [{"step": "提问", "source_ids": ["m1"]}]})
-    service = await get_analysis_service(db, model, history_for(db))
+    service = await analysis_with(db, model)
     report = await service.generate_bigbang(root.region_id)
     assert placeholder.title not in model.calls[0][-1]["content"]
     assert report.content["stats"]["nodes"] == 1

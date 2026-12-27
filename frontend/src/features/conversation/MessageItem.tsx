@@ -1,10 +1,12 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
-import { CopyButton } from '../../shared/CopyButton';
-import type { Anchor, Message } from '../../shared/types';
+import { Thinking } from '../../shared/Thinking';
+import { AnswerIllustrations } from '../interactive/AnswerIllustrations';
+import type { Anchor, EvidenceSpan, Message } from '../../shared/types';
 import { FollowUps } from '../analysis/FollowUps';
 import { BranchForm } from './BranchForm';
 import { markRange, rangeOf } from './locate';
-import { Markdown } from './Markdown';
+import { InlineAnswer } from '../interactive/InlineAnswer';
+import { HtmlContent } from '../interactive/html/HtmlContent';
 import { receiptText } from './receipt';
 import { isPending } from './useMessageStream';
 
@@ -18,15 +20,17 @@ export interface MessageActions {
 
 interface MessageItemProps extends MessageActions {
   message: Message;
+  streaming?: boolean;
   canBranch: boolean;
   retryRequestId: string | null;
   /** 从引用跳过来的时刻；每次跳转都不同，所以同一条点两次也会再闪一下。 */
   highlightedAt: number | null;
   highlightedQuote?: string;
+  highlightedSpan?: EvidenceSpan;
 }
 
 export const MessageItem = memo(function MessageItem({
-  message, canBranch, retryRequestId, highlightedAt, highlightedQuote, onBranch, onAsk, onKnowledge, onRetry,
+  message, streaming, canBranch, retryRequestId, highlightedAt, highlightedQuote, highlightedSpan, onBranch, onAsk, onKnowledge, onRetry,
 }: MessageItemProps) {
   const [branching, setBranching] = useState(false);
   const article = useRef<HTMLElement>(null);
@@ -34,35 +38,43 @@ export const MessageItem = memo(function MessageItem({
   const [exact, setExact] = useState(false);
   const complete = message.role === 'assistant' && message.status === 'completed';
   const anchor = { nodeId: message.nodeId, messageId: message.id };
+  const stale = highlightedSpan && message.revision && message.revision !== highlightedSpan.revision;
 
   useLayoutEffect(() => {
-    if (!highlightedAt || !article.current) return;
-    const range = highlightedQuote ? rangeOf(article.current, highlightedQuote) : null;
+    if (!highlightedAt || !article.current || stale) return;
+    const position = highlightedSpan && { ...highlightedSpan, original: message.content };
+    const range = highlightedQuote ? rangeOf(article.current, highlightedQuote, position) : null;
     const spot = range?.startContainer.parentElement ?? article.current;
     spot.scrollIntoView({ block: 'center' });
     const unmark = range && markRange(range);
     setExact(Boolean(unmark));
     return unmark ?? undefined;
-  }, [highlightedAt, highlightedQuote]);
+  }, [highlightedAt, highlightedQuote, highlightedSpan, message.content, stale]);
 
   return (
     <article
       ref={article}
-      data-message-id={message.id}
-      data-status={message.status}
-      className={`message ${message.role} ${highlightedAt ? 'highlighted' : ''} ${isPending(message) ? 'arriving' : ''}`}
+      data-message-id={streaming ? undefined : message.id}
+      data-testid={streaming ? 'stream-' + message.nodeId : undefined}
+      aria-busy={streaming || undefined}
+      data-status={streaming ? undefined : message.status}
+      className={`message ${message.role}${streaming ? ' streaming' : ''} ${highlightedAt ? 'highlighted' : ''} ${isPending(message) ? 'arriving' : ''}`}
     >
-      {highlightedAt && !exact && <span key={highlightedAt} className="highlight-flash" />}
+      {stale && <span className="warning-banner" role="alert">原消息有变化，请重新核对出处。</span>}
+      {highlightedAt && !stale && !exact && <span key={highlightedAt} className="highlight-flash" />}
       <div className="message-meta">
         <span>{message.role === 'user' ? '你' : 'MindNova'}</span>
         {message.seq > 0 && <span>#{message.seq}</span>}
         {message.status === 'interrupted' && <span className="status-badge">未完成</span>}
-        {message.status === 'generating' && <span className="waiting">正在生成，请稍等…</span>}
+        {message.status === 'generating' && (!streaming || message.content) &&
+          <span className="waiting">{streaming ? '正在回答' : '正在生成，请稍等…'}</span>}
       </div>
-      <Markdown text={message.content} keepLineBreaks={message.role === 'user'} />
+      {streaming && !message.content ? <Thinking label="正在思考…" /> : message.role === 'assistant'
+        ? <InlineAnswer text={message.content} messageId={message.id} requestId={message.requestId} complete={complete} streaming={streaming} />
+        : <HtmlContent text={message.content} complete={message.status === 'completed'} authored={message.role === 'user'} />}
       {complete && message.context && <p className="receipt">{receiptText(message.context)}</p>}
       {complete && (
-        <div className="message-actions">
+        <AnswerIllustrations key={message.id} message={message} article={article}>
           {canBranch && (
             <>
               <button
@@ -77,8 +89,7 @@ export const MessageItem = memo(function MessageItem({
             </>
           )}
           {onKnowledge && <button type="button" className="text-button" onClick={() => onKnowledge(message)}>知识卡</button>}
-          <CopyButton text={() => message.content} />
-        </div>
+        </AnswerIllustrations>
       )}
       {retryRequestId && (
         <div className="message-actions">

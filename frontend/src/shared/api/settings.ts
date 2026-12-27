@@ -1,12 +1,13 @@
-import type { ModelSettings, ModelSettingsInput, UpdateStatus } from '../types';
-import { request } from './core';
+import type { ConnectionCheck, ModelSettings, ModelSettingsInput, UpdateStatus } from '../types';
+import { paid, request } from './core';
 
 export const getStorage = () => request<{ database: string }>('/settings/storage');
-export const getModelSettings = () => request<ModelSettings>('/settings/model');
+export const getModelSettings = (signal?: AbortSignal) =>
+  request<ModelSettings>('/settings/model?includeVersion=true', 'GET', undefined, signal);
 export const saveModelSettings = (input: ModelSettingsInput) =>
   request<ModelSettings>('/settings/model', 'PUT', input);
-export const testModelSettings = (input: ModelSettingsInput) =>
-  request<{ ok: boolean; message: string; latencyMs: number | null }>('/settings/model/test', 'POST', input);
+export const testModelSettings = (input: ModelSettingsInput, signal?: AbortSignal) =>
+  paid((requestId) => request<ConnectionCheck>('/settings/model/test', 'POST', { ...input, requestId }, signal), { signal });
 
 export const getUpdate = () => request<UpdateStatus>('/update');
 export const checkUpdate = () => request<UpdateStatus>('/update/check', 'POST');

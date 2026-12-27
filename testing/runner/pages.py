@@ -15,6 +15,8 @@ def fingerprint() -> str:
     digest = hashlib.sha256()
     files = [path for path in sorted((FRONTEND / "src").rglob("*")) if path.is_file()]
     files += [path for name in ("index.html", "package-lock.json", "vite.config.ts", "tailwind.config.js", "postcss.config.js") if (path := FRONTEND / name).is_file()]
+    files += [FRONTEND / "scripts" / name for name in ("figureBundles.mjs", "standalone.ts", "standalone.css")
+              if (FRONTEND / "scripts" / name).is_file()]
     files += [path for path in sorted((FRONTEND / "public").rglob("*")) if path.is_file()]
     for path in files:
         digest.update(path.relative_to(FRONTEND).as_posix().encode())

@@ -4,10 +4,11 @@ import { buildFrames } from '../../frontend/src/features/replay/frames.ts';
 let input = '';
 for await (const chunk of process.stdin) input += chunk;
 const frames = buildFrames(JSON.parse(input));
-process.stdout.write(JSON.stringify(frames.map(({ step, regionName, nodes, positions, focusId }) => ({
+process.stdout.write(JSON.stringify(frames.map(({ step, regionName, nodes, positions, focusId, relations, diagrams, views }) => ({
   kind: step.kind,
   regionName,
   focusId,
+  relations, diagrams, views,
   positions: positions.map(({ nodeId, x, y }) => ({ nodeId, x, y })),
   nodes: Object.fromEntries(Object.values(nodes).map((node) => [node.id, {
     title: node.title, parentId: node.parentId, virtual: node.virtual, lockedBy: node.lockedBy, placement: node.placement, rounds: node.rounds,

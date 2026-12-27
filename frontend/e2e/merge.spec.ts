@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addRoot, artifact, changesThings, composer, createRegion, currentTitle, regionId, selectTreeNode, send } from './helpers';
+import { addRoot, artifact, changesThings, composer, createRegion, currentTitle, nodeId, regionId, selectTreeNode, send } from './helpers';
 
 const node = (page: Page, title: string) => page.locator('.graph-canvas .react-flow__node').filter({ has: page.getByText(title, { exact: true }) });
 const zones = (page: Page) => page.locator('[data-zone]');
@@ -64,6 +64,8 @@ test('融合：拖上去停一秒，挑几条，下面长出新节点；原来�
   await expect(zones(page)).toHaveCount(0); // 刚碰到还不算
   await dropOn(page, 'merge');
   const generate = await pickBoth(page);
+  await expect(dialog(page, '融合').locator('.merge-recipient')).toContainText('模板「原有设置」 · 离线演示');
+  await expect(dialog(page, '融合')).toContainText('标题、所选 2 条和填写的问题');
   await expect.poll(async () => [await spot(page, '震荡'), await spot(page, '小批量')]).toEqual(seats);
 
   await dialog(page, '融合').getByRole('button', { name: '看第 1 条' }).first().click();
@@ -103,7 +105,133 @@ test('融合：拖上去停一秒，挑几条，下面长出新节点；原来�
   await expect(page.locator('.message.user')).toContainText('接着往下想');
   await page.reload();
   await expect(currentTitle(page)).toHaveText('震荡与小批量');
-  await expect(page.getByRole('region', { name: '融合摘要' })).toBeVisible();
+  const summary = page.getByRole('region', { name: '融合摘要' });
+  await expect(summary).toBeVisible();
+  await page.locator('.node-tree').getByRole('button', { name: '小批量', exact: true }).hover();
+  await page.getByRole('button', { name: '删除节点 小批量' }).click();
+  await expect(page.getByRole('alertdialog')).toContainText('1 份融合摘要会保留');
+  await page.screenshot({ path: artifact('M05-删除影响.png'), animations: 'disabled' });
+  await page.getByRole('button', { name: '确认删除' }).click();
+  await expect(summary).toContainText('已删除的来源');
+  await expect(summary.getByRole('button', { name: /小批量/ })).toHaveCount(0);
+  await expect(summary.getByRole('button', { name: /震荡 #1/ })).toBeVisible();
+  await expect(summary).toContainText('样本太少梯度噪声会变大吗');
+  await expect(page.locator('dialog')).toHaveCount(0);
+  await expect(node(page, '小批量')).toHaveCount(0);
+  await page.screenshot({ path: artifact('M05-来源删除后.png'), animations: 'disabled' });
+});
+
+test('M01 提前一毫秒换目标会重新计时，系统返回、指针取消和双指操作不写布局', async ({ page }) => {
+  await twoTopics(page, '计时');
+  await addRoot(page, '另一个目标');
+  await send(page, '切换目标时重新计时');
+  await page.waitForTimeout(500);
+  const sent = watchWrites(page);
+  const before = await spot(page, '计时');
+  const now = Date.now();
+  await page.clock.install({ time: new Date(now - 2000) });
+  await page.clock.pauseAt(new Date(now));
+  await carry(page, '计时', '小批量');
+  await page.clock.runFor(999);
+  await expect(zones(page)).toHaveCount(0);
+  const third = await center(page, '另一个目标');
+  await page.mouse.move(third.x, third.y);
+  await page.clock.runFor(999);
+  await expect(zones(page)).toHaveCount(0);
+  await page.clock.runFor(1);
+  await expect(zones(page)).toHaveCount(2);
+  await expect(node(page, '另一个目标')).toHaveClass(/meeting/);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('shell', { detail: 'back' })));
+  await page.mouse.up();
+  await expect(zones(page)).toHaveCount(0);
+  await page.clock.runFor(600);
+  await expect.poll(() => spot(page, '计时')).toBe(before);
+  for (const event of ['pointercancel', 'touchstart']) {
+    await carry(page, '计时', '小批量');
+    await page.clock.runFor(1000);
+    await expect(zones(page)).toHaveCount(2);
+    await page.evaluate((kind) => {
+      if (kind === 'pointercancel') return window.dispatchEvent(new PointerEvent('pointercancel'));
+      const touches = [1, 2].map((identifier) => new Touch({ identifier, target: document.body }));
+      return window.dispatchEvent(new TouchEvent('touchstart', { touches }));
+    }, event);
+    await page.mouse.up();
+    await expect(zones(page)).toHaveCount(0);
+    await page.clock.runFor(600);
+    await expect.poll(() => spot(page, '计时')).toBe(before);
+  }
+  await page.clock.runFor(1000);
+  expect(sent).toEqual([]);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('M02 双侧收窄范围，键盘逐条核对，能够回到本机摘录', async ({ page }) => {
+  await twoTopics(page, '步骤');
+  await send(page, '第二轮只谈噪声分布');
+  await selectTreeNode(page, '步骤');
+  await send(page, '第二轮只看下降方向');
+  await carry(page, '步骤', '小批量');
+  await dropOn(page, 'merge');
+  const form = dialog(page, '融合');
+  const tabs = form.getByRole('tab');
+  const selected = form.getByRole('tabpanel');
+  const ask = form.getByRole('button', { name: '请模型提炼要点' });
+  await tabs.last().focus();
+  await page.keyboard.press('Home');
+  await expect(tabs.first()).toBeFocused();
+  await expect(selected).toHaveAccessibleName(/步骤.*只读/);
+  await page.keyboard.press('ArrowRight');
+  await expect(selected).toHaveAccessibleName(/小批量.*只读/);
+  await page.keyboard.press('End');
+  await expect(selected).toHaveAccessibleName('融合草稿');
+  const count = form.getByRole('spinbutton').first();
+  await expect(count).toHaveValue('2');
+  await count.clear();
+  await expect(ask).toBeDisabled();
+  await count.fill('0');
+  await expect(ask).toBeDisabled();
+  for (const input of await form.getByRole('spinbutton').all()) await input.fill('1');
+  const received = page.waitForRequest((item) => item.url().endsWith('/merges/preview'));
+  await ask.click();
+  expect((await received).postDataJSON()).toMatchObject({ mode: 'model', recentTurns: [1, 1], previousDraftId: expect.any(String) });
+  await expect(form.getByText('· 已读最近 1 / 2 轮')).toHaveCount(2);
+  await expect(form.getByRole('checkbox', { name: /步长太大|样本太少/ })).toHaveCount(0);
+  await form.getByRole('button', { name: '看第 3 条' }).first().click();
+  await expect(form.locator('article[aria-current]')).toContainText('第二轮只看下降方向');
+  await expect(tabs.first()).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(selected).toHaveAccessibleName('融合草稿');
+  await page.screenshot({ path: artifact('M02-范围和出处.png'), animations: 'disabled' });
+  // 另一窗口正在生成。等原弹窗确实卸载，再返回冲突；不能把再次提炼的范围重置成全部。
+  await page.route('**/merges/apply', async (route) => {
+    await expect(page.locator('dialog')).toHaveCount(0);
+    await route.fulfill({ status: 409, json: { detail: { code: 'merge_source_busy', message: '本次未调用模型' } } });
+  });
+  for (const option of await form.getByRole('checkbox').all()) await option.check();
+  await form.getByRole('button', { name: '生成融合节点' }).click();
+  await expect(form.getByRole('alert')).toContainText('本次未调用模型');
+  await expect(form.getByRole('checkbox', { checked: true })).toHaveCount(2);
+  for (const input of await form.getByRole('spinbutton').all()) await expect(input).toHaveValue('1');
+  await form.getByRole('button', { name: '改用本地摘录' }).click();
+  await expect(form.getByRole('checkbox', { name: /步长太大/ })).toBeVisible();
+});
+
+test('M03 另一窗口增加问答，提交旧草稿不生成节点，保留问题供重新选择', async ({ page }) => {
+  await twoTopics(page, '旧草稿');
+  const id = await nodeId(page, '旧草稿');
+  await carry(page, '旧草稿', '小批量');
+  await dropOn(page, 'merge');
+  const form = dialog(page, '融合');
+  const make = await pickBoth(page);
+  await form.getByRole('textbox').fill('旧草稿的问题');
+  const other = await page.request.post(`/api/v1/nodes/${id}/messages?stream=v2`, { data: { content: '后来又发了一问' } });
+  expect(await other.text()).toContain('event: done');
+  await make.click();
+  await expect(form.getByRole('alert')).toContainText('来源又有了变化');
+  await expect(form.getByRole('textbox')).toHaveValue('旧草稿的问题');
+  await form.getByRole('button', { name: '重新读取' }).click();
+  await expect(form.getByRole('checkbox', { name: /后来又发了一问/ })).toBeVisible();
+  await expect(make).toBeDisabled();
 });
 
 test('融合：没停够、按 Esc、没放进落区，都不改图', async ({ page }) => {
@@ -119,8 +247,14 @@ test('融合：没停够、按 Esc、没放进落区，都不改图', async ({ p
   await expect(zones(page)).toHaveCount(0);
   await page.mouse.up();
   await expect.poll(() => sent).toEqual(['regions/*/layout']);
+  const saved = page.waitForResponse(r => r.url().endsWith('/layout') && r.request().method() === 'DELETE');
   await page.getByRole('button', { name: '重新整理' }).click();
   await expect.poll(() => spot(page, '反悔')).toBe(seat);
+  // 坐标先复位，整理仍排在拖动写入之后。等它真正保存再统计取消过程。
+  const reset = await saved;
+  expect(reset.ok()).toBe(true);
+  expect(await reset.json()).toEqual({ positions: [] });
+  expect(sent).toEqual(['regions/*/layout', 'regions/*/layout']);
   await page.waitForTimeout(500); // 视角也跟着摆好
   sent.length = 0;
 
@@ -218,7 +352,8 @@ test('融合：手机和键盘不用拖，寻找联系里也能直接融合', as
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(390);
   expect(box.y + box.height).toBeLessThanOrEqual(844);
-  await page.screenshot({ path: artifact('手机-融合.png') });
+  await expect(page.locator('dialog.leaving')).toHaveCount(0);
+  await page.screenshot({ path: artifact('手机-融合.png'), animations: 'disabled' });
   await dialog(page, '融合').getByRole('button', { name: '取消' }).click();
   await page.locator('.graph-actions').getByRole('button', { name: '寻找联系' }).click();
   await page.getByRole('region', { name: '寻找联系' }).getByRole('button', { name: '融合这两个' }).click();

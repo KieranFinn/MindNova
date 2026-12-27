@@ -12,6 +12,7 @@ export interface MergeOption {
 export interface MergePreview {
   draftId: string;
   options: MergeOption[];
+  recipient: { profileName: string; label: string; offline: boolean; remote: boolean; ready: boolean };
   /** 两边各有几轮，模型读了其中几轮。 */
   sources: Array<{ nodeId: string; turnsRead: number; turns: number }>;
 }

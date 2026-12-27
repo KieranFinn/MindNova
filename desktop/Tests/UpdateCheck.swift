@@ -47,12 +47,17 @@ extension AppCheck {
             expect(version() == old && !exists(workshop) && !exists(opened), "不该换")
         }
         await step("换上新版，等旧的退出后才打开") {
+            let result = await prepare(updater)
+            guard case .success = result else { return expect(false, "\(result)") }
+            // 只在替换前启动替身，避免解压计入等待旧进程退出的时间。
             let running = Process()
             running.executableURL = URL(fileURLWithPath: "/bin/sleep")
             running.arguments = ["60"]
+            running.standardInput = FileHandle.nullDevice
+            running.standardOutput = FileHandle.nullDevice
+            running.standardError = FileHandle.nullDevice
             try running.run()
-            let result = await prepare(updater)
-            guard case .success = result else { return expect(false, "\(result)") }
+            defer { if running.isRunning { running.terminate() } }
             try updater.finish(waitingFor: running.processIdentifier)
             expect(version() == "99.0", "现在是 \(version() ?? "读不到")")
             try await Task.sleep(for: .milliseconds(400))

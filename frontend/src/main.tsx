@@ -9,14 +9,18 @@ import './styles/base.css';
 import './styles/shell.css';
 import './styles/capsule.css';
 import './styles/conversation.css';
+import './styles/interactive.css';
 import './styles/markdown.css';
 import './styles/tools.css';
 import './styles/graph.css';
+import './styles/views.css';
 import './styles/relations.css';
 import './styles/merge.css';
 import './styles/replay.css';
 import './styles/dialog.css';
+import './styles/profiles.css';
 import './styles/motion.css';
+import './styles/interactionDock.css';
 
 // 画第一帧之前就换好主题，不会先闪一下白
 markShell();

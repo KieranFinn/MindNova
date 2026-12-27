@@ -151,7 +151,8 @@ namespace DeepMindQuery
                     Recolor(Get("background"), message.TryGetValue("dark", out var dark) && dark is true);
                     break;
                 case "save":
-                    Save(Get("name"), "Markdown|*.md", path => File.WriteAllText(path, Get("text"), new UTF8Encoding(false)));
+                    Save(Get("name"), Get("format") == "html" ? "HTML|*.html" : "Markdown|*.md",
+                        path => File.WriteAllText(path, Get("text"), new UTF8Encoding(false)));
                     break;
                 case "update":
                     updating = true;
@@ -189,7 +190,9 @@ namespace DeepMindQuery
         private void Save(string name, string filter, Action<string> write)
         {
             foreach (var bad in Path.GetInvalidFileNameChars()) name = name.Replace(bad, '-');
-            using (var dialog = new SaveFileDialog { FileName = name, Filter = filter })
+            using (var dialog = new SaveFileDialog {
+                FileName = name, Filter = filter, AddExtension = true, DefaultExt = Path.GetExtension(name).TrimStart('.')
+            })
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 try { write(dialog.FileName); }

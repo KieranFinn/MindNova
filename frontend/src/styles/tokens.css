@@ -83,6 +83,7 @@
   color-scheme: light;
   --bg: #ffffff;
   --side: #f7faf8;
+  --window-side: #f7faf8;
   --card: #ffffff;
   --soft: #e9f1ed;
   --bubble: #ecf3ef;
@@ -92,6 +93,8 @@
   --ink-soft: #455c62;
   --muted: #5b6d71;
   --accent: #0d6b5f;
+  --figure-second: #4667ab;
+  --figure-warm: #ad5b22;
   --accent-hover: #09564c;
   --accent-soft: #dff0e9;
   --on-accent: #ffffff;
@@ -110,6 +113,7 @@
   color-scheme: light;
   --bg: #fbf7ee;
   --side: #f4eee1;
+  --window-side: #f4eee1;
   --card: #fffcf5;
   --soft: #ebe2d0;
   --bubble: #f1e9d9;
@@ -119,6 +123,8 @@
   --ink-soft: #5a4f44;
   --muted: #6b5e50;
   --accent: #80522a;
+  --figure-second: #356a77;
+  --figure-warm: #a53f44;
   --accent-hover: #67411f;
   --accent-soft: #f0e0ca;
   --on-accent: #fffcf5;
@@ -137,6 +143,7 @@
   color-scheme: dark;
   --bg: #1a1814;
   --side: #242019;
+  --window-side: #242019;
   --card: #2e2820;
   --soft: #3a3228;
   --bubble: #3a3125;
@@ -146,6 +153,8 @@
   --ink-soft: #cbc4b8;
   --muted: #b3aca1;
   --accent: #d4a574;
+  --figure-second: #78bec4;
+  --figure-warm: #f2a39a;
   --accent-hover: #e0b88a;
   --accent-soft: #44372a;
   --on-accent: #1a1814;
@@ -165,6 +174,7 @@
   color-scheme: dark;
   --bg: #131218;
   --side: #1a1824;
+  --window-side: #1a1824;
   --card: #222030;
   --soft: #2d2b43;
   --bubble: #2a2b40;
@@ -174,6 +184,8 @@
   --ink-soft: #c5c9d8;
   --muted: #abafc2;
   --accent: #a8b8d8;
+  --figure-second: #7ccdc1;
+  --figure-warm: #edb077;
   --accent-hover: #c0cce8;
   --accent-soft: #30364f;
   --on-accent: #131218;
@@ -187,3 +199,27 @@
   --shadow: rgb(0 0 0 / 55%);
   --scrim: rgb(0 0 0 / 60%);
 }
+
+/* 色值在根上统一插值。--window-side 保留外壳使用的目标十六进制色。 */
+@property --bg { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --side { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --card { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --soft { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --bubble { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --line { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --line-strong { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --ink { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --ink-soft { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --muted { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --accent { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --accent-hover { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --accent-soft { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --on-accent { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --danger { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --danger-soft { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --on-danger { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --warn { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --warn-soft { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --mark { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --shadow { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --scrim { syntax: "<color>"; inherits: true; initial-value: transparent; }

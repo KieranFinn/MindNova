@@ -1,22 +1,18 @@
-from typing import Awaitable, TypeVar
-
-import anyio
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.deps import get_merge_service, get_node_service, get_operations, merge_drafts
 from domain.evidence import Evidence
 from domain.merge import Section
-from domain.ports import LLMError
 from services.merge_drafts import MergeDraft
 from services.merge_service import MergeService, MergeView
 from services.node_service import NodeService
 from services.operations import Operations, Settle
 from web.errors import http_error
+from web.run_task import run_task
 from web.schemas.merging import ExtendRequest, MergePreviewRequest, MergePreviewResponse, MergeRequest, MergeResponse
 from web.schemas.structure import NodeResponse
 
 router = APIRouter(prefix="/api/v1")
-T = TypeVar("T")
 
 
 @router.post("/regions/{region_id}/merges/preview", response_model=MergePreviewResponse)
@@ -26,20 +22,26 @@ async def preview_merge(
 ):
     """在本机摘录不花钱，也就不登记；请模型提炼的，登记之后调用一次。"""
     async def work(settle: Settle) -> MergeDraft:
-        made = await service.preview(region_id, req.source_ids, True, merge_drafts)
+        made = await service.preview(region_id, req.source_ids, True, merge_drafts, req.previous_draft_id, req.recent_turns)
         await settle(made.id)
         return made
 
     async def recall(draft_id: str | None) -> MergeDraft:
-        return merge_drafts.recall(region_id, draft_id)
+        return await service.recover(merge_drafts.recall(region_id, draft_id))
 
     if req.mode == "model":
-        draft = await _run(request, operations.run(req.request_id, region_id, "merge_points", {"sources": req.source_ids}, work, recall))
+        asked: dict[str, object] = {"sources": req.source_ids}
+        if req.previous_draft_id:
+            asked["draft"] = req.previous_draft_id
+        if req.recent_turns:
+            asked["recent"] = req.recent_turns
+        draft = await run_task(request, operations.run(req.request_id, region_id, "merge_points", asked, work, recall))
     else:
-        draft = await _run(request, service.preview(region_id, req.source_ids, False, merge_drafts))
+        draft = await run_task(request, service.preview(region_id, req.source_ids, False, merge_drafts))
     quotes = await service.quotes_of(draft)
     return MergePreviewResponse(
         draft_id=draft.id,
+        recipient=draft.recipient,
         options=[{**option.__dict__, "quotes": quotes[option.id]} for option in draft.options],
         sources=[{"node_id": node_id, "turns_read": read, "turns": turns} for node_id, (read, turns) in draft.turns.items()],
     )
@@ -56,7 +58,7 @@ async def apply_merge(
             return await service.apply(draft, req.selected_ids, req.question.strip(), req.id, req.node_id, settle)
 
     asked = {"node": req.node_id, "draft": req.draft_id, "selected": sorted(req.selected_ids), "question": req.question.strip()}
-    return _merge(await _run(request, operations.run(
+    return _merge(await run_task(request, operations.run(
         req.id, region_id, "merge", asked, work, lambda merge_id: service.get(region_id, merge_id or req.id),
     )))
 
@@ -103,26 +105,3 @@ def _merge(view: MergeView) -> MergeResponse:
 
 def _together(groups: list[list[Evidence]]) -> list[Evidence]:
     return list(dict.fromkeys(item for group in groups for item in group))
-
-
-async def _run(request: Request, work: Awaitable[T]) -> T:
-    """人不等了就停下，马上断开和模型的连接。已经在存的会存完。"""
-    result: list[T] = []
-    failure: Exception | None = None
-    async with anyio.create_task_group() as group:
-        async def watch() -> None:
-            while not await request.is_disconnected():
-                await anyio.sleep(0.1)
-            group.cancel_scope.cancel()
-
-        group.start_soon(watch)
-        try:
-            result.append(await work)
-        except Exception as error:
-            failure = error
-        group.cancel_scope.cancel()
-    if result:
-        return result[0]
-    if isinstance(failure, (ValueError, LLMError)):
-        raise http_error(failure) from failure
-    raise failure or HTTPException(409, "已取消")

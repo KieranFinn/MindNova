@@ -2,16 +2,17 @@ import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, ty
 import { Hint } from '../../shared/Hint';
 import { play } from '../../shared/motion';
 import { Thinking } from '../../shared/Thinking';
-import type { Anchor, ConversationNode, Message, StreamState } from '../../shared/types';
-import { Markdown } from './Markdown';
+import type { Anchor, ConversationNode, EvidenceSpan, Message, StreamState } from '../../shared/types';
 import { MessageItem, type MessageActions } from './MessageItem';
 import { SelectionToolbar } from './SelectionToolbar';
+import type { DiagramSelection } from '../../shared/types';
 import { threadItems } from './thread';
 
 export interface Highlight {
   messageId: string;
   /** 具体是哪一句；没有就只指到整条消息。 */
   quote?: string;
+  span?: EvidenceSpan;
   at: number;
 }
 
@@ -25,6 +26,7 @@ interface MessageListProps extends MessageActions {
   onRetryLoad: () => void;
   onQuote: (text: string) => void;
   onBranchText: (anchor: Anchor, text: string) => void;
+  onDiagram?: (selection: DiagramSelection) => void;
   /** 待探索的方向、灵感胶囊都还不能分支。 */
   canBranch: boolean;
   /** 对话最上面的内容，例如融合摘要。 */
@@ -37,14 +39,24 @@ interface MessageListProps extends MessageActions {
 const FOLLOW_DISTANCE = 60;
 
 export const MessageList = memo(function MessageList({
-  node, messages, stream, loading, loadError, highlight, onRetryLoad, onQuote, onBranchText, canBranch, opening, readOnly, ...actions
+  node, messages, stream, loading, loadError, highlight, onRetryLoad, onQuote, onBranchText, onDiagram, canBranch, opening, readOnly, ...actions
 }: MessageListProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const places = useRef(new Map<string, number>());
-  const items = useMemo(() => threadItems(messages, stream), [messages, stream]);
   const generating = stream?.status === 'generating';
+  // 文字排版让输入优先，不能使用旧请求的分片。
+  const deferred = useDeferredValue(generating ? stream : undefined);
+  const settled = !generating ? '' : deferred?.nodeId === node.id && deferred.requestId === stream.requestId ? deferred.content : stream.content;
+  const items = useMemo(() => {
+    const parts = threadItems(messages, stream);
+    if (generating) parts.push({ message: {
+      id: 'stream-' + stream.requestId, nodeId: node.id, role: 'assistant', status: 'generating',
+      content: settled, requestId: stream.requestId, createdAt: '', context: null, seq: 0,
+    }, retryRequestId: null });
+    return parts;
+  }, [messages, stream, generating, node.id, settled]);
   const ready = messages.length > 0 || !loading;
 
   // 切换节点：引用跳转听引用的；否则回到上次看的位置，第一次打开就到最新一条
@@ -110,32 +122,23 @@ export const MessageList = memo(function MessageList({
         )}
         {items.map(({ message, retryRequestId }) => (
           <MessageItem
-            key={message.id}
+            key={message.role === 'assistant' && message.requestId ? node.id + ':' + message.requestId : message.id}
+            streaming={generating && message.role === 'assistant' && message.requestId === stream.requestId}
             message={message}
             canBranch={canBranch}
             retryRequestId={readOnly ? null : retryRequestId}
             highlightedAt={highlight?.messageId === message.id ? highlight.at : null}
             highlightedQuote={highlight?.messageId === message.id ? highlight.quote : undefined}
+            highlightedSpan={highlight?.messageId === message.id ? highlight.span : undefined}
             {...actions}
           />
         ))}
-        {generating && <StreamingMessage nodeId={node.id} text={stream.content} />}
         <SelectionToolbar
           container={column} nodeId={node.id} messages={messages} onQuote={readOnly ? undefined : onQuote}
           onBranch={canBranch ? onBranchText : undefined}
+          onDiagram={onDiagram}
         />
       </div>
     </div>
   );
 });
-
-function StreamingMessage({ nodeId, text }: { nodeId: string; text: string }) {
-  // 排版跟不上时跳过中间状态，打字和滚动不会卡
-  const settled = useDeferredValue(text);
-  return (
-    <article className="message assistant streaming" data-testid={`stream-${nodeId}`} aria-busy="true">
-      <div className="message-meta"><span>MindNova</span>{text && <span className="waiting">正在回答</span>}</div>
-      {text ? <Markdown text={settled} /> : <Thinking label="正在思考…" />}
-    </article>
-  );
-}

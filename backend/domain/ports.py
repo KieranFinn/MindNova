@@ -5,11 +5,14 @@ from domain.analysis import BigBangReport, KnowledgeCard, LayoutPosition
 from domain.history import MessageOutline, Step, StepKind
 from domain.merge import Merge
 from domain.message import Message
+from domain.model_profiles import Capability, ModelProfiles
 from domain.model_settings import ModelSettings
 from domain.node import Node, Placement
 from domain.node_summary import NodeSummary
 from domain.operation import Operation, State
 from domain.region import Region
+from domain.graph_view import GraphView
+from domain.semantic import Dismissal, SemanticRelation
 from domain.update import Release
 
 
@@ -35,6 +38,21 @@ class LLMClient(Protocol):
     def chat_stream(self, messages: list[dict[str, str]], json_output: bool = False) -> AsyncIterator[str]: ...
 
 
+class EmbeddingClient(Protocol):
+    model: str
+    base_url: str
+
+    async def embed(self, texts: list[str]) -> list[list[float]]: ...
+
+
+class CapabilityProbe(Protocol):
+    async def __call__(self, settings: ModelSettings, capability: Capability) -> None: ...
+
+
+class ProfileVersionError(ValueError):
+    """磁盘上的版本已经不同于用户打开设置时的版本。"""
+
+
 class EventBus(Protocol):
     def subscribe(self, event_type: str, handler: Callable[..., Any]) -> None: ...
 
@@ -44,11 +62,17 @@ class EventBus(Protocol):
 class ModelSettingsStore(Protocol):
     def load(self) -> ModelSettings: ...
 
+    def load_profiles(self) -> ModelProfiles: ...
+
+    def save_profiles(self, profiles: ModelProfiles) -> ModelProfiles: ...
+
     def known_keys(self) -> dict[str, str]:
         """已经有的密钥，按它们各自所属的地址（协议 + 主机）存放。"""
         ...
 
-    def save(self, settings: ModelSettings) -> None: ...
+    def environment_key(self, origin: str) -> str | None: ...
+
+    def save(self, settings: ModelSettings, expected_version: int | None = None) -> None: ...
 
     def locked_by_environment(self) -> bool: ...
 
@@ -130,6 +154,8 @@ class GenerationRepository(Protocol):
 
     async def get(self, node_id: str) -> object | None: ...
 
+    async def any_active(self, node_ids: list[str]) -> bool: ...
+
     async def release(self, node_id: str) -> None: ...
 
     async def delete_by_nodes(self, node_ids: list[str]) -> None: ...
@@ -153,6 +179,10 @@ class MergeRepository(Protocol):
 
 class OperationRepository(Protocol):
     async def get(self, request_id: str) -> Operation | None: ...
+
+    async def prevent_start(self, marker: Operation) -> None:
+        """原子预留未登记的编号，或封存确已取消的记录。其他结局一律保留。"""
+        ...
 
     async def start(self, operation: Operation) -> None:
         """登记成“正在做”。上次明确没做成的可以重来；还在做、做成了、说不清的，报 RepositoryIntegrityError。"""
@@ -199,7 +229,27 @@ class ReportRepository(Protocol):
     async def delete_by_region(self, region_id: str) -> None: ...
 
 
+class RelationRepository(Protocol):
+    async def get_by_region(self, region_id: str) -> list[SemanticRelation]: ...
+
+    async def save(self, relation: SemanticRelation) -> None: ...
+
+    async def remove(self, relation_id: str) -> None: ...
+
+    async def dismissals(self, region_id: str) -> list[Dismissal]: ...
+
+    async def dismiss(self, item: Dismissal) -> None: ...
+
+    async def restore(self, dismissal_id: str) -> None: ...
+
+
 class HistoryRepository(Protocol):
+    async def diagram_outlines(self, region_id: str) -> list[tuple[str, str, str, datetime]]: ...
+
+    async def views(self, region_id: str) -> list[GraphView]: ...
+
+    async def relation_outlines(self, region_id: str) -> list[dict[str, object]]: ...
+
     async def append(self, steps: list[Step]) -> None: ...
 
     async def list_by_region(self, region_id: str) -> list[Step]: ...

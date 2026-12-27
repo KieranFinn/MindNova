@@ -2,7 +2,9 @@ import { memo, useCallback, useMemo, useState, type MutableRefObject } from 'rea
 import { errorText } from '../../shared/api';
 import { Hint, useTip } from '../../shared/Hint';
 import { Linger } from '../../shared/Linger';
-import type { ConversationNode, LayoutPosition, Placement } from '../../shared/types';
+import { preferences } from '../../shared/preferences';
+import { LensView } from '../views/LensView';
+import type { Lens, ConversationNode, LayoutPosition, Placement } from '../../shared/types';
 import { useEvent } from '../../shared/useEvent';
 import { RootActions, type RootAction } from '../region/RootActions';
 import { Relations, type RelationsProps } from '../relations/Relations';
@@ -25,7 +27,7 @@ interface GraphCanvasProps {
   drop: Pick<CapsuleDrag, 'enter' | 'leave'> & { over: boolean } | null;
   locate: MutableRefObject<Locate | null>;
   onRootAction: (action: RootAction) => void;
-  relations: { search: Search | null; stale: boolean };
+  relations: { search: Search | null; stale: boolean; revision: number; onChange: () => void };
   onFindRelations: RelationsProps['onFind'];
   onVisit: RelationsProps['onVisit'];
   onCloseRelations: () => void;
@@ -47,6 +49,9 @@ export const GraphCanvas = memo(function GraphCanvas({
   regionId, nodes, positions, activeNodeId, generating, landedId, unfolding, drop, locate, relations,
   onRootAction, onFindRelations, onVisit, onCloseRelations, meet, onPartner, onReplay, onSelect, onMove, onTidy, onPlace,
 }: GraphCanvasProps) {
+  const [chosen, setView] = useState<Lens | 'explore'>('explore');
+  // 胶囊拖入始终是一个真实的探索起点，临时显示原图来接住它。
+  const view = drop ? 'explore' : chosen;
   const [full, setFull] = useState(false);
   const [error, setError] = useState('');
   const nodeCount = Object.keys(nodes).length;
@@ -55,9 +60,9 @@ export const GraphCanvas = memo(function GraphCanvas({
   const tip = useTip();
 
   // 独立区可以收起。正在看的就在里面时，总是展开
-  const [folded, setFolded] = useState(() => localStorage.getItem(FOLDED + regionId) === '1');
+  const [folded, setFolded] = useState(() => preferences.getItem(FOLDED + regionId) === '1');
   const fold = useCallback((next: boolean) => {
-    localStorage.setItem(FOLDED + regionId, next ? '1' : '0');
+    preferences.setItem(FOLDED + regionId, next ? '1' : '0');
     setFolded(next);
   }, [regionId]);
   const away = useMemo(() => new Set(Object.keys(nodes).filter((id) => asideRoot(nodes, id))), [nodes]);
@@ -86,6 +91,7 @@ export const GraphCanvas = memo(function GraphCanvas({
       className={['graph-section', full && 'graph-full', drop && 'receiving', drop?.over && 'over'].filter(Boolean).join(' ')}
       data-region-id={regionId}
       onKeyDown={(event) => {
+        if ((event.target as HTMLElement).closest('dialog')) return;
         if (event.key !== 'Escape' || (!full && !relations.search)) return;
         event.preventDefault();
         if (relations.search) onCloseRelations();
@@ -95,12 +101,19 @@ export const GraphCanvas = memo(function GraphCanvas({
       <div className="section-heading">
         <span>分支图谱</span>
         <span>
-          <button className="small-button" onClick={() => void attempt(onTidy)}>重新整理</button>
+          {view === 'explore' && <button className="small-button" onClick={() => void attempt(onTidy)}>重新整理</button>}
           {nodeCount > 0 && <button className="small-button" title={tip('从头看这个区域是怎么一步步长成这样的')} onClick={onReplay}>回放</button>}
           <button className="small-button" onClick={() => setFull(!full)}>{full ? '退出全屏' : '全屏'}</button>
         </span>
       </div>
-      {nodeCount > 0 && (
+      {nodeCount > 0 && <div className="view-switch" role="group" aria-label="图谱视图">
+        {([['explore', '探索路径'], ['hierarchy', '知识层级'], ['network', '关系网']] as const).map(([key, label]) => (
+          <button type="button" key={key} aria-pressed={view === key} onClick={() => {
+            setView(key); setError(''); onCloseRelations();
+          }}>{label}</button>
+        ))}
+      </div>}
+      {nodeCount > 0 && view === 'explore' && (
         <div className="graph-actions">
           <RootActions onOpen={onRootAction} />
           <button className="small-button" disabled={!here} title={tip('把当前节点和另一个放在一起，长出新节点')} onClick={onPartner}>⋎ 融合</button>
@@ -127,8 +140,12 @@ export const GraphCanvas = memo(function GraphCanvas({
         onPointerEnter={drop ? (event) => drop.enter({ kind: 'graph' }, event.currentTarget) : undefined}
         onPointerLeave={drop ? drop.leave : undefined}
       >
-        <GraphView
-          scene={regionId}
+        {view !== 'explore' ? <LensView
+          key={regionId + ':' + view} {...{ regionId, view, nodes, here, full, generating }}
+          revision={relations.revision} onSelect={select} onFind={() => onFindRelations(here)}
+          onVisit={(...args) => { setFull(false); onVisit(...args); }} covered={Boolean(relations.search)}
+        /> : <GraphView
+          scene={regionId} viewportKey={regionId + ':explore'}
           nodes={drawn}
           positions={positions}
           activeNodeId={activeNodeId}
@@ -143,8 +160,8 @@ export const GraphCanvas = memo(function GraphCanvas({
           onPlace={(nodeId, to, at) => onPlace([nodeId], to, at)}
           onFold={() => fold(true)}
           meet={meet}
-        />
-        {hiding && (
+        />}
+        {view === 'explore' && hiding && (
           <button type="button" className="aside-tab" aria-expanded="false" onClick={() => fold(false)}>独立区 {away.size} ▸</button>
         )}
         <Linger duration={320}>
@@ -165,7 +182,7 @@ export const GraphCanvas = memo(function GraphCanvas({
           )}
         </Linger>
       </div>
-      <div className="graph-help">
+      {view === 'explore' && <div className="graph-help">
         {drop ? <Hint id="graph.drop">松手，它就变成这里的一个独立起点。</Hint> : (
           <>
             <Hint id="graph.moves">点一下切换过去，双击放大。拖动可以自己摆，拖到另一个节点上停一下，可以融合。</Hint>
@@ -173,7 +190,7 @@ export const GraphCanvas = memo(function GraphCanvas({
             {away.size > 0 && !hiding && <Hint id="graph.aside">独立区里的只是先放一边，还能照常打开。拖出来就回到图谱。</Hint>}
           </>
         )}
-      </div>
+      </div>}
     </section>
   );
 });

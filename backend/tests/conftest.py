@@ -20,7 +20,6 @@ import httpx
 import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-from sqlalchemy.orm import sessionmaker
 
 from app.deps import get_llm_client, get_settings_store
 from app.main import app
@@ -30,7 +29,7 @@ from domain.model_settings import ModelSettings
 from domain.node import Node
 from domain.node_summary import NodeSummary
 from domain.region import Region
-from infra.db import Base, DBNode, DBRegion, get_db, init_db
+from infra.db import AsyncSessionLocal, Base, DBNode, DBRegion, get_db, init_db
 from infra.event_bus import InMemoryEventBus
 from infra.llm_client import FakeLLMClient
 from infra.repositories import (
@@ -59,12 +58,7 @@ async def db() -> AsyncSession:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
-    AsyncSessionLocal = sessionmaker(
-        bind=engine,
-        class_=AsyncSession,
-        expire_on_commit=False,
-    )
-    async with AsyncSessionLocal() as session:
+    async with AsyncSessionLocal(bind=engine) as session:
         yield session
 
     await engine.dispose()
@@ -234,10 +228,9 @@ async def client(tmp_path):
     """每个用例一份自己的数据库和设置，走完整的 HTTP 接口。"""
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'api.db'}")
     await init_db(engine)
-    sessions = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
     async def override_db():
-        async with sessions() as session:
+        async with AsyncSessionLocal(bind=engine) as session:
             yield session
 
     store = FileModelSettingsStore(

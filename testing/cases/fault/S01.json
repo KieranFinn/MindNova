@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "1.0",
+  "caseId": "FAULT-S01",
+  "title": "融合在模型输出、事务提交、响应送达三个边界中断，重启后据实恢复",
+  "featureIds": ["merge", "restart", "timeline"],
+  "requires": ["region.create@1", "region.addRoot@1", "chat.send@1", "recovery.crashMerge@1", "test.checkpoint@1"],
+  "platforms": ["api"],
+  "modelModes": ["fake"],
+  "fixture": "empty-v1",
+  "seed": 1,
+  "limits": { "wallMs": 150000, "maxActions": 16, "maxLogicalCalls": 12, "maxExternalCalls": 0 },
+  "steps": [
+    { "id": "A01", "type": "region.create", "input": { "name": "训练方法" }, "bind": { "region.r": "result.regionId", "node.a": "result.rootNodeId" } },
+    { "id": "A02", "type": "region.addRoot", "target": { "$ref": "region.r" }, "input": { "title": "小批量" }, "bind": { "node.b": "result.nodeId" } },
+    { "id": "A03", "type": "chat.send", "target": { "$ref": "node.a" }, "input": { "text": "步长太大会来回震荡吗" } },
+    { "id": "A04", "type": "chat.send", "target": { "$ref": "node.b" }, "input": { "text": "样本太少梯度噪声会变大吗" } },
+    { "id": "A05", "type": "recovery.crashMerge", "input": { "point": "model.chunk", "region": { "$ref": "region.r" }, "sources": [{ "$ref": "node.a" }, { "$ref": "node.b" }] } },
+    { "id": "A06", "type": "chat.send", "target": { "$ref": "node.a" }, "input": { "text": "中断后可以接着聊步长吗" } },
+    { "id": "A07", "type": "recovery.crashMerge", "input": { "point": "db.commit", "region": { "$ref": "region.r" }, "sources": [{ "$ref": "node.a" }, { "$ref": "node.b" }] } },
+    { "id": "A08", "type": "chat.send", "target": { "$ref": "node.b" }, "input": { "text": "批次多大合适" } },
+    { "id": "A09", "type": "recovery.crashMerge", "input": { "point": "db.committed", "region": { "$ref": "region.r" }, "sources": [{ "$ref": "node.a" }, { "$ref": "node.b" }] }, "bind": { "node.c": "result.nodeId", "merge.c": "result.mergeId" } },
+    { "id": "A10", "type": "chat.send", "target": { "$ref": "node.c" }, "input": { "text": "从已恢复的融合继续聊" } },
+    { "id": "A11", "type": "test.checkpoint" }
+  ]
+}

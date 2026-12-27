@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { preferences } from './preferences.ts';
 
 /** 说明文字什么时候出现。操作名称、状态、报错、费用和删除的后果不归它管，任何一档都一直显示。 */
 export type HintMode = 'never' | 'first' | 'always';
@@ -12,9 +13,12 @@ export const HINTS = {
   'region.what': 1,
   'capsule.what': 1,
   'capsule.keep': 1,
+  'capsule.references': 1,
   'talk.first': 1,
   'talk.branch': 1,
   'talk.virtual': 1,
+  'diagrams.preview': 1,
+  'diagrams.export': 1,
   'composer.keys': 1,
   'composer.fill': 1,
   'composer.sources': 1,
@@ -23,11 +27,19 @@ export const HINTS = {
   'graph.path': 1,
   'graph.drop': 1,
   'graph.aside': 1,
+  'graph.hierarchy': 1,
+  'graph.network': 1,
+  'graph.treePreview': 1,
+  'graph.groups': 1,
+  'graph.suggestions': 1,
+  'relations.semantic': 1,
   'graph.empty': 1,
   'root.peer': 1,
   'abstract.what': 1,
   'relations.what': 1,
   'relations.limits': 1,
+  'relations.save': 1,
+  'relations.manual': 1,
   'merge.pick': 1,
   'merge.partner': 1,
   'extend.draft': 1,
@@ -39,6 +51,11 @@ export const HINTS = {
   'report.counting': 1,
   'settings.offline': 1,
   'settings.preset': 1,
+  'settings.profiles': 1,
+  'settings.limits': 1,
+  'settings.tasks': 1,
+  'settings.capabilities': 1,
+  'settings.import': 1,
   'settings.backup': 1,
 } as const;
 export type HintId = keyof typeof HINTS;
@@ -91,5 +108,4 @@ export function createHintBook(storage: Pick<Storage, 'getItem' | 'setItem'>) {
   });
 }
 
-const NOWHERE = { getItem: () => null, setItem: () => undefined };
-export const useHints = createHintBook(typeof localStorage === 'undefined' ? NOWHERE : localStorage);
+export const useHints = createHintBook(preferences);

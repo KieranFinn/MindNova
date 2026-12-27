@@ -1,0 +1,40 @@
+{
+  "schemaVersion": "1.0",
+  "caseId": "FAULT-S02",
+  "title": "旧库升级两次，收纳撤回、跨区、删除、冻结后核对末帧与恢复副本",
+  "featureIds": ["restart", "backup", "capsule", "timeline", "merge", "replay"],
+  "requires": [
+    "region.create@1", "chat.send@1", "storage.upgradeTwice@1", "capsule.create@1", "capsule.adopt@1", "capsule.return@1",
+    "region.addRoot@1", "node.delete@1", "graph.move@1", "graph.place@1", "merge.preview@1", "merge.choose@1", "merge.apply@1",
+    "storage.backup@1", "storage.restore@1", "storage.verifySnapshot@1", "test.checkpoint@1"
+  ],
+  "platforms": ["api"],
+  "modelModes": ["fake"],
+  "fixture": "empty-v1",
+  "seed": 2,
+  "limits": { "wallMs": 150000, "maxActions": 35, "maxLogicalCalls": 8, "maxExternalCalls": 0 },
+  "steps": [
+    { "id": "A01", "type": "region.create", "input": { "name": "旧区域" }, "bind": { "region.r": "result.regionId", "node.a": "result.rootNodeId" } },
+    { "id": "A02", "type": "chat.send", "target": { "$ref": "node.a" }, "input": { "text": "步长为什么会震荡" } },
+    { "id": "A03", "type": "storage.upgradeTwice", "target": { "$ref": "node.a" } },
+    { "id": "A04", "type": "region.create", "input": { "name": "另一个区域" }, "bind": { "region.s": "result.regionId", "node.b": "result.rootNodeId" } },
+    { "id": "A05", "type": "capsule.create", "input": { "text": "批次与梯度噪声" }, "bind": { "node.c": "result.capsuleId" } },
+    { "id": "A06", "type": "capsule.adopt", "target": { "$ref": "node.c" }, "input": { "region": { "$ref": "region.r" }, "place": [-12, 30] } },
+    { "id": "A07", "type": "graph.place", "target": { "$ref": "node.c" }, "input": { "to": "independent" } },
+    { "id": "A08", "type": "capsule.return", "target": { "$ref": "node.c" } },
+    { "id": "A09", "type": "capsule.adopt", "target": { "$ref": "node.c" }, "input": { "region": { "$ref": "region.s" }, "place": [23, 70] } },
+    { "id": "A10", "type": "region.addRoot", "target": { "$ref": "region.s" }, "input": { "title": "临时起点" }, "bind": { "node.d": "result.nodeId" } },
+    { "id": "A11", "type": "node.delete", "target": { "$ref": "node.d" } },
+    { "id": "A12", "type": "chat.send", "target": { "$ref": "node.b" }, "input": { "text": "步长与收敛" } },
+    { "id": "A13", "type": "merge.preview", "target": { "$ref": "node.b" }, "input": { "region": { "$ref": "region.s" }, "targetId": { "$ref": "node.c" } } },
+    { "id": "A14", "type": "merge.choose", "input": { "texts": ["步长与收敛", "批次与梯度噪声"] } },
+    { "id": "A15", "type": "merge.apply" },
+    { "id": "A16", "type": "graph.move", "target": { "$ref": "node.a" }, "input": { "region": { "$ref": "region.r" }, "dx": -60, "dy": 128 } },
+    { "id": "A17", "type": "test.checkpoint" },
+    { "id": "A18", "type": "storage.backup", "input": { "name": "stable" } },
+    { "id": "A19", "type": "region.addRoot", "target": { "$ref": "region.r" }, "input": { "title": "恢复后不能留下" } },
+    { "id": "A20", "type": "storage.restore", "input": { "name": "stable" } },
+    { "id": "A21", "type": "storage.verifySnapshot", "input": { "name": "stable" } },
+    { "id": "A22", "type": "test.checkpoint" }
+  ]
+}

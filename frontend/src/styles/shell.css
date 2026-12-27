@@ -1,7 +1,7 @@
 /* 三栏外壳、左侧栏，以及窄屏时的抽屉 */
 .app-shell { display: grid; grid-template-columns: 272px minmax(0, 1fr) 360px; height: 100dvh; }
 .left-sidebar, .right-sidebar { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--side); }
-.left-sidebar { border-right: 1px solid var(--line); }
+.left-sidebar { overflow-y: auto; overscroll-behavior-y: contain; border-right: 1px solid var(--line); }
 .right-sidebar { border-left: 1px solid var(--line); }
 .drawer-close, .regions-button, .tools-button { display: none; }
 
@@ -34,13 +34,15 @@
 
 .tree-section { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: var(--s-16) var(--s-8) var(--s-8); border-top: 1px solid var(--line); }
 .tree-section .section-heading { padding: 0 var(--s-8); }
-.node-tree { flex: 1; overflow-y: auto; }
+.node-tree { flex: 1; overflow-y: auto; overflow-anchor: none; }
 .tree-row { display: flex; align-items: center; gap: var(--s-2); min-height: 32px; margin: 0 0 var(--s-2); padding-right: var(--s-4); border-radius: var(--r-10); }
 .tree-row.active { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
 .tree-row.virtual { outline: 1px dashed var(--line-strong); outline-offset: -2px; }
 .tree-row:not(.active):hover { background: var(--soft); }
 .collapse-button { flex: 0 0 20px; padding: var(--s-4) 0; color: var(--muted); font-size: var(--f-12); }
 .tree-select { flex: 1; min-width: 0; overflow: hidden; padding: var(--s-4) 0; font-size: var(--f-13); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.tree-row.active .tree-select { white-space: normal; overflow-wrap: anywhere; line-height: 1.45; }
+.tree-select:focus-visible { outline-offset: -2px; border-radius: var(--r-6); }
 .tree-count { flex: 0 0 auto; min-width: 18px; padding: 0 var(--s-4); color: var(--muted); font-size: var(--f-12); font-weight: 400; text-align: center; }
 .tree-action { width: 0; overflow: hidden; padding: var(--s-4) 0; border-radius: var(--r-6); color: var(--muted); font-size: var(--f-13); opacity: 0; }
 .tree-row:hover .tree-action, .tree-row.active .tree-action, .tree-action:focus-visible { width: 22px; opacity: 1; }
@@ -48,6 +50,10 @@
 .tree-action.delete:hover { color: var(--danger); }
 
 .sidebar-foot { margin-top: auto; }
+.unsent-link { width: 100%; min-height: 40px; padding: var(--s-8) var(--s-16); background: var(--accent-soft); color: var(--accent); font-size: var(--f-13); text-align: left; }
+.unsent-link:hover { text-decoration: underline; }
+.global-error span { overflow-wrap: anywhere; }
+.global-error .find-draft { flex-shrink: 0; font-weight: 650; text-decoration: underline; text-underline-offset: var(--s-2); }
 .update-notice { display: grid; gap: var(--s-8); margin: var(--s-16); padding: var(--s-12); border: 1px solid var(--accent); border-radius: var(--r-10); background: var(--accent-soft); font-size: var(--f-13); }
 .update-notice p { margin: 0; font-size: var(--f-12); line-height: 1.6; }
 .update-progress { width: 100%; height: 8px; accent-color: var(--accent); }
@@ -69,6 +75,11 @@
   .app-shell { grid-template-columns: 250px minmax(0, 1fr); }
   .right-sidebar { position: fixed; z-index: var(--z-drawer); inset: 0 0 0 auto; width: min(400px, 94vw); visibility: hidden; transform: translateX(105%); transition: transform .2s ease, visibility 0s .2s; }
   .right-sidebar.drawer-open { visibility: visible; transform: none; box-shadow: 0 0 45px var(--shadow); transition: transform .2s ease; }
+  /* Android WebView 的窗口合成会把滚动区旧画面覆盖在图谱工具上。单独合成抽屉内容，
+     不给整栏加 transform，避免全屏图谱被限制在抽屉宽度内。 */
+  .right-sidebar.drawer-open > .tool-body,
+  .right-sidebar.drawer-open .graph-place,
+  .right-sidebar.drawer-open .graph-full { will-change: opacity; }
   .right-sidebar .drawer-close { display: inline-block; font-size: var(--f-18); line-height: 1; }
   .tools-button { display: inline-block; }
 }
@@ -105,3 +116,6 @@
 [data-shell="window"] .conversation-header,
 [data-shell="window"] .tools-header { height: calc(var(--header) + var(--titlebar) - var(--s-8)); padding-top: calc(var(--titlebar) - var(--s-8)); }
 [data-shell="window"] .graph-full { padding-top: calc(var(--titlebar) + var(--s-8)); }
+
+/* 预览版同正式版并排打开也能分辨，保留窗口按钮的拖动区域。 */
+[data-preview] .brand-row::before { content: "MindNova · 独立预览"; margin-right: auto; padding: var(--s-4) var(--s-8); border-radius: var(--r-6); color: var(--accent); background: var(--accent-soft); font-size: var(--f-12); font-weight: 600; white-space: nowrap; }

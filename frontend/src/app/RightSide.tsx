@@ -11,7 +11,7 @@ export function RightSide({ app }: { app: AppModel }) {
   const { activeNode, activeNodeId, activeRegion, capsule, capsuleFlow, drag, knowledgeSource, nodes, panel, reporting, workspace } = app;
   const openReplay = useEvent(() => app.setReplaying(true));
   return (
-    <ToolsPanel open={app.drawer === 'right'} panel={panel} onSelect={app.showPanel} onClose={() => app.setDrawer(null)}>
+    <ToolsPanel dock={app.dock} open={app.drawer === 'right'} panel={panel} onSelect={app.showPanel} onClose={() => app.setDrawer(null)}>
       {!activeRegion && (
         <div className="empty-panel">还没有打开的区域。<Hint id="graph.empty" inline>打开以后，这里会显示图谱、知识和报告。</Hint></div>
       )}

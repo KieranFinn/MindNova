@@ -52,6 +52,14 @@ def suites_of(name: str) -> tuple[set[str], list[str]]:
 
 
 def build(suite: str = "", cases: list[str] | None = None, features: list[str] | None = None, platforms: list[str] | None = None, times: int = 1) -> dict[str, Any]:
+    if type(times) is not int or not 1 <= times <= 50:
+        raise ValueError("每次请运行 1 到 50 遍")
+    if platforms and set(platforms) - {"api", "browser"}:
+        raise ValueError("固定案例只支持 api、browser")
+    if cases and len(set(cases)) != len(cases):
+        raise ValueError("案例编号重复，请用 --times 指定重跑次数")
+    if cases and suite:
+        raise ValueError("请按套件或按案例选择其中一种")
     paths, listed = all_cases(), catalog()["cases"]
     tasks: list[str] = []
     if cases:
@@ -72,8 +80,10 @@ def build(suite: str = "", cases: list[str] | None = None, features: list[str] |
                 instances += [{"caseId": name, "platform": platform, "attempt": f"a{number}"} for number in range(1, times + 1)]
             else:
                 left_out.append(f"{name} 没有在 {platform} 上跑")
-    if features:
-        tasks = []  # 只看某几项功能时，不带上全部现成检查
+    if features or platforms:
+        tasks = []  # 已显式限制功能或平台，不把全部检查带进来。
+    if not instances and not tasks:
+        raise ValueError("当前条件没有匹配任何案例")
     here = {"api", "browser"} | ({"mac"} if sys.platform == "darwin" and "native" in tasks else set())
     return {
         "suite": suite or ("custom" if cases else "regression"), "mode": "fake", "instances": instances, "tasks": tasks, "leftOut": left_out,

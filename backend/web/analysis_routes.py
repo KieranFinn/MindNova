@@ -6,14 +6,36 @@ from sse_starlette.sse import EventSourceResponse
 
 from app.deps import follow_up_results, get_analysis_service, get_operations
 from domain.knowledge_search import KnowledgeMatch
+from domain.operation import fingerprint_of
 from domain.ports import LLMError
 from services.analysis_service import AnalysisService, ReportView
+from services.errors import NotFoundError
 from services.operations import Operations, Settle
+from services.profile_service import require_model_version
 from web.errors import http_error, stream_error
-from web.schemas.analysis import AnalysisRequest, FollowUpsResponse, KnowledgeResponse, ReportResponse, SourceResponse
-from web.schemas.base import PaidRequest
+from web.schemas.analysis import AnalysisRequest, FollowUpsResponse, KnowledgeResponse, ModelRequest, ReportResponse, SourceResponse
+from web.schemas.base import UUID_TEXT
 
 router = APIRouter(prefix="/api/v1")
+
+
+@router.get("/nodes/{node_id}/follow-ups", response_model=FollowUpsResponse)
+async def recover_follow_ups(
+    node_id: str,
+    request_id: str = Query(alias="requestId", pattern=UUID_TEXT),
+    message_id: str = Query(alias="messageId", min_length=1),
+    service: AnalysisService = Depends(get_analysis_service),
+    operations: Operations = Depends(get_operations),
+):
+    try:
+        region_id = await service.region_of(node_id)
+        record = await operations.get(request_id)
+        asked = fingerprint_of({"node": node_id, "message": message_id})
+        if (record.action, record.region_id, record.state, record.fingerprint) != ("follow_ups", region_id, "committed", asked):
+            raise NotFoundError("没有这次请求对应的追问建议")
+        return FollowUpsResponse(questions=follow_up_results.recall(region_id, record.result_id))
+    except ValueError as error:
+        raise http_error(error)
 
 
 @router.post("/nodes/{node_id}/follow-ups", response_model=FollowUpsResponse)
@@ -27,6 +49,7 @@ async def follow_ups(
         region_id = await service.region_of(node_id)
 
         async def work(settle: Settle) -> list[str]:
+            require_model_version(service.model_version, req.model_version)
             questions, key = await service.follow_ups(node_id, req.message_id), str(uuid.uuid4())
             await settle(key)
             return follow_up_results.keep(region_id, key, questions)
@@ -65,10 +88,14 @@ async def extract_knowledge(
     service: AnalysisService = Depends(get_analysis_service),
     operations: Operations = Depends(get_operations),
 ):
+    async def work(settle: Settle):
+        require_model_version(service.model_version, req.model_version)
+        return await service.extract_knowledge(node_id, req.message_id, settle)
+
     try:
         return await operations.run(
             req.request_id, await service.region_of(node_id), "knowledge", {"node": node_id, "message": req.message_id},
-            lambda settle: service.extract_knowledge(node_id, req.message_id, settle), lambda _: service.list_knowledge(node_id),
+            work, lambda _: service.list_knowledge(node_id),
         )
     except (ValueError, LLMError) as error:
         raise http_error(error)
@@ -88,9 +115,21 @@ async def delete_knowledge(
 
 
 @router.get("/regions/{region_id}/analysis/bigbang", response_model=ReportResponse | None)
-async def get_bigbang(region_id: str, service: AnalysisService = Depends(get_analysis_service)):
+async def get_bigbang(
+    region_id: str,
+    request_id: str | None = Query(None, alias="requestId", pattern=UUID_TEXT),
+    service: AnalysisService = Depends(get_analysis_service),
+    operations: Operations = Depends(get_operations),
+):
     try:
-        report = await service.latest_bigbang(region_id)
+        if request_id is None:
+            report = await service.latest_bigbang(region_id)
+        else:
+            # 只读找回这次提交。即使另一个窗口已经生成新报告，也不能拿它顶替。
+            record = await operations.get(request_id)
+            if (record.action, record.region_id, record.state) != ("report", region_id, "committed") or not record.result_id:
+                raise NotFoundError("没有这次请求对应的报告")
+            report = await service.report(region_id, record.result_id)
         return _report_response(await service.describe_report(report)) if report else None
     except ValueError as error:
         raise http_error(error)
@@ -99,17 +138,21 @@ async def get_bigbang(region_id: str, service: AnalysisService = Depends(get_ana
 @router.post("/regions/{region_id}/analysis/bigbang")
 async def generate_bigbang(
     region_id: str,
-    req: PaidRequest | None = None,
+    req: ModelRequest | None = None,
     service: AnalysisService = Depends(get_analysis_service),
     operations: Operations = Depends(get_operations),
 ):
+    async def work(settle: Settle):
+        require_model_version(service.model_version, req and req.model_version)
+        return await service.generate_bigbang(region_id, settle)
+
     async def event_generator():
         yield _progress("snapshot", 20)
         try:
             yield _progress("model", 55)
             report = await operations.run(
                 req and req.request_id, region_id, "report", {},
-                lambda settle: service.generate_bigbang(region_id, settle), lambda report_id: service.report(region_id, report_id),
+                work, lambda report_id: service.report(region_id, report_id),
             )
             response = _report_response(await service.describe_report(report))
             yield _progress("saved", 100)

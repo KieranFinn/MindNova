@@ -16,12 +16,13 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engin
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from app.config import settings
-from infra.upgrade import ensure_links, ensure_merges, upgrade_existing_tables
+from infra.sqlite_session import SQLiteSession
+from infra.upgrade import ensure_figures, ensure_links, ensure_merges, upgrade_existing_tables
 
 Base = declarative_base()
 # hide_parameters：数据库报错时，日志里不带出对话内容
 engine = create_async_engine(settings.database_url, hide_parameters=True)
-AsyncSessionLocal = sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+AsyncSessionLocal = sessionmaker(bind=engine, class_=SQLiteSession, expire_on_commit=False)
 
 
 class DBRegion(Base):
@@ -77,6 +78,37 @@ class DBMessage(Base):
     request_id = Column(String(64), nullable=True)
     context_trace = Column(Text, nullable=True)
     created_at = Column(DateTime, nullable=False)
+
+
+class DBFigure(Base):
+    __tablename__ = "inline_figures"
+    id = Column(String, primary_key=True)
+    node_id = Column(String, nullable=False, index=True)
+    revision = Column(Integer, nullable=False)
+    version = Column(Integer, nullable=False)
+    spec = Column(Text, nullable=False)
+    state = Column(Text, nullable=False)
+
+
+class DBFigureVersion(Base):
+    """从首个结构修订起，保存图形变化的版本。后续只改参数时沿用上一份图形。"""
+
+    __tablename__ = "inline_figure_versions"
+    __table_args__ = (UniqueConstraint("message_id", "slot", name="uq_figure_slot"),)
+    figure_id = Column(String, primary_key=True)
+    version = Column(Integer, primary_key=True)
+    source = Column(String, nullable=False)
+    state = Column(Text, nullable=False)
+    spec = Column(Text, nullable=True)
+    message_id = Column(String, nullable=True)
+    slot = Column(Integer, nullable=True)
+
+
+class DBFigureEdit(Base):
+    __tablename__ = "inline_figure_edits"
+    figure_id = Column(String, primary_key=True)
+    request_id = Column(String(64), primary_key=True)
+    fingerprint = Column(String(32), nullable=False)
 
 
 class DBNodeSummary(Base):
@@ -161,6 +193,50 @@ class DBReport(Base):
     created_at = Column(DateTime, nullable=False)
 
 
+class DBSemanticRelation(Base):
+    """只存用户确认的知识联系，不能当作分支来源。"""
+
+    __tablename__ = "semantic_relations"
+    __table_args__ = (UniqueConstraint("region_id", "from_id", "to_id", "kind", name="uq_semantic_relation"),)
+    id = Column(String, primary_key=True)
+    region_id = Column(String, nullable=False, index=True)
+    from_id = Column(String, nullable=False, index=True)
+    to_id = Column(String, nullable=False, index=True)
+    kind = Column(String(16), nullable=False)
+    reason = Column(Text, nullable=False)
+    method = Column(String(32), nullable=False)
+    status = Column(String(16), nullable=False)
+    version = Column(Integer, nullable=False)
+    created_at = Column(DateTime, nullable=False)
+    from_condition = Column(Text, nullable=False)
+    to_condition = Column(Text, nullable=False)
+    mechanism = Column(Text, nullable=False)
+
+
+class DBRelationEvidence(Base):
+    __tablename__ = "relation_evidence"
+    relation_id = Column(String, primary_key=True)
+    side = Column(String(4), primary_key=True)
+    ordinal = Column(Integer, primary_key=True)
+    message_id = Column(String, nullable=False, index=True)
+    start = Column(Integer, nullable=False)
+    end = Column(Integer, nullable=False)
+    revision = Column(String(64), nullable=False)
+    exact = Column(Boolean, nullable=False, server_default="0")
+
+
+class DBRelationDismissal(Base):
+    __tablename__ = "relation_dismissals"
+    __table_args__ = (UniqueConstraint("region_id", "from_id", "to_id", "evidence_revision", name="uq_dismissal"),)
+    id = Column(String, primary_key=True)
+    region_id = Column(String, nullable=False, index=True)
+    from_id = Column(String, nullable=False, index=True)
+    to_id = Column(String, nullable=False, index=True)
+    evidence_revision = Column(String(64), nullable=False)
+    created_at = Column(DateTime, nullable=False)
+    refs = Column(Text, nullable=False)
+
+
 class DBMerge(Base):
     __tablename__ = "merges"
     id = Column(String, primary_key=True)
@@ -205,6 +281,47 @@ class DBPlacement(Base):
     region_id = Column(String, nullable=False, index=True)
 
 
+class DBGraphView(Base):
+    __tablename__ = "graph_views"
+    region_id = Column(String, primary_key=True)
+    view = Column(String(16), primary_key=True)
+    version = Column(Integer, nullable=False)
+    content = Column(Text, nullable=False)
+
+
+class DBGraphPosition(Base):
+    __tablename__ = "graph_positions"
+    region_id = Column(String, primary_key=True)
+    view = Column(String(16), primary_key=True)
+    node_id = Column(String, primary_key=True, index=True)
+    x = Column(Float, nullable=False)
+    y = Column(Float, nullable=False)
+
+
+class DBCapsuleAdoption(Base):
+    """同一胶囊只有一笔尚未撤回的收纳。重复操作按已完成的请求编号识别。"""
+
+    __tablename__ = "capsule_adoptions"
+    __table_args__ = (Index("uq_capsule_held", "node_id", unique=True, sqlite_where=text("returned_by IS NULL")),)
+    step_seq = Column(Integer, primary_key=True, autoincrement=False)
+    node_id = Column(String, nullable=False, index=True)
+    region_id = Column(String, nullable=False, index=True)
+    revision = Column(String(64), nullable=False)
+    returned_by = Column(String(64), nullable=True, unique=True)
+
+
+class DBDiagram(Base):
+    __tablename__ = "diagrams"
+    id = Column(String, primary_key=True)
+    node_id = Column(String, nullable=False, index=True)
+    region_id = Column(String, nullable=False, index=True)
+    schema_version = Column(Integer, nullable=False)
+    template = Column(String(16), nullable=False)
+    spec = Column(Text, nullable=False)
+    source_refs = Column(Text, nullable=False)
+    created_at = Column(DateTime, nullable=False)
+
+
 class DBStep(Base):
     __tablename__ = "region_steps"
     # 序号只增不减，删过区域也不会被重新用上
@@ -232,10 +349,12 @@ async def init_db(engine_to_init: AsyncEngine | None = None) -> None:
         await upgrade_existing_tables(conn)
         await conn.run_sync(ensure_links)
         await conn.run_sync(ensure_merges)
+        await conn.run_sync(ensure_figures)
         for statement in (
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_messages_node_seq ON messages (node_id, seq)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_messages_node_request_role ON messages (node_id, request_id, role)",
             "CREATE INDEX IF NOT EXISTS ix_messages_node_id ON messages (node_id)",
+            "CREATE INDEX IF NOT EXISTS ix_figure_anchors ON inline_figure_versions(figure_id, version) WHERE message_id IS NOT NULL",
             "CREATE INDEX IF NOT EXISTS ix_node_summaries_node_id ON node_summaries (node_id)",
         ):
             await conn.execute(text(statement))
@@ -249,6 +368,23 @@ async def init_db(engine_to_init: AsyncEngine | None = None) -> None:
         # 旧版本不认识的几张表，它删节点、删区域时不会顺手清掉
         await conn.execute(text("DELETE FROM node_placements WHERE node_id NOT IN (SELECT id FROM nodes)"))
         await conn.execute(text("DELETE FROM region_steps WHERE region_id NOT IN (SELECT id FROM regions)"))
+        await conn.execute(text(
+            "DELETE FROM capsule_adoptions WHERE node_id NOT IN (SELECT id FROM nodes) "
+            "OR region_id NOT IN (SELECT id FROM regions) OR step_seq NOT IN (SELECT seq FROM region_steps)"
+        ))
+        for table in ("semantic_relations", "relation_dismissals"):
+            await conn.execute(text(f"""
+                DELETE FROM {table}
+                WHERE region_id NOT IN (SELECT id FROM regions)
+                OR NOT EXISTS (SELECT 1 FROM nodes n WHERE n.id = {table}.from_id AND n.region_id = {table}.region_id)
+                OR NOT EXISTS (SELECT 1 FROM nodes n WHERE n.id = {table}.to_id AND n.region_id = {table}.region_id)
+            """))
+        await conn.execute(text("DELETE FROM relation_evidence WHERE relation_id NOT IN (SELECT id FROM semantic_relations)"))
+        await conn.execute(text("""
+            DELETE FROM diagrams WHERE NOT EXISTS (
+                SELECT 1 FROM nodes n WHERE n.id = diagrams.node_id AND n.region_id = diagrams.region_id
+            )
+        """))
     async with target.connect() as conn:
         await conn.execute(text("PRAGMA journal_mode = WAL"))
         await conn.commit()

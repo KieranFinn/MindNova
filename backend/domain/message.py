@@ -32,6 +32,11 @@ class ContextTrace:
     limit: int | None = None
     # 较早内容没能全带上的节点：连摘要也放不下，或者摘要只放得下一部分
     shortened: tuple[str, ...] = ()
+    # 胶囊本轮手动勾选的参考卡。旧回答和普通提问均为空，不能据此再次读取卡片。
+    reference_ids: tuple[str, ...] = ()
+    # 本轮显式指定的追问目标。编号与修订号只在本地使用。
+    figure_id: str | None = None
+    figure_revision: int | None = None
 
 
 @dataclass(frozen=True)

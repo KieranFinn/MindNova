@@ -52,7 +52,10 @@
 .react-flow__node.active-path .round-dots i { background: var(--accent); }
 .react-flow__node.active-path .graph-node.root::before { color: var(--accent); }
 .react-flow__node.selected .graph-node { background: var(--accent); box-shadow: 0 0 0 5px var(--accent-soft), 0 14px 30px -8px var(--accent); color: var(--on-accent); }
-.react-flow__node.selected.virtual .graph-node { background-clip: padding-box; box-shadow: inset 0 0 0 2px var(--card), 0 14px 30px -8px var(--accent); }
+/* 选中只加深虚线。答完仍保留浅底，确认关联后才用正式节点的实色。 */
+.react-flow__node.selected.virtual .graph-node { background: var(--accent-soft); color: var(--ink); box-shadow: 0 0 0 5px var(--accent-soft), 0 6px 16px -12px var(--shadow); }
+.react-flow__node.selected.virtual .node-outline rect { stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 7 4; }
+.react-flow__node.selected.virtual .graph-node-meta, .react-flow__node.selected.virtual .waiting { color: var(--ink-soft); }
 .react-flow__node.selected .graph-node.root::before { color: var(--on-accent); }
 .react-flow__node.selected .graph-node-meta, .react-flow__node.selected .waiting { color: var(--on-accent); }
 .react-flow__node.selected .round-dots i { background: var(--on-accent); }

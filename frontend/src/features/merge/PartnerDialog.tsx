@@ -17,6 +17,8 @@ interface PartnerDialogProps {
 export function PartnerDialog({ node, nodes, why, onChoose, onClose }: PartnerDialogProps) {
   const [partnerId, setPartnerId] = useState('');
   const own = why(node);
+  const partner = nodes.find((item) => item.id === partnerId);
+  const invalid = !partner || Boolean(why(partner));
   return (
     <Modal title={`把「${node.title}」和另一个节点放在一起`} onClose={onClose}>
       {own ? <p>{own}。</p> : (
@@ -46,8 +48,8 @@ export function PartnerDialog({ node, nodes, why, onChoose, onClose }: PartnerDi
         <button className="button secondary" onClick={onClose}>{own ? '知道了' : '取消'}</button>
         {!own && (
           <>
-            <button className="button secondary" disabled={!partnerId} onClick={() => onChoose(partnerId, 'extend')}>延伸</button>
-            <button className="button primary" disabled={!partnerId} onClick={() => onChoose(partnerId, 'merge')}>融合</button>
+            <button className="button secondary" disabled={invalid} onClick={() => onChoose(partnerId, 'extend')}>延伸</button>
+            <button className="button primary" disabled={invalid} onClick={() => onChoose(partnerId, 'merge')}>融合</button>
           </>
         )}
       </div>

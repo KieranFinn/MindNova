@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { errorText, generateBigBang, getBigBang } from '../../shared/api';
+import { ApiError, errorText, generateBigBang, getBigBang } from '../../shared/api';
 import type { BigBangReport } from '../../shared/types';
+import type { Target } from './AnalysisAccess';
 
 export interface ReportState {
   report: BigBangReport | null;
@@ -9,6 +10,9 @@ export interface ReportState {
   progress: number;
   stage: string;
   error: string;
+  notice?: string;
+  target?: Target;
+  stopping?: boolean;
 }
 
 export const EMPTY_REPORT: ReportState = {
@@ -19,6 +23,7 @@ export const EMPTY_REPORT: ReportState = {
 export function useReports() {
   const [reports, setReports] = useState<Record<string, ReportState>>({});
   const running = useRef(new Map<string, AbortController>());
+  const reads = useRef(new Map<string, symbol>());
 
   const patch = useCallback((regionId: string, change: (state: ReportState) => Partial<ReportState>) => {
     setReports((current) => {
@@ -28,41 +33,54 @@ export function useReports() {
   }, []);
 
   const loadReport = useCallback(async (regionId: string) => {
+    const read = Symbol();
+    reads.current.set(regionId, read);
     patch(regionId, () => ({ loading: true, error: '' }));
     try {
       const report = await getBigBang(regionId);
-      // 读的时候新报告可能刚生成好，别用旧的盖掉
-      patch(regionId, (state) => (
-        state.report && report && state.report.createdAt > report.createdAt ? {} : { report }
-      ));
+      if (reads.current.get(regionId) === read) patch(regionId, () => ({ report }));
     } catch (error) {
-      patch(regionId, () => ({ error: errorText(error, '报告加载失败') }));
+      if (reads.current.get(regionId) === read) patch(regionId, () => ({ error: errorText(error, '报告加载失败') }));
     } finally {
-      patch(regionId, () => ({ loading: false }));
+      if (reads.current.get(regionId) === read) {
+        reads.current.delete(regionId);
+        patch(regionId, () => ({ loading: false }));
+      }
     }
   }, [patch]);
 
-  const generateReport = useCallback(async (regionId: string) => {
+  const generateReport = useCallback(async (regionId: string, target: Target) => {
     if (running.current.has(regionId)) return;
     const controller = new AbortController();
     running.current.set(regionId, controller);
-    patch(regionId, () => ({ generating: true, progress: 0, stage: '', error: '' }));
+    patch(regionId, () => ({ generating: true, progress: 0, stage: '', error: '', target, stopping: false, notice: '' }));
     try {
       const report = await generateBigBang(
         regionId,
         (progress, stage) => patch(regionId, () => ({ progress, stage })),
-        controller.signal,
+        { signal: controller.signal, version: target.version },
       );
-      patch(regionId, () => ({ report }));
+      // 读旧报告和找回刚提交的报告可能交错，不能再用先前读到的空值或其他报告覆盖本次结果。
+      reads.current.delete(regionId);
+      patch(regionId, () => ({ report, loading: false, error: '' }));
     } catch (error) {
-      if (!controller.signal.aborted) patch(regionId, () => ({ error: errorText(error, '报告生成失败') }));
+      if (error instanceof ApiError && error.code === 'operation_cancelled') {
+        patch(regionId, () => ({ notice: '已停止生成报告。' }));
+      } else {
+        patch(regionId, () => ({ error: errorText(error, '报告生成失败') }));
+      }
     } finally {
       running.current.delete(regionId);
-      patch(regionId, () => ({ generating: false }));
+      patch(regionId, () => ({ generating: false, stopping: false, target: undefined }));
     }
   }, [patch]);
 
-  const cancelReport = useCallback((regionId: string) => running.current.get(regionId)?.abort(), []);
+  const cancelReport = useCallback((regionId: string) => {
+    const controller = running.current.get(regionId);
+    if (!controller) return;
+    patch(regionId, () => ({ stopping: true }));
+    controller.abort();
+  }, [patch]);
 
   useEffect(() => {
     const active = running.current;

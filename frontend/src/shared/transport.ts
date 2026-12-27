@@ -99,4 +99,15 @@ export const nativeShell = channel && ((window as unknown as NativeWindow).dmqBr
 /** 外壳要自己处理的事走同一条通道，例如保存文件。 */
 export const tellNative = channel && ((message: unknown) => channel.post(JSON.stringify({ shell: message })));
 
-export const send: typeof fetch = channel ? channelFetch(channel) : (input, init) => fetch(input, init);
+/** 仅主文档可向本机引擎和内存页面仓库发请求。令牌不写入 DOM、磁盘或回答内容。 */
+export const send: typeof fetch = channel ? channelFetch(channel) : (input, init) => {
+  if (typeof window !== 'undefined' && window.location.protocol === 'dmq:' && window === window.top
+    && typeof input === 'string' && (input.startsWith('/api/') || input === '/_inline/page')) {
+    const token = (window as Window & { __mindnovaClient?: string }).__mindnovaClient;
+    if (!token) return Promise.reject(new Error('主窗口还未准备好。'));
+    const headers = new Headers(init?.headers);
+    headers.set('X-MindNova-Client', token);
+    return fetch(input, { ...init, headers });
+  }
+  return fetch(input, init);
+};

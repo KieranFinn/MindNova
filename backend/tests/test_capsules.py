@@ -89,6 +89,7 @@ async def test_dropping_into_a_region_makes_an_isolated_start_that_keeps_its_con
     node = (await client.post(f"{URL}/{capsule['id']}/adopt", json={"regionId": region["id"], "x": 300, "y": -20})).json()
 
     assert node["id"] == capsule["id"] and node["regionId"] == region["id"]
+    assert node["rounds"] == 2
     assert node["parentId"] is None and node["depth"] == 0 and not node["virtual"]
     assert await titles(client) == []
     tree = (await client.get(f"{url}/nodes")).json()

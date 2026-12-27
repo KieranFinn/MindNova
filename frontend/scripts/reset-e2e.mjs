@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-const data = path.resolve(process.cwd(), '../data');
+const data = process.env.MINDNOVA_RECORD_DIR ?? path.resolve(process.cwd(), '../data');
 mkdirSync(data, { recursive: true });
 for (const suffix of ['', '-shm', '-wal', '-journal']) {
   rmSync(path.join(data, `e2e.db${suffix}`), { force: true });

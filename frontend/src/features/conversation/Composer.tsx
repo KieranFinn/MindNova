@@ -1,10 +1,11 @@
-import { memo, useCallback, useEffect, useRef } from 'react';
+import { memo, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { Hint, useHint } from '../../shared/Hint';
 import { isCompletionKey, isComposingKey, isSubmitKey } from '../../shared/keyboard';
 
 interface ComposerProps {
   value: string;
   suggestedQuestion?: string | null;
+  waitingForHistory: boolean;
   generating: boolean;
   error?: string;
   retryable: boolean;
@@ -12,6 +13,8 @@ interface ComposerProps {
   settingsError: boolean;
   /** 正在用离线演示模型，回答不是真的。 */
   offline: boolean;
+  modelWait?: ReactNode;
+  summaryNote?: string;
   /** 数字一变就把光标放进输入框：新建分支、引用之后可以直接打字。 */
   focusRequest: number;
   onChange: (value: string) => void;
@@ -19,20 +22,22 @@ interface ComposerProps {
   onCancel: () => void;
   onRetry: () => void;
   onOpenSettings: () => void;
+  references?: ReactNode;
+  mode?: ReactNode;
 }
 
 /** 手机键盘没有 Shift+回车，回车就用来换行，发送点按钮。 */
 const TOUCH = window.matchMedia('(hover: none)').matches;
 
 export const Composer = memo(function Composer({
-  value, suggestedQuestion, generating, error, retryable, settingsError, offline, focusRequest,
-  onChange, onSend, onCancel, onRetry, onOpenSettings,
+  value, suggestedQuestion, waitingForHistory, generating, error, retryable, settingsError, offline, modelWait, summaryNote, focusRequest,
+  onChange, onSend, onCancel, onRetry, onOpenSettings, references, mode,
 }: ComposerProps) {
   const input = useRef<HTMLTextAreaElement | null>(null);
   // 虚影不算草稿，只有明确补全后才写进当前节点。
   const suggestion = generating ? null : suggestedQuestion?.trim();
   const ghost = !value && suggestion;
-  const canSend = !generating && !!value.trim();
+  const canSend = !modelWait && !waitingForHistory && !generating && !!value.trim();
   const [teachKeys, watchKeys] = useHint<HTMLTextAreaElement>('composer.keys', !TOUCH && !value && !ghost && !generating);
   const attach = useCallback((element: HTMLTextAreaElement | null) => {
     input.current = element;
@@ -59,6 +64,7 @@ export const Composer = memo(function Composer({
           {retryable && <button type="button" onClick={onRetry}>重试原请求</button>}
         </div>
       )}
+      {references && !generating && <div className="reference-row">{references}</div>}
       <div className="composer-row">
         <textarea
           ref={attach}
@@ -106,12 +112,18 @@ export const Composer = memo(function Composer({
           {TOUCH ? '点“补全”填进来，直接发送或改一改都行。' : '按 Tab 或 Enter 填进来，再按 Enter 发送，也可以先改一改。'}
         </Hint>
       )}
-      {offline ? (
+      <div className="composer-notes">
+      {modelWait || (offline ? (
         <div className="composer-hint">
           现在是离线演示，回答只是占位内容。
           <button type="button" className="text-button" onClick={onOpenSettings}>接入真正的模型</button>
         </div>
-      ) : <Hint id="composer.sources" className="composer-hint">完整的回答才会保存成可以分叉、可以分析的来源</Hint>}
+      ) : <Hint id="composer.sources" className="composer-hint">完整的回答才会保存成可以分叉、可以分析的来源</Hint>)}
+      {!generating && mode}
+      </div>
+      {summaryNote && <div className="composer-hint">{summaryNote}
+        <button type="button" className="text-button" onClick={onOpenSettings}>查看分配</button>
+      </div>}
     </div>
   );
 });

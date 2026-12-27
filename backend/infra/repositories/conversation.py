@@ -16,7 +16,15 @@ OPENING_LENGTH = 200
 
 
 def _dump_trace(trace: ContextTrace | None) -> str | None:
-    return json.dumps(trace.__dict__, ensure_ascii=False) if trace else None
+    if not trace:
+        return None
+    data = vars(trace).copy()
+    if not trace.reference_ids:
+        data.pop("reference_ids")
+    if not trace.figure_id:
+        data.pop("figure_id")
+        data.pop("figure_revision")
+    return json.dumps(data, ensure_ascii=False)
 
 
 def _load_trace(text: str | None) -> ContextTrace | None:
@@ -33,6 +41,9 @@ def _load_trace(text: str | None) -> ContextTrace | None:
         used=data.get("used"),
         limit=data.get("limit"),
         shortened=tuple(data.get("shortened", ())),
+        reference_ids=tuple(data.get("reference_ids", ())),
+        figure_id=data.get("figure_id"),
+        figure_revision=data.get("figure_revision"),
     )
 
 
@@ -234,6 +245,10 @@ class GenerationRepository(SQLiteRepository):
     async def get(self, node_id: str) -> DBGeneration | None:
         result = await self.db.execute(select(DBGeneration).where(DBGeneration.node_id == node_id))
         return result.scalar_one_or_none()
+
+    async def any_active(self, node_ids: list[str]) -> bool:
+        query = select(DBGeneration.node_id).where(DBGeneration.node_id.in_(node_ids)).limit(1)
+        return (await self.db.scalar(query)) is not None
 
     async def release(self, node_id: str) -> None:
         await self.db.execute(delete(DBGeneration).where(DBGeneration.node_id == node_id))

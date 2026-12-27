@@ -1,4 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
+import { chromium, expect, test, type Page } from '@playwright/test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { composer, createRegion, openRegions, send } from './helpers';
 
 /** 别的测试同时也在记灵感胶囊。这里只看自己的，所以当作一条都没有。 */
@@ -78,32 +81,78 @@ test('说明文字：永不就一句都没有，一直就每次都有；要花�
   await expect(page.locator('[data-hint="graph.moves"]')).toHaveCount(0);
 });
 
-test('说明文字：手机上抽屉没拉开，里面的说明不算看过', async ({ browser, baseURL }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, baseURL });
-  await context.route('**/api/v1/capsules', (route) => route.fulfill({ json: [] }));
-  const page = await context.newPage();
-  await page.goto('/');
-  await createRegion(page, '抽屉里的');
-  await page.reload();
-  await expect(composer(page)).toBeVisible();
-  await page.evaluate(() => localStorage.setItem('mindnova_hints', JSON.stringify({ mode: 'first', seen: {} })));
-  await page.reload();
-  await expect(composer(page)).toBeVisible();
-  await page.waitForTimeout(1500);
-  const quiet = await seen(page);
-  expect(quiet).toContain('talk.first');
-  expect(quiet).not.toContain('capsule.what');
-  expect(quiet).not.toContain('graph.moves');
+test.describe('触屏', () => {
+  const viewport = { width: 390, height: 780 };
+  test.use({ viewport, hasTouch: true, isMobile: true });
 
-  await openRegions(page);
-  await expect.poll(() => seen(page)).toContain('capsule.what');
-  await expect(page.locator('[data-hint="capsule.what"]')).toBeVisible();
-  await page.reload();
-  await openRegions(page);
-  await page.waitForTimeout(400);
-  await expect(page.locator('[data-hint="capsule.what"]')).toHaveCount(0);
-  await page.getByRole('button', { name: '关闭区域栏' }).click();
-  await page.getByRole('button', { name: '打开探索工具' }).click();
-  await expect(page.locator('[data-hint="graph.moves"]')).toBeVisible(); // 右边的抽屉这时才第一次真的打开
-  await context.close();
+  test('说明文字：手机上抽屉没拉开，里面的说明不算看过', async ({ page }) => {
+    await page.goto('/');
+    await createRegion(page, '抽屉里的');
+    await page.reload();
+    await expect(composer(page)).toBeVisible();
+    await page.evaluate(() => localStorage.setItem('mindnova_hints', JSON.stringify({ mode: 'first', seen: {} })));
+    await page.reload();
+    await expect(composer(page)).toBeVisible();
+    await page.waitForTimeout(1500);
+    const quiet = await seen(page);
+    expect(quiet).toContain('talk.first');
+    expect(quiet).not.toContain('capsule.what');
+    expect(quiet).not.toContain('graph.moves');
+
+    await openRegions(page);
+    await expect.poll(() => seen(page)).toContain('capsule.what');
+    await expect(page.locator('[data-hint="capsule.what"]')).toBeVisible();
+    await page.reload();
+    await openRegions(page);
+    await page.waitForTimeout(400);
+    await expect(page.locator('[data-hint="capsule.what"]')).toHaveCount(0);
+    await page.getByRole('button', { name: '关闭区域栏' }).click();
+    await page.getByRole('button', { name: '打开探索工具' }).click();
+    await expect(page.locator('[data-hint="graph.moves"]')).toBeVisible(); // 右边的抽屉这时才第一次真的打开
+  });
+});
+
+test('P02 完全退出浏览器再启动，保留已读状态和显示档位，重置后立即可见', async ({ baseURL }, info) => {
+  const profile = await mkdtemp(join(tmpdir(), 'mindnova-hints-'));
+  const viewport = { width: 1440, height: 960 };
+  const visit = async (name: string, inspect: (page: Page) => Promise<void>) => {
+    const context = await chromium.launchPersistentContext(profile, {
+      baseURL, viewport, headless: true, executablePath: process.env.MINDNOVA_CHROMIUM || undefined,
+      recordVideo: process.env.MINDNOVA_RECORD_DIR ? { dir: info.outputPath(name), size: viewport } : undefined,
+    });
+    const page = context.pages()[0] ?? await context.newPage();
+    try {
+      await context.route('**/api/v1/capsules', route => route.fulfill({ json: [] }));
+      await page.goto('/');
+      await inspect(page);
+    } finally {
+      await context.close();
+      const movie = page.video();
+      if (movie) info.attachments.push({ name, contentType: 'video/webm', path: await movie.path() });
+    }
+  };
+  try {
+    await visit('一 · 首次阅读', async page => {
+      await createRegion(page, '重启后继续');
+      await expect(page.locator('[data-hint="talk.first"]')).toBeVisible();
+      await expect.poll(() => seen(page)).toContain('talk.first');
+    });
+    await visit('二 · 恢复已读再设为永不', async page => {
+      await expect(composer(page)).toHaveAttribute('placeholder', '输入一个问题');
+      expect(await seen(page)).toContain('talk.first');
+      expect(await shownHints(page)).toEqual([]);
+      await pick(page, '永不');
+    });
+    await visit('三 · 恢复设置后重置', async page => {
+      await expect(composer(page)).toBeVisible();
+      await page.getByRole('button', { name: /^设置/ }).first().click();
+      await expect(page.getByRole('radio', { name: '永不' })).toBeChecked();
+      await page.getByRole('radio', { name: '仅初次显示' }).check({ force: true });
+      await page.getByRole('button', { name: '重新显示初次说明' }).click();
+      await page.getByRole('button', { name: '关闭设置' }).click();
+      await expect(page.locator('[data-hint="talk.first"]')).toBeVisible();
+    });
+  } finally {
+    await rm(profile, { recursive: true, force: true });
+  }
 });

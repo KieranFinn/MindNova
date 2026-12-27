@@ -4,9 +4,9 @@ import type { MergeSide } from '../features/merge/MergeCard';
 import { whyNot } from '../features/merge/eligible';
 import type { MeetAction } from '../features/merge/meeting';
 import type { MeetRules } from '../features/merge/useMeet';
-import { applyMerge, distillMerge, errorText, getMerge, previewMerge } from '../shared/api';
+import { ApiError, applyMerge, distillMerge, errorText, getMerge, previewMerge } from '../shared/api';
 import { useAppStore } from '../shared/store';
-import type { ConversationNode, Merge } from '../shared/types';
+import type { ConversationNode, EvidenceSpan, Merge } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
 import { newMerged, type NodeMap } from './drawn';
 import type { Workspace } from './useWorkspace';
@@ -16,7 +16,7 @@ interface MergeOptions {
   activeNodeId: string | null;
   generating: Set<string>;
   openNode: (nodeId: string) => void;
-  visit: (nodeId: string, messageId?: string, quote?: string) => void;
+  visit: (nodeId: string, messageId?: string, quote?: string, span?: EvidenceSpan) => void;
   /** 把想弄清的问题放进新节点的输入框，由人来发。 */
   putDraft: (nodeId: string, text: string) => void;
   onError: (message: string) => void;
@@ -52,27 +52,31 @@ export function useMerge({ workspace, activeNodeId, generating, openNode, visit,
     return { [drawn.node.id]: drawn.node, ...saved, ...Object.fromEntries(held) as NodeMap };
   }, [drawn, saved]);
 
-  const load = useEvent(async (sources: MergeSession['sources'], withModel: boolean, before?: MergeSession) => {
+  const load = useEvent(async (sources: MergeSession['sources'], recent?: number[], before?: MergeSession) => {
+    if (recent && !before?.recipient?.ready) return;
     reading.current?.abort();
     const mine = new AbortController();
     reading.current = mine;
     const start: MergeSession = {
-      sources, draftId: '', options: [], partial: [], error: '', picked: [], question: before?.question ?? '', loading: withModel ? 'model' : 'local',
+      sources, draftId: '', options: [], turns: [], error: '', picked: [], question: before?.question ?? '',
+      distilled: Boolean(recent), loading: recent ? 'model' : 'local',
     };
     setSession(start);
     const ids = sources.map((node) => node.id);
     try {
-      const found = await (withModel ? distillMerge : previewMerge)(sources[0].regionId, ids, mine.signal);
+      const found = recent && before
+        ? await distillMerge(sources[0].regionId, ids, before.draftId, recent, mine.signal)
+        : await previewMerge(sources[0].regionId, ids, mine.signal);
       if (mine.signal.aborted) return;
       setSession((now) => now && {
-        ...now, loading: null, draftId: found.draftId, options: found.options,
-        partial: found.sources.filter((source) => source.turnsRead < source.turns).map((source) => source.nodeId),
+        ...now, loading: null, draftId: found.draftId, options: found.options, recipient: found.recipient,
+        turns: found.sources,
       });
     } catch (error) {
       if (mine.signal.aborted) return;
       // 模型没提炼成，原来那份还能用
       const failed = errorText(error, '没有读出来，请重试');
-      setSession((now) => now && { ...(withModel && before ? before : now), loading: null, error: failed });
+      setSession((now) => now && { ...(recent && before ? before : now), question: now.question, loading: null, error: failed });
     }
   });
   const closeSession = useEvent(() => {
@@ -85,18 +89,20 @@ export function useMerge({ workspace, activeNodeId, generating, openNode, visit,
     if (!dragged || !target) return;
     setPartnerFor(null);
     if (action === 'extend') setExtending([dragged, target]);
-    else void load([dragged, target], false);
+    else void load([dragged, target]);
   });
-  const why = useEvent((nodeId: string, otherId?: string) => (writing ? '上一次融合还没写完，等它好了再来'
-    : whyNot(nodes[nodeId], nodes, generating) || (otherId ? whyNot(nodes[otherId], nodes, generating) : '')));
-  const rules = useMemo<MeetRules>(() => ({ why, onMeet: meet }), [why, meet]);
+  // 弹窗渲染时直接看本次的图谱。useEvent 在布局完成后才换回调，只给拖动事件用。
+  const why = (nodeId: string, otherId?: string) => (writing ? '上一次融合还没写完，等它好了再来'
+    : whyNot(nodes[nodeId], nodes, generating) || (otherId ? whyNot(nodes[otherId], nodes, generating) : ''));
+  const whyOnDrag = useEvent(why);
+  const rules = useMemo<MeetRules>(() => ({ why: whyOnDrag, onMeet: meet }), [whyOnDrag, meet]);
 
   const pick = useEvent((id: string) => setSession((now) => now && {
     ...now, picked: now.picked.includes(id) ? now.picked.filter((item) => item !== id) : [...now.picked, id],
   }));
 
   const generate = useEvent(async () => {
-    if (!session) return;
+    if (!session?.recipient?.ready) return;
     const order = { id: crypto.randomUUID(), nodeId: crypto.randomUUID(), draftId: session.draftId, selectedIds: session.picked, question: session.question.trim() };
     const node = { ...newMerged(order.nodeId, session.sources), lockedBy: WRITING };
     const controller = new AbortController();
@@ -113,7 +119,7 @@ export function useMerge({ workspace, activeNodeId, generating, openNode, visit,
     } catch (error) {
       const here = useAppStore.getState();
       if (here.activeNodeId === node.id && back) openNode(back);
-      const failed = controller.signal.aborted ? '' : errorText(error, '没有融合成，请重试');
+      const failed = error instanceof ApiError && error.code === 'operation_cancelled' ? '' : errorText(error, '没有融合成，请重试');
       // 人还在这个区域，就把刚才挑好的原样摆回来；已经走开的只说一声
       if (here.activeRegionId === node.regionId) setSession({ ...session, error: failed });
       else if (failed) onError(failed);
@@ -125,8 +131,9 @@ export function useMerge({ workspace, activeNodeId, generating, openNode, visit,
   const active = activeNodeId ? nodes[activeNodeId] : undefined;
   // 来源删掉以后要重读：指向它的原话已经不在了
   const known = active?.mergeId ? merges[active.mergeId] : undefined;
-  const stale = active?.mergeId && (!known
-    || known.sources.filter((source) => source.title !== null).length !== active.sources.filter((source) => source.kind === 'merge').length);
+  const stale = active?.mergeId && (!known || known.sources.some((source) =>
+    (source.title !== null) !== Boolean(nodes[source.nodeId] && active.sources.some((link) =>
+      link.kind === 'merge' && link.sourceId === source.nodeId))));
   const wanted = stale && active ? active.mergeId : null;
   useEffect(() => {
     if (!wanted || !regionId) return;
@@ -154,7 +161,12 @@ export function useMerge({ workspace, activeNodeId, generating, openNode, visit,
     const active = list.some((other) => other.lockedBy === mergeId);
     const from = node.sources.filter((source) => source.kind === 'merge' && nodes[source.sourceId]).map((source) => source.sourceId);
     return {
-      kind: 'born', merge: merges[mergeId] && { ...merges[mergeId], active }, onVisit: visit, onDissolve: () => void release(mergeId),
+      kind: 'born', merge: !stale && known ? {
+        ...known, active,
+        sources: known.sources.map((source) => source.title === null ? source : {
+          ...source, title: nodes[source.nodeId]?.title ?? source.title,
+        }),
+      } : undefined, onVisit: visit, onDissolve: () => void release(mergeId),
       aside: from.length > 0 && from.every((id) => nodes[id].placement === 'independent'), onPlace: (to) => place(from, to),
     };
   }
@@ -163,6 +175,6 @@ export function useMerge({ workspace, activeNodeId, generating, openNode, visit,
     nodes, writingId: drawn?.node.id ?? null, side: sideOf(active), rules, why,
     partnerFor, setPartnerFor, meet, session, pick, generate, closeSession, extending, setExtending,
     setQuestion: (question: string) => setSession((now) => now && { ...now, question }),
-    reload: (withModel: boolean) => { if (session) void load(session.sources, withModel, { ...session, error: '' }); },
+    reload: (recent?: number[]) => { if (session) void load(session.sources, recent, { ...session, error: '' }); },
   };
 }

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type { Highlight } from '../features/conversation/MessageList';
 import { useAppStore } from '../shared/store';
+import type { EvidenceSpan } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
 
 /**
@@ -12,14 +13,14 @@ export function useNavigation(arrived: (nodeId: string) => void) {
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   const start = useRef<string | null>(null);
 
-  const visit = useEvent((nodeId: string, messageId?: string, quote?: string) => {
+  const visit = useEvent((nodeId: string, messageId?: string, quote?: string, span?: EvidenceSpan) => {
     selectNode(nodeId);
-    setHighlight(messageId ? { messageId, quote, at: Date.now() } : null);
+    setHighlight(messageId ? { messageId, quote, span, at: Date.now() } : null);
     arrived(nodeId);
   });
-  const openNode = useEvent((nodeId: string, messageId?: string) => {
+  const openNode = useEvent((nodeId: string, messageId?: string, quote?: string) => {
     start.current = null;
-    visit(nodeId, messageId);
+    visit(nodeId, messageId, quote);
   });
   const openCapsule = useEvent((capsuleId: string) => {
     selectCapsule(capsuleId);

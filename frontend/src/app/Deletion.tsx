@@ -3,7 +3,7 @@ import { DeleteDialog } from '../features/region/DeleteDialog';
 
 export type Deletion =
   | { type: 'region'; region: Region }
-  | { type: 'node'; node: ConversationNode; subtree: Set<string> }
+  | { type: 'node'; node: ConversationNode; subtree: Set<string>; retained: number }
   | { type: 'capsule'; capsule: ConversationNode };
 
 interface DeletionDialogProps {
@@ -22,7 +22,8 @@ function describe(target: Deletion): { title: string; name: string; impact: stri
     case 'node':
       return {
         title: '删除节点和它的分支', name: target.node.title,
-        impact: `将删除它和所有后代，共 ${target.subtree.size} 个节点，连同里面的对话和知识卡。演化回放里只留下标题。别的分支不受影响。`,
+        impact: `将删除它和所有后代，共 ${target.subtree.size} 个节点，连同里面的对话和知识卡。演化回放里只留下标题。`
+          + (target.retained ? `已有 ${target.retained} 份融合摘要会保留，其中指向这些来源的引用将移除。` : '别的分支不受影响。'),
       };
     case 'capsule':
       return { title: '删除灵感胶囊', name: target.capsule.title, impact: '里面的对话会一起删除。想留下的话，先拖进一个区域。' };

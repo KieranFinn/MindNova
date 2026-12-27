@@ -1,16 +1,18 @@
 """发出去之前先看一眼：这一问会带上什么、约占多少、放不放得下。只看不写，不调模型。"""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from domain.context_window import covering_summary
+from domain.references import Reference
+from domain.figures import Instruction
 from services import prompts
 from services.context_manager import MIN_BLOCK_TOKENS, ContextManager, ContextPlan
 from services.errors import NotFoundError
 
 # question 这个问题；opening 融合摘要；own 本节点原文；source 来源路径原文；knowledge 知识卡；
 # summary 较早内容的摘要；left_out 放不下、也没有摘要的
-PartKind = Literal["question", "opening", "own", "source", "knowledge", "summary", "left_out"]
+PartKind = Literal["question", "opening", "own", "source", "knowledge", "summary", "left_out", "reference", "figure"]
 # 还没写的摘要只能猜它多长。提示词里要求不超过 300 字
 UNWRITTEN = 300
 
@@ -43,13 +45,38 @@ class ContextEstimator:
     def __init__(self, contexts: ContextManager):
         self.contexts = contexts
 
-    async def estimate(self, node_id: str, question: str) -> ContextEstimate:
-        if await self.contexts.node_repo.get_by_id(node_id) is None:
-            raise NotFoundError("节点不存在，可能已被删除")
+    async def estimate(
+        self, node_id: str, question: str, reference: Reference | None = None,
+        starting: bool = False, request_id: str | None = None, instruction: Instruction | None = None,
+    ) -> ContextEstimate:
         text = question.strip()
-        plan = await self.contexts.plan(node_id, text or None)
         cost = self.contexts.cost_text
         parts = [ContextPart("question", cost("user", text))] if text else []
+        if reference:
+            parts.append(ContextPart("reference", self.contexts.reference_cost(reference), len(reference.ids), title=reference.title))
+        if instruction:
+            opening = 0 if starting and reference else await self.contexts.opening_cost(node_id)
+            instruction = self.contexts.afford(instruction, text, opening, reference)
+            if instruction:
+                parts.append(ContextPart("figure", self.contexts.instruction_cost(instruction), title=instruction.title))
+        if starting and reference:
+            used, limit = sum(part.tokens for part in parts), self.contexts.config.max_context_tokens
+            output = self.contexts.output_cost(text, instruction, limit - used)
+            if output:
+                parts[0] = replace(parts[0], tokens=parts[0].tokens + output)
+                used += output
+            return ContextEstimate(used, limit, parts, max(0, used - limit))
+        if await self.contexts.node_repo.get_by_id(node_id) is None:
+            raise NotFoundError("节点不存在，可能已被删除")
+        before = None
+        if request_id:
+            original = await self.contexts.message_repo.get_by_request(node_id, request_id, "user")
+            if not original or original[0].content != text:
+                raise NotFoundError("找不到这一次提问")
+            before = original[0].seq
+        plan = await self.contexts.plan(node_id, text or None, before, reference, instruction)
+        if plan.output_tokens:
+            parts[0] = replace(parts[0], tokens=parts[0].tokens + plan.output_tokens)
         parts += [
             ContextPart("opening", cost("system", plan.openings[node.id][0]), node_id=node.id, title=node.title)
             for node, _ in plan.segments if node.id in plan.openings

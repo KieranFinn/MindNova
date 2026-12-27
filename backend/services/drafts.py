@@ -1,6 +1,7 @@
 """预览和草稿只在本次引擎运行期间有效，一刻钟后过期。界面只传编号和选了哪几条，内容都从这里取。"""
 
 import time
+from weakref import WeakSet
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Callable, Generic, Iterator, TypeVar
@@ -20,16 +21,29 @@ class _Kept(Generic[T]):
     busy: bool = False
 
 
+_collections = WeakSet()
+
+
+def discard_region(region_id: str) -> None:
+    """删除区域后让所有类型的预览一起失效。正在执行的写入仍须复核区域和版本。"""
+    for collection in list(_collections):
+        collection.kept = {key: item for key, item in collection.kept.items() if item.region_id != region_id}
+
+
 class Drafts(Generic[T]):
     def __init__(self, clock: Callable[[], float] = time.monotonic):
         self.clock = clock
+        _collections.add(self)
         self.kept: dict[str, _Kept[T]] = {}
 
     def keep(self, region_id: str, draft_id: str, value: T) -> T:
         now = self.clock()
         self.kept = {key: item for key, item in self.kept.items() if item.expires_at > now or item.busy}
         while len(self.kept) >= MOST:
-            self.kept.pop(next((key for key, item in self.kept.items() if not item.busy), next(iter(self.kept))))
+            oldest = next((key for key, item in self.kept.items() if not item.busy), None)
+            if oldest is None:
+                raise ConflictError("有太多预览正在处理，请稍后重试", "draft_busy")
+            self.kept.pop(oldest)
         self.kept[draft_id] = _Kept(region_id, value, now + LIFETIME)
         return value
 

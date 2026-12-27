@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { receiptText } from '../../src/features/conversation/receipt.ts';
-import { threadItems } from '../../src/features/conversation/thread.ts';
+import { checkReply, threadItems } from '../../src/features/conversation/thread.ts';
 import type { Message, StreamState } from '../../src/shared/types/index.ts';
 
 const message = (id: string, role: Message['role'], requestId: string | null, status: Message['status'] = 'completed'): Message => ({
@@ -54,4 +54,31 @@ test('小票只说真正用到的部分', () => {
     receiptText({ ownMessages: 4, inheritedMessages: 2, summarizedNodes: ['根', '分支'], knowledgeIds: ['k'] }),
     '依据：本节点 4 条消息、来源路径 2 条消息、「根」「分支」较早内容的摘要、1 条相关知识',
   );
+});
+
+test('丢回执只认同一节点同一编号的原文和完整回复，其他轮次不代替', () => {
+  const current = stream({ status: 'error', checkReply: 'uncertain', retryable: false });
+  const q = message('q2', 'user', 'r2'), a = message('a2', 'assistant', 'r2');
+  assert.equal(checkReply(current, [...done, q, a]), null);
+  const stopped = stream({ status: 'error', error: '已停止' });
+  assert.equal(checkReply(stopped, [q, a]), null);
+  assert.equal(checkReply(stopped, [q, { ...a, status: 'interrupted' }]), stopped);
+  assert.equal(checkReply(current, done)?.retryable, true);
+  assert.equal(checkReply(current, [{ ...q, nodeId: 'another' }, { ...a, nodeId: 'another' }])?.retryable, true);
+  for (const rows of [[a], [{ ...q, content: '其他内容' }, a]]) {
+    const conflict = checkReply(current, rows);
+    assert.equal(conflict?.retryable, false);
+    assert.match(conflict?.error ?? '', /不符/);
+  }
+});
+
+test('收到完成帧、仍生成或只剩本地半句时，禁止重复点击生成', () => {
+  const current = stream({ status: 'error', checkReply: 'uncertain', retryable: false });
+  const q = message('q2', 'user', 'r2');
+  assert.equal(checkReply({ ...current, checkReply: 'saved' }, [q])?.retryable, false);
+  const waiting = checkReply(current, [q, message('a2', 'assistant', 'r2', 'generating')]);
+  assert.equal(waiting?.retryable, false);
+  assert.deepEqual(shape([q], current), [['q2', null], ['partial-r2', null]]);
+  assert.equal(checkReply(current, [q, message('a2', 'assistant', 'r2', 'interrupted')])?.retryable, true);
+  assert.equal(checkReply(current, [q])?.retryable, true);
 });

@@ -10,6 +10,7 @@ from typing import Iterable, Sequence
 from unicodedata import normalize
 
 from domain.knowledge_search import extract_keywords
+from domain.figure_blocks import prose
 from domain.message import OFFLINE_NOTE, Message
 from domain.node import Node
 
@@ -97,7 +98,8 @@ def fragments_of(node_id: str, turns: Iterable[Turn]) -> list[Fragment]:
         for message in (turn.question, turn.answer):
             if message.content.endswith(OFFLINE_NOTE):
                 continue
-            for start, end in _spans(message.content):
+            text = prose(message.content, preserve_offsets=True) if message.role == "assistant" else message.content
+            for start, end in _spans(text):
                 text, _ = flatten(message.content[start:end])
                 key = " ".join(text.split())
                 terms = frozenset(term for term in extract_keywords(text) if _meaningful(term))
@@ -120,6 +122,16 @@ def flatten(text: str) -> tuple[str, list[int]]:
 
 def content_revision(content: str) -> str:
     return hashlib.sha256(content.encode()).hexdigest()[:16]
+
+
+def surrounding(content: str, start: int, end: int) -> str:
+    """把存下的位置还原成当时看到的原句，不复制一份正文。"""
+    for left, right in _spans(content):
+        if left <= start and end <= right:
+            return content[left:right]
+        if left > start:
+            break
+    return content[start:end]
 
 
 def revision_of(nodes: Iterable[Node], messages: Iterable[Message], salt: str = "") -> str:

@@ -42,6 +42,9 @@ class Node:
     # 正在参与哪次融合：只能看，消解了才能继续
     locked_by: str | None = None
     placement: Placement = "main"
+    # 可识别的胶囊收纳步骤序号。单有一个无父节点的外形，不能证明是胶囊。
+    adoption_version: int | None = None
+    has_references: bool = False
 
     def __post_init__(self):
         if not self.id or not self.id.strip():

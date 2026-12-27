@@ -1,9 +1,9 @@
-import type { ConversationNode, Evidence, Merge, MergeSection, Placement } from '../../shared/types';
+import type { ConversationNode, Evidence, EvidenceSpan, Merge, MergeSection, Placement } from '../../shared/types';
 
 /** 当前节点和融合的关系：正在写、由融合长出来、正作为来源被占着。 */
 export type MergeSide =
   | { kind: 'writing'; count: number; onStop: () => void }
-  | { kind: 'born'; merge?: Merge; aside: boolean; onVisit: (nodeId: string, messageId?: string, quote?: string) => void; onDissolve: () => void; onPlace: (to: Placement) => void }
+  | { kind: 'born'; merge?: Merge; aside: boolean; onVisit: (nodeId: string, messageId?: string, quote?: string, span?: EvidenceSpan) => void; onDissolve: () => void; onPlace: (to: Placement) => void }
   | { kind: 'held'; result?: ConversationNode; writing?: boolean; onOpen: (nodeId: string) => void; onRelease: () => void };
 
 const DISSOLVE = '放开两个来源，让它们能继续聊。这个节点和后面聊的都留着';
@@ -14,13 +14,14 @@ export function MergeCard({ merge, aside, onVisit, onDissolve, onPlace }: Omit<E
   const cite = (quotes: Evidence[]) => quotes.length > 0 && (
     <span className="citations">
       {quotes.map((quote) => (
-        <button className="citation" key={quote.messageId + quote.start} onClick={() => onVisit(quote.nodeId, quote.messageId, quote.quote)}>
+        <button className="citation" key={`${quote.messageId}-${quote.start}-${quote.end}`}
+          onClick={() => onVisit(quote.nodeId, quote.messageId, quote.quote, { start: quote.start, end: quote.end, revision: quote.revision })}>
           {titles.get(quote.nodeId)} #{quote.seq} ↗
         </button>
       ))}
     </span>
   );
-  const show = (section: MergeSection) => <li key={section.text}><p>{section.text}</p>{cite(section.quotes)}</li>;
+  const show = (section: MergeSection, i: number) => <li key={i}><p>{section.text}</p>{cite(section.quotes)}</li>;
   return (
     <section className="merge-card" aria-label="融合摘要">
       <h3>融合摘要</h3>

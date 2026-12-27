@@ -20,8 +20,8 @@ export interface CapsuleDrag {
   held: Held | null;
   /** 已经放出去的那条：列表里只剩一个空位在收拢，不要再显出文字。 */
   takenId: string | null;
-  /** 刚收下胶囊的区域，说一声“收下了”。 */
-  absorbedBy: string | null;
+  /** 落下与保存分开显示。最终状态跟随这一次收纳的回执。 */
+  receipt: { regionId: string; saved: boolean } | null;
   ghost: RefObject<HTMLDivElement>;
   grab: (capsule: ConversationNode, event: Press<HTMLElement>) => void;
   /** 胶囊列表要挂上它：拿起来以后，手指移动就不再是滚动列表。 */
@@ -50,7 +50,7 @@ export function useCapsuleDrag(
   onDrop: (capsule: ConversationNode, spot: Spot, place?: Point) => { land: () => void; saved: Promise<boolean> },
 ): CapsuleDrag {
   const [held, setHeld] = useState<Held | null>(null);
-  const [absorbedBy, setAbsorbedBy] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<CapsuleDrag['receipt']>(null);
   const [takenId, setTakenId] = useState<string | null>(null);
   const ghost = useRef<HTMLDivElement>(null);
   const pointer = useRef<Point>({ x: 0, y: 0 });
@@ -62,10 +62,10 @@ export function useCapsuleDrag(
 
   useEffect(() => () => stop.current(), []);
   useEffect(() => {
-    if (!absorbedBy) return;
-    const timer = setTimeout(() => setAbsorbedBy(null), ABSORB_MS);
+    if (!receipt?.saved) return;
+    const timer = setTimeout(() => setReceipt(current => current === receipt ? null : current), ABSORB_MS);
     return () => clearTimeout(timer);
-  }, [absorbedBy]);
+  }, [receipt]);
 
   // 踩过：按下之后才登记，浏览器已经决定了可以直接滚动，拦不住，胶囊会从手里掉下去。所以列表一出现就登记好
   const guard = useCallback((list: HTMLElement | null) => {
@@ -145,12 +145,18 @@ export function useCapsuleDrag(
       let refused = false;
       void drop.saved.then((ok) => {
         refused = !ok;
-        if (refused) setTakenId(null);
+        if (refused) setTakenId(current => current === capsule.id ? null : current);
       });
       await travel(spot);
       if (refused) return goHome(); // 原因由 onDrop 说明
       drop.land();
-      if (target.spot.kind === 'region') setAbsorbedBy(target.spot.id);
+      if (target.spot.kind === 'region') {
+        const pending = { regionId: target.spot.id, saved: false };
+        setReceipt(pending);
+        void drop.saved.then(ok => {
+          setReceipt(current => current !== pending ? current : ok ? { ...pending, saved: true } : null);
+        });
+      }
       finish();
     };
     const timer = byTouch ? setTimeout(lift, HOLD_MS) : undefined;
@@ -193,5 +199,5 @@ export function useCapsuleDrag(
   });
   const justDragged = useEvent(() => dragged.current);
 
-  return { held, takenId, absorbedBy, ghost, guard, grab, justDragged, enter, leave };
+  return { held, takenId, receipt, ghost, guard, grab, justDragged, enter, leave };
 }

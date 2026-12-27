@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { askedBy, buildFrames, stayOn, toneOf } from '../../src/features/replay/frames.ts';
+import { markers } from '../../src/features/replay/markers.ts';
 import { dayLabel } from '../../src/shared/time.ts';
 import type { TimelineStep } from '../../src/shared/types/index.ts';
 
@@ -118,6 +119,17 @@ test('步数越多走得越快，但不会快到看不清', () => {
   assert.equal(toneOf(start), 'grow');
 });
 
+test('时间轴挤满结构变化时，留出可见间隔，保留同一处更重要的删除标记', () => {
+  assert.equal(markers(buildFrames(story), 200).length, story.length);
+  const all = Array.from({ length: 10000 }, (_, index) => ({ step: { ...start, seq: index } }));
+  all[4] = { step: step('delete', 'a', { title: '短暂出现', nodes: ['a'] }) };
+  const small = markers(all, 250);
+  const big = markers(all, 1024);
+  assert.equal(small[0].tone, 'cut');
+  assert.ok(small.length <= 51 && big.length > small.length);
+  assert.ok(big.every((item, index) => !index || item.position - big[index - 1].position >= 48));
+});
+
 test('时间轴上今年的日期不写年份', () => {
   const now = new Date(2026, 11, 25).getTime();
   assert.equal(dayLabel(new Date(2026, 1, 3).toISOString(), now), '2月3日');
@@ -136,4 +148,29 @@ test('放到独立区、放回来，回放里也看得到；删掉之后不留�
   assert.deepEqual(frames.map((frame) => frame.nodes.a?.placement), [undefined, 'main', 'independent', 'main', 'independent', undefined]);
   assert.deepEqual(frames.slice(2, 4).map((frame) => frame.headline), ['把「学习率」放到独立区', '把「学习率」放回图谱']);
   assert.equal(toneOf(frames[2].step), 'minor');
+});
+
+test('长回放前后来回跳，跨过删除、再次收纳和快照边界时仍只看到对应的对话', () => {
+  const rows: TimelineStep[] = [start];
+  const at = new Map<number, number>();
+  for (let i = 0; i < 100; i += 1) {
+    rows.push(step('capsule', 'a', { title: String(i), asked: [], position: null }));
+    for (let j = 0; j < 98; j += 1) rows.push(ask('a', '问' + i + '-' + j));
+    at.set(i, rows.length - 1);
+    rows.push(step('delete', 'a', { title: String(i), nodes: ['a'] }));
+  }
+  const frames = buildFrames(rows);
+  const last = frames.at(-2)!.nodes;
+  assert.equal(frames.length, 10001);
+  for (const pos of [96, 0, 1, 61, 64, 99, 28, 4, 0]) {
+    const index = at.get(pos)!;
+    const snapshot = frames[index].nodes;
+    assert.equal(snapshot.a.title, String(pos));
+    assert.equal(snapshot.a.rounds, 98);
+    assert.equal(frames[index - 98].nodes.a.rounds, 0);
+    assert.deepEqual(Object.keys(frames[index + 1].nodes), ['r']);
+    assert.equal(snapshot.a.rounds, 98);
+  }
+  assert.equal(last.a.title, '99');
+  assert.deepEqual(frames.at(-2)!.nodes, last);
 });

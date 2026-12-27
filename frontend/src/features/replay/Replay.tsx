@@ -1,14 +1,16 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { errorText, getTimeline } from '../../shared/api';
 import { useLeaving } from '../../shared/Linger';
 import { Thinking } from '../../shared/Thinking';
 import { dayLabel } from '../../shared/time';
 import type { TimelineStep } from '../../shared/types';
 import { useEvent } from '../../shared/useEvent';
+import { project } from '../views/projection';
 import { GraphView } from '../graph/GraphView';
 import { StepDetail } from './StepDetail';
+import { StepList } from './StepList';
 import { Timeline } from './Timeline';
-import { buildFrames, toneOf, type Frame } from './frames';
+import { buildFrames, type Frame } from './frames';
 import { usePlayer } from './usePlayer';
 
 interface ReplayProps {
@@ -56,7 +58,7 @@ export function Replay({ regionId, regionName, present, onOpen, onClose }: Repla
         onClose();
       }}
     >
-      {frames?.length ? <Player frames={frames} present={present} onOpen={onOpen} onClose={onClose} /> : (
+      {frames?.length ? <Player regionId={regionId} frames={frames} present={present} onOpen={onOpen} onClose={onClose} /> : (
         <>
           <ReplayHeader title={regionName} onClose={onClose} />
           <div className={`center-state ${error ? 'error-text' : ''}`} role={error ? 'alert' : 'status'}>
@@ -79,14 +81,27 @@ function ReplayHeader({ title, note = '', onClose }: { title: string; note?: str
   );
 }
 
-function Player({ frames, present, onOpen, onClose }: Pick<ReplayProps, 'present' | 'onOpen' | 'onClose'> & { frames: Frame[] }) {
+function Player({ regionId, frames, present, onOpen, onClose }: Omit<ReplayProps, 'regionName'> & { frames: Frame[] }) {
   const player = usePlayer(frames.length);
   const { index, playing, speed, seek } = player;
   const [picked, setPicked] = useState<{ nodeId: string; index: number } | null>(null);
   const frame = frames[index];
+  const drawing = useMemo(() => {
+    const kind = frame.step.kind;
+    if (kind === 'view_tree' || kind === 'group' || kind === 'view_move' || kind === 'view_tidy') {
+      const view = frame.views[frame.step.data.view];
+      if (view) return project(frame.nodes, view, Object.values(frame.relations));
+    }
+    if (kind === 'relation_save' || kind === 'relation_remove') {
+      return project(frame.nodes, {
+        view: 'network', version: 0, template: 'all', primary: [], groups: [], positions: [], roots: [], pinned: {},
+      }, Object.values(frame.relations));
+    }
+    return null;
+  }, [frame]);
   // 换到别的步，就回到“这一步”
   const pickedId = picked?.index === index ? picked.nodeId : null;
-  const place = pickedId ?? (frame.step.kind === 'branch' ? frame.step.data.parent : frame.step.nodeId);
+  const place = pickedId ?? (frame.step.kind === 'branch' || frame.step.kind === 'extend' ? frame.step.data.parent : frame.step.nodeId);
 
   const pick = useEvent((nodeId: string) => {
     seek(index); // 停下来看
@@ -114,13 +129,16 @@ function Player({ frames, present, onOpen, onClose }: Pick<ReplayProps, 'present
         <GraphView
           scene={`${index}`}
           cast="replay"
-          nodes={frame.nodes}
-          positions={frame.positions}
+          nodes={drawing?.nodes ?? frame.nodes}
+          positions={drawing?.positions ?? frame.positions}
+          wires={drawing?.wires}
           activeNodeId={pickedId ?? frame.focusId}
           glide={playing ? 500 / speed : 350}
-          onSelect={pick}
+          onSelect={id => { if (frame.nodes[id]) pick(id); }}
         />
         <StepDetail
+          key={regionId}
+          regionId={regionId}
           frames={frames}
           index={index}
           pickedId={pickedId}
@@ -132,28 +150,3 @@ function Player({ frames, present, onOpen, onClose }: Pick<ReplayProps, 'present
     </>
   );
 }
-
-const StepList = memo(function StepList({ frames, index, onSeek }: { frames: Frame[]; index: number; onSeek: (index: number) => void }) {
-  return (
-    <ol className="replay-steps" aria-label="全部步骤">
-      {frames.map((frame, position) => (
-        <StepRow key={frame.step.seq} frame={frame} position={position} current={position === index} onSeek={onSeek} />
-      ))}
-    </ol>
-  );
-});
-
-const StepRow = memo(function StepRow({ frame, position, current, onSeek }: {
-  frame: Frame; position: number; current: boolean; onSeek: (index: number) => void;
-}) {
-  const row = useRef<HTMLLIElement>(null);
-  useEffect(() => { if (current) row.current?.scrollIntoView({ block: 'nearest' }); }, [current]);
-  return (
-    <li ref={row}>
-      <button className={`tone-${toneOf(frame.step)}`} aria-current={current ? 'step' : undefined} onClick={() => onSeek(position)}>
-        <span>{frame.headline}</span>
-        {frame.step.kind === 'ask' && frame.step.texts[0] && <small>{frame.step.texts[0]}</small>}
-      </button>
-    </li>
-  );
-});

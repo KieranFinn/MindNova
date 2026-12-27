@@ -7,6 +7,8 @@
 .right-sidebar > .empty-panel { margin: var(--s-16); }
 .graph-section, .analysis-section, .report-section { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: var(--s-16); }
 .analysis-section, .report-section { display: block; overflow-y: auto; }
+.analysis-access { margin: var(--s-8) 0 0; overflow-wrap: anywhere; }
+.message-actions > .analysis-access { flex-basis: 100%; order: 1; margin: 0 0 0 var(--s-8); }
 .full-width { margin: var(--s-8) 0; }
 
 .knowledge-search { display: flex; align-items: center; gap: var(--s-8); margin: var(--s-8) 0; }

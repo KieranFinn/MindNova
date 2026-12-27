@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { adoptCapsule, createCapsule, deleteCapsule, errorText, getCapsules } from '../shared/api';
 import { settled } from '../shared/pending';
-import type { ConversationNode } from '../shared/types';
+import type { ConversationNode, ReferenceChoice } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
 import { newNode } from './drawn';
 
@@ -9,13 +9,18 @@ import { newNode } from './drawn';
 export function useCapsules(onError: (message: string) => void) {
   const [capsules, setCapsules] = useState<ConversationNode[]>([]);
   const changes = useRef(0);
+  // 不同节点的回答可能相继完成，旧快照后到时不能把已经显示的新轮次倒回去。
+  const reads = useRef({ issued: 0, shown: 0 });
 
   /** 读不到就保持原样，下次再读。读的途中又改过，这份就旧了，重读一次。 */
   const refresh = useEvent(async (): Promise<void> => {
     await settled();
+    const order = ++reads.current.issued;
     const started = changes.current;
     try {
       const list = await getCapsules();
+      if (order < reads.current.shown) return;
+      reads.current.shown = order;
       if (changes.current !== started) return refresh();
       setCapsules(list);
     } catch {
@@ -51,10 +56,10 @@ export function useCapsules(onError: (message: string) => void) {
     }
   };
 
-  const add = useEvent((title: string) => {
-    const capsule = newNode(crypto.randomUUID(), 'capsules', title);
+  const add = useEvent((title: string, picked?: ReferenceChoice) => {
+    const capsule = newNode(picked?.nodeId ?? crypto.randomUUID(), 'capsules', title);
     change((current) => [capsule, ...current]);
-    const done = saved(createCapsule(capsule), () => take(capsule), '没记下来，请重试');
+    const done = saved(createCapsule(capsule, picked), () => take(capsule), '没记下来，请重试');
     void done.then((ok) => { if (ok) void refresh(); }); // 看看谁被顶掉了
     return { capsule, saved: done };
   });
@@ -64,10 +69,18 @@ export function useCapsules(onError: (message: string) => void) {
     return saved(deleteCapsule(capsule.id), back, `「${capsule.title}」没删掉，请重试`);
   });
   /** 去存“放进区域”。列表里什么时候拿走，由放的人说了算：它还在飞。 */
-  const adopt = useEvent((capsule: ConversationNode, regionId: string, place?: { x: number; y: number }) => ({
-    saved: saved(adoptCapsule(capsule.id, regionId, place), () => putBack(capsule), '没放进去，请重试'),
-    take: () => take(capsule),
-  }));
+  const adopt = useEvent((capsule: ConversationNode, regionId: string, place?: { x: number; y: number }, confirmed?: boolean) => {
+    const receipt = adoptCapsule(capsule.id, regionId, place, confirmed);
+    const done = saved(receipt, () => {
+      putBack(capsule);
+      void refresh();
+    }, '没放进去，请重试');
+    return { saved: done, receipt, take: () => take(capsule) };
+  });
 
-  return { capsules, refresh, add, remove, adopt };
+  const restore = useEvent((capsule: ConversationNode) => {
+    change((current) => [capsule, ...current.filter((item) => item.id !== capsule.id)]);
+    void refresh();
+  });
+  return { capsules, refresh, add, remove, adopt, restore };
 }

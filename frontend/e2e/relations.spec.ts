@@ -95,3 +95,36 @@ test('寻找联系：手机上看完原话，能回到清单', async ({ page }) 
   await expect(panel(page).getByRole('heading', { level: 4 })).toHaveText(['小批量']);
   await expect(page.getByRole('button', { name: '回到比较' })).toHaveCount(0);
 });
+
+test('答完即找，迟到的节点清单不让新预览过期，此后再聊才提醒重找', async ({ page }) => {
+  await page.goto('/');
+  const name = '轮次同步';
+  await createRegion(page, name);
+  await send(page, '机器学习中的优化方法如何控制损失曲线震荡？');
+  await addRoot(page, '梯度下降');
+  const id = await regionId(page, name);
+  const path = '**/regions/' + id + '/nodes';
+  let allow!: () => void;
+  const gate = new Promise<void>(done => { allow = done; });
+  let held = 0;
+  await page.route(path, async route => {
+    held++;
+    await gate;
+    await route.continue();
+  });
+  await send(page, '梯度下降的损失曲线为什么震荡？');
+  const mark = panel(page).getByRole('button', { name: '标注联系', exact: true });
+  try {
+    await expect.poll(() => held).toBeGreaterThan(0);
+    await find(page).click();
+    await expect(mark).toBeEnabled();
+  } finally {
+    allow();
+  }
+  await expect(page.locator('.node-tree').getByTitle('1 轮对话')).toHaveCount(2);
+  await expect(mark).toBeEnabled();
+  await expect(panel(page)).not.toContainText('之后又聊了新内容');
+  await send(page, '如果降低学习率会怎样？');
+  await expect(mark).toBeDisabled();
+  await expect(panel(page)).toContainText('之后又聊了新内容');
+});

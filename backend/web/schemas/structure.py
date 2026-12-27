@@ -2,9 +2,10 @@
 
 from typing import Any
 
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
-from domain.node import Placement
+from domain.node import LEGACY_TITLE_LIMIT, Placement
+from web.schemas.analysis import ModelRequest
 from web.schemas.base import ApiModel, KnownId, NewId, UtcTime
 
 
@@ -60,6 +61,8 @@ class NodeResponse(ApiModel):
     merge_id: str | None = None
     locked_by: str | None = None
     placement: Placement = "main"
+    adoption_version: int | None = None
+    has_references: bool = False
 
 
 class CreateNodeRequest(ApiModel):
@@ -77,8 +80,18 @@ class NodeTitleRequest(ApiModel):
     title: str = Field(..., min_length=1, max_length=20)
 
 
+class PlacementPoint(ApiModel):
+    model_config = ConfigDict(extra="forbid")
+    x: float = Field(strict=True, allow_inf_nan=False)
+    y: float = Field(strict=True, allow_inf_nan=False)
+
+
 class PlacementRequest(ApiModel):
+    model_config = ConfigDict(extra="forbid")
     placement: Placement
+    region_id: KnownId | None = None
+    companion_id: KnownId | None = None
+    at: PlacementPoint | None = None
 
 
 class NewNodeRequest(NodeTitleRequest):
@@ -87,9 +100,20 @@ class NewNodeRequest(NodeTitleRequest):
 
 class AdoptCapsuleRequest(ApiModel):
     region_id: KnownId
+    confirm_references: bool = Field(default=False, strict=True)
     # 在图谱上放下的位置；放到区域名字上就不带，由程序排
     x: float | None = Field(None, allow_inf_nan=False)
     y: float | None = Field(None, allow_inf_nan=False)
+
+
+class RootExpectation(ApiModel):
+    id: KnownId
+    title: str = Field(min_length=1, max_length=LEGACY_TITLE_LIMIT)
+    rounds: int | None = Field(default=None, ge=0, strict=True)
+
+
+class AbstractionRequest(ModelRequest):
+    expected_roots: list[RootExpectation] | None = None
 
 
 class AbstractionPreview(ApiModel):
@@ -98,6 +122,7 @@ class AbstractionPreview(ApiModel):
     parent: str | None
     reason: str
     siblings: list[str]
+    sibling_questions: list[str]
 
 
 class ApplyAbstractionRequest(ApiModel):

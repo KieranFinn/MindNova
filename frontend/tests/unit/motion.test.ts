@@ -32,6 +32,15 @@ test('换了区域不算有人离场', () => {
   assert.deepEqual(advance(first, cast(topic('x')), '乙').leaving, {});
 });
 
+test('镜头移走又移回来，既有节点不会重放登场动画', () => {
+  const first = advance(EMPTY_STAGE, cast(topic('r')), '甲');
+  const next = advance(first, cast(topic('r'), topic('a', 'r')), '甲');
+  assert.ok(isBusy(next));
+  const done = settle(next);
+  assert.equal(isBusy(done), false);
+  assert.equal(advance(done, next.nodes, '甲').births.get('a'), 'still');
+});
+
 test('删掉的先退场，由虚转实的记一下，放完就都清掉', () => {
   const before = advance(EMPTY_STAGE, cast(topic('r'), topic('a', 'r'), topic('v', 'r', { virtual: true })), '区域');
   const after = advance(before, cast(topic('r'), topic('v', 'r')), '区域');

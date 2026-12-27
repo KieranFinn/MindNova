@@ -31,6 +31,7 @@ class Run:
         self.talks: list[tuple[str, str, str, bool]] = []
         # 已经看过的调用数；提问的调用先记着，等对应的消息存好了再逐句核对
         self.calls_seen = 0
+        self.calls_total = 0  # 引擎重启只归零当前游标，总次数仍属同一场景
         self.waiting: list[dict[str, Any]] = []
         self.owed: dict[str, int] = {}
         self.started = engine.starts

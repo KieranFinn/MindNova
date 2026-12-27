@@ -1,10 +1,14 @@
 import uuid
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
-from domain.abstraction import Abstraction
+from domain.abstraction import Abstraction, ExpectedRoot, abstraction_revision, same_roots
+from domain.analysis import LayoutPosition
 from domain.capsule import CAPSULES
 from domain.datetime_utils import utc_now
+from domain.evidence import completed_turns
+from domain.history import positions_data
 from domain.link import Link
+from domain.message import Message
 from domain.node import Node, Placement, checked_title
 from domain.ports import (
     GenerationRepository,
@@ -20,6 +24,14 @@ from domain.ports import (
     UnitOfWork,
 )
 from services.errors import ConflictError, InvalidReferenceError, NotFoundError, assert_unlocked
+
+
+@dataclass(frozen=True)
+class AbstractionSource:
+    entry_id: str
+    roots: list[Node]
+    messages: list[Message]
+    revision: str
 
 
 class NodeService:
@@ -93,6 +105,16 @@ class NodeService:
                 raise NotFoundError("参考的节点不存在，可能已被删除")
             if reference.region_id != parent.region_id or reference.id == parent.id:
                 raise InvalidReferenceError("延伸要参考同一个区域里的另一个节点")
+            # 延伸和融合共用选择条件。普通分支仍可从融合结果的完整回答继续。
+            if reference.virtual:
+                raise ConflictError("参考的节点还没确认")
+            if await self.merge_repo.busy([parent.id, reference.id]):
+                raise ConflictError("这两个节点中有一个正在融合，请先消解")
+            for source in (parent, reference):
+                if await self.generation_repo.get(source.id):
+                    raise ConflictError(f"「{source.title}」正在回答，等它说完再延伸")
+                if not completed_turns(await self.message_repo.get_by_node(source.id))[0]:
+                    raise ConflictError(f"「{source.title}」还没有完整问答，暂不能延伸")
 
         anchor = None
         if fork_message_id:
@@ -132,12 +154,31 @@ class NodeService:
             raise ConflictError("这个节点已经建好了")
         return wanted or str(uuid.uuid4())
 
-    async def roots(self, region_id: str) -> list[Node]:
+    async def abstraction_source(
+        self, region_id: str, *, expected: list[ExpectedRoot] | None = None, revision: str | None = None,
+        for_update: bool = False,
+    ) -> AbstractionSource:
+        """模型调用前、读取已生成的预览时、最终写入时，分别核对同一范围。"""
+        region = await self.region_repo.get_by_id(region_id, for_update=for_update)
+        if region is None:
+            raise NotFoundError("区域不存在，可能已被删除")
         nodes = await self.node_repo.get_by_region(region_id)
         roots = [node for node in nodes if node.parent_id is None]
         if not roots:
             raise NotFoundError("找不到区域起点，请重新打开区域")
-        return roots
+        # 采用后所有后代的深度也会增加，不能漏掉被融合冻结的分支。
+        for node in nodes:
+            assert_unlocked(node)
+        ids = [root.id for root in roots]
+        messages = await self.message_repo.get_by_nodes(ids)
+        if any(m.status == "generating" for m in messages) or await self.generation_repo.any_active(ids):
+            raise ConflictError("有起点正在回答，请等回答完成再抽象", "roots_changed")
+        if expected is not None and not same_roots(expected, roots, messages):
+            raise ConflictError("起点或问答已变化，请刷新后重新核对起点", "roots_changed")
+        current = abstraction_revision(nodes, messages)
+        if revision is not None and revision != current:
+            raise ConflictError("起点、问答或分支已变化，请刷新后重新抽象", "roots_changed")
+        return AbstractionSource(region.root_node_id, roots, messages, current)
 
     async def add_root(self, region_id: str, title: str, node_id: str | None = None) -> Node:
         if await self.region_repo.get_by_id(region_id, for_update=True) is None:
@@ -151,12 +192,10 @@ class NodeService:
 
     async def apply_abstraction(
         self, region_id: str, roots: list[Node], proposal: Abstraction, ids: list[str] | None = None,
+        revision: str | None = None,
     ) -> Node:
         """ids 是预览时就定下的编号，先是上层，后面依次是建议的方向。"""
         parent_id, *sibling_ids = ids or [str(uuid.uuid4()) for _ in range(1 + len(proposal.siblings))]
-        region = await self.region_repo.get_by_id(region_id)
-        if region is None:
-            raise NotFoundError("区域不存在，可能已被删除")
         if not proposal.parent:
             raise ConflictError("没有合适的共同主题")
         parent = replace(
@@ -166,17 +205,16 @@ class NodeService:
         siblings = [parent.suggest_child(node_id, item.title, item.question) for node_id, item in zip(sibling_ids, proposal.siblings, strict=True)]
         try:
             # 模型分析期间不锁库。采用时先取得写锁，再核对有无增删、改名或新对话。
-            changed = await self.region_repo.replace_root(region_id, region.root_node_id, parent.id)
-            now = await self.roots(region_id)
-            for root in now:
-                assert_unlocked(root)
-            if not changed or now != roots:
-                raise ConflictError("起点已变化，请重新抽象")
+            current = await self.abstraction_source(region_id, revision=revision, for_update=True)
+            if revision is None and current.roots != roots:
+                raise ConflictError("起点已变化，请重新抽象", "roots_changed")
             await self.history.record(
                 region_id, "abstract", parent.id, title=parent.title, reason=proposal.reason,
-                children=[node.id for node in roots],
+                children=[node.id for node in current.roots],
                 suggestions=[{"id": node.id, "title": node.title} for node in siblings],
             )
+            if not await self.region_repo.replace_root(region_id, current.entry_id, parent.id):
+                raise ConflictError("区域起点已变化，请重新抽象", "roots_changed")
             await self.node_repo.attach_roots(region_id, parent.id)
             for node in (parent, *siblings):
                 await self.node_repo.save(node)
@@ -207,7 +245,8 @@ class NodeService:
         return replace(node, virtual=False, suggested_question=None)
 
     async def update_node(self, node_id: str, title: str) -> Node:
-        node = await self.node_repo.get_by_id(node_id)
+        # 和融合提交争同一把写锁，避免核对过可写后节点刚好被另一窗口冻结。
+        node = await self.node_repo.get_by_id(node_id, for_update=True)
         if node is None:
             raise NotFoundError("节点不存在，可能已被删除")
         if node.virtual:
@@ -220,21 +259,44 @@ class NodeService:
         await self.unit_of_work.commit()
         return updated
 
-    async def place(self, node_id: str, placement: Placement) -> Node:
-        """放到图谱旁边的独立区，或者放回来。只改放在哪，正在融合、只能看的也可以。"""
-        node = await self.node_repo.get_by_id(node_id, for_update=True)
-        if node is None:
-            raise NotFoundError("节点不存在，可能已被删除")
-        if node.region_id == CAPSULES:
-            raise ConflictError("灵感胶囊还不在图谱上，先放进一个区域")
-        if node.virtual:
-            raise ConflictError("待探索的方向还没确认，不能单独放")
-        if node.placement == placement:
-            return node
-        await self.history.record(node.region_id, "placement", node_id, to=placement)
-        await self.node_repo.place(node, placement)
+    async def place(
+        self, node_id: str, placement: Placement, *, region_id: str | None = None,
+        companion_id: str | None = None, at: tuple[float, float] | None = None,
+    ) -> Node:
+        """融合来源一起挪，拖出独立区时连坐标一起存。一次手势只提交一次。"""
+        if companion_id == node_id:
+            raise InvalidReferenceError("两个来源不能是同一个节点")
+        if at is not None and (companion_id is not None or placement != "main"):
+            raise InvalidReferenceError("只有把单个节点拖回图谱时才能指定坐标")
+
+        # 先锁住并核对全部目标。只读的融合来源允许移动，聊天和归属不变。
+        ids = [node_id] if companion_id is None else [node_id, companion_id]
+        nodes: list[Node] = []
+        for key in ids:
+            node = await self.node_repo.get_by_id(key, for_update=True)
+            if node is None:
+                raise NotFoundError("节点不存在，可能已被删除")
+            if node.region_id == CAPSULES:
+                raise ConflictError("灵感胶囊还不在图谱上，先放进一个区域")
+            if node.virtual:
+                raise ConflictError("待探索的方向还没确认，不能单独放")
+            if region_id is not None and node.region_id != region_id:
+                raise InvalidReferenceError("节点不属于这个区域")
+            region_id = node.region_id
+            nodes.append(node)
+
+        first = nodes[0]
+        for node in nodes:
+            if node.placement != placement:
+                await self.history.record(node.region_id, "placement", node.id, to=placement)
+                await self.node_repo.place(node, placement)
+        if at is not None:
+            point = LayoutPosition(first.region_id, first.id, *at)
+            if first.placement != placement or point not in await self.layout_repo.list_by_region(first.region_id):
+                await self.history.record(first.region_id, "move", **positions_data({first.id: at}))
+                await self.layout_repo.upsert_many([point])
         await self.unit_of_work.commit()
-        return replace(node, placement=placement)
+        return replace(first, placement=placement)
 
     def subtree_ids(self, nodes: list[Node], root_id: str) -> list[str]:
         children: dict[str | None, list[str]] = {}

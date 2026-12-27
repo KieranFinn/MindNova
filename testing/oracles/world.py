@@ -8,6 +8,7 @@ import copy
 from typing import Any
 
 from testing.oracles.compare import NONEMPTY, Say
+from testing.oracles.knowledge import Knowledge
 
 CAPSULES = "capsules"
 CAPSULE_LIMIT = 20
@@ -29,6 +30,7 @@ class World:
         self.paid: list[list[str]] = []
         self.steps: list[dict[str, Any]] = []
         self.frames: dict[str, list[dict[str, Any]]] = {}
+        self.knowledge = Knowledge()
 
     # ── 区域 ──
 
@@ -48,6 +50,7 @@ class World:
         self.paid = [item for item in self.paid if item[1] != region]
         self.steps = [step for step in self.steps if step["region"] != region]
         self.frames.pop(region, None)
+        self.knowledge.views.pop(region, None)
         del self.regions[region]
 
     # ── 节点 ──
@@ -171,6 +174,12 @@ class World:
     def pay(self, action: str, region: str, state: str = "committed") -> None:
         self.paid.append([action, region, state])
 
+    def record_knowledge(self, region: str, action: str, node: str | None = None, **data: Any) -> None:
+        """保留、图示和选择视图也有一次性编号。仅改变忽略偏好时不追加演化。"""
+        self.pay(action, region)
+        if action not in ("relation_dismiss", "relation_restore"):
+            self._step(region, action, node, **data)
+
     # ── 知识、报告、位置 ──
 
     def know(self, node: str, source: str, cards: list[str]) -> None:
@@ -215,6 +224,24 @@ class World:
         self.queue.remove(node)
         self._erase([node])
 
+    def withdraw(self, node: str, version: int) -> None:
+        """沿用编号、消息和标题，独立维护原区域的入口、位置和演化记录。"""
+        item = self.nodes[node]
+        region = item["region"]
+        peers = [key for key, value in self.nodes.items() if value["region"] == region and key != node and not value["parent"]]
+        if not peers or item["parent"] or item["lockedBy"] or item["sources"] or len(self.queue) >= CAPSULE_LIMIT:
+            raise ValueError("不符合撤回条件")
+        if self.regions[region]["root"] == node:
+            self.regions[region]["root"] = peers[0]
+        root = self.regions[region]["root"]
+        self.layout.pop(f"{region}/{node}", None)
+        self.knowledge.remove({node})
+        item.update(region=CAPSULES, placement="main")
+        self.queue.insert(0, node)
+        self._stale(region)
+        self._step(region, "capsule_return", node, title=item["title"], nodes=[node], regionId=region,
+                   rootNodeId=root, adoptionVersion=version)
+
     def adopt(self, node: str, region: str, place: list[Any] | None) -> None:
         self.queue.remove(node)
         self.nodes[node]["region"] = region
@@ -257,6 +284,7 @@ class World:
             "nodes": {key: {**item, "sources": sorted(item["sources"], key=str)} for key, item in self.nodes.items()},
             "messages": {key: item for key, item in self.messages.items() if item}, "cards": self.cards, "reports": self.reports,
             "layout": self.layout, "generating": [], "paid": self.paid,
+            **self.knowledge.project(),
         }
 
     def graph(self, region: str) -> dict[str, Any]:
@@ -277,6 +305,7 @@ class World:
         }
 
     def _erase(self, gone: list[str]) -> None:
+        self.knowledge.remove(set(gone))
         self.nodes = {key: item for key, item in self.nodes.items() if key not in gone}
         self.messages = {key: item for key, item in self.messages.items() if key not in gone}
         self.cards = {key: item for key, item in self.cards.items() if item["node"] not in gone}
@@ -291,7 +320,7 @@ class World:
 
     def _step(self, region: str, kind: str, node: str | None, **data: Any) -> None:
         self.steps.append({"region": region, "kind": kind, "node": node, "data": data, "inferred": False})
-        self.frames.setdefault(region, []).append({"kind": kind, "nodes": copy.deepcopy(self.graph(region))})
+        self.frames.setdefault(region, []).append({"kind": kind, "nodes": copy.deepcopy(self.graph(region)), **self.knowledge.frame(region)})
 
 
 __all__ = ["CAPSULES", "NONEMPTY", "World"]

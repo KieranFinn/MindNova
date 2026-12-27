@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { useReactFlow } from '@xyflow/react';
+import { windowShown } from '../../shared/shell';
 import { NODE_SIZE, type Point } from '../graph/layout';
 import { HOLD_MS, nodeUnder, zoneAt, type Box, type MeetAction } from './meeting';
 
@@ -95,7 +96,10 @@ export function useMeet({ flow, canvas, rules, onCancel, scene }: Options) {
     onCancel(held.current.id);
   }, [leave, onCancel]);
 
-  const start = useCallback((id: string) => { held.current = { id, cancelled: false }; }, []);
+  const start = useCallback((id: string) => {
+    leave();
+    held.current = { id, cancelled: false };
+  }, [leave]);
 
   /** 松手。free 照常放下；back 要回到拖之前的地方；done 是早就按 Esc 回去了。 */
   const stop = useCallback((event: MouseEvent | TouchEvent): 'free' | 'back' | 'done' => {
@@ -104,11 +108,16 @@ export function useMeet({ flow, canvas, rules, onCancel, scene }: Options) {
     held.current = null;
     leave();
     if (hand?.cancelled) return 'done';
-    if (event.type === 'touchcancel') return 'back';
+    if (event.type === 'touchcancel' || event.type === 'pointercancel') return 'back';
     if (!hand || !now?.open) return 'free';
-    if (now.zone) rules?.onMeet(hand.id, now.targetId, now.zone);
+    const area = canvas.current?.getBoundingClientRect();
+    const at = pointOf(event);
+    if (now.zone && area && at && rules && !rules.why(hand.id, now.targetId)) {
+      const released = zoneAt({ x: at.x - area.left, y: at.y - area.top }, now.box, area);
+      if (released === now.zone) rules.onMeet(hand.id, now.targetId, now.zone);
+    }
     return 'back';
-  }, [leave, rules]);
+  }, [canvas, leave, rules]);
 
   useEffect(() => {
     if (!rules) return;
@@ -119,8 +128,29 @@ export function useMeet({ flow, canvas, rules, onCancel, scene }: Options) {
       event.stopPropagation();
       cancel();
     };
+    const back = (event: Event) => {
+      if ((event as CustomEvent).detail !== 'back' || !held.current || held.current.cancelled) return;
+      event.stopImmediatePropagation();
+      cancel();
+    };
+    const secondFinger = (event: TouchEvent) => { if (event.touches.length > 1) cancel(); };
+    const hidden = () => { if (!windowShown()) cancel(); };
     window.addEventListener('keydown', escape, true);
-    return () => window.removeEventListener('keydown', escape, true);
+    window.addEventListener('shell', back, true);
+    window.addEventListener('blur', cancel);
+    window.addEventListener('pointercancel', cancel, true);
+    window.addEventListener('touchcancel', cancel, true);
+    window.addEventListener('touchstart', secondFinger, true);
+    window.addEventListener('visibilitychange', hidden, true);
+    return () => {
+      window.removeEventListener('keydown', escape, true);
+      window.removeEventListener('shell', back, true);
+      window.removeEventListener('blur', cancel);
+      window.removeEventListener('pointercancel', cancel, true);
+      window.removeEventListener('touchcancel', cancel, true);
+      window.removeEventListener('touchstart', secondFinger, true);
+      window.removeEventListener('visibilitychange', hidden, true);
+    };
   }, [rules, cancel]);
 
   const cancelled = useCallback((id: string) => held.current?.id === id && held.current.cancelled, []);

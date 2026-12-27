@@ -7,6 +7,7 @@ export type TopicNode = Node<{
   title: string; rounds: number; knowledge: number; generating: boolean;
   /** 模型建议的方向，用户还没确认它和上层有关。 */
   virtual: boolean;
+  groupSize?: number;
   /** 整个区域的起点。 */
   root: boolean;
   /** 怎么登场。只在第一次画出来时用。 */
@@ -22,7 +23,7 @@ const MOST_DOTS = 5;
 
 /** 外面一层只管登场和退场，里面的卡片管平时的状态：状态变来变去，不会让登场再演一遍。 */
 export const GraphNode = memo(function GraphNode({ data }: NodeProps<TopicNode>) {
-  const state = [data.root && 'root', !data.rounds && 'untouched', data.solid && 'solidifying', data.locked && 'locked'];
+  const state = [data.groupSize && 'topic-group', data.root && 'root', !data.rounds && 'untouched', data.solid && 'solidifying', data.locked && 'locked'];
   return (
     <>
       <Handle type="target" position={Position.Top} isConnectable={false} />
@@ -35,7 +36,7 @@ export const GraphNode = memo(function GraphNode({ data }: NodeProps<TopicNode>)
           )}
           <strong>{data.title}</strong>
           <span className="graph-node-meta">
-            {data.generating ? <em className="waiting">{data.locked ? '正在融合' : '正在回答'}</em> : data.virtual ? <span>{data.rounds ? '待确认' : '待探索'}</span> : (
+            {data.groupSize ? <span>主题组 · {data.groupSize} 项</span> : data.generating ? <em className="waiting">{data.locked ? '正在融合' : '正在回答'}</em> : data.virtual ? <span>{data.rounds ? '待确认' : '待探索'}</span> : (
               <>
                 {data.rounds > 0 && (
                   <span className="round-dots" aria-hidden="true">

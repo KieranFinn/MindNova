@@ -6,11 +6,14 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import VERSION, settings
+from app.deps_diagrams import DiagramService, diagrams_for
+from domain.model_profiles import ModelProfiles, Task
 from domain.model_settings import ModelSettings
-from domain.ports import EventBus, LLMClient, ModelSettingsStore, UnitOfWork
+from domain.ports import EmbeddingClient, EventBus, LLMClient, ModelSettingsStore, UnitOfWork
 from infra.db import engine, get_db
 from infra.event_bus import InMemoryEventBus
 from infra.llm_client import client_for
+from infra.model_probe import LocalEmbeddingClient, probe_capability
 from infra.repositories import (
     GenerationRepository,
     HistoryRepository,
@@ -25,26 +28,37 @@ from infra.repositories import (
     ReportRepository,
 )
 from infra.settings_store import FileModelSettingsStore, environment_locks_model
+from infra.repositories.capsule import AdoptionRepository
+from infra.repositories.figures import FigureRepository
 from infra.unit_of_work import SQLAlchemyUnitOfWork
 from infra.update_source import source_for
 from services.activity_service import ActivityService
 from services.abstraction_drafts import AbstractionDrafts
 from services.analysis_service import AnalysisService
+from services.answer_illustration import AnswerIllustrations
 from services.capsule_service import CapsuleService
+from services.capsule_references import ReferenceDrafts, ReferenceService
 from services.context_estimate import ContextEstimator
 from services.context_manager import ContextManager, ContextWindowConfig
 from services.conversation_service import ConversationService
 from services.drafts import Drafts
+from services.discovery_service import DiscoveryService
 from services.export_service import ExportService
 from services.history_service import HistoryService
+from services.figure_service import FigureService
+from services.graph_views import GraphViews, TreePreview
+from infra.repositories.graph_views import GraphViewRepository
+from infra.repositories.relations import RelationRepository as GraphRelations
 from services.layout_service import LayoutService
-from services.merge_drafts import MergeDrafts
+from services.merge_drafts import MergeDrafts, MergeRecipient
 from services.merge_service import MergeService
 from services.node_service import NodeService
 from services.node_summaries import MessageSummarizer
 from services.operations import LiveOperations, Operations
+from services.profile_service import ProfileClient, ProfileService
 from services.region_service import RegionService
 from services.relation_service import RelationService
+from services.semantic_service import RelationDraft, SemanticService
 from services.settings_service import SettingsService
 from services.update_service import UpdateService
 
@@ -53,13 +67,17 @@ abstraction_drafts = AbstractionDrafts()
 merge_drafts = MergeDrafts()
 follow_up_results: Drafts[list[str]] = Drafts()
 live_operations = LiveOperations()
+illustrations_in_progress: set[tuple[str, str]] = set()
+reference_drafts = ReferenceDrafts()
+tree_drafts: Drafts[TreePreview] = Drafts()
+relation_drafts: Drafts[RelationDraft] = Drafts()
 
 
 def get_settings_store() -> ModelSettingsStore:
     return FileModelSettingsStore(
         settings.model_settings_path,
         defaults=ModelSettings(
-            provider="fake" if settings.llm_provider == "fake" else "openai",
+            provider=settings.default_provider,
             model=settings.default_llm_model,
             base_url=settings.openai_base_url,
         ),
@@ -84,8 +102,40 @@ async def get_settings_service(
     return SettingsService(store, client_for)
 
 
-async def get_llm_client(store: ModelSettingsStore = Depends(get_settings_store)) -> LLMClient:
-    return client_for(store.load())
+async def get_profile_service(store: ModelSettingsStore = Depends(get_settings_store)) -> ProfileService:
+    return ProfileService(store, probe_capability)
+
+
+async def get_model_profiles(store: ModelSettingsStore = Depends(get_settings_store)) -> ModelProfiles:
+    """FastAPI 在同一次请求里只装配一次，摘要、正文和小票看到相同的版本。"""
+    return store.load_profiles()
+
+
+async def get_llm_client(profiles: ModelProfiles = Depends(get_model_profiles)) -> LLMClient:
+    return ProfileClient(profiles.chat, client_for(profiles.chat.connection()))
+
+
+def _task_client(task: Task, profiles: ModelProfiles, chat: LLMClient) -> LLMClient:
+    profile = profiles.for_task(task)
+    assert profile is not None
+    return chat if profile == profiles.chat else ProfileClient(profile, client_for(profile.connection()))
+
+
+async def get_diagram_client(
+    profiles: ModelProfiles = Depends(get_model_profiles), chat: LLMClient = Depends(get_llm_client),
+) -> LLMClient:
+    return _task_client("diagram", profiles, chat)
+
+
+async def get_relation_client(
+    profiles: ModelProfiles = Depends(get_model_profiles), chat: LLMClient = Depends(get_llm_client),
+) -> LLMClient:
+    return _task_client("relation", profiles, chat)
+
+
+async def get_embedding_client(profiles: ModelProfiles = Depends(get_model_profiles)) -> EmbeddingClient | None:
+    selected = profiles.for_task("embedding")
+    return LocalEmbeddingClient(selected.settings) if selected else None
 
 
 async def get_event_bus(db: AsyncSession = Depends(get_db)) -> EventBus:
@@ -97,14 +147,14 @@ async def get_event_bus(db: AsyncSession = Depends(get_db)) -> EventBus:
     return bus
 
 
-def _context_manager(db: AsyncSession, llm_client: LLMClient, unit_of_work: UnitOfWork) -> ContextManager:
+def _context_manager(db: AsyncSession, summarizer: LLMClient, unit_of_work: UnitOfWork, profiles: ModelProfiles) -> ContextManager:
     return ContextManager(
         MessageRepository(db),
         NodeSummaryRepository(db),
-        MessageSummarizer(llm_client),
+        MessageSummarizer(summarizer),
         unit_of_work,
         NodeRepository(db),
-        config=ContextWindowConfig(settings.max_context_messages, settings.max_context_tokens),
+        config=ContextWindowConfig(settings.max_context_messages, profiles.chat.input_budget or settings.max_context_tokens),
         knowledge_repo=KnowledgeRepository(db),
         merge_repo=MergeRepository(db),
     )
@@ -121,6 +171,12 @@ async def get_history_service(db: AsyncSession = Depends(get_db)) -> HistoryServ
         LayoutRepository(db),
         SQLAlchemyUnitOfWork(db),
     )
+
+
+async def get_diagram_service(
+    db: AsyncSession = Depends(get_db), history: HistoryService = Depends(get_history_service),
+) -> DiagramService:
+    return diagrams_for(db, history)
 
 
 async def get_region_service(
@@ -163,6 +219,15 @@ async def get_node_service(
     )
 
 
+async def get_reference_service(
+    db: AsyncSession = Depends(get_db), profiles: ModelProfiles = Depends(get_model_profiles),
+) -> ReferenceService:
+    return ReferenceService(
+        NodeRepository(db), RegionRepository(db), MessageRepository(db), KnowledgeRepository(db),
+        reference_drafts, profiles,
+    )
+
+
 async def get_capsule_service(
     db: AsyncSession = Depends(get_db),
     nodes: NodeService = Depends(get_node_service),
@@ -178,6 +243,19 @@ async def get_capsule_service(
         nodes,
         history,
         SQLAlchemyUnitOfWork(db),
+        AdoptionRepository(db),
+        HistoryRepository(db),
+        reference_drafts,
+    )
+
+
+async def get_graph_views(
+    db: AsyncSession = Depends(get_db),
+    history: HistoryService = Depends(get_history_service),
+) -> GraphViews:
+    return GraphViews(
+        RegionRepository(db), NodeRepository(db), GraphRelations(db), MessageRepository(db),
+        GraphViewRepository(db), tree_drafts, history,
     )
 
 
@@ -188,12 +266,31 @@ async def get_operations(db: AsyncSession = Depends(get_db)) -> Operations:
 
 async def get_relation_service(db: AsyncSession = Depends(get_db)) -> RelationService:
     """没有模型，也没有提交的能力：它只能看。"""
-    return RelationService(RegionRepository(db), NodeRepository(db), MessageRepository(db))
+    return RelationService(RegionRepository(db), NodeRepository(db), MessageRepository(db), GraphRelations(db))
+
+
+async def get_discovery_service(
+    local: RelationService = Depends(get_relation_service), embedding: EmbeddingClient | None = Depends(get_embedding_client),
+    profiles: ModelProfiles = Depends(get_model_profiles),
+) -> DiscoveryService:
+    selected = profiles.for_task("embedding")
+    return DiscoveryService(local, embedding, profiles.version, selected.input_budget if selected else None)
+
+
+async def get_semantic_service(
+    db: AsyncSession = Depends(get_db),
+    history: HistoryService = Depends(get_history_service),
+) -> SemanticService:
+    return SemanticService(
+        RegionRepository(db), NodeRepository(db), MessageRepository(db), GraphRelations(db),
+        relation_drafts, history, SQLAlchemyUnitOfWork(db),
+    )
 
 
 async def get_merge_service(
     db: AsyncSession = Depends(get_db),
     llm_client: LLMClient = Depends(get_llm_client),
+    profiles: ModelProfiles = Depends(get_model_profiles),
     history: HistoryService = Depends(get_history_service),
 ) -> MergeService:
     return MergeService(
@@ -204,20 +301,39 @@ async def get_merge_service(
         ReportRepository(db),
         GenerationRepository(db),
         MergeRepository(db),
-        llm_client,
+        _task_client("merge", profiles, llm_client),
         history,
         SQLAlchemyUnitOfWork(db),
+        MergeRecipient.from_profiles(profiles),
+    )
+
+
+def get_answer_illustrations(db: AsyncSession = Depends(get_db)) -> AnswerIllustrations:
+    return AnswerIllustrations(
+        FigureRepository(db), NodeRepository(db), MessageRepository(db), GenerationRepository(db),
+        illustrations_in_progress,
+    )
+
+
+def get_figure_service(db: AsyncSession = Depends(get_db)) -> FigureService:
+    return FigureService(
+        FigureRepository(db), NodeRepository(db), GenerationRepository(db), MessageRepository(db), SQLAlchemyUnitOfWork(db),
     )
 
 
 async def get_conversation_service(
     db: AsyncSession = Depends(get_db),
+    references: ReferenceService = Depends(get_reference_service),
     history: HistoryService = Depends(get_history_service),
     llm_client: LLMClient = Depends(get_llm_client),
+    profiles: ModelProfiles = Depends(get_model_profiles),
     event_bus: EventBus = Depends(get_event_bus),
 ) -> ConversationService:
     unit_of_work = SQLAlchemyUnitOfWork(db)
     return ConversationService(
+        figures=get_figure_service(db),
+        references=references,
+        model_version=profiles.version,
         message_repo=MessageRepository(db),
         llm_client=llm_client,
         event_bus=event_bus,
@@ -225,13 +341,15 @@ async def get_conversation_service(
         generation_repo=GenerationRepository(db),
         history=history,
         unit_of_work=unit_of_work,
-        context_manager=_context_manager(db, llm_client, unit_of_work),
+        context_manager=_context_manager(db, _task_client("summary", profiles, llm_client), unit_of_work, profiles),
     )
 
 
-async def get_context_estimator(db: AsyncSession = Depends(get_db)) -> ContextEstimator:
+async def get_context_estimator(
+    db: AsyncSession = Depends(get_db), profiles: ModelProfiles = Depends(get_model_profiles),
+) -> ContextEstimator:
     """只看不写，所以给它的模型是离线替身：就算写错了，也不会花钱。"""
-    return ContextEstimator(_context_manager(db, client_for(ModelSettings("fake", "", "")), SQLAlchemyUnitOfWork(db)))
+    return ContextEstimator(_context_manager(db, client_for(ModelSettings("fake", "", "")), SQLAlchemyUnitOfWork(db), profiles))
 
 
 async def get_layout_service(
@@ -246,6 +364,7 @@ async def get_layout_service(
 async def get_analysis_service(
     db: AsyncSession = Depends(get_db),
     llm_client: LLMClient = Depends(get_llm_client),
+    profiles: ModelProfiles = Depends(get_model_profiles),
     history: HistoryService = Depends(get_history_service),
 ) -> AnalysisService:
     unit_of_work = SQLAlchemyUnitOfWork(db)
@@ -255,10 +374,13 @@ async def get_analysis_service(
         KnowledgeRepository(db),
         ReportRepository(db),
         llm_client,
-        _context_manager(db, llm_client, unit_of_work),
+        _context_manager(db, _task_client("summary", profiles, llm_client), unit_of_work, profiles),
         history,
         unit_of_work,
         max_report_tokens=settings.max_report_tokens,
+        task_clients={task: _task_client(task, profiles, llm_client) for task in ("abstract", "knowledge", "followUps", "report")},
+        report_input_budget=profiles.for_task("report").input_budget,
+        model_version=profiles.version,
     )
 
 

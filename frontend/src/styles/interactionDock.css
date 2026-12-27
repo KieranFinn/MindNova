@@ -1,0 +1,160 @@
+/* 整个工作区共享一条宽度线。右侧内容留在原消息的 DOM 树中，WebKit 不会重载 iframe。 */
+.conversation-seat:not([hidden]) { display: contents; }
+.conversation-seat[hidden] { display: none; }
+.app-shell[data-dock] {
+  --dock-width: 50vw;
+  --dock-top: var(--header);
+  --dock-left: clamp(200px, 15vw, 262px);
+}
+[data-shell="window"] .app-shell[data-dock] { --dock-top: calc(var(--header) + var(--titlebar) - var(--s-8)); }
+.app-shell[data-dock] .right-sidebar > .tool-body[aria-hidden="true"] {
+  visibility: hidden; pointer-events: none;
+}
+.interaction-origin { min-width: 0; }
+.interaction-sheet {
+  position: fixed;
+  inset: var(--dock-top) 0 0 auto;
+  width: calc(var(--dock-width) - 1px);
+  z-index: var(--z-popover);
+  display: block;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--s-16);
+  background: var(--side);
+  color: var(--ink);
+  text-align: start;
+  min-width: 0;
+}
+.interaction-sheet[aria-hidden="true"] { visibility: hidden; pointer-events: none; }
+.interaction-sheet.dock-html { overflow: hidden; }
+.dock-html > .html-page:not(:modal) { height: 100%; background: transparent; }
+.dock-html > .html-page:not(:modal) .html-surface { flex: 1; max-height: none; }
+.dock-html .html-bar { padding-bottom: var(--s-12); }
+.dock-html .html-page-title { font-size: var(--f-15); }
+.dock-html .html-loading { background: var(--card); }
+.dock-figure .figure-body:not(.expanded,.comparing) > .figure-stage {
+  height: clamp(265px, min(83cqi, calc(100dvh - var(--dock-top) - 242px)), 80dvh);
+  background-color: var(--bg);
+}
+.dock-figure .figure-body[data-kind="scene"]:not(.expanded,.comparing) > .figure-stage {
+  height: clamp(280px, min(96cqi, calc(100dvh - var(--dock-top) - 282px)), 80dvh);
+}
+.dock-figure .figure-body:not(.expanded,.comparing) > .figure-heading {
+  position: sticky;
+  top: calc(-1 * var(--s-16));
+  z-index: var(--z-popover);
+  background: var(--side);
+  padding-block: var(--s-12) var(--s-8);
+  margin-block: calc(-1 * var(--s-12)) var(--s-4);
+}
+.dock-figure .figure-body:not(.expanded) .figure-option input[type="number"],
+.dock-figure .figure-body:not(.expanded) .figure-option select { background: var(--card); }
+.figure-heading-tools, .dock-toggle, .interaction-marker {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-4);
+}
+.figure-heading .figure-heading-tools { margin-inline-start: auto; gap: var(--s-8); max-width: 100%; justify-content: flex-end; }
+.figure-heading .figure-heading-tools > span { max-width: 100%; }
+button.dock-toggle { flex: none; color: var(--accent); font-weight: 550; white-space: nowrap; }
+button.dock-toggle:hover { background: var(--accent-soft); }
+.dock-toggle svg, .interaction-marker > svg { flex: none; }
+.interaction-marker {
+  display: flex;
+  min-width: 0;
+  gap: var(--s-4);
+  padding: var(--s-8);
+  background: var(--soft);
+  color: var(--ink-soft);
+  border-radius: var(--r-10);
+  font-size: var(--f-13);
+  line-height: 1.5;
+}
+.interaction-marker > svg { color: var(--accent); margin-inline: var(--s-4); }
+.interaction-marker span {
+  flex: 1 1 82px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.interaction-marker .text-button { white-space: nowrap; }
+.interaction-marker [data-dock-reveal] { color: var(--accent); }
+.interaction-divider {
+  position: fixed;
+  inset: 0 calc(var(--dock-width) - 6px) 0 auto;
+  z-index: var(--z-scrim);
+  width: 12px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.interaction-divider::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: var(--s-32);
+  border-radius: var(--r-full);
+  background: var(--line-strong);
+  transition: background-color var(--t-quick), height var(--t-quick);
+}
+:is(.interaction-divider:hover, .interaction-divider:focus-visible, [data-sizing] .interaction-divider)::after {
+  height: var(--s-48);
+  background: var(--accent);
+}
+.interaction-divider:focus-visible { outline: none; }
+.app-shell[data-sizing] { cursor: col-resize; -webkit-user-select: none; user-select: none; }
+.app-shell[data-sizing] :is(iframe, canvas) { pointer-events: none; }
+@media (min-width: 1100px) {
+  .app-shell[data-dock] { grid-template-columns: var(--dock-left) minmax(0,1fr) var(--dock-width); }
+  .app-shell[data-dock] :is(.region-section, .capsule-section) { padding-inline: var(--s-12); }
+  .app-shell[data-dock] .settings-button { padding-inline: var(--s-12); }
+  .app-shell[data-dock] .left-sidebar .section-heading { flex: none; flex-wrap: wrap; gap: var(--s-4); }
+  .app-shell[data-dock] .tree-section .section-heading { padding-inline: var(--s-4); }
+  .app-shell[data-dock] .left-sidebar .section-heading :is(.text-button,.small-button) { padding-inline: var(--s-4); }
+  .app-shell[data-dock] .left-sidebar .create-region-form { grid-template-columns: minmax(0, 1fr); }
+  .app-shell[data-dock] .left-sidebar .create-region-form input { min-width: 0; }
+  .app-shell[data-dock] .capsule-input { min-width: 0; }
+}
+@media (min-width: 720px) {
+  .app-shell[data-dock] .conversation-header,
+  .app-shell[data-dock] .source-banner,
+  .app-shell[data-dock] .message-column,
+  .app-shell[data-dock] .context-bar,
+  .app-shell[data-dock] .composer { padding-inline: var(--s-16); }
+  .app-shell[data-dock] .message.user { margin-left: 6%; }
+}
+@media (min-width: 720px) and (max-width: 1099px) {
+  .app-shell[data-dock] { display: grid; grid-template-columns: minmax(0,1fr) var(--dock-width); }
+  .app-shell[data-dock] .right-sidebar {
+    position: static; inset: auto; visibility: visible; width: auto; transform: none;
+    z-index: auto; box-shadow: none; transition: none;
+  }
+  .app-shell[data-dock] .left-sidebar {
+    position: fixed; z-index: var(--z-drawer); inset: 0 auto 0 0; width: min(330px, 86vw);
+    visibility: hidden; transform: translateX(-105%); transition: transform .2s ease, visibility 0s .2s;
+  }
+  .app-shell[data-dock] .left-sidebar.drawer-open {
+    visibility: visible; transform: none; box-shadow: 0 0 45px var(--shadow); transition: transform .2s ease;
+  }
+  .app-shell[data-dock] .left-sidebar .drawer-close, .app-shell[data-dock] .regions-button { display: inline-block; }
+  .app-shell[data-dock] .right-sidebar .drawer-close, .app-shell[data-dock] .tools-button,
+  .app-shell[data-dock][data-drawer="right"] .drawer-scrim { display: none; }
+}
+@media (max-width: 719px) {
+  .app-shell[data-dock] { --dock-width: min(94vw, 670px); }
+  .app-shell[data-dock] .right-sidebar { width: var(--dock-width); transition: none; }
+  .app-shell[data-dock] .interaction-sheet { z-index: var(--z-full); padding: var(--s-12); }
+  .app-shell[data-dock] .interaction-divider { display: none; }
+  .app-shell[data-dock] .dock-figure .figure-body:not(.expanded,.comparing) > .figure-heading {
+    top: calc(-1 * var(--s-12));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .interaction-divider::after { transition: none; }
+}

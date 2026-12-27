@@ -37,10 +37,13 @@ class MainActivity : ComponentActivity() {
 
     /** 等你选好位置之后要写进去的内容。 */
     private var pending: ((Uri) -> Unit)? = null
-    private val create = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
-        if (uri != null) pending?.invoke(uri)
+    private fun chosen(uri: Uri?) {
+        val save = pending
         pending = null
+        if (uri != null) save?.invoke(uri)
     }
+    private val create = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*"), ::chosen)
+    private val createHtml = registerForActivityResult(ActivityResultContracts.CreateDocument("text/html"), ::chosen)
     private val open = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) restore(uri)
     }
@@ -104,8 +107,10 @@ class MainActivity : ComponentActivity() {
                 paint(background, dark)
             }
             "leave" -> moveTaskToBack(true)
-            "save" -> choose(message.getString("name")) { uri -> write(uri, message.getString("text").toByteArray()) }
-            "backup" -> choose("MindNova 备份 ${LocalDate.now()}.db", ::backUp)
+            "save" -> choose(message.getString("name"), message.optString("format") == "html") { uri ->
+                write(uri, message.getString("text").toByteArray(Charsets.UTF_8))
+            }
+            "backup" -> choose("MindNova 备份 ${LocalDate.now()}.db", then = ::backUp)
             "restore" -> open.launch(arrayOf("*/*"))
         }
     }
@@ -124,15 +129,24 @@ class MainActivity : ComponentActivity() {
 
     // ── 存文件、备份、恢复：引擎写在应用自己的地方，再搬到你选的位置 ──
 
-    private fun choose(name: String, then: (Uri) -> Unit) {
+    private fun choose(name: String, html: Boolean = false, then: (Uri) -> Unit) {
+        if (pending != null) return
         pending = then
-        create.launch(name.replace('/', '-'))
+        try {
+            (if (html) createHtml else create).launch(name.replace('/', '-'))
+        } catch (error: ActivityNotFoundException) {
+            pending = null
+            tell("没能打开保存窗口，请检查系统文件管理器")
+        }
     }
 
     private fun write(uri: Uri, bytes: ByteArray) {
         try {
-            contentResolver.openOutputStream(uri, "wt")!!.use { it.write(bytes) }
+            val output = contentResolver.openOutputStream(uri, "wt") ?: throw IOException("无法写入所选位置")
+            output.use { it.write(bytes) }
             Toast.makeText(this, "已保存", Toast.LENGTH_SHORT).show()
+        } catch (error: SecurityException) {
+            tell("没有权限保存到这里，请换一个位置")
         } catch (error: IOException) {
             tell("没能保存：${error.message}")
         }

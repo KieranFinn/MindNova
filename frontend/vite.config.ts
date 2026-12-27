@@ -1,12 +1,25 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { figureBundles } from './scripts/figureBundles.mjs'
 
 export default defineConfig({
-  plugins: [react()],
-  // 在自己电脑上打开，文件不走网络，大一点没关系；公式和代码高亮已经拆出去，用到才加载
-  build: { chunkSizeWarningLimit: 600 },
+  plugins: [react(), figureBundles()],
+  // 稳定的依赖单独复用，图示、公式、高亮和单文件导出分别按需加载。
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          ui: ['react', 'react-dom'],
+          graph: ['@xyflow/react'],
+          markdown: ['react-markdown', 'remark-gfm'],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
+    // 测试进行中别让另一个窗口的改动热更新进来，中途清掉正在操作的对话框。
+    ...(process.env.MINDNOVA_TEST_BROWSER ? { hmr: false, watch: null } : {}),
     proxy: {
       '/api': {
         target: `http://127.0.0.1:${process.env.ENGINE_PORT ?? 8000}`,

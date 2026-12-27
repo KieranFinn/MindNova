@@ -22,6 +22,9 @@ export type Placement = 'main' | 'independent';
 export interface ConversationNode {
   id: string;
   regionId: string;
+  /** 来自胶囊时写下的收纳步骤。没有凭证的老节点不可撤回。 */
+  adoptionVersion?: number | null;
+  hasReferences?: boolean;
   /** 归在谁名下，决定左边的树和删除时跟谁走。图上连着谁，看 sources。 */
   parentId: string | null;
   sources: Source[];
@@ -55,6 +58,8 @@ export interface AbstractionPreview {
   parent: string | null;
   reason: string;
   siblings: string[];
+  /** 和候选方向一一对应。兼容只有标题的旧引擎。 */
+  siblingQuestions?: string[];
 }
 
 export interface LayoutPosition {

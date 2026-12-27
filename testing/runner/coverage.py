@@ -40,9 +40,11 @@ def measure(results: list[dict[str, Any]], tasks: list[dict[str, Any]]) -> dict[
     def outcome(proof: str) -> str | None:
         kind, name = proof.split(":", 1)
         if kind != "case":
-            return ran.get(PLACES[kind][1])
+            return ran.get(PLACES[kind][1]) if (PLACES[kind][0] / name).is_file() else None
         statuses = cases.get(name)
-        return None if not statuses else "failed" if "failed" in statuses else "passed"
+        if not statuses or any(s not in ("passed", "failed") for s in statuses):
+            return None
+        return "failed" if "failed" in statuses else "passed"
 
     book = load()
     totals = {"applicable": 0, "registered": 0, "executed": 0, "passed": 0}
@@ -58,4 +60,5 @@ def measure(results: list[dict[str, Any]], tasks: list[dict[str, Any]]) -> dict[
             totals["passed"] += good
             row[dimension] = "passed" if good else "failed" if outcomes else "unverified" if item[dimension] else "none"
     summary = f"{len(book['features'])} 项功能、{len(book['dimensions'])} 个方面，共 {totals['applicable']} 项要有证据：已登记 {totals['registered']}，这次跑到 {totals['executed']}，通过 {totals['passed']}"
-    return {**totals, "features": by_feature, "summary": summary}
+    return {**totals, "features": by_feature, "summary": summary, "dimensions": book["dimensions"],
+            "names": {feature: data["name"] for feature, data in book["features"].items()}}

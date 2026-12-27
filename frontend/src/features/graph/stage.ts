@@ -45,7 +45,11 @@ export function advance(stage: Stage, nodes: Record<string, Topic>, cast: string
   };
 }
 
-/** 动作放完之后，把一次性的痕迹清掉。 */
-export const settle = (stage: Stage): Stage => ({ ...stage, leaving: {}, solid: new Set() });
+/** 动作放完之后清掉一次性标记。镜头移开再移回来，老节点无需再次登场。 */
+export const settle = (stage: Stage): Stage => ({ ...stage, births: new Map(), leaving: {}, solid: new Set() });
 
-export const isBusy = (stage: Stage): boolean => stage.solid.size > 0 || Object.keys(stage.leaving).length > 0;
+export function isBusy(stage: Stage): boolean {
+  if (stage.solid.size > 0 || Object.keys(stage.leaving).length > 0) return true;
+  for (const kind of stage.births.values()) if (kind !== 'still') return true;
+  return false;
+}

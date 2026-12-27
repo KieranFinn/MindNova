@@ -1,13 +1,52 @@
 """向上概括只参考每个起点自己的完整问答。模型建议要校验后才能变成节点。"""
 
+from collections import Counter
 from dataclasses import dataclass
 from unicodedata import normalize
 
+from domain.evidence import content_revision
+from domain.figure_blocks import prose
 from domain.message import Message
 from domain.node import Node, checked_title
+from domain.operation import fingerprint_of
 
 
 QUESTION_LIMIT = 100
+
+
+@dataclass(frozen=True)
+class ExpectedRoot:
+    """用户发起预览时看到的起点。旧客户端可能没有轮次。"""
+
+    id: str
+    title: str
+    rounds: int | None = None
+
+
+def same_roots(expected: list[ExpectedRoot], roots: list[Node], messages: list[Message]) -> bool:
+    seen = {item.id: item for item in expected}
+    if len(seen) != len(expected) or set(seen) != {node.id for node in roots}:
+        return False
+    rounds = Counter(m.node_id for m in messages if m.role == "assistant" and m.status == "completed")
+    return all(
+        seen[node.id].title == node.title and seen[node.id].rounds in (None, rounds[node.id])
+        for node in roots
+    )
+
+
+def abstraction_revision(nodes: list[Node], root_messages: list[Message]) -> str:
+    """采用会改变全树深度，但只用起点问答。分支聊天、拖动和切换视图不改变输入。"""
+    return fingerprint_of({
+        "tree": [
+            (n.id, n.created_at.isoformat(), n.title, n.parent_id, n.depth, n.virtual, n.merge_id, n.adoption_version,
+             [(link.source_id, link.kind, link.through) for link in n.sources])
+            for n in nodes
+        ],
+        "messages": [
+            (m.node_id, m.id, m.seq, m.role, m.status, m.request_id, content_revision(m.content))
+            for m in root_messages
+        ],
+    })
 
 
 @dataclass(frozen=True)
@@ -41,7 +80,7 @@ def root_examples(roots: list[Node], messages: list[Message]) -> dict[str, list[
             turns = examples[message.node_id]
             if len(turns) == 2:
                 turns.pop()
-            turns.append((question.content, message.content))
+            turns.append((question.content, prose(message.content)))
     return examples
 
 

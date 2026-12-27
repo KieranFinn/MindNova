@@ -6,6 +6,8 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+from testing.oracles.knowledge import clean_step
+from testing.oracles.observe_knowledge import inspect_knowledge, project_knowledge
 from testing.runner.bindings import Bindings
 
 Tables = dict[str, list[dict[str, Any]]]
@@ -26,10 +28,10 @@ def read(database: Path) -> Tables:
 def steps_of(tables: Tables, names: Bindings) -> list[dict[str, Any]]:
     """原始的演化记录，按写下的先后。编号换成名字，序号另放。"""
     return [
-        {
+        clean_step({
             "region": names.named(row["region_id"]), "kind": row["kind"], "node": names.named(row["node_id"]),
             "data": names.named(json.loads(row["data"])), "inferred": bool(row["inferred"]), "seq": row["seq"],
-        }
+        })
         for row in sorted(tables["region_steps"], key=lambda row: row["seq"])
     ]
 
@@ -45,14 +47,14 @@ def project(tables: Tables, names: Bindings) -> dict[str, Any]:
     lines: dict[str, list[list[Any]]] = {}
     for row in tables["links"]:
         lines.setdefault(row["target_id"], []).append([name(row["source_id"]), row["kind"], name(row["through"])])
-    held = {row["node_id"]: name(row["merge_id"]) for row in tables.get("merge_members", [])}
+    held = {row["node_id"]: name(row["merge_id"]) for row in tables.get("merge_members", []) if row["role"] == "source"}
     born = {row["result_id"]: name(row["id"]) for row in tables.get("merges", [])}
     aside = {row["node_id"] for row in tables.get("node_placements", [])}
     messages: dict[str, list[dict[str, Any]]] = {}
     for row in sorted(tables["messages"], key=lambda row: (row["node_id"], row["seq"])):
         messages.setdefault(name(row["node_id"]), []).append({
             "id": name(row["id"]), "seq": row["seq"], "role": row["role"], "status": row["status"], "request": name(row["request_id"]),
-            "text": row["content"], "receipt": json.loads(row["context_trace"]) if row["context_trace"] else None,
+            "text": row["content"], "receipt": name(json.loads(row["context_trace"])) if row["context_trace"] else None,
         })
     return {
         "regions": {name(row["id"]): {"name": row["name"], "root": name(row["root_node_id"])} for row in tables["regions"]},
@@ -74,6 +76,7 @@ def project(tables: Tables, names: Bindings) -> dict[str, Any]:
         "layout": {f'{name(row["region_id"])}/{name(row["node_id"])}': [round(row["x"], 2), round(row["y"], 2)] for row in tables["node_layouts"]},
         "generating": sorted(name(row["node_id"]) for row in tables["generations"]),
         "paid": [[row["action"], name(row["region_id"]), row["state"]] for row in tables.get("operation_requests", [])],
+        **project_knowledge(tables, names),
     }
 
 
@@ -94,4 +97,14 @@ def dangling(tables: Tables) -> list[str]:
     found += ["一份报告的区域不在了" for row in tables["reports"] if row["region_id"] not in regions]
     found += ["一步记录的区域不在了" for row in tables["region_steps"] if row["region_id"] not in regions]
     found += ["一笔付费登记的区域不在了" for row in tables.get("operation_requests", []) if row["region_id"] not in regions]
-    return found
+    found += ["上级节点跨了区域" for row in tables["nodes"] if row["parent_id"] and nodes.get(row["parent_id"]) != row["region_id"]]
+    found += ["区域入口不属于本区" for row in tables["regions"] if nodes.get(row["root_node_id"]) != row["id"]]
+    found += ["摘要的节点不在了" for row in tables.get("node_summaries", []) if row["node_id"] not in nodes]
+    found += ["知识卡来源错位" for row in tables["knowledge_cards"] if said.get(row["source_message_id"]) != row["node_id"]]
+    for table in ("node_layouts", "knowledge_cards", "diagrams", "capsule_adoptions", "merge_members", "node_placements"):
+        found += [f"{table} 跨了区域" for row in tables.get(table, [])
+                  if not row.get("returned_by") and nodes.get(row["node_id"]) != row["region_id"]]
+    for table in ("semantic_relations", "relation_dismissals"):
+        found += [f"{table} 跨了区域" for row in tables.get(table, [])
+                  if any(nodes.get(row[side]) != row["region_id"] for side in ("from_id", "to_id"))]
+    return found + inspect_knowledge(tables)

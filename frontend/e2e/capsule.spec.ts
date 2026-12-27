@@ -131,58 +131,119 @@ test('灵感胶囊：不想拖也能放进当前区域，能删，删掉后回�
   await expect(currentTitle(page)).toHaveText(own('猫为什么呼噜'));
 });
 
-test('灵感胶囊：手机上按住再拖，直接划是滚动', async ({ browser, baseURL }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, baseURL });
-  const page = await context.newPage();
+test.describe('触屏', () => {
+  const viewport = { width: 390, height: 780 };
+  test.use({ viewport, hasTouch: true, isMobile: true });
+
+  test('灵感胶囊：手机上按住再拖，直接划是滚动', async ({ context, page }) => {
+    await page.goto('/');
+    await createRegion(page, own('手机胶囊'));
+    await openRegions(page);
+    await note(page, own('先记的'));
+    await openRegions(page);
+    await note(page, own('手机上的念头'));
+    // 让先记的那条再答一次，答完它会排到最前面
+    let release = () => {};
+    const held = new Promise<void>((done) => { release = done; });
+    await page.route('**/messages?stream=v2', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await openRegions(page);
+    await pill(page, own('先记的')).locator('.capsule').tap();
+    await composer(page).fill('再问一句');
+    await page.getByRole('button', { name: '发送', exact: true }).tap();
+    const refreshed = page.waitForResponse((item) => item.url().endsWith('/capsules') && item.request().method() === 'GET', { timeout: 40_000 });
+    await openRegions(page);
+    const finger = await context.newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) =>
+      finger.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    await expect(page.locator('.left-sidebar')).toBeInViewport();
+    await page.waitForTimeout(450); // 抽屉停稳
+    const from = (await pill(page, own('手机上的念头')).boundingBox())!;
+    await touch('touchStart', from.x + 60, from.y + 16);
+    await touch('touchMove', from.x + 60, from.y - 30);
+    await touch('touchEnd');
+    await expect(page.locator('.capsule-ghost')).toHaveCount(0);
+
+    await page.waitForTimeout(500); // 划完列表还在惯性滚动，停稳了再按
+    await pill(page, own('手机上的念头')).scrollIntoViewIfNeeded();
+    const again = (await pill(page, own('手机上的念头')).boundingBox())!;
+    await touch('touchStart', again.x + 60, again.y + 16);
+    await expect(page.locator('.capsule-ghost')).toBeVisible();
+    // 拖到一半，后台那条刚好答完，列表本来要重排：手里的不能掉
+    release();
+    await refreshed;
+    // 停在边上列表会自己滚，那一行就会挪开；和人一样，看着它再对准一次
+    await expect(async () => {
+      const target = await aim(page, own('手机胶囊'));
+      await touch('touchMove', target.x + 90, target.y + 40);
+      await touch('touchMove', target.x + 90, target.y + 16);
+      await expect(row(page, own('手机胶囊'))).toContainText('放进这里', { timeout: 400 });
+    }).toPass();
+    await touch('touchEnd');
+    await expect(row(page, own('手机胶囊'))).toContainText('收下了');
+    await expect(pill(page, own('手机上的念头'))).toHaveCount(0);
+  });
+});
+
+test('回答在拖动中完成，清单未返回也能按最新轮次立即抽象', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
-  await createRegion(page, own('手机胶囊'));
-  await openRegions(page);
-  await note(page, own('先记的'));
-  await openRegions(page);
-  await note(page, own('手机上的念头'));
-  // 让先记的那条再答一次，答完它会排到最前面
-  let release = () => {};
-  const held = new Promise<void>((done) => { release = done; });
-  await page.route('**/messages?stream=v2', async (route) => {
-    await held;
+  await createRegion(page, own('梯度下降'));
+  await send(page, '第一轮');
+  // 卡住清单刷新，直到核对完抽象的第一次请求。消息和写入仍走真实引擎。
+  let resume!: () => void;
+  let answer!: () => void;
+  const lists = new Promise<void>(done => { resume = done; });
+  const pending = new Promise<void>(done => { answer = done; });
+  await page.route(/\/(?:capsules|regions\/[^/]+\/nodes)$/, async route => {
+    if (route.request().method() === 'GET') await lists;
     await route.continue();
   });
-  await openRegions(page);
-  await pill(page, own('先记的')).locator('.capsule').tap();
-  await composer(page).fill('再问一句');
-  await page.getByRole('button', { name: '发送', exact: true }).tap();
-  const refreshed = page.waitForResponse((item) => item.url().endsWith('/capsules') && item.request().method() === 'GET', { timeout: 40_000 });
-  await openRegions(page);
-  const finger = await context.newCDPSession(page);
-  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) =>
-    finger.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
-  await expect(page.locator('.left-sidebar')).toBeInViewport();
-  await page.waitForTimeout(450); // 抽屉停稳
-  const from = (await pill(page, own('手机上的念头')).boundingBox())!;
-  await touch('touchStart', from.x + 60, from.y + 16);
-  await touch('touchMove', from.x + 60, from.y - 30);
-  await touch('touchEnd');
-  await expect(page.locator('.capsule-ghost')).toHaveCount(0);
-
-  await page.waitForTimeout(500); // 划完列表还在惯性滚动，停稳了再按
-  await pill(page, own('手机上的念头')).scrollIntoViewIfNeeded();
-  const again = (await pill(page, own('手机上的念头')).boundingBox())!;
-  await touch('touchStart', again.x + 60, again.y + 16);
-  await expect(page.locator('.capsule-ghost')).toBeVisible();
-  // 拖到一半，后台那条刚好答完，列表本来要重排：手里的不能掉
-  release();
-  await refreshed;
-  // 停在边上列表会自己滚，那一行就会挪开；和人一样，看着它再对准一次
-  await expect(async () => {
-    const target = await aim(page, own('手机胶囊'));
-    await touch('touchMove', target.x + 90, target.y + 40);
-    await touch('touchMove', target.x + 90, target.y + 16);
-    await expect(row(page, own('手机胶囊'))).toContainText('放进这里', { timeout: 400 });
-  }).toPass();
-  await touch('touchEnd');
-  await expect(row(page, own('手机胶囊'))).toContainText('收下了');
-  await expect(pill(page, own('手机上的念头'))).toHaveCount(0);
-  await context.close();
+  await page.route('**/messages?stream=v2', async route => {
+    await pending;
+    await route.continue();
+  });
+  try {
+    const title = own('步长与收敛');
+    const idea = box(page).getByRole('textbox', { name: '新的灵感' });
+    await idea.fill(title);
+    await idea.press('Enter');
+    await expect(currentTitle(page)).toHaveText(title);
+    await pickUp(page, title);
+    const canvas = (await page.locator('.graph-section .graph-canvas').boundingBox())!;
+    await page.mouse.move(canvas.x + 200, canvas.y + 420, { steps: 5 });
+    answer();
+    await expect(answers(page)).toHaveCount(1);
+    await page.mouse.up();
+    const graph = page.locator('.graph-section');
+    await expect(graph.locator('.react-flow__node')).toHaveCount(2);
+    await graph.getByRole('button', { name: '抽象' }).click();
+    const response = page.waitForResponse('**/abstract');
+    await page.getByRole('button', { name: '开始抽象' }).click();
+    const sent = await response;
+    expect(sent.request().postDataJSON().expectedRoots).toEqual([
+      expect.objectContaining({ title: own('梯度下降'), rounds: 1 }),
+      expect.objectContaining({ title, rounds: 1 }),
+    ]);
+    expect(sent.status()).toBe(200);
+    await expect(page.getByRole('button', { name: '采用抽象' })).toBeVisible();
+    await expect(graph.locator('.react-flow__node').filter({ hasText: title })).toContainText('1 轮');
+    // 收纳回执已有真实的版本号。预览未采用，仍能直接撤回，对话原样保留。
+    await page.getByRole('button', { name: '取消', exact: true }).click();
+    await page.getByRole('button', { name: '撤回收纳' }).click();
+    const returned = page.waitForResponse('**/return-to-capsules');
+    await page.getByRole('button', { name: '确认撤回' }).click();
+    expect((await (await returned).json()).rounds).toBe(1);
+    await expect(pill(page, title)).toBeVisible();
+    await expect(graph.locator('.react-flow__node')).toHaveCount(1);
+    await expect(answers(page)).toHaveCount(1);
+    await page.screenshot({ path: artifact('胶囊-不等清单完成收纳与撤回.png') });
+  } finally {
+    answer();
+    resume();
+  }
 });
 
 test('系统关掉动画的人：拖动、弹窗、抽象、报告照样都能用', async ({ page }) => {
@@ -204,4 +265,43 @@ test('系统关掉动画的人：拖动、弹窗、抽象、报告照样都能�
   await page.getByRole('button', { name: '报告', exact: true }).click();
   await page.getByRole('button', { name: '生成区域报告' }).click();
   await expect(page.getByTestId('bigbang-report')).toContainText('走过的路');
+});
+
+test('拖进区域的动画不等后台，存好才说收下了，丢回信仅核对一次', async ({ page }) => {
+  await page.goto('/');
+  const target = own('等待落盘的区域');
+  const question = own('水珠怎么挂在叶片上');
+  await createRegion(page, target);
+  await note(page, question);
+  await selectTreeNode(page, target);
+  const id = await regionId(page, target);
+  let writes = 0;
+  let allow!: () => void;
+  const gate = new Promise<void>(done => { allow = done; });
+  await page.route('**/capsules/*/adopt', async route => {
+    writes++;
+    await gate;
+    await route.fetch();
+    await route.abort('failed');
+  });
+  await pickUp(page, question);
+  const slot = await aim(page, target);
+  await page.mouse.move(slot.x + 90, slot.y + 18, { steps: 8 });
+  await expect(row(page, target)).toContainText('放进这里');
+  await page.mouse.up();
+  try {
+    await expect(pill(page, question)).toHaveCount(0);
+    await expect(row(page, target)).toContainText('收纳中', { timeout: 2000 });
+    await expect(row(page, target)).not.toContainText('收下了');
+  } finally {
+    allow();
+  }
+  await expect(row(page, target)).toContainText('收下了');
+  expect(writes).toBe(1);
+  await expect(page.locator('.global-error')).toHaveCount(0);
+  expect((await (await page.request.get('/api/v1/regions/' + id + '/nodes')).json())
+    .filter((node: { title: string }) => node.title === question)).toHaveLength(1);
+  await page.reload();
+  await expect(pill(page, question)).toHaveCount(0);
+  await expect(page.locator('.node-tree')).toContainText(question);
 });

@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { answers, composer, createRegion, currentTitle, selectTreeNode, send } from './helpers';
+import { answers, branchLast, composer, createRegion, currentTitle, regionId, selectTreeNode, send } from './helpers';
 
 /** 后台故意慢这么久；界面要在它回话之前就动起来。 */
 const SLOW = 2500;
@@ -70,7 +70,7 @@ test('后台再慢，点下去图谱也马上就动：新建、分支、追问�
   await page.waitForTimeout(SLOW + 500);
   await page.reload();
   await expect(drawn(page, own('马上建'))).toBeVisible();
-  await page.locator('.region-select').filter({ hasText: own('马上动') }).click();
+  await page.locator('.region-select').filter({ has: page.getByText(own('马上动'), { exact: true }) }).click();
   await expect(graph(page).locator('.react-flow__node')).toHaveCount(4);
   expect(refused).toEqual([]);
 });
@@ -78,7 +78,7 @@ test('后台再慢，点下去图谱也马上就动：新建、分支、追问�
 test('抽象：点开始线就往上汇，点采用图谱就长；确认关联、删除也是点了就动', async ({ page }) => {
   const refused = refusals(page);
   await page.goto('/');
-  await createRegion(page, own('梯度下降'));
+  await createRegion(page, '梯度下降'); // 离线示例精确匹配这个标题，重复执行也保持相同输入
   await send(page, '第一个问题');
   await make(page, '**/abstract', 'slow');
   await make(page, '**/abstract/apply', 'slow');
@@ -93,7 +93,7 @@ test('抽象：点开始线就往上汇，点采用图谱就长；确认关联�
   await expect.poll(() => graph(page).locator('.react-flow__node').count(), SOON).toBeGreaterThan(before);
   const candidate = graph(page).locator('.react-flow__node.virtual').first();
   await expect(candidate).toBeVisible(SOON);
-  // 预设提问由后台写好，存完就有
+  // 预设提问随预览一起返回，保存很慢时也可以先改写
   await candidate.click();
   await expect(composer(page)).toHaveAttribute('placeholder', /牛顿法.*发散/);
   await send(page, '自己改写的问题');
@@ -183,4 +183,98 @@ test('没存成就退回原样，说明原因，写过的字不丢', async ({ pa
   await expect(page.locator('.region-row:not(.leaving)').filter({ hasText: '会失败的区域' })).toHaveCount(0);
   await expect(currentTitle(page)).toHaveText(own('会退回去'));
   await expect(graph(page).locator('.react-flow__node:not(.leaving)')).toHaveCount(2);
+});
+
+async function reloadBranch(page: Page, region: string, lag: number, pause?: () => Promise<void>) {
+  await createRegion(page, region);
+  await send(page, '先从这里分出去');
+  const url = `/api/v1/regions/${await regionId(page, region)}/nodes`;
+  const before = lag && await page.request.get(url);
+  const count = { posts: 0, delivered: 0, url };
+  let signal!: (ok: boolean) => void;
+  let finish!: () => void;
+  const committed = new Promise<boolean>(resolve => { signal = resolve; });
+  const release = new Promise<void>(resolve => { finish = resolve; });
+  await page.route('**/children', async route => {
+    count.posts++;
+    const saved = await route.fetch();
+    signal(saved.ok());
+    await release;
+    // 刷新会断开旧页面的连接。后端已经提交，不能让旧页面再把最后的选择改回去。
+    await route.fulfill({ response: saved }).catch(() => undefined);
+  });
+  try {
+    await branchLast(page, '刚写好的分支');
+    expect(await committed).toBe(true);
+    await composer(page).fill('留在这一步');
+    const until = Date.now() + lag;
+    if (before) await page.route('**' + url, async route => {
+      if (count.delivered && Date.now() >= until) {
+        await pause?.();
+        return route.continue();
+      }
+      count.delivered++;
+      await route.fulfill({ response: before });
+    });
+    await page.reload();
+  } finally {
+    finish();
+  }
+  return count;
+}
+
+for (const [label, lag] of [['', 0], ['列表滞后', 1], ['列表滞后两秒半', SLOW]] as const) {
+  test('分支已写入但响应还在途中，立即刷新仍停在分支并保留草稿' + (label ? '（' + label + '）' : ''), async ({ page }) => {
+    await page.goto('/');
+    const count = await reloadBranch(page, own(label || '回答前刷新'), lag);
+    await expect(currentTitle(page)).toHaveText('刚写好的分支');
+    await expect(composer(page)).toHaveValue('留在这一步');
+    expect(count.posts).toBe(1);
+    if (lag === SLOW) expect(count.delivered).toBeGreaterThan(1);
+    else expect(count.delivered).toBe(lag);
+  });
+}
+
+test('刷新后的复查还没返回，仍然能直接切换区域并输入', async ({ page }) => {
+  await page.goto('/');
+  const alternate = own('现在改选这里');
+  await createRegion(page, alternate);
+  let ready!: () => void;
+  let finish!: () => void;
+  const reading = new Promise<void>(resolve => { ready = resolve; });
+  const release = new Promise<void>(resolve => { finish = resolve; });
+  const count = await reloadBranch(page, own('暂时拿不到新清单'), 1, async () => {
+    ready();
+    await release;
+  });
+  await reading;
+  const late = page.waitForResponse(response => response.url().endsWith(count.url));
+  try {
+    await page.locator('.region-select').filter({ hasText: alternate }).click();
+    await expect(currentTitle(page)).toHaveText(alternate, { timeout: 1500 });
+    await composer(page).fill('这份草稿在另一个区域');
+  } finally {
+    finish();
+  }
+  await late;
+  await expect(currentTitle(page)).toHaveText(alternate);
+  await expect(composer(page)).toHaveValue('这份草稿在另一个区域');
+  expect(count.posts).toBe(1);
+  expect(count.delivered).toBe(1);
+});
+
+test('刷新时清单迟到两秒半，最终核对还要等七百毫秒，不会误回父节点', async ({ page }) => {
+  await page.goto('/');
+  let rechecks = 0;
+  const count = await reloadBranch(page, own('复查还要等一会'), SLOW, async () => {
+    rechecks++;
+    await new Promise(done => setTimeout(done, 700));
+  });
+  await expect(currentTitle(page)).toHaveText('刚写好的分支', { timeout: 6500 });
+  await expect(composer(page)).toHaveValue('留在这一步');
+  expect(count.posts).toBe(1);
+  expect(rechecks).toBe(1);
+  await page.reload();
+  await expect(currentTitle(page)).toHaveText('刚写好的分支');
+  await expect(composer(page)).toHaveValue('留在这一步');
 });

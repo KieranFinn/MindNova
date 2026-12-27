@@ -11,12 +11,15 @@ const drawn = (page: Page, where: string) => page.locator(`${where} .react-flow_
 /** 等节点都滑到位了再看。 */
 async function settled(page: Page, where: string) {
   let before = await drawn(page, where);
+  let steady = 0;
   await expect.poll(async () => {
+    // 多个浏览器同时录制时，同一帧可能停留很久。跨过实际的绘制帧再比较。
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
     const now = await drawn(page, where);
-    const still = JSON.stringify(now) === JSON.stringify(before);
+    steady = JSON.stringify(now) === JSON.stringify(before) ? steady + 1 : 0;
     before = now;
-    return still;
-  }, { intervals: [250] }).toBe(true);
+    return steady;
+  }, { intervals: [200] }).toBeGreaterThanOrEqual(2);
   return before;
 }
 
@@ -101,7 +104,9 @@ test('回放：打开就自己播放，能暂停、换速度，放完停在最�
   await createRegion(page, '自动播放');
   await composer(page).fill('退出后还在的草稿');
   const region = await regionId(page, '自动播放');
-  for (const title of ['甲', '乙', '丙']) await page.request.post(`/api/v1/regions/${region}/roots`, { data: { title } });
+  for (const title of ['甲', '乙', '丙']) {
+    await expect(await page.request.post(`/api/v1/regions/${region}/roots`, { data: { title } })).toBeOK();
+  }
   await page.getByRole('button', { name: '回放', exact: true }).click();
   await expect(slider(page)).toHaveAttribute('aria-valuetext', /第 1 步，共 4 步/);
   await expect(slider(page)).toHaveAttribute('aria-valuetext', /第 2 步，共 4 步：添加同级起点「甲」/);

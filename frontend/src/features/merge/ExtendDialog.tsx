@@ -31,7 +31,7 @@ export function ExtendDialog({ source, target, onSwap, onExtend, onClose }: Exte
 
   useEffect(() => {
     const reading = new AbortController();
-    Promise.all([getMessages(target.id), previewMerge(target.regionId, [source.id, target.id], reading.signal)]).then(([messages, preview]) => {
+    Promise.all([getMessages(target.id, target.regionId), previewMerge(target.regionId, [source.id, target.id], reading.signal)]).then(([messages, preview]) => {
       if (reading.signal.aborted) return;
       const done = messages.filter((item) => item.role === 'assistant' && item.status === 'completed');
       setAnswers(done);

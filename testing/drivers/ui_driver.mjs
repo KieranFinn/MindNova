@@ -3,10 +3,12 @@
 import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline';
 import { graph } from './ui_graph.mjs';
+import { knowledge } from './ui_knowledge.mjs';
+import { stress } from './stress_ui.mjs';
 import { talk } from './ui_talk.mjs';
 
 const { chromium } = createRequire(new URL('../../frontend/package.json', import.meta.url))('@playwright/test');
-const ACTS = { ...talk, ...graph };
+const ACTS = { ...talk, ...graph, ...knowledge, ...stress };
 const API = '/api/v1';
 const LOCAL = new Set(['127.0.0.1', 'localhost', '']);
 
@@ -95,7 +97,11 @@ const METHODS = {
       // 页面也一步都出不去：除了本机，什么名字都解析不到
       args: ['--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost'],
     });
-    const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, baseURL: url });
+    const video = process.env.MINDNOVA_VIDEO;
+    const context = await browser.newContext({
+      viewport: { width, height }, hasTouch: touch, isMobile: touch, baseURL: url,
+      recordVideo: video ? { dir: video, size: { width, height } } : undefined,
+    });
     const page = await context.newPage();
     page.setDefaultTimeout(seconds * 1000);
     windows.set(window, new Window(page));
@@ -119,6 +125,15 @@ const METHODS = {
   },
   supports: () => ({ acts: Object.keys(ACTS) }),
   async close() {
+    for (const [key, { page }] of windows) {
+      const recording = page.video();
+      await page.context().close();
+      if (recording) {
+        const safe = key.replace(/[^A-Za-z0-9_-]/g, '_');
+        await recording.saveAs(`${process.env.MINDNOVA_VIDEO}/${safe}.webm`);
+        await recording.delete();
+      }
+    }
     await browser?.close();
     return {};
   },

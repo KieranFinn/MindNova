@@ -1,3 +1,4 @@
+import { ConfirmTransfer } from '../features/capsule/CapsuleActions';
 import { RootDialog } from '../features/region/RootActions';
 import { Replay } from '../features/replay/Replay';
 import { SettingsDialog } from '../features/settings/SettingsDialog';
@@ -6,19 +7,32 @@ import { Linger } from '../shared/Linger';
 import { DeletionDialog } from './Deletion';
 import { MergeDialogs } from './MergeDialogs';
 import { Notice, Scrim } from './Overlay';
+import { UnsentDrafts } from './UnsentDrafts';
 import type { AppModel } from './useApp';
 
 /** 浮在上面的：提示、设置、抽象、融合、回放、确认删除。 */
 export function Dialogs({ app }: { app: AppModel }) {
   const { activeRegion, notice, removal, rootAction, workspace } = app;
   const { deletion } = removal;
+  const { transfer, confirmTransfer, cancelTransfer } = app.capsuleFlow;
+  const abstract = app.settings?.taskModels?.abstract ?? app.settings;
   return (
     <>
       <Linger>{app.drawer && <Scrim onClose={() => app.setDrawer(null)} />}</Linger>
-      <Linger>{notice && <Notice text={notice} onClose={() => app.setNotice('')} />}</Linger>
+      <Linger>{notice && <Notice text={notice} onClose={() => app.setNotice('')}
+        onFind={app.composer.unsentCount ? () => { app.setNotice(''); app.composer.setFinding(true); } : undefined} />}</Linger>
+      <Linger>
+        {app.composer.finding && <UnsentDrafts unsent={app.composer.unsent}
+          discard={app.composer.discard} setFinding={app.composer.setFinding} />}
+      </Linger>
+      <Linger>
+        {transfer && <ConfirmTransfer title={transfer.capsule.title}
+          name={app.regions.find((item) => item.id === transfer.regionId)?.name}
+          onClose={cancelTransfer} onConfirm={confirmTransfer} />}
+      </Linger>
       <Linger>
         {app.settingsOpen && (
-          <SettingsDialog settings={app.settings} onSaved={app.setSettings} onClose={() => app.setSettingsOpen(false)}>
+          <SettingsDialog settings={app.settings} retrySettings={app.retrySettings} onSaved={app.setSettings} onClose={() => app.setSettingsOpen(false)}>
             <VersionNote update={app.update} />
           </SettingsDialog>
         )}
@@ -30,14 +44,16 @@ export function Dialogs({ app }: { app: AppModel }) {
             action={rootAction}
             region={activeRegion}
             nodes={app.nodes}
-            offline={app.offline}
+            model={abstract}
+            retrySettings={app.retrySettings}
+            onRefresh={workspace.refresh}
             onAdd={workspace.addRoot}
             onAdopt={workspace.adopt}
             onClose={() => app.setRootAction(null)}
           />
         )}
       </Linger>
-      <MergeDialogs merging={app.merging} offline={app.offline} onExtend={workspace.extend} onExtended={app.startAt} />
+      <MergeDialogs merging={app.merging} onExtend={workspace.extend} onExtended={app.startAt} />
       <Linger duration={320}>
         {app.replaying && activeRegion && (
           <Replay

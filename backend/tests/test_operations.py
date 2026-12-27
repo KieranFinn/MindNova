@@ -89,6 +89,102 @@ async def test_the_report_and_the_merge_are_registered_too(client):
     assert (done["action"], done["state"], done["resultId"]) == ("merge", "committed", made["id"])
 
 
+async def test_recover_only_the_report_committed_by_this_request_even_after_restart(client):
+    region, a, b = await two(client)
+    other = await new_region(client, "另一个窗口")
+    path = f"/regions/{region}/analysis/bigbang"
+    not_report = new_id()
+    await preview(client, region, a, b, requestId=not_report, mode="model")
+    llm = watch()
+    first, second = new_id(), new_id()
+    for number in (first, second):
+        response = await client.post(f"/api/v1{path}", json={"requestId": number})
+        assert "event: report" in response.text
+    assert len(llm.seen) == 2
+    await restart()
+    before = await rows()
+    newest = await call(client, "GET", path)
+    recovered = await call(client, "GET", f"{path}?requestId={first}")
+    assert recovered["id"] == (await call(client, "GET", f"/operations/{first}"))["resultId"]
+    assert recovered["id"] != newest["id"]
+    assert newest == await call(client, "GET", f"{path}?requestId={second}")
+    for wrong in (not_report, new_id()):
+        await call(client, "GET", f"{path}?requestId={wrong}", 404)
+    await call(client, "GET", f"/regions/{other['id']}/analysis/bigbang?requestId={first}", 404)
+    await call(client, "GET", f"{path}?requestId=", 422)
+    assert len(llm.seen) == 2 and before == await rows()
+
+
+async def test_unfinished_report_recovery_does_not_return_an_older_report_or_restart_generation(client):
+    region, _, _ = await two(client)
+    path = f"/regions/{region}/analysis/bigbang"
+    assert "event: report" in (await client.post(f"/api/v1{path}")).text
+    llm, number = hold(), new_id()
+    loading = asyncio.create_task(client.post(f"/api/v1{path}", json={"requestId": number}))
+    try:
+        await asyncio.wait_for(llm.asked.wait(), 3)
+        await call(client, "GET", f"{path}?requestId={number}", 404)
+        stopped = await call(client, "POST", f"/operations/{number}/cancel")
+        assert stopped["state"] == "cancelled"
+        await call(client, "GET", f"{path}?requestId={number}", 404)
+        assert llm.calls == 1
+    finally:
+        llm.go.set()
+        await loading
+
+
+@pytest.mark.parametrize("change", ["delete-region", "delete-branch", "change-message", "add-root", "chat", "placement"])
+async def test_late_report_cannot_restore_removed_sources_and_counts_concurrent_changes(client, change):
+    region, a, b = await two(client)
+    path = f"/regions/{region}/analysis/bigbang"
+    assert "event: report" in (await client.post(f"/api/v1{path}")).text
+    earlier = await call(client, "GET", path)
+    llm, number = hold(), new_id()
+    loading = asyncio.create_task(client.post(f"/api/v1{path}", json={"requestId": number}))
+    try:
+        await asyncio.wait_for(llm.asked.wait(), 3)
+        if change == "delete-region":
+            await call(client, "DELETE", f"/regions/{region}")
+        elif change == "delete-branch":
+            await call(client, "DELETE", f"/nodes/{a}")
+        elif change == "change-message":
+            # 模拟外部恢复旧版本，保留同一条消息的编号。
+            async for session in app.dependency_overrides[get_db]():
+                await session.execute(text("UPDATE messages SET content='替代原话' WHERE node_id=:node"), {"node": b})
+                await session.commit()
+        elif change == "add-root":
+            await call(client, "POST", f"/regions/{region}/roots", title="新增起点")
+        elif change == "chat":
+            watch()  # 让新对话直接完成，旧报告仍在另一个窗口等待模型。
+            await ask(client, b, "生成报告的同时继续聊")
+        else:
+            await call(client, "PUT", f"/nodes/{a}/placement", placement="independent")
+    finally:
+        llm.go.set()
+        response = await asyncio.wait_for(loading, 5)
+    assert llm.calls == 1
+    if change in {"delete-region", "delete-branch", "change-message"}:
+        async for session in app.dependency_overrides[get_db]():
+            saved = await session.scalars(text("SELECT id FROM reports WHERE region_id=:id"), {"id": region})
+            ids = list(saved)
+        assert ids == ([] if change == "delete-region" else [earlier["id"]])
+        assert "event: report" not in response.text and "report_sources_changed" in response.text
+        await call(client, "GET", f"{path}?requestId={number}", 404)
+        if change == "delete-region":
+            await call(client, "GET", f"/operations/{number}", 404)
+        else:
+            operation = await call(client, "GET", f"/operations/{number}")
+            assert operation["state"] == "failed" and operation["errorCode"] == "report_sources_changed"
+            assert operation["resultId"] is None
+        return
+    assert "event: report" in response.text
+    recovered = await call(client, "GET", f"{path}?requestId={number}")
+    assert recovered["id"] != earlier["id"]
+    assert recovered["stale"] is (change == "add-root")
+    assert recovered["newRounds"] == (1 if change == "chat" else 0)
+    assert recovered["content"]["stats"] == earlier["content"]["stats"]
+
+
 async def test_a_number_cannot_be_used_for_something_else(client):
     requests = await paid_requests(client)
     path, body, _ = requests["follow_ups"]
@@ -99,6 +195,47 @@ async def test_a_number_cannot_be_used_for_something_else(client):
     refused = await client.post(f"/api/v1{other_path}", json={**other_body, "requestId": number})
     assert refused.status_code == 409 and refused.json()["detail"]["code"] == "request_reused" and llm.seen == []
     assert (await client.post(f"/api/v1{path}", json={**body, "requestId": "随便写的"})).status_code == 422
+
+
+async def test_follow_up_recovery_is_bound_to_the_original_question_and_committed_request(client):
+    region, a, b = await two(client)
+    source = (await call(client, "GET", f"/nodes/{a}/messages"))[1]["id"]
+    other = (await new_region(client, "另区"))["rootNodeId"]
+    path = f"/nodes/{a}/follow-ups"
+    llm, number, wrong = watch(), new_id(), new_id()
+    suggestions = await call(client, "POST", path, messageId=source, requestId=number)
+    await call(client, "POST", f"/nodes/{a}/knowledge", messageId=source, requestId=wrong)
+    before = await rows()
+    query = f"?requestId={number}&messageId={source}"
+    assert await call(client, "GET", path + query) == suggestions
+    for bad in (query.replace(number, new_id()), query.replace(number, wrong), query.replace(source, new_id())):
+        await call(client, "GET", path + bad, 404)
+    for node in (b, other):
+        await call(client, "GET", f"/nodes/{node}/follow-ups{query}", 404)
+    assert len(llm.seen) == 2 and before == await rows()
+    await call(client, "DELETE", f"/regions/{region}")
+    await call(client, "GET", path + query, 404)
+    assert len(llm.seen) == 2
+
+
+@pytest.mark.parametrize("action", ["follow_ups", "knowledge"])
+async def test_stop_analysis_cancels_in_flight_model_and_keeps_no_result(client, action):
+    path, body, _ = (await paid_requests(client))[action]
+    llm, number = hold(), new_id()
+    loading = asyncio.create_task(client.post(f"/api/v1{path}", json={**body, "requestId": number}))
+    try:
+        await asyncio.wait_for(llm.asked.wait(), 3)
+        outcome = await call(client, "POST", f"/operations/{number}/cancel")
+        assert outcome["state"] == "cancelled" and outcome["resultId"] is None
+    finally:
+        llm.go.set()
+        result = await asyncio.wait_for(loading, 5)
+    assert result.status_code == 409 and result.json()["detail"]["code"] == "operation_cancelled"
+    if action == "follow_ups":
+        await call(client, "GET", f"{path}?requestId={number}&messageId={body['messageId']}", 404)
+    else:
+        assert await call(client, "GET", path) == []
+    assert llm.calls == 1 and llm.closed
 
 
 async def test_asking_again_while_it_is_running_never_starts_a_second_one(client):
@@ -177,6 +314,9 @@ async def test_an_expired_preview_says_it_was_already_paid_for(client, monkeypat
         gone = await client.post(f"/api/v1{path}", json={**body, "requestId": number})
         assert gone.status_code == 409 and gone.json()["detail"]["code"] == "preview_expired", action
         assert "再调用一次" in gone.json()["detail"]["message"]
+        if action == "follow_ups":
+            recalled = await call(client, "GET", f"{path}?requestId={number}&messageId={body['messageId']}", 409)
+            assert recalled["detail"]["code"] == "preview_expired"
     assert llm.seen == []
 
 

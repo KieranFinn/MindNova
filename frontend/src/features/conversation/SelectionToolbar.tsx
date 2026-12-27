@@ -1,6 +1,7 @@
+import { completeMessages } from '../../shared/completeMessages';
 import { useEffect, useState, type RefObject } from 'react';
 import { CopyButton } from '../../shared/CopyButton';
-import type { Anchor, Message } from '../../shared/types';
+import type { Anchor, DiagramSelection, Message } from '../../shared/types';
 
 interface SelectionToolbarProps {
   /** 工具条相对它定位，所以会跟着内容一起滚动。 */
@@ -9,6 +10,7 @@ interface SelectionToolbarProps {
   messages: Message[];
   onQuote?: (text: string) => void;
   onBranch?: (anchor: Anchor, text: string) => void;
+  onDiagram?: (selection: DiagramSelection) => void;
 }
 
 interface Selected {
@@ -30,7 +32,7 @@ function readSelection(container: HTMLElement): Selected | null {
   if (!messageId || !text || !container.contains(common)) return null;
   const rect = range.getBoundingClientRect();
   const origin = container.getBoundingClientRect();
-  const half = 110;
+  const half = Math.min(134, origin.width / 2);
   const middle = rect.left + rect.width / 2 - origin.left;
   return {
     text,
@@ -41,7 +43,7 @@ function readSelection(container: HTMLElement): Selected | null {
 }
 
 /** 选中回答里的一句话，就能复制、引用，或者只针对这句话开一个分支。 */
-export function SelectionToolbar({ container, nodeId, messages, onQuote, onBranch }: SelectionToolbarProps) {
+export function SelectionToolbar({ container, nodeId, messages, onQuote, onBranch, onDiagram }: SelectionToolbarProps) {
   const [selected, setSelected] = useState<Selected | null>(null);
 
   useEffect(() => {
@@ -79,6 +81,12 @@ export function SelectionToolbar({ container, nodeId, messages, onQuote, onBranc
     >
       <CopyButton text={() => selected.text} />
       {onQuote && <button type="button" className="text-button" onClick={() => { onQuote(selected.text); close(); }}>引用</button>}
+      {onDiagram && source && completeMessages(messages).includes(source) && (
+        <button type="button" className="text-button"
+          onClick={() => { onDiagram({ messageId: source.id, text: selected.text }); close(); }}>
+          画图
+        </button>
+      )}
       {onBranch && source?.role === 'assistant' && source.status === 'completed' && (
         <button
           type="button"

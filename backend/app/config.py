@@ -3,7 +3,7 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from domain.model_settings import origin_of
+from domain.model_settings import Provider, origin_of
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 # 对话和密钥放在用户主目录，不放在项目里：删掉或换掉项目文件夹不会丢对话；
@@ -56,14 +56,25 @@ class Settings(BaseSettings):
         env_file=ENV_FILE, env_file_encoding="utf-8", env_ignore_empty=True, extra="ignore"
     )
 
+    @property
+    def default_provider(self) -> Provider:
+        choice = self.llm_provider.strip().lower()
+        # 早期启动模板也有 minimax 和 compat。保留显式配置的兼容地址，
+        # 不因名称拼错、地址遗漏而把资料送到另一家的默认服务。
+        if choice == "openai" or (choice in ("minimax", "compat") and "openai_base_url" in self.model_fields_set):
+            return "openai"
+        return "fake"
+
     def environment_keys(self) -> dict[str, str]:
         """环境变量里的密钥各有主人，按地址存放，绝不会发给别家。"""
         custom = "openai_base_url" in self.model_fields_set
-        owners = {
-            origin_of(self.openai_base_url if custom else "https://api.openai.com"): self.openai_api_key,
-            "https://api.deepseek.com": self.deepseek_api_key,
-        }
-        return {origin: key for origin, key in owners.items() if key}
+        owners = {}
+        if self.openai_api_key:
+            owners[origin_of(self.openai_base_url if custom else "https://api.openai.com")] = self.openai_api_key
+        # 显式指定到 DeepSeek 的兼容密钥可以使用。另行指定的专用密钥优先。
+        if self.deepseek_api_key:
+            owners["https://api.deepseek.com"] = self.deepseek_api_key
+        return owners
 
 
 settings = Settings()

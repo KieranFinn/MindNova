@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useInteractionDock } from '../features/interactive/Dock';
 import { useReports } from '../features/analysis/useReports';
-import { useMessageStream } from '../features/conversation/useMessageStream';
+import { completedRounds, useMessageStream } from '../features/conversation/useMessageStream';
 import type { RootAction } from '../features/region/RootActions';
 import { useRelations } from '../features/relations/useRelations';
 import { useModelSettings } from '../features/settings/useModelSettings';
@@ -8,7 +9,7 @@ import { useUpdate } from '../features/update/useUpdate';
 import { errorText, exportRegion } from '../shared/api';
 import { tellShell, useWindowDrag } from '../shared/shell';
 import { rememberedNode, useAppStore } from '../shared/store';
-import type { Message, PanelSelection } from '../shared/types';
+import type { ConversationNode, FigureIntent, Message, PanelSelection, SearchOrder, SelectedReferences } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
 import { useAsk } from './useAsk';
 import { useBackAndMenu } from './useBackAndMenu';
@@ -32,7 +33,7 @@ export function useApp() {
   const [notice, setNotice] = useState('');
   const [createRequest, setCreateRequest] = useState(0);
   const composer = useComposer();
-  const { settings, setSettings } = useModelSettings();
+  const { settings, setSettings, retrySettings } = useModelSettings();
   const update = useUpdate();
   const reporting = useReports();
 
@@ -40,10 +41,15 @@ export function useApp() {
     setDrawer(null);
     void chat.loadMessages(nodeId);
   });
-  const workspace = useWorkspace(openNode, setNotice);
   const { capsules, ...capsuleBox } = useCapsules(setNotice);
+  const workspace = useWorkspace(openNode, setNotice, useEvent((id: string) => {
+    if (!capsules.some(item => item.id === id)) return false;
+    openCapsule(id);
+    return true;
+  }));
   const { regions } = workspace;
   const chat = useMessageStream({
+    onRounds: workspace.noteRounds,
     onSettled: useEvent(() => {
       void workspace.refresh();
       void capsuleBox.refresh();
@@ -59,8 +65,11 @@ export function useApp() {
   const { nodes, writingId } = merging;
   const generating = useMemo(() => (writingId ? new Set([...talking, writingId]) : talking), [talking, writingId]);
   const relations = useRelations(activeRegionId, nodes);
+  // 侧栏首问和从回答展开的追问沿用配图偏好，不带主对话中暂选的图。
+  const sendFirst = useEvent((nodeId: string, text: string, requestId?: string, picked?: SelectedReferences) =>
+    chat.send(nodeId, text, requestId, picked, { figures: 'off' as const }));
   const ask = useAsk({
-    nodes, addChild: workspace.addChild, openNode, send: chat.send,
+    nodes, addChild: workspace.addChild, openNode, send: sendFirst,
     onFailed: (childId, anchor, question) => {
       chat.forget([childId]);
       composer.dropDrafts([childId]);
@@ -89,7 +98,19 @@ export function useApp() {
     else selectNode(null);
   });
   const { drag, ...capsuleFlow } = useCapsuleFlow({
-    box: capsuleBox, workspace, openCapsule, leaveCapsule, send: chat.send, forget: chat.forget,
+    box: capsuleBox, workspace, openCapsule, leaveCapsule, send: sendFirst, forget: chat.forget,
+    onError: setNotice,
+    // 拿起时只冻结列表的位置。松手、飞到时仍用最新的胶囊和已读到的完整回答。
+    latestCapsule: useEvent((held: ConversationNode) => {
+      const current = capsules.find(item => item.id === held.id) ?? held;
+      const rounds = completedRounds(chat.messagesByNode[held.id] ?? []);
+      return rounds > current.rounds ? { ...current, rounds } : current;
+    }),
+    referenceState: (id) => {
+      const stream = chat.streams[id];
+      if (stream?.status === 'generating' && stream.referenceIds?.length) return 'reading';
+      return chat.messagesByNode[id]?.some((item) => item.context?.referenceIds?.length) ? 'used' : undefined;
+    },
   });
 
   const { startAt, branch, branchText } = useBranch({ addChild: workspace.addChild, composer, openNode });
@@ -101,18 +122,23 @@ export function useApp() {
     composer.addQuote(text);
     setDrawer(null);
   });
-  const sendDraft = useEvent(() => {
+  const sendDraft = useEvent((picked?: SelectedReferences, intent?: FigureIntent) => {
     const content = activeNodeId ? composer.drafts[activeNodeId] : '';
     if (!activeNodeId || !content?.trim() || generating.has(activeNodeId)) return;
-    composer.setDraft(activeNodeId, '');
-    void chat.send(activeNodeId, content);
+    composer.setDraft(activeNodeId, '', content);
+    void chat.send(activeNodeId, content, undefined, picked, intent);
   });
   const reloadMessages = useEvent(() => { if (activeNodeId) void chat.loadMessages(activeNodeId); });
 
+  const dock = useInteractionDock(activeNodeId, activeRegionId, drawer, setDrawer, !!drag.held && !!activeRegion, id => {
+    if (nodes[id]) openNode(id);
+    else if (capsules.some(capsule => capsule.id === id)) openCapsule(id);
+  });
   const showPanel = useEvent((next: PanelSelection) => {
-    if (next === 'report' && panel !== 'report') setOut();
+    if (next === 'report' && (panel !== 'report' || dock.selected)) setOut();
+    dock.hide();
     selectPanel(next);
-    setDrawer('right');
+    setDrawer(dock.item && !dock.narrow ? null : 'right');
   });
   const openKnowledge = useEvent((message: Message) => {
     setKnowledgeSource(message);
@@ -123,10 +149,10 @@ export function useApp() {
     setDrawer(null);
     comeBack((nodeId) => nodeId in nodes);
   });
-  const findRelations = useEvent((focusId: string | null) => {
+  const findRelations = useEvent((focusId: string | null, order?: SearchOrder) => {
     // 清单里点“重新找”“看整个区域”不算重新出发
     if (!relations.search || (focusId && focusId !== relations.search.focusId)) setOut();
-    void relations.find(focusId);
+    void relations.find(focusId, order);
   });
   const closeRelations = useEvent(() => {
     relations.close();
@@ -157,6 +183,7 @@ export function useApp() {
     exportRegion: () => { if (activeRegionId) void exportFile(activeRegionId); },
     showPanel,
     back: [
+      closing(capsuleFlow.transfer, capsuleFlow.cancelTransfer),
       closing(removal.deletion, () => removal.setDeletion(null)),
       closing(rootAction, () => setRootAction(null)),
       closing(merging.partnerFor, () => merging.setPartnerFor(null)),
@@ -179,9 +206,9 @@ export function useApp() {
     activeRegionId, activeRegion, activeNodeId, activeNode, capsule, capsules, regions, nodes, generating, highlight, knowledgeSource,
     offline: settings?.provider === 'fake',
     // 各块数据
-    workspace, chat, composer, merging, relations, reporting, removal, drag, capsuleFlow, settings, setSettings, update,
+    workspace, chat, composer, merging, relations, reporting, removal, drag, capsuleFlow, settings, setSettings, retrySettings, update,
     // 抽屉和窗口。拿起胶囊时右栏先换成图谱，才有地方放
-    drawer, setDrawer, panel: drag.held && activeRegion ? 'graph' as const : panel, showPanel,
+    drawer, setDrawer, dock, panel: drag.held && activeRegion ? 'graph' as const : panel, showPanel,
     rootAction, setRootAction, replaying, setReplaying, settingsOpen, setSettingsOpen, notice, setNotice, createRequest,
     // 能做的事
     openNode, openCapsule, visit, selectPath, startAt, branch, branchText, ask, addToDraft, quoteText, sendDraft, reloadMessages,

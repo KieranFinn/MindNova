@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { errorText, findRelations } from '../../shared/api';
-import type { ConversationNode, RelationPreview } from '../../shared/types';
+import type { ConversationNode, RelationPreview, SearchOrder } from '../../shared/types';
 import { useEvent } from '../../shared/useEvent';
 
 export interface Search {
   regionId: string;
+  order: SearchOrder;
   /** 从哪个节点出发；空就是看整个区域。 */
   focusId: string | null;
   preview: RelationPreview | null;
@@ -13,12 +14,14 @@ export interface Search {
   seen: string;
 }
 
-/** 哪些节点、各聊了几轮。拖动、改名不影响找到的内容。 */
+/** 跟随草稿版本。改名、确认和新增问答会过期，拖动位置不影响草稿。 */
 const talked = (nodes: Record<string, ConversationNode>) =>
-  Object.values(nodes).map((node) => `${node.id}${node.virtual ? '?' : ''}${node.rounds}`).sort().join();
+  JSON.stringify(Object.values(nodes).map((node) => [node.id, node.title, node.virtual, node.rounds]).sort());
 
 /** 寻找联系：只在本机比对原话，不调模型。关掉、换区域，没算完的就不算了。 */
 export function useRelations(regionId: string | null, nodes: Record<string, ConversationNode>) {
+  const [revision, setRevision] = useState(0);
+  const onChange = useEvent(() => setRevision((value) => value + 1));
   const [stored, setSearch] = useState<Search | null>(null);
   const running = useRef<AbortController | null>(null);
   const now = useMemo(() => talked(nodes), [nodes]);
@@ -31,20 +34,20 @@ export function useRelations(regionId: string | null, nodes: Record<string, Conv
   });
   useEffect(() => close, [regionId, close]);
 
-  const find = useEvent(async (focusId: string | null) => {
+  const find = useEvent(async (focusId: string | null, order: SearchOrder = 'local') => {
     if (!regionId) return;
     running.current?.abort();
     const mine = new AbortController();
     running.current = mine;
-    const started: Search = { regionId, focusId, preview: null, error: '', seen: now };
+    const started: Search = { regionId, focusId, order, preview: null, error: '', seen: now };
     setSearch(started);
     try {
-      const preview = await findRelations(regionId, focusId, mine.signal);
+      const preview = await findRelations(regionId, focusId, mine.signal, 0, order);
       if (!mine.signal.aborted) setSearch({ ...started, preview });
     } catch (error) {
       if (!mine.signal.aborted) setSearch({ ...started, error: errorText(error, '没有找成') });
     }
   });
 
-  return { search, stale: Boolean(search?.preview) && search?.seen !== now, find, close };
+  return { search, stale: Boolean(search?.preview) && search?.seen !== now, find, close, revision, onChange };
 }

@@ -7,7 +7,11 @@ from pydantic import Field
 from web.schemas.base import ApiModel, PaidRequest, UtcTime
 
 
-class AnalysisRequest(PaidRequest):
+class ModelRequest(PaidRequest):
+    model_version: int | None = Field(None, ge=0, strict=True)
+
+
+class AnalysisRequest(ModelRequest):
     message_id: str
 
 

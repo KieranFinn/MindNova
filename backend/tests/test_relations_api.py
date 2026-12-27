@@ -158,3 +158,53 @@ async def test_closing_the_preview_stops_the_work(client, monkeypatch):
 
 def test_the_offline_answer_still_says_what_the_filter_looks_for():
     assert FakeLLMClient(chunk_delay=0)._answer("", "问题").endswith(OFFLINE_NOTE)
+
+
+async def test_r01_deep_branch_same_name_elsewhere_and_answered_ghost_have_distinct_scope(client):
+    r = await new_region(client, "梯度下降")
+    base = f"/api/v1/regions/{r['id']}"
+    preview = (await client.post(base + "/abstract")).json()
+    assert (await client.post(base + "/abstract/apply", json={"draftId": preview["draftId"]})).is_success
+    parent, suggested, other = preview["nodeIds"]
+    line = "散热器的金属表面如何降低接触热阻"
+    await ask(client, parent, "想对不同方法的收敛速度做比较")
+    await ask(client, r["rootNodeId"], "步长由谁决定")
+    await ask(client, suggested, line)
+    branch = await client.post(f"/api/v1/nodes/{r['rootNodeId']}/children", json={"title": "金属表面"})
+    deep = branch.json()["id"]
+    await ask(client, deep, line)
+    peer = await root(client, r, "同级", line)
+    empty = await root(client, r, "没有回答")
+    elsewhere = await new_region(client, "金属表面")
+    await ask(client, elsewhere["rootNodeId"], line)
+    found = await find(client, r["id"])
+    assert found["coverage"]["eligible"] == 4
+    assert {k: found["coverage"][k] for k in ["skipped", "unconfirmed", "unanswered"]} == {
+        "skipped": 3, "unconfirmed": 2, "unanswered": 1,
+    }
+    pairs = [{x["fromId"], x["toId"]} for x in found["items"]]
+    assert {deep, peer} in pairs
+    assert not set.union(*pairs).intersection([suggested, other, empty, elsewhere["rootNodeId"]])
+    assert (await find(client, r["id"], focusId=deep))["items"][0]["toId"] == peer
+
+
+async def test_r02_twenty_one_turns_locate_the_middle_and_do_not_count_its_copy_twice(client):
+    r = await new_region(client, "材料记录")
+    line = "🧪 散热器的金属表面如何降低接触热阻"
+    focus = r["rootNodeId"]
+    for index in range(21):
+        await ask(client, focus, line if index == 10 else f"第 {index + 1} 天的番茄苗需要多少阳光")
+    messages = (await client.get(f"/api/v1/nodes/{focus}/messages")).json()
+    middle, = [m for m in messages if m["content"] == line]
+    assert middle["seq"] == 21
+    peer = await root(client, r, "散热", line)
+    item, = (await find(client, r["id"], focusId=focus))["items"]
+    source, = item["evidence"]["from"]
+    assert (source["nodeId"], source["messageId"], source["seq"]) == (focus, middle["id"], middle["seq"])
+    assert 0 <= source["start"] < source["end"] <= len(line)
+    assert line[source["start"]:source["end"]] in source["quote"] and source["quote"] in line
+    await ask(client, focus, line)
+    await ask(client, peer, line)
+    repeat, = (await find(client, r["id"], focusId=focus))["items"]
+    assert repeat["rankScore"] == pytest.approx(item["rankScore"], abs=1e-8)
+    assert repeat["evidence"] == item["evidence"]

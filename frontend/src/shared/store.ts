@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { preferences } from './preferences.ts';
 import type { PanelSelection } from './types';
 
 const REGION_KEY = 'deep_mind_hybrid_last_region';
@@ -16,27 +17,29 @@ interface AppState {
 }
 
 export function rememberedNode(regionId: string): string | null {
-  return localStorage.getItem(`${NODE_PREFIX}${regionId}`);
+  return preferences.getItem(`${NODE_PREFIX}${regionId}`);
+}
+
+export function rememberNode(regionId: string, id: string | null) {
+  if (id) preferences.setItem(`${NODE_PREFIX}${regionId}`, id);
+  else preferences.removeItem(`${NODE_PREFIX}${regionId}`);
 }
 
 export function forgetRegion(regionId: string): void {
-  localStorage.removeItem(`${NODE_PREFIX}${regionId}`);
+  preferences.removeItem(`${NODE_PREFIX}${regionId}`);
 }
 
 export const useAppStore = create<AppState>((set) => ({
-  activeRegionId: localStorage.getItem(REGION_KEY),
+  activeRegionId: preferences.getItem(REGION_KEY),
   activeNodeId: null,
   panel: 'graph',
   selectRegion: (activeRegionId) => {
-    if (activeRegionId) localStorage.setItem(REGION_KEY, activeRegionId);
-    else localStorage.removeItem(REGION_KEY);
+    if (activeRegionId) preferences.setItem(REGION_KEY, activeRegionId);
+    else preferences.removeItem(REGION_KEY);
     set({ activeRegionId, activeNodeId: null });
   },
   selectNode: (activeNodeId) => set((state) => {
-    if (state.activeRegionId) {
-      if (activeNodeId) localStorage.setItem(`${NODE_PREFIX}${state.activeRegionId}`, activeNodeId);
-      else localStorage.removeItem(`${NODE_PREFIX}${state.activeRegionId}`);
-    }
+    if (state.activeRegionId) rememberNode(state.activeRegionId, activeNodeId);
     return { activeNodeId };
   }),
   selectCapsule: (activeNodeId) => set({ activeNodeId }),

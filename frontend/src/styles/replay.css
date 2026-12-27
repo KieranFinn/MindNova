@@ -16,6 +16,10 @@
 .replay-steps li + li button::after { position: absolute; bottom: calc(100% - 10px); left: 11px; width: 1px; height: 14px; background: var(--line-strong); content: ""; }
 .replay-steps [aria-current] { background: var(--accent-soft); color: var(--ink); font-weight: 650; }
 .replay-steps [aria-current] small { color: var(--ink-soft); font-weight: 400; }
+.replay-steps.long { overflow-anchor: none; }
+.replay-steps.long button { align-content: center; height: 100%; min-width: 0; }
+.replay-steps.long button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.replay-steps.long button span:only-child { display: -webkit-box; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 
 .replay-detail { display: flex; flex-direction: column; grid-area: detail; align-items: flex-start; gap: var(--s-12); overflow-y: auto; padding: var(--s-24); font-size: var(--f-13); line-height: 1.7; }
 .replay-detail > * { flex: 0 0 auto; max-width: 100%; margin: 0; }

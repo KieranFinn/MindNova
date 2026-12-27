@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { errorText, getFollowUps } from '../../shared/api';
+import { useId, useState } from 'react';
+import { ApiError, errorText, getFollowUps } from '../../shared/api';
 import { Thinking } from '../../shared/Thinking';
 import type { Anchor } from '../../shared/types';
+import { Disclosure, useAnalysisAction } from './AnalysisAccess';
 
 interface FollowUpsProps {
   anchor: Anchor;
@@ -13,26 +14,32 @@ export function FollowUps({ anchor, onAsk }: FollowUpsProps) {
   const [questions, setQuestions] = useState<string[]>([]);
   const [own, setOwn] = useState('');
   const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const access = useAnalysisAction('followUps');
+  const description = useId();
+  const describedBy = !questions.length && access.target?.note ? description : undefined;
+  const [stopped, setStopped] = useState(false);
   const [error, setError] = useState('');
 
   async function load() {
-    if (loading) return;
-    setLoading(true);
+    const task = access.begin();
+    if (!task) return;
+    setStopped(false);
     setError('');
     try {
-      setQuestions(await getFollowUps(anchor.nodeId, anchor.messageId));
+      setQuestions(await getFollowUps(anchor.nodeId, anchor.messageId, task));
     } catch (cause) {
-      setError(errorText(cause, '追问生成失败'));
+      if (cause instanceof ApiError && cause.code === 'operation_cancelled') setStopped(true);
+      else setError(errorText(cause, '追问生成失败'));
     } finally {
-      setLoading(false);
+      task.finish();
     }
   }
 
   function toggle() {
     setOpen(!open);
     // 会花钱的请求只放在点击里，不放在 effect 里：开发模式下 effect 会执行两遍
-    if (!open && !questions.length) void load();
+    // 失败或已停止后，重新展开只是看原结果。只有按「重试」才另发一次。
+    if (!open && !questions.length && !error && !stopped) void load();
   }
 
   function ask(question: string) {
@@ -44,17 +51,22 @@ export function FollowUps({ anchor, onAsk }: FollowUpsProps) {
 
   return (
     <>
-      <button type="button" className="text-button" aria-expanded={open} onClick={toggle}>追问建议</button>
+      <button type="button" className="text-button" aria-expanded={open} aria-describedby={describedBy}
+        disabled={access.running || (!access.target && !questions.length)} onClick={toggle}>追问建议</button>
+      {access.running && <button type="button" className="text-button" disabled={access.stopping}
+        onClick={access.stop}>{access.stopping ? '正在停止…' : '停止追问'}</button>}
+      {!questions.length && <Disclosure id={description} target={access.target} />}
       {open && (
         <div className="suggestion-list">
           {questions.map((question) => (
             <button type="button" key={question} onClick={() => ask(question)}>{question}</button>
           ))}
-          {loading && <Thinking label="正在想可以往哪问…" />}
-          {error && (
-            <div className="error-text">
-              {error}
-              {!questions.length && <button type="button" className="text-button" onClick={() => void load()}>重试</button>}
+          {access.running && <Thinking label={access.stopping ? '正在确认结果…' : '正在想可以往哪问…'} />}
+          {(error || stopped) && (
+            <div className={stopped ? 'muted' : 'error-text'} role={stopped ? 'status' : 'alert'}>
+              {stopped ? '已停止生成追问建议。' : error}
+              <button type="button" className="text-button" aria-describedby={describedBy} disabled={!access.target}
+                onClick={() => void load()}>重试</button>
             </div>
           )}
           <form

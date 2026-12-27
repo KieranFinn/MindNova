@@ -19,6 +19,8 @@ from domain.ports import (
     UnitOfWork,
 )
 from domain.region import Region, checked_name
+from services.drafts import discard_region
+from services.vector_cache import embeddings
 from services.errors import ConflictError
 
 
@@ -123,3 +125,5 @@ class RegionService:
         await self.history_repo.delete_by_region(region_id)
         await self.region_repo.delete(region_id)
         await self.unit_of_work.commit()
+        discard_region(region_id)
+        embeddings.discard(region_id)

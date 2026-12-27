@@ -13,6 +13,10 @@ from domain.node import Node, Placement
 from domain.region import Region
 from infra.db import DBLayout, DBLink, DBMerge, DBMergeMember, DBNode, DBOperation, DBPlacement, DBRegion
 from infra.repositories.base import SQLiteRepository
+from infra.repositories.relations import delete_relations
+from infra.repositories.figures import delete_figures
+from infra.db import DBCapsuleAdoption, DBDiagram
+from infra.repositories.graph_views import delete_views, remove_view_members
 
 
 class RegionRepository(SQLiteRepository):
@@ -54,7 +58,9 @@ class RegionRepository(SQLiteRepository):
         await self._flush()
 
     async def delete(self, region_id: str) -> None:
+        await self.db.execute(delete(DBCapsuleAdoption).where(DBCapsuleAdoption.region_id == region_id))
         await self.db.execute(delete(DBOperation).where(DBOperation.region_id == region_id))
+        await delete_views(self.db, region_id)
         await self.db.execute(delete(DBRegion).where(DBRegion.id == region_id))
         await self._flush()
 
@@ -72,7 +78,7 @@ class RegionRepository(SQLiteRepository):
 
 
 # 节点上的这几项记在别的表里
-_ELSEWHERE = {"sources", "merge_id", "locked_by", "placement"}
+_ELSEWHERE = {"sources", "merge_id", "locked_by", "placement", "adoption_version", "has_references"}
 
 
 class NodeRepository(SQLiteRepository):
@@ -100,22 +106,30 @@ class NodeRepository(SQLiteRepository):
     async def get_by_id(self, node_id: str, *, for_update: bool = False) -> Node | None:
         if for_update:
             await self.db.execute(update(DBNode).where(DBNode.id == node_id).values(depth=DBNode.depth))
-        result = await self.db.execute(select(DBNode).where(DBNode.id == node_id))
-        row = result.scalar_one_or_none()
-        if row is None:
+        result = await self.db.execute(self._with_adoption().where(DBNode.id == node_id))
+        found = result.one_or_none()
+        if found is None:
             return None
+        row, version = found
         links = await self._links(DBLink.target_id == node_id)
         merges = await self._merges(DBMerge.result_id == node_id, DBMergeMember.node_id == node_id)
-        return self._to_domain(row, links, *merges, await self._aside(DBPlacement.node_id == node_id))
+        return self._to_domain(row, links, *merges, await self._aside(DBPlacement.node_id == node_id), version)
+
+    @staticmethod
+    def _with_adoption():
+        return select(DBNode, DBCapsuleAdoption.step_seq).outerjoin(
+            DBCapsuleAdoption, (DBCapsuleAdoption.node_id == DBNode.id)
+            & (DBCapsuleAdoption.region_id == DBNode.region_id) & DBCapsuleAdoption.returned_by.is_(None),
+        ).execution_options(populate_existing=True)
 
     async def get_by_region(self, region_id: str) -> list[Node]:
         result = await self.db.execute(
-            select(DBNode).where(DBNode.region_id == region_id).order_by(DBNode.created_at, DBNode.id)
+            self._with_adoption().where(DBNode.region_id == region_id).order_by(DBNode.created_at, DBNode.id)
         )
         links = await self._links(DBLink.region_id == region_id)
         merges = await self._merges(DBMerge.region_id == region_id, DBMergeMember.region_id == region_id)
         aside = await self._aside(DBPlacement.region_id == region_id)
-        return [self._to_domain(row, links, *merges, aside) for row in result.scalars().all()]
+        return [self._to_domain(row, links, *merges, aside, version) for row, version in result.all()]
 
     async def _merges(self, results: ColumnElement[bool], members: ColumnElement[bool]) -> tuple[dict[str, str], dict[str, str]]:
         """哪些节点是融合长出来的，哪些正作为来源被占着。各自对应融合的编号。"""
@@ -169,6 +183,11 @@ class NodeRepository(SQLiteRepository):
 
     async def delete_many(self, node_ids: list[str]) -> None:
         if node_ids:
+            await delete_relations(self.db, node_ids)
+            await delete_figures(self.db, node_ids)
+            await self.db.execute(delete(DBDiagram).where(DBDiagram.node_id.in_(node_ids)))
+            await self.db.execute(delete(DBCapsuleAdoption).where(DBCapsuleAdoption.node_id.in_(node_ids)))
+            await remove_view_members(self.db, node_ids)
             await self.db.execute(delete(DBLink).where(or_(DBLink.source_id.in_(node_ids), DBLink.target_id.in_(node_ids))))
             await self.db.execute(delete(DBMerge).where(DBMerge.result_id.in_(node_ids)))
             await self.db.execute(delete(DBMergeMember).where(DBMergeMember.node_id.in_(node_ids)))
@@ -182,6 +201,7 @@ class NodeRepository(SQLiteRepository):
     @staticmethod
     def _to_domain(
         row: DBNode, links: dict[str, tuple[Link, ...]], born: dict[str, str], held: dict[str, str], aside: set[str],
+        adoption_version: int | None = None,
     ) -> Node:
         return Node(
             id=row.id,
@@ -199,6 +219,7 @@ class NodeRepository(SQLiteRepository):
             merge_id=born.get(row.id),
             locked_by=held.get(row.id),
             placement="independent" if row.id in aside else "main",
+            adoption_version=adoption_version,
             last_active_at=row.last_active_at,
         )
 

@@ -6,8 +6,12 @@ import { paid, request } from './core';
 export const previewMerge = (regionId: string, sourceIds: string[], signal: AbortSignal) =>
   request<MergePreview>(`/regions/${regionId}/merges/preview`, 'POST', { sourceIds, mode: 'local' }, signal);
 /** 请模型来提炼要点，调用一次。 */
-export const distillMerge = (regionId: string, sourceIds: string[], signal: AbortSignal) =>
-  paid((requestId) => request<MergePreview>(`/regions/${regionId}/merges/preview`, 'POST', { sourceIds, mode: 'model', requestId }, signal), { signal });
+export const distillMerge = (
+  regionId: string, sourceIds: string[], previousDraftId: string, recentTurns: number[], signal: AbortSignal,
+) =>
+  paid((requestId) => request<MergePreview>(`/regions/${regionId}/merges/preview`, 'POST', {
+    sourceIds, mode: 'model', requestId, previousDraftId, recentTurns,
+  }, signal), { signal });
 export interface MergeOrder { id: string; nodeId: string; draftId: string; selectedIds: string[]; question: string }
 /** 生成融合节点，调用一次模型。写摘要要好几秒，别的读取不用等它。 */
 export const applyMerge = (regionId: string, order: MergeOrder, signal: AbortSignal) => track(

@@ -2,6 +2,7 @@
 
     bash desktop/build.sh                       # 做好并安装
     bash desktop/build.sh --only-build 文件夹     # 只做好放到那里，测试用
+    bash desktop/build.sh --preview 文件夹        # 独立身份、独立数据，不替换已安装版
 
 不联网：用的都是这台电脑上已有的东西。做好的应用不依赖这个项目文件夹，也不依赖电脑上的 Python。
 """
@@ -24,6 +25,7 @@ from packaging.requirements import Requirement
 DESKTOP = Path(__file__).resolve().parent
 PROJECT = DESKTOP.parent
 NAME = "MindNova"
+PREVIEW = "MindNova 图示预览"
 OLD_NAME = "DeepMind Query"  # 改名前的旧版，用的是同一份对话
 VERSION = f"{sys.version_info.major}.{sys.version_info.minor}"
 PYTHON_HOME = Path(sys.base_prefix)
@@ -124,7 +126,7 @@ def bundle_libraries(contents: Path) -> None:
             run("install_name_tool", "-change", library, f"@executable_path/../Frameworks/{name}", binary)
 
 
-def compile_programs(contents: Path) -> None:
+def compile_programs(contents: Path, preview: bool = False) -> None:
     helpers, macos = contents / "Helpers", contents / "MacOS"
     helpers.mkdir()
     macos.mkdir()
@@ -135,7 +137,8 @@ def compile_programs(contents: Path) -> None:
     )
     run(
         "swiftc", "-O", "-swift-version", "5", "-target", f"{os.uname().machine}-apple-macosx15.0",
-        *sorted((DESKTOP / "Sources").glob("*.swift")), "-o", macos / NAME,
+        *(["-D", "MINDNOVA_PREVIEW"] if preview else []),
+        *sorted((DESKTOP / "Sources").glob("*.swift")), "-o", macos / (PREVIEW if preview else NAME),
     )
 
 
@@ -160,27 +163,35 @@ def check(app: Path) -> None:
     run(app / "Contents" / "Helpers" / "deepmind-engine", "app.backup", "--help", env={"HOME": "/var/empty"}, cwd="/")
 
 
-def write_info(target: Path) -> None:
+def write_info(target: Path, preview: bool = False) -> None:
     """版本号只写在 VERSION 一处，做的时候填进来。"""
     info = plistlib.loads((DESKTOP / "Info.plist").read_bytes())
     info["CFBundleShortVersionString"] = info["CFBundleVersion"] = RELEASE
+    if preview:
+        info["CFBundleIdentifier"] = "local.mindnova.preview.interactive"
+        info["CFBundleName"] = info["CFBundleDisplayName"] = info["CFBundleExecutable"] = PREVIEW
     target.write_bytes(plistlib.dumps(info))
 
 
-def build(folder: Path) -> Path:
+def build(folder: Path, preview: bool = False) -> Path:
     run("npm", "run", "--silent", "build", cwd=PROJECT / "frontend")
-    app = folder / f"{NAME}.app"
+    app = folder / f"{PREVIEW if preview else NAME}.app"
+    if app.exists() or app.is_symlink():
+        raise SystemExit("目标应用已存在，请选一个空文件夹")
     contents, resources = app / "Contents", app / "Contents" / "Resources"
     resources.mkdir(parents=True)
     (contents / "Frameworks").mkdir()
-    compile_programs(contents)  # 最容易出错的先做，错了马上知道
+    compile_programs(contents, preview)  # 最容易出错的先做，错了马上知道
     copy_python(resources)
     copy_packages(resources / "packages")
     copy_backend(resources / "backend")
+    if preview:
+        # 仅预览包提供回环网页入口，沿用包内 Python 和签名资源，不需要本机源码。
+        shutil.copy2(PROJECT / "scripts" / "preview_web.py", resources / "backend" / "preview_web.py")
     shutil.copytree(PROJECT / "frontend" / "dist", resources / "frontend")
     compile_python(resources)
     bundle_libraries(contents)
-    write_info(contents / "Info.plist")
+    write_info(contents / "Info.plist", preview)
     shutil.copy2(PROJECT / "VERSION", resources / "VERSION")
     shutil.copy2(DESKTOP / "AppIcon.icns", resources / "AppIcon.icns")
     sign(app)
@@ -213,8 +224,21 @@ def install(app: Path) -> Path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="做出 MindNova 应用")
-    parser.add_argument("--only-build", type=Path, metavar="文件夹", help="只做好放到这里，不安装")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--only-build", type=Path, metavar="文件夹", help="只做好放到这里，不安装")
+    output.add_argument("--preview", type=Path, metavar="文件夹", help="独立预览版，不安装，不读取正式对话和连接")
     options = parser.parse_args()
+    if options.preview:
+        folder = options.preview.resolve()
+        launcher = folder / "启动图示网页.command"
+        if launcher.exists() or launcher.is_symlink():
+            raise SystemExit("目标文件夹已有网页启动器，请选择空文件夹")
+        app = build(folder, preview=True)
+        with launcher.open("xb") as target:
+            target.write((DESKTOP / "preview_web.sh").read_bytes())
+        launcher.chmod(0o755)
+        print(app)
+        return
     if options.only_build:
         print(build(options.only_build.resolve()))  # 自检时会换文件夹，相对路径就找不到了
         return

@@ -12,12 +12,17 @@ from web import (
     analysis_routes,
     capsule_routes,
     conversation_routes,
+    diagram_routes,
+    figure_routes,
+    group_routes,
+    illustration_routes,
     merge_routes,
     operation_routes,
     relation_routes,
     routes,
     settings_routes,
     update_routes,
+    view_routes,
 )
 
 
@@ -39,6 +44,11 @@ app.add_middleware(
 )
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
 for module in (
+    figure_routes,
+    diagram_routes,
+    illustration_routes,
+    group_routes,
+    view_routes,
     routes, capsule_routes, conversation_routes, analysis_routes, relation_routes, merge_routes, operation_routes, settings_routes, update_routes,
 ):
     app.include_router(module.router)

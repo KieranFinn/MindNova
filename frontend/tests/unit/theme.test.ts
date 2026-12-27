@@ -60,3 +60,11 @@ test('每个主题都给齐了同一组颜色', () => {
     assert.deepEqual([...expected].filter((name) => !own(id).has(name)), [], id);
   }
 });
+
+test('外壳取得目标主题的十六进制颜色，切换过程中不会拿到中间帧', () => {
+  for (const { id } of THEMES) {
+    const values = tokens(id);
+    assert.match(values.get('window-side')!, /^#[a-f0-9]{6}$/i);
+    assert.equal(values.get('window-side'), values.get('side'));
+  }
+});

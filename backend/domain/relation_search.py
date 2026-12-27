@@ -3,7 +3,7 @@
 比的是一句对一句，推荐的是节点。分数只用来排先后，不是可信度。
 """
 
-from bisect import bisect_right
+from bisect import bisect_right, insort
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from math import log, sqrt
@@ -94,61 +94,68 @@ class RelationIndex:
         return round(dot / sqrt(self.length[left] * self.length[right]), 12)
 
     def related(self, focus: str | None = None, stop: Callable[[], bool] = lambda: False) -> list[Pair]:
-        """每个节点挑出最像的几个，合在一起按分数排。给了 focus 就只看和它有关的。"""
-        best = self._best_matches(focus, stop)
-        around: defaultdict[str, list[tuple[str, str]]] = defaultdict(list)
-        for key in best:
-            for node_id in key:
-                if focus is None or node_id == focus:
-                    around[node_id].append(key)
-        scored: dict[tuple[str, str], Pair] = {}
-        chosen: set[tuple[str, str]] = set()
-        for node_id, keys in around.items():
-            if stop():
-                raise Stopped
-            chosen.update(self._nearest(node_id, keys, best, scored))
-        return sorted((scored[key] for key in chosen), key=lambda pair: (-pair.score, pair.left_id, pair.right_id))
+        """每个节点挑最像的八个邻居。逐行发布，只保留仍在某一端前八名的结果。"""
+        top: dict[str, list[tuple[float, str, Pair]]] = defaultdict(list)
+        single = {key for key, span in self.spans.items()
+                  if len({self.fragments[i].turn_id for i in span}) == 1}
 
-    def _best_matches(self, focus: str | None, stop: Callable[[], bool]) -> dict[tuple[str, str], Match]:
-        best: dict[tuple[str, str], tuple[float, int, int]] = {}
+        def accepts(node: str, other: str, score: float) -> bool:
+            if focus and focus != node:
+                return False
+            shortlist = top[node]
+            return len(shortlist) < NEIGHBOURS or (-score, other) < shortlist[-1][:2]
+
+        for key, first in self._best_matches(focus, stop):
+            a, b = key
+            # 第二处不可能比第一处高，任一侧只有一轮时根本没有第二处。
+            upper = FIRST * first.score
+            if a not in single and b not in single:
+                upper += SECOND * first.score
+            if not accepts(a, b, upper) and not accepts(b, a, upper):
+                continue
+            row = self._score(key, first) if a not in single and b not in single else Pair(a, b, upper, (first,))
+            for node, other in ((a, b), (b, a)):
+                if accepts(node, other, row.score):
+                    shortlist = top[node]
+                    insort(shortlist, (-row.score, other, row))
+                    del shortlist[NEIGHBOURS:]
+        picked = {(row.left_id, row.right_id): row for shortlist in top.values() for _, _, row in shortlist}
+        return sorted(picked.values(), key=lambda pair: (-pair.score, pair.left_id, pair.right_id))
+
+    def distances(self) -> dict[tuple[str, str], float]:
+        """分组用完整的片段分数，不能把每个节点前八名之外的相似对直接丢掉。"""
+        return {key: 1 - self._score(key, match).score for key, match in self._best_matches(None, lambda: False)}
+
+    def _best_matches(
+        self, focus: str | None, stop: Callable[[], bool],
+    ) -> Iterable[tuple[tuple[str, str], Match]]:
         node_of = [item.node_id for item in self.fragments]
         short = [1 / sqrt(length) for length in self.length]
-        for index, node_id in enumerate(node_of):
+        for node_id, span in self.spans.items():
             if focus is not None and node_id != focus:
                 continue
-            if stop():
-                raise Stopped
-            # 看整个区域时，每一对只从前面那个算一次
-            for other, dot in self._sharing(index, self.postings, index if focus is None else -1):
-                if node_of[other] == node_id:
-                    continue
-                low, high = (index, other) if index < other else (other, index)
-                key = (node_of[low], node_of[high])
-                known = best.get(key)
-                # 明显不如已有的，不必算仔细
-                if known and dot * short[low] * short[high] < -known[0] - 1e-9:
-                    continue
-                found = (-self._similarity(dot, low, high), low, high)
-                if known is None or found < known:
-                    best[key] = found
-        return {
-            key: Match(-score, self.fragments[low], self.fragments[high])
-            for key, (score, low, high) in best.items() if self.apart(*key)
-        }
-
-    def _nearest(
-        self, node_id: str, keys: list[tuple[str, str]], best: dict[tuple[str, str], Match], scored: dict[tuple[str, str], Pair],
-    ) -> list[tuple[str, str]]:
-        """总分不会超过第一处的分数，所以从第一处最高的往下看，后面的都追不上了就停。"""
-        rank = lambda key: (-scored[key].score, key[1] if key[0] == node_id else key[0])  # noqa: E731
-        top: list[tuple[str, str]] = []
-        for key in sorted(keys, key=lambda key: -best[key].score):
-            if len(top) == NEIGHBOURS and best[key].score < scored[top[-1]].score:
-                break
-            if key not in scored:
-                scored[key] = self._score(key, best[key])
-            top = sorted([*top, key], key=rank)[:NEIGHBOURS]
-        return top
+            # 只保留一个节点跟其余节点的最佳命中。全区搜索跳过已扫描的整行。
+            best: dict[tuple[str, str], tuple[float, int, int]] = {}
+            after = span.stop - 1 if focus is None else -1
+            for index in span:
+                if stop():
+                    raise Stopped
+                for other, dot in self._sharing(index, self.postings, after):
+                    if node_of[other] == node_id:
+                        continue
+                    low, high = (index, other) if index < other else (other, index)
+                    key = (node_of[low], node_of[high])
+                    known = best.get(key)
+                    if known and dot * short[low] * short[high] < -known[0] - 1e-9:
+                        continue
+                    found = (-self._similarity(dot, low, high), low, high)
+                    if known is None or found < known:
+                        best[key] = found
+            for key, (score, low, high) in best.items():
+                if stop():
+                    raise Stopped
+                if self.apart(*key):
+                    yield key, Match(-score, self.fragments[low], self.fragments[high])
 
     def _score(self, key: tuple[str, str], first: Match) -> Pair:
         """第二处要来自别的问答，两边都是，才算又一次独立的印证。"""

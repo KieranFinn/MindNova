@@ -2,9 +2,12 @@ from dataclasses import dataclass
 
 from domain.context_window import WindowLimits, plan_recent
 from domain.knowledge_search import rank_knowledge
+from domain.figure_blocks import for_context
+from domain.figures import Instruction
 from domain.link import visible_sources
 from domain.message import ContextTrace, LLMMessage, Message, format_messages
 from domain.node import Node
+from domain.references import Reference
 from domain.ports import KnowledgeRepository, MergeRepository, MessageRepository, NodeRepository, NodeSummaryRepository, UnitOfWork
 from services import prompts
 from services.errors import ContextBudgetExceeded, InvalidReferenceError
@@ -55,6 +58,8 @@ class ContextPlan:
     spare: int
     # 问题和融合摘要是一定要带的，它们自己就放不下时，还差多少
     missing: int = 0
+    # 普通聊天的可选输出格式说明。与图解追问互斥，和本次问题合并计费估算。
+    output_tokens: int = 0
 
 
 class ContextManager:
@@ -90,12 +95,46 @@ class ContextManager:
     async def visible_path(self, node_id: str) -> list[Node]:
         return [node for node, _ in await self._visible_segments(node_id)]
 
-    def assert_fits(self, content: str, opening: int = 0) -> None:
+    def afford(
+        self, instruction: Instruction | None, content: str, opening: int, reference: Reference | None,
+    ) -> Instruction | None:
+        """可选图示不挤占必要资料。显式选中的图示无法带上时，如实报超限，不能静默忽略。"""
+        if not instruction or instruction.focus:
+            return instruction
+        limit = self.config.max_context_tokens
+        available = limit - opening - self.reference_cost(reference) - self.cost_text("user", content.strip())
+        return instruction if self.instruction_cost(instruction) <= min(limit // 3, available) else None
+
+    def instruction_cost(self, instruction: Instruction | None) -> int:
+        if not instruction:
+            return 0
+        extra = self.cost_text("user", instruction.readings) if instruction.readings else 0
+        return self.cost_text("system", instruction.text) + extra
+
+    def assert_fits(
+        self, content: str, opening: int = 0, reference: Reference | None = None, instruction: Instruction | None = None,
+    ) -> None:
         """落库之前先看本轮输入自己放不放得下，放不下就明确拒绝。opening 是一定要带的融合摘要。"""
-        if self.cost_text("user", content) + opening > self.config.max_context_tokens:
+        missing = self.cost_text("user", content) + opening + self.reference_cost(reference) - self.config.max_context_tokens
+        missing += self.instruction_cost(instruction)
+        if missing > 0 and instruction:
+            raise ContextBudgetExceeded(f"问题和图示参数超出上限约 {missing} token，请精简问题或取消追问图示")
+        if missing > 0 and reference:
+            raise ContextBudgetExceeded(f"问题和参考资料超出上限约 {missing} token，请精简问题或少选几张卡")
+        if missing > 0:
             raise ContextBudgetExceeded(
                 f"这条消息太长，超过了 {self.config.max_context_tokens} token 的上下文上限，请拆开再发"
             )
+
+    def reference_cost(self, reference: Reference | None) -> int:
+        return self.cost_text("system", reference.text) if reference else 0
+
+    def output_cost(self, question: str | None, instruction: Instruction | None, spare: int) -> int:
+        """只使用本轮问题、必带材料和最近对话之外的余额，不因格式提示挤掉上文。"""
+        if not question or instruction:
+            return 0
+        tokens = self.cost_text("system", prompts.CHAT_OUTPUT)
+        return tokens if tokens <= spare else 0
 
     async def opening_cost(self, node_id: str) -> int:
         """这条路上的融合摘要要占多少。它们是对话的开头，不能悄悄丢掉。"""
@@ -119,9 +158,12 @@ class ContextManager:
     async def build_context(self, node_id: str, current_message_id: str | None = None) -> list[LLMMessage]:
         return (await self.build(node_id, current_message_id)).messages
 
-    async def plan(self, node_id: str, question: str | None = None, before: int | None = None) -> ContextPlan:
+    async def plan(
+        self, node_id: str, question: str | None = None, before: int | None = None, reference: Reference | None = None,
+        instruction: Instruction | None = None,
+    ) -> ContextPlan:
         """before 是这一问在本节点里的位置，只算它前面的；不给就是还没发出去。"""
-        segments = await self._visible_segments(node_id)
+        segments = [(n, [for_context(m) for m in messages]) for n, messages in await self._visible_segments(node_id)]
         if before is not None:
             node, messages = segments[-1]
             segments[-1] = (node, [item for item in messages if item.seq < before])
@@ -129,6 +171,7 @@ class ContextManager:
         openings = await self._openings([node for node, _ in segments])
         available = self.config.max_context_tokens - (self.cost_text("user", question) if question else 0)
         available -= sum(self.cost_text("system", text) for text, _ in openings.values())
+        available -= self.reference_cost(reference) + self.instruction_cost(instruction)
         if available < 0:
             return ContextPlan(segments, [[] for _ in segments], openings, None, (), 0, -available)
 
@@ -137,18 +180,29 @@ class ContextManager:
         knowledge, knowledge_ids = await self._knowledge_text(segments, recent, question, spare)
         if knowledge:
             spare -= self.cost_text("system", knowledge)
-        return ContextPlan(segments, recent, openings, knowledge, knowledge_ids, spare)
+        output = self.output_cost(question, instruction, spare)
+        return ContextPlan(segments, recent, openings, knowledge, knowledge_ids, spare - output, output_tokens=output)
 
-    async def build(self, node_id: str, current_message_id: str | None = None) -> BuiltContext:
+    async def build(
+        self, node_id: str, current_message_id: str | None = None, reference: Reference | None = None,
+        instruction: Instruction | None = None,
+    ) -> BuiltContext:
         current = await self.message_repo.get_by_id(current_message_id) if current_message_id else None
         if current_message_id and (current is None or current.node_id != node_id):
             raise InvalidReferenceError("Current message is not on this node")
-        plan = await self.plan(node_id, current.content if current else None, current.seq if current else None)
+        plan = await self.plan(
+            node_id, current.content if current else None, current.seq if current else None, reference, instruction,
+        )
         if plan.missing:
             raise ContextBudgetExceeded("Current message exceeds the context token budget")
         summaries, summarized, shortened = await self._summary_texts(plan)
 
         context: list[LLMMessage] = []
+        if instruction:
+            context.append(LLMMessage(role="system", content=instruction.text))
+        elif plan.output_tokens:
+            context.append(LLMMessage(role="system", content=prompts.CHAT_OUTPUT))
+        focus = instruction.focus if instruction else None
         for (node, _), messages, summary in zip(plan.segments, plan.recent, summaries):
             if opening := plan.openings.get(node.id):
                 context.append(LLMMessage(role="system", content=opening[0]))
@@ -157,6 +211,11 @@ class ContextManager:
             context.extend(format_messages(messages))
         if plan.knowledge:
             context.append(LLMMessage(role="system", content=plan.knowledge))
+        if reference:
+            context.append(LLMMessage(role="system", content=reference.text))
+        if instruction and instruction.readings:
+            # 与当轮问题相邻，适配器合并为同一条 user。原始提问和历史消息保持原样。
+            context.append(LLMMessage(role="user", content=instruction.readings))
         if current:
             context.extend(format_messages([current]))
         return BuiltContext(
@@ -167,6 +226,9 @@ class ContextManager:
                 summarized_nodes=summarized,
                 knowledge_ids=plan.knowledge_ids,
                 merge_ids=tuple(merge_id for _, merge_id in plan.openings.values()),
+                reference_ids=reference.ids if reference else (),
+                figure_id=focus.id if focus else None,
+                figure_revision=focus.revision if focus else None,
                 used=self.token_estimator.estimate_messages(context),
                 limit=self.config.max_context_tokens,
                 shortened=shortened,
@@ -258,23 +320,27 @@ class ContextManager:
         return text[:low] + "…" if low else None
 
     async def _visible_segments(self, node_id: str) -> list[Segment]:
-        """沿着带对话的线往上找，来处在前，自己在最后。"""
-        target = await self.node_repo.get_by_id(node_id)
-        if target is None:
-            raise InvalidReferenceError("Node ancestry is incomplete")
-        nodes = {node.id: node for node in await self.node_repo.get_by_region(target.region_id)}
-        try:
-            visible = visible_sources(nodes, node_id)
-        except ValueError as error:
-            raise InvalidReferenceError(str(error)) from error
+        return await visible_segments(self.node_repo, self.message_repo, node_id)
 
-        segments: list[Segment] = []
-        for node, anchors in visible:
-            messages = [m for m in await self.message_repo.get_by_node(node.id) if m.status == "completed"]
-            if anchors is not None:
-                seen = [message.seq for message in messages if message.id in anchors]
-                if len(seen) != len(anchors):
-                    raise InvalidReferenceError("Fork anchor is not visible")
-                messages = [message for message in messages if message.seq <= max(seen)]
-            segments.append((node, messages))
-        return segments
+
+async def visible_segments(node_repo: NodeRepository, message_repo: MessageRepository, node_id: str) -> list[Segment]:
+    """沿着带对话的线往上找，来处在前，自己在最后。"""
+    target = await node_repo.get_by_id(node_id)
+    if target is None:
+        raise InvalidReferenceError("Node ancestry is incomplete")
+    nodes = {node.id: node for node in await node_repo.get_by_region(target.region_id)}
+    try:
+        visible = visible_sources(nodes, node_id)
+    except ValueError as error:
+        raise InvalidReferenceError(str(error)) from error
+
+    segments: list[Segment] = []
+    for node, anchors in visible:
+        messages = [m for m in await message_repo.get_by_node(node.id) if m.status == "completed"]
+        if anchors is not None:
+            seen = [message.seq for message in messages if message.id in anchors]
+            if len(seen) != len(anchors):
+                raise InvalidReferenceError("Fork anchor is not visible")
+            messages = [message for message in messages if message.seq <= max(seen)]
+        segments.append((node, messages))
+    return segments

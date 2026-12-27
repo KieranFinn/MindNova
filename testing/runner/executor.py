@@ -1,7 +1,9 @@
 """照着案例一步步做，每步做完就核对，遇到第一处不对就停下来留证据，不接着往下做。"""
 
+import json
 import sqlite3
 import time
+from collections import Counter
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -9,7 +11,7 @@ from typing import Any
 from testing.drivers.http_driver import Api, Refused
 from testing.drivers.ui_rpc import Ui, UiError
 from testing.oracles.compare import Mismatch
-from testing.oracles.observe import project, read, steps_of
+from testing.oracles.observe import Tables, project, read, steps_of
 from testing.runner.bindings import BindingError
 from testing.runner.case import driver_of, ordered
 from testing.runner.checks import run_checks
@@ -76,14 +78,15 @@ def _steps(case: dict[str, Any], platform: str, run: Run, result: dict[str, Any]
             continue
         began = time.monotonic()
         run.journal.write("actions.jsonl", action=raw["id"], type=raw["type"], state="prepared", driver=driver)
-        before = run.calls_seen
+        before = run.calls_total
+        tables = run.tables
         layer, found = _one(run, raw, driver)
-        entry.update(status="passed", driver=driver, ms=round((time.monotonic() - began) * 1000), calls=max(0, run.calls_seen - before))
+        entry.update(status="passed", driver=driver, ms=round((time.monotonic() - began) * 1000), calls=run.calls_total - before)
         calls += entry["calls"]
         if not found and calls > limits["maxLogicalCalls"]:
             layer, found = "budget", [Mismatch("budget", "模型调用数", limits["maxLogicalCalls"], calls)]
         if found:
-            _fail(run, result, entry, layer, found)
+            _fail(run, result, entry, layer, found, tables)
         run.journal.write("actions.jsonl", action=raw["id"], state=entry["status"], ms=entry["ms"])
 
 
@@ -104,6 +107,10 @@ def _one(run: Run, raw: dict[str, Any], driver: str) -> tuple[str, list[Mismatch
         except Refused as error:
             if raw.get("refused") != error.status:
                 raise
+            if expected := raw.get("refusedCode"):
+                code = error.body.get("code") if isinstance(error.body, dict) else None
+                if code != expected:
+                    return "business", [Mismatch("api.refusedCode", raw["type"], expected, code)]
         else:
             if raw.get("refused"):
                 return "business", [Mismatch("api.refused", raw["type"], f"被拒绝（{raw['refused']}）", "做成了")]
@@ -138,13 +145,33 @@ def _bind(run: Run, raw: dict[str, Any], outcome: dict[str, Any]) -> None:
                 run.b.bind(f"{KIND_OF[field]}.{raw['id']}.{field}{index or ''}", item)
 
 
-def _fail(run: Run, result: dict[str, Any], entry: dict[str, Any], layer: str, found: list[Mismatch]) -> None:
+def _raw_delta(before: Tables, after: Tables) -> dict:
+    """按整行多重集合比较，保留重复项；不让数据库行顺序改变制造假差异。"""
+    result = {}
+    for table in sorted(before.keys() | after.keys()):
+        left, right = (Counter(json.dumps(row, sort_keys=True, default=str) for row in state.get(table, []))
+                       for state in (before, after))
+        if left != right:
+            result[table] = {"before": [json.loads(row) for row in (left - right).elements()],
+                             "after": [json.loads(row) for row in (right - left).elements()]}
+    return result
+
+
+def _fail(
+    run: Run, result: dict[str, Any], entry: dict[str, Any], layer: str, found: list[Mismatch], before: Tables | None = None,
+) -> None:
     """留下首个偏差的现场：库的副本、界面截图、对不上的每一处。"""
     first = found[0]
     entry["status"] = "failed"
     kept = [run.journal.keep(f"failure/{entry['id']}.json", [item.__dict__ for item in found])]
     with closing(sqlite3.connect(f"{run.box.database.as_uri()}?mode=ro", uri=True)) as source, closing(sqlite3.connect(run.box.path("evidence", "failure", "main.db"))) as copy:
         source.backup(copy)
+    if before is not None:
+        saved = read(run.box.path("evidence", "failure", "main.db"))
+        kept.append(run.journal.keep("failure/change.json", {
+            "delta": _raw_delta(before, saved), "previousStepCount": len(before["region_steps"]),
+            "currentStepCount": len(saved["region_steps"]),
+        }))
     if run.page:
         try:
             run.page.send("shot", path=str(run.box.path("evidence", "failure", f"{entry['id']}.png")), seconds=20)

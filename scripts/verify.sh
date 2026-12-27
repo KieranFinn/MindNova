@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
-# 一次跑完所有检查。互不依赖的同时跑，大约半分钟；有一项不过，整体就算不过。
+# 一次跑完本机检查。互不依赖的同时跑，通常需要几分钟。带 --record 时还会单列待验证的平台。
 # 期间会真的做一个应用出来，用几乎透明的窗口走一遍。中间有几秒会到前台来试鼠标，别在那时打字。
 #   bash scripts/verify.sh
 # 不联网，不碰 ~/.deepmind-query/ 里的真实对话，也不会用到真实密钥。
 set -uo pipefail
 cd "$(dirname "$0")/.."
+# 加 --record 可保留界面录像、子检查日志、时间轴和报告，并列出未验证的平台。
+if [[ "${1:-}" == "--record" ]]; then
+  shift
+  exec python3 scripts/test_system.py run --suite full-offline --record "$@"
+fi
 LOGS="$(mktemp -d "${TMPDIR:-/tmp}/deep-mind-verify-XXXXXX")"
 trap 'rm -rf "$LOGS"' EXIT
 

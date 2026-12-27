@@ -11,6 +11,7 @@ KIND_OF = {
     "regionId": "region", "rootNodeId": "node", "nodeId": "node", "parentId": "node", "nodeIds": "node", "capsuleId": "node",
     "userId": "message", "answerId": "message", "requestId": "request", "cards": "card", "reportId": "report", "mergeId": "merge",
     "draftId": "draft",
+    "relationId": "relation", "dismissalId": "dismissal", "diagramId": "diagram", "groupId": "group",
 }
 
 

@@ -1,0 +1,83 @@
+.html-answer { min-width: 0; max-width: 100%; margin-block: var(--s-16); }
+.html-page {
+  position: relative;
+  inset: auto;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--ink);
+  background: var(--bg);
+  overflow: hidden;
+  container-type: inline-size;
+}
+.html-page:modal {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  padding: var(--s-12) var(--s-16) var(--s-16);
+}
+[data-shell="window"] .html-page:modal { padding-top: var(--titlebar); }
+.html-page::backdrop { background: var(--bg); }
+.html-bar, .html-tools {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.html-bar { flex: none; justify-content: space-between; gap: var(--s-4); padding-bottom: var(--s-8); }
+.html-tools { margin-inline-start: auto; margin-inline-end: calc(-1 * var(--s-8)); }
+.html-tools button { white-space: nowrap; }
+.html-tools button:last-child { color: var(--accent); }
+.html-page-title {
+  flex: 1 1 90px;
+  min-width: 0;
+  color: var(--ink);
+  font-size: var(--f-13);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.html-notice, .html-loading { color: var(--muted); font-size: var(--f-12); }
+.html-notice { padding-bottom: var(--s-8); line-height: 1.6; }
+.html-surface {
+  position: relative;
+  max-height: min(var(--inline-limit, 72dvh), 760px);
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--r-10);
+  border: 1px solid var(--line);
+}
+.html-page:modal .html-surface { flex: 1; max-height: none; }
+.html-loading { display: grid; place-items: center; height: 100%; background: var(--soft); }
+.html-surface iframe, .html-surface pre {
+  display: block;
+  margin: 0;
+  border: 0;
+  width: 100%;
+  height: 100%;
+}
+.html-surface iframe { color-scheme: light; background: Canvas; }
+.html-surface iframe[hidden] { display: none; }
+.html-surface pre {
+  overflow: auto;
+  padding: var(--s-16);
+  tab-size: 2;
+  white-space: pre;
+  color: var(--code-ink);
+  background: var(--code-bg);
+  font: var(--f-13)/1.65 var(--font-mono);
+}
+@container (max-width: 355px) {
+  .html-page-title { flex-basis: 100%; }
+  .html-tools { margin-inline: calc(-1 * var(--s-4)); }
+  .html-tools .text-button { padding-inline: var(--s-4); }
+}
+@media (pointer: coarse) {
+  .html-tools button { min-height: var(--touch); }
+}

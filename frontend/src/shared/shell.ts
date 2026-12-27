@@ -8,6 +8,7 @@ import { nativeShell, tellNative } from './transport.ts';
  */
 type ShellMessage =
   | { kind: 'drag' }
+  | { kind: 'saveInteractive'; name: string; text: string }
   | { kind: 'backup' }
   | { kind: 'leave' }
   | { kind: 'restore' }
@@ -28,13 +29,11 @@ export type ShellCommand = 'settings' | 'check-update' | 'new-region' | 'export'
 export const noMenuBar = Boolean(tellNative);
 export const onPhone = nativeShell === 'android';
 
-interface ShellWindow {
-  webkit?: { messageHandlers?: { shell?: { postMessage: (message: ShellMessage) => void } } };
-}
-
 export function tellShell(message: ShellMessage): void {
   if (tellNative) return tellNative(message);
-  (window as ShellWindow).webkit?.messageHandlers?.shell?.postMessage(message);
+  if (window.location.protocol === 'dmq:' && window === window.top) {
+    document.dispatchEvent(new CustomEvent('mindnova:host', { detail: JSON.stringify(message) }));
+  }
 }
 
 /** 按住这几块的空白处可以拖动窗口，双击放大，和系统的标题栏一样。 */
@@ -78,6 +77,27 @@ export function useShellCommands(onCommand: (command: ShellCommand) => void): vo
     };
   }, [onCommand]);
 }
+
+/** 文件由本机可信渲染器生成，保存目的地必须由用户选择。 */
+export function downloadFigure(name: string, text: string) {
+  if (tellNative) return tellNative({ kind: 'save', format: 'html', name, text });
+  if (window.location.protocol === 'dmq:') return tellShell({ kind: 'saveInteractive', name, text });
+  const anchor = document.createElement('a');
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/html;charset=utf-8' }));
+  try {
+    anchor.download = name;
+    anchor.href = url;
+    anchor.hidden = true;
+    document.body.appendChild(anchor);
+    anchor.click();
+  } finally {
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+}
+
+/** 同一棵图示组件在原文与全屏容器之间移动，保留画布、输入焦点和时钟。 */
+export const figureHost = () => document.createElement('div');
 
 /** 窗口正露着，没有最小化、也没有切到别的标签页。 */
 export const windowShown = (): boolean => !document.hidden;

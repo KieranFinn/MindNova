@@ -140,7 +140,10 @@ class Reading:
     turns: int
 
 
-def reading_of(node_id: str, side: str, turns: Sequence[Turn]) -> Reading:
+def reading_of(node_id: str, side: str, turns: Sequence[Turn], recent: int | None = None) -> Reading:
+    total = len(turns)
+    if recent is not None:
+        turns = turns[-recent:]
     contents = {message.id: message for turn in turns for message in (turn.question, turn.answer)}
     by_turn: dict[str, list[Fragment]] = {}
     for piece in fragments_of(node_id, turns):
@@ -150,7 +153,7 @@ def reading_of(node_id: str, side: str, turns: Sequence[Turn]) -> Reading:
     for turn in reversed(turns):
         own = by_turn.get(turn.id, [])
         size = sum(piece.end - piece.start for piece in own)
-        if read and size > room:
+        if size > room:
             break
         kept = [*own, *kept]
         room -= size
@@ -162,7 +165,7 @@ def reading_of(node_id: str, side: str, turns: Sequence[Turn]) -> Reading:
         key = f"{side}{index}"
         lines[key] = f"{'问' if message.role == 'user' else '答'}：{message.content[piece.start:piece.end]}"
         quotes[key] = _quote(piece, message)
-    return Reading(lines, quotes, read, len(turns))
+    return Reading(lines, quotes, read, total)
 
 
 def clean_points(raw: dict[str, Any], readings: dict[str, tuple[str, Reading]]) -> list[Option]:
@@ -172,6 +175,8 @@ def clean_points(raw: dict[str, Any], readings: dict[str, tuple[str, Reading]]) 
         items = raw.get(side)
         kept: list[Option] = []
         for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict):
+                continue
             text = _text(item, MAX_POINT)
             quotes = tuple(reading.quotes[key] for key in _refs(item) if key in reading.quotes)
             if text and quotes and len(kept) < PER_SIDE:
@@ -208,7 +213,9 @@ def clean_summary(raw: dict[str, Any], chosen: Sequence[Option]) -> tuple[str, t
 
 def _text(item: object, limit: int) -> str:
     text = item.get("text") if isinstance(item, dict) else None
-    return text.strip()[:limit] if isinstance(text, str) else ""
+    if not isinstance(text, str) or any(not char.isprintable() and char not in "\r\n\t" for char in text):
+        return ""
+    return text.strip()[:limit]
 
 
 def _refs(item: Any) -> list[str]:

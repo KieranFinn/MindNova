@@ -30,7 +30,10 @@ class Ui:
         try:
             self.process = subprocess.Popen(
                 ["node", str(DRIVER)], cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, text=True, encoding="utf-8",
-                env={**sandbox.environment(), "MINDNOVA_CHROMIUM": CHROMIUM, "PLAYWRIGHT_BROWSERS_PATH": BROWSERS},
+                env={
+                    **sandbox.environment(), "MINDNOVA_CHROMIUM": CHROMIUM, "PLAYWRIGHT_BROWSERS_PATH": BROWSERS,
+                    "MINDNOVA_VIDEO": str(sandbox.path("evidence")) if os.environ.get("MINDNOVA_RECORD_DIR") else "",
+                },
             )
         except FileNotFoundError as error:
             raise Blocked("没有装 Node，界面测不了") from error

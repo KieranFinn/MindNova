@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorText, getLayout, getNodes, getRegions } from '../shared/api';
-import { settled } from '../shared/pending';
+import { readAfterReload, rememberSaving, settled } from '../shared/pending';
 import { rememberedNode, useAppStore } from '../shared/store';
 import type { ConversationNode, LayoutPosition, Region } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
@@ -27,6 +27,21 @@ export function useRegionMap(openNode: (nodeId: string) => void, onError: (messa
   // 只认最后一次打开的区域：先点 A 再点 B，A 的响应后到也不会盖住 B
   const opened = useRef(0);
   const changes = useRef(0);
+  // 不同节点的回答可能相继完成，旧快照后到时不能把已经显示的新轮次倒回去。
+  const reads = useRef({ issued: 0, shown: 0 });
+  const loading = useRef(0);
+  const unloading = useRef(false);
+  useEffect(() => {
+    // 刷新时在途的响应会被浏览器打断，此时页面仍可能是 visible。
+    // 旧页不能覆盖新页即将恢复的停留位置，下一页会用真实区域和节点清单核对它。
+    const leave = (event: PageTransitionEvent) => {
+      unloading.current = !event.persisted;
+      const { activeRegionId, activeNodeId } = useAppStore.getState();
+      if (unloading.current) rememberSaving(activeRegionId, activeNodeId);
+    };
+    window.addEventListener('pagehide', leave);
+    return () => window.removeEventListener('pagehide', leave);
+  }, []);
 
   const openRegion = useEvent(async (region: Region, preferredId?: string) => {
     const current = ++opened.current;
@@ -36,13 +51,18 @@ export function useRegionMap(openNode: (nodeId: string) => void, onError: (messa
     setNodeError('');
     setNodesLoading(true);
     try {
-      const [list, layout] = await Promise.all([getNodes(region.id), getLayout(region.id)]);
+      const wanted = preferredId ?? rememberedNode(region.id);
+      const [list, layout] = await Promise.all([
+        readAfterReload(signal => getNodes(region.id, signal), wanted, () => current === opened.current, region.id),
+        getLayout(region.id),
+      ]);
       if (current !== opened.current) return;
       const next = indexed(list);
       setNodes(next);
       setPositions(layout);
       const target = [preferredId, rememberedNode(region.id), region.rootNodeId, list[0]?.id].find((id) => id && next[id]);
-      if (target) openNode(target);
+      // 等区域载入期间用户可能先打开了临时胶囊，不能自动把它切走。
+      if (target && !useAppStore.getState().activeNodeId) openNode(target);
     } catch (error) {
       if (current === opened.current) setNodeError(errorText(error, '区域加载失败'));
     } finally {
@@ -69,31 +89,61 @@ export function useRegionMap(openNode: (nodeId: string) => void, onError: (messa
   });
 
   const load = useEvent(async () => {
+    const request = ++loading.current;
+    const before = { opened: opened.current, active: useAppStore.getState().activeNodeId };
     setRegionsLoading(true);
     setRegionError('');
     try {
-      const list = byActivity(await getRegions());
+      const list = byActivity(await readAfterReload(
+        getRegions, useAppStore.getState().activeRegionId,
+        () => request === loading.current && before.opened === opened.current,
+      ));
+      if (request !== loading.current || before.opened !== opened.current) return;
       setRegions(list);
-      const stored = useAppStore.getState().activeRegionId;
+      const { activeRegionId: stored, activeNodeId, selectCapsule } = useAppStore.getState();
       const target = list.find((region) => region.id === stored) ?? list[0];
       if (target) void openRegion(target);
       else closeRegion();
+      if (activeNodeId && activeNodeId !== before.active) selectCapsule(activeNodeId);
     } catch (error) {
-      setRegionError(errorText(error, '区域加载失败'));
+      if (request === loading.current && before.opened === opened.current) setRegionError(errorText(error, '区域加载失败'));
     } finally {
-      setRegionsLoading(false);
+      if (request === loading.current) setRegionsLoading(false);
     }
   });
 
   useEffect(() => { void load(); }, [load]);
 
+  /** 先同步实际读到的完整回答数，避免稍后返回的旧清单把轮次倒回去。 */
+  const noteRounds = useEvent((id: string, rounds: number) => {
+    if (!nodes[id] || nodes[id].rounds >= rounds) return;
+    changes.current += 1;
+    setNodes(current => !current[id] || current[id].rounds >= rounds
+      ? current : { ...current, [id]: { ...current[id], rounds } });
+  });
+
+  /** 只更新这次收纳的凭证和轮次。回执晚到时保留后来的改名、撤回和其他编辑。 */
+  const noteAdoption = useEvent((receipt: ConversationNode) => {
+    if (useAppStore.getState().activeRegionId !== receipt.regionId) return;
+    changes.current += 1;
+    setNodes(current => {
+      const node = current[receipt.id];
+      if (!node || (node.adoptionVersion ?? 0) > (receipt.adoptionVersion ?? 0)) return current;
+      return { ...current, [node.id]: { ...node, adoptionVersion: receipt.adoptionVersion,
+        rounds: Math.max(node.rounds, receipt.rounds), hasReferences: receipt.hasReferences } };
+    });
+  });
+
   /** 回答完成、知识变化之后，重新读轮次、知识数和活动时间。读不到就保持原样，下次再读。 */
   const refresh = useEvent(async (): Promise<void> => {
     await settled();
+    const order = ++reads.current.issued;
     const started = { opened: opened.current, changes: changes.current };
     const regionId = useAppStore.getState().activeRegionId;
     try {
       const [regionList, nodeList] = await Promise.all([getRegions(), regionId ? getNodes(regionId) : []]);
+      if (order < reads.current.shown) return;
+      reads.current.shown = order;
       // 读的途中又新建或删除过，这份就旧了，重读一次，免得把刚建的分支刷没
       if (changes.current !== started.changes) return refresh();
       setRegions(byActivity(regionList));
@@ -113,6 +163,7 @@ export function useRegionMap(openNode: (nodeId: string) => void, onError: (messa
       await work;
       return true;
     } catch (error) {
+      if (unloading.current) return false;
       undo();
       onError(errorText(error, fallback));
       return false;
@@ -131,7 +182,7 @@ export function useRegionMap(openNode: (nodeId: string) => void, onError: (messa
 
   return {
     regions, setRegions, nodes, setNodes, positions, setPositions, regionsLoading, nodesLoading, regionError, nodeError,
-    load, refresh, openRegion, showNew, closeRegion, touched, saved, add, takeBack, openNode, onError,
+    load, refresh, noteRounds, noteAdoption, openRegion, showNew, closeRegion, touched, saved, add, takeBack, openNode, onError,
   };
 }
 

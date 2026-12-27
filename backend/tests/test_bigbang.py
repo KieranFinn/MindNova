@@ -292,3 +292,17 @@ async def test_wrong_knowledge_can_be_deleted_only_from_where_it_is_visible(db):
         await analysis.delete_knowledge("deep", card.id)
     await analysis.delete_knowledge("root", card.id)
     assert await analysis.list_knowledge("root") == []
+
+
+def test_report_formula_repair_preserves_escapes_and_never_completes_truncated_content():
+    text = r'{"overview":"\(\alpha+1\)，中文\u4e00\n换行与\"合法转义\"和\\路径","path":[]}'
+    result = read_object(text)
+    assert result == {"overview": "\\(\\alpha+1\\)，中文一\n换行与\"合法转义\"和\\路径", "path": []}
+    assert read_object(text[:-1]) is None
+    assert read_object(r'{"a":"不完整\u4ef"}') is None
+    assert read_object('{"a":' + '[' * 3000 + ']' * 3000 + '}') is None
+
+
+@pytest.mark.parametrize("text", [r'{"a":"\uDD00"}', '{"b":NaN}', '{"x":[Infinity]}', '{"a":' + '1' * 12000 + '}'])
+def test_unusable_model_values_are_rejected_before_persistence(text):
+    assert read_object(text) is None

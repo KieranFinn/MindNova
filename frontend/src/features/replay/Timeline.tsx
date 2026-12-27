@@ -1,6 +1,7 @@
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { clockTime, dayLabel } from '../../shared/time';
-import { toneOf, type Frame } from './frames';
+import type { Frame } from './frames';
+import { markers } from './markers';
 import type { usePlayer } from './usePlayer';
 
 interface TimelineProps {
@@ -8,8 +9,6 @@ interface TimelineProps {
   player: ReturnType<typeof usePlayer>;
 }
 
-/** 步数再多，时间轴上就挤成一片了，只留下让图谱变样的那些。 */
-const CROWDED = 240;
 /** 两个日期标签至少隔这么远，占整条时间轴的百分比。 */
 const LABEL_GAP = 12;
 
@@ -17,8 +16,17 @@ export function Timeline({ frames, player }: TimelineProps) {
   const { index, playing, speed, seek, toggle, changeSpeed } = player;
   const last = frames.length - 1;
   const at = (position: number) => (last ? (position / last) * 100 : 0);
-  const marks = useMemo(() => frames.map(({ step }, position) => ({ step, position, tone: toneOf(step) }))
-    .filter(({ tone }) => frames.length <= CROWDED || (tone !== 'talk' && tone !== 'minor')), [frames]);
+  const track = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const element = track.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => setWidth(element.clientWidth));
+    observer.observe(element);
+    setWidth(element.clientWidth);
+    return () => observer.disconnect();
+  }, []);
+  const marks = useMemo(() => markers(frames, width), [frames, width]);
   const days = useMemo(() => {
     const labels: Array<{ text: string; left: number }> = [];
     let previous = '';
@@ -43,9 +51,9 @@ export function Timeline({ frames, player }: TimelineProps) {
         <button className="small-button" onClick={changeSpeed} aria-label={`播放速度 ${speed} 倍，点一下换一档`}>{speed} 倍速</button>
       </div>
       <div className="timeline-track">
-        <div className="timeline-marks" aria-hidden="true">
-          {marks.map(({ step, position, tone }) => (
-            <i key={step.seq} className={`tone-${tone}${position <= index ? ' done' : ''}`} style={{ left: `${at(position)}%` }} />
+        <div ref={track} className="timeline-marks" aria-hidden="true">
+          {marks.map(({ seq, position, tone }) => (
+            <i key={seq} className={`tone-${tone}${position <= index ? ' done' : ''}`} style={{ left: `${at(position)}%` }} />
           ))}
         </div>
         <input

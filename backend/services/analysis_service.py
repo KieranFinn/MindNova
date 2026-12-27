@@ -8,6 +8,8 @@ from domain.capsule import CAPSULES
 from domain.datetime_utils import naive_utc, utc_now
 from domain.knowledge_search import KnowledgeMatch, rank_knowledge
 from domain.message import Message
+from domain.figure_blocks import prose
+from domain.model_profiles import Task
 from domain.node import Node
 from domain.ports import (
     History,
@@ -69,6 +71,9 @@ class AnalysisService:
         history: History,
         unit_of_work: UnitOfWork,
         max_report_tokens: int = DEFAULT_REPORT_TOKENS,
+        task_clients: dict[Task, LLMClient] | None = None,
+        report_input_budget: int | None = None,
+        model_version: int = 0,
     ):
         self.node_repo = node_repo
         self.message_repo = message_repo
@@ -79,8 +84,11 @@ class AnalysisService:
         self.history = history
         self.unit_of_work = unit_of_work
         self.max_report_tokens = max_report_tokens
+        self.task_clients = task_clients or {}
+        self.report_input_budget = report_input_budget
+        self.model_version = model_version
 
-    async def abstract_roots(self, roots: list[Node]) -> Abstraction:
+    async def abstract_roots(self, roots: list[Node], messages: list[Message] | None = None) -> Abstraction:
         if (
             not roots
             or any(node.parent_id or node.virtual or node.region_id != roots[0].region_id for node in roots)
@@ -88,12 +96,14 @@ class AnalysisService:
         ):
             raise InvalidReferenceError("只能概括同一区域的实际起点")
 
-        messages = await self.message_repo.get_by_nodes([node.id for node in roots])
+        # 预览传入刚核对过的同一份材料，不能再读一遍，把别的窗口新发的内容带给模型。
+        if messages is None:
+            messages = await self.message_repo.get_by_nodes([node.id for node in roots])
         examples = root_examples(roots, messages)
         user = prompts.abstraction_user([(node.title, examples[node.id]) for node in roots])
         if user is None:
             raise ConflictError("起点太多，无法在一次请求中完整分析所有起点")
-        answer = await self._ask(prompts.ABSTRACTION_SYSTEM, user)
+        answer = await self._ask("abstract", prompts.ABSTRACTION_SYSTEM, user)
         try:
             return clean_abstraction(answer, roots)
         except ValueError as error:
@@ -103,8 +113,8 @@ class AnalysisService:
         source = await self._completed_assistant(node_id, message_id)
         path = [node.title for node in await self.context_manager.visible_path(node_id)]
         answer = await self._ask(
-            prompts.FOLLOW_UPS_SYSTEM,
-            prompts.follow_ups_user(path, await self._question_of(source), source.content),
+            "followUps", prompts.FOLLOW_UPS_SYSTEM,
+            prompts.follow_ups_user(path, await self._question_of(source), prose(source.content)),
         )
         questions = answer.get("questions")
         if not isinstance(questions, list):
@@ -122,8 +132,8 @@ class AnalysisService:
             raise ConflictError("先把灵感胶囊放进一个区域，再提取知识")
         assert_unlocked(node)
         answer = await self._ask(
-            prompts.KNOWLEDGE_SYSTEM,
-            prompts.knowledge_user(source.id, await self._question_of(source), source.content),
+            "knowledge", prompts.KNOWLEDGE_SYSTEM,
+            prompts.knowledge_user(source.id, await self._question_of(source), prose(source.content)),
         )
         cards = answer.get("cards")
         if not isinstance(cards, list):
@@ -190,13 +200,17 @@ class AnalysisService:
 
     async def delete_knowledge(self, node_id: str, card_id: str) -> None:
         """知识会被带进之后的对话，所以记错了的必须能删掉。"""
+        # 先取得写锁，再核对可见路径和实际持有者，不能在来源冻结后沿旧快照删除。
+        if not await self.node_repo.get_by_id(node_id, for_update=True):
+            raise NotFoundError("节点不存在，可能已被删除")
         card = next((card for card in await self.list_knowledge(node_id) if card.id == card_id), None)
         if card is None:
             raise NotFoundError("知识卡不存在，或在当前分支里不可见")
         # 从后代那里也删得到祖先的卡，所以看卡片自己属于谁
         owner = await self.node_repo.get_by_id(card.node_id)
-        if owner:
-            assert_unlocked(owner)
+        if not owner or owner.region_id != card.region_id:
+            raise NotFoundError("知识卡的来源已经变化")
+        assert_unlocked(owner)
         await self.history.record(card.region_id, "forget", card.node_id, cards=[card_id])
         await self.knowledge_repo.delete(card_id)
         await self.unit_of_work.commit()
@@ -204,6 +218,32 @@ class AnalysisService:
     async def _report_nodes(self, region_id: str) -> list[Node]:
         # 待探索的建议还不属于用户走过的路径。
         return [node for node in await self.node_repo.get_by_region(region_id) if not node.virtual]
+
+    async def _check_report_sources(self, nodes: list[Node], messages: list[Message]) -> bool:
+        """原始材料必须仍然存在。仅扩充或调整路径时保留已生成的报告，并标出变化。"""
+        # 模型返回才取写锁，复核到保存之间不会再有分支被移走。区域可能已被整片删除。
+        await self.node_repo.get_by_id(nodes[0].id, for_update=True)
+        current = {n.id: n for n in await self._report_nodes(nodes[0].region_id)}
+        removed = any(
+            (now := current.get(n.id)) is None
+            or (now.created_at, now.adoption_version) != (n.created_at, n.adoption_version)
+            for n in nodes
+        )
+        if not removed:
+            originals = {m.id: m for m in await self.message_repo.get_by_nodes([n.id for n in nodes])}
+            removed = any(originals.get(m.id) != m for m in messages)
+        if removed:
+            await self.unit_of_work.rollback()
+            raise ConflictError(
+                "生成期间有来源已移走或改写。本次已调用模型，未保存报告，也不会自动重试。",
+                "report_sources_changed",
+            )
+
+        def path(n: Node):
+            return n.parent_id, n.depth, n.title, n.sources
+
+        # 摆放位置、最近访问时间和冻结状态不改变报告里的探索路径。
+        return len(current) != len(nodes) or any(path(current[n.id]) != path(n) for n in nodes)
 
     async def generate_bigbang(self, region_id: str, settle: Settle = unregistered) -> BigBangReport:
         nodes = await self._report_nodes(region_id)
@@ -217,14 +257,23 @@ class AnalysisService:
         rounds = sum(message.role == "assistant" for message in messages)
         if rounds < MIN_REPORT_ROUNDS:
             raise ConflictError(f"聊满 {MIN_REPORT_ROUNDS} 轮才能生成报告，现在有 {rounds} 轮")
-        snapshot = build_snapshot(nodes, messages, CharTokenEstimator().estimate, self.max_report_tokens)
-        answer = await self._ask(prompts.BIGBANG_SYSTEM, snapshot.text)
+        cost = CharTokenEstimator().estimate
+        limit = self.max_report_tokens
+        if self.report_input_budget:
+            # 两条消息的头部、原文编号和覆盖说明也算在输入上限内。
+            available = self.report_input_budget - cost(prompts.BIGBANG_SYSTEM) - 6
+            limit = max(1, available - 64 - len(messages) * 2)
+        snapshot = build_snapshot(nodes, messages, cost, limit)
+        if self.report_input_budget and (cost(snapshot.text) > available or not snapshot.stats["coverage"]["included"]):
+            raise ConflictError("报告材料放不进这套模型的输入预算，请增大预算或为报告更换模型")
+        answer = await self._ask("report", prompts.BIGBANG_SYSTEM, snapshot.text)
         try:
             content = clean_report(answer, snapshot.aliases)
         except InvalidReport as error:
             raise AnalysisValidationError(f"{error}，请重新生成；上次的报告还在") from error
         content["stats"] = snapshot.stats
-        report = BigBangReport(str(uuid.uuid4()), region_id, content, False, utc_now())
+        stale = await self._check_report_sources(nodes, messages)
+        report = BigBangReport(str(uuid.uuid4()), region_id, content, stale, utc_now())
         await self.history.record(region_id, "report", report=report.id)
         await self.report_repo.save(report)
         await settle(report.id)
@@ -251,12 +300,12 @@ class AnalysisService:
             if (message := messages.get(source_id))
         ]
         generated_at = naive_utc(report.created_at)
-        new_rounds = sum(
-            message.role == "assistant"
-            and message.status == "completed"
-            and naive_utc(message.created_at) > generated_at
-            for message in messages.values()
-        )
+        answers = [m for m in messages.values() if m.role == "assistant" and m.status == "completed" and m.content.strip()]
+        new_rounds = sum(naive_utc(m.created_at) > generated_at for m in answers)
+        # 生成中仍可继续聊天。新回答若早于报告写入时间，也要相对原始快照计入。
+        stats = report.content.get("stats")
+        if isinstance(stats, dict) and type(rounds := stats.get("rounds")) is int and rounds >= 0:
+            new_rounds = max(new_rounds, len(answers) - rounds)
         return ReportView(report, sources, new_rounds)
 
     async def region_of(self, node_id: str) -> str:
@@ -281,5 +330,5 @@ class AnalysisService:
         earlier = [m for m in await self.message_repo.get_by_node(answer.node_id) if m.seq < answer.seq]
         return earlier[-1].content if earlier and earlier[-1].role == "user" else None
 
-    async def _ask(self, system: str, user: str) -> dict[str, Any]:
-        return await ask_json(self.llm_client, system, user)
+    async def _ask(self, task: Task, system: str, user: str) -> dict[str, Any]:
+        return await ask_json(self.task_clients.get(task, self.llm_client), system, user)

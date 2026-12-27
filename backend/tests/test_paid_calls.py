@@ -6,12 +6,11 @@ import json
 import httpx
 import pytest
 import pytest_asyncio
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.deps import get_llm_client
 from app.main import app
-from infra.db import get_db, init_db
+from infra.db import AsyncSessionLocal, get_db, init_db
 from infra.llm_client import OpenAILLMClient
 from tests.http_helpers import post_and_hang_up
 
@@ -55,10 +54,9 @@ class SlowProvider:
 async def root(tmp_path):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'paid.db'}")
     await init_db(engine)
-    sessions = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
     async def override_db():
-        async with sessions() as session:
+        async with AsyncSessionLocal(bind=engine) as session:
             yield session
 
     app.dependency_overrides[get_db] = override_db

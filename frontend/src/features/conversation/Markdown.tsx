@@ -52,6 +52,13 @@ interface MarkdownProps {
 
 export const Markdown = memo(function Markdown({ text, keepLineBreaks = false }: MarkdownProps) {
   const rich = useRichPlugins(NEEDS_RICH.test(text));
+  // 密集图示之间常常只有一行说明。这个保守集合不含 Markdown 标记、缩进、
+  // 自动链接、转义和段内换行，省去为每一小段构建完整语法树的成本。
+  const line = text.trim();
+  if (line && !/(^|\n)(?: {4}|\t)/.test(text)
+    && /^[\p{L}\p{N} ，、。；？！“”「」《》·：×（）]+$/u.test(line)) {
+    return <div className="markdown"><p>{line}</p></div>;
+  }
   const source = keepLineBreaks ? hardBreaks(text) : text;
   return (
     <div className="markdown">

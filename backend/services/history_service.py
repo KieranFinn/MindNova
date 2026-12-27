@@ -68,8 +68,12 @@ class HistoryService:
         questions = {message.id: message.opening for message in now.messages}
         cards = {card.id: card.content for card in now.cards}
         reports = {report.id: str(report.content.get("overview", "")) for report in now.reports}
+        # 撤回后即使后来又放回同一区域，第一次收纳那一段仍只显示结构和标题。
+        returned = {step.node_id: step.seq for step in steps if step.kind == "capsule_return"}
 
         def texts(step: Step) -> list[str]:
+            if step.seq < returned.get(step.node_id, 0):
+                return []
             found = [
                 questions.get(step.data.get("question", "")),
                 reports.get(step.data.get("report", "")),
@@ -78,7 +82,14 @@ class HistoryService:
             ]
             return [text for text in found if text]
 
-        return [StepView(step, texts(step)) for step in steps]
+        def visible(step: Step) -> Step:
+            if step.kind != "capsule" or step.seq >= returned.get(step.node_id, 0):
+                return step
+            # 已移走的消息编号也无需离开引擎。留一个轮数，足够画出当时的节点。
+            rounds = sum(item["status"] == "completed" for item in step.data.get("asked", []))
+            return replace(step, data={**step.data, "asked": [], "withdrawnRounds": rounds})
+
+        return [StepView(visible(step), texts(step)) for step in steps]
 
     async def _catch_up(self, region_id: str) -> RegionNow | None:
         # 先拿到写锁再对照，两个回答同时完成时才不会各补一遍
@@ -95,6 +106,9 @@ class HistoryService:
             cards=[replace(card, created_at=naive_utc(card.created_at)) for card in cards],
             reports=[replace(report, created_at=naive_utc(report.created_at)) for report in reports],
             positions=await self.layout_repo.list_by_region(region_id),
+            views=await self.history_repo.views(region_id),
+            relations=await self.history_repo.relation_outlines(region_id),
+            diagrams=await self.history_repo.diagram_outlines(region_id),
         )
         steps = await self.history_repo.list_by_region(region_id)
         try:

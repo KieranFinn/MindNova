@@ -36,6 +36,7 @@ def test_the_format_checker_catches_what_it_should():
     (lambda steps: steps[0].update(next=["A99"]), "指着没有的一步"),
     (lambda steps: steps[0]["expect"].append({"check": "db.magic"}), "没有这个检查"),
     (lambda steps: steps[1].update(id="A01"), "步骤编号重了"),
+    (lambda steps: steps[1].update(refusedCode="request_reused"), "指定 refusedCode 时必须写出 refused"),
 ])
 def test_a_broken_case_is_refused_before_anything_runs(tmp_path, change, words):
     case = json.loads(all_cases()["CORE-BRANCH-001"].read_text(encoding="utf-8"))

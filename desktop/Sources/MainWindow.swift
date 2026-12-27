@@ -1,21 +1,29 @@
 import AppKit
+import OSLog
+import UniformTypeIdentifiers
 @preconcurrency import WebKit
 
 /// 唯一的窗口。界面一直铺到窗口顶端，和系统自带的应用一样；标题栏的颜色跟着主题走。
 @MainActor
-final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandler {
+final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     let window: NSWindow
     let web: WKWebView
     let bridge: WebBridge
     let drag: WindowDrag
     private let strip: DragStrip
     private let engine: Engine
+    private let startup = Logger(subsystem: "local.deepmind-query", category: "Startup")
+    private var awaitingHome = false
+    private var loadID = 0
+    private var readyID = -1
+    private lazy var retryHome = NSButton(title: "工作区未载入，点此重新加载", target: self, action: #selector(reload(_:)))
     /// 界面说新版下载好了，请换上。
     var installUpdate: () -> Void = {}
     /// 下面两件事会打断人，自动测试时换成别的做法。
     var openLink: (URL) -> Void = { NSWorkspace.shared.open($0) }
     lazy var chooseWhereToSave: (String, @escaping (URL) -> Void) -> Void = { [window] name, save in
         let panel = NSSavePanel()
+        if name.lowercased().hasSuffix(".html") { panel.allowedContentTypes = [.html] }
         panel.nameFieldStringValue = name
         panel.beginSheetModal(for: window) { if $0 == .OK, let url = panel.url { save(url) } }
     }
@@ -27,9 +35,24 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScri
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = store ?? .default()
         configuration.setURLSchemeHandler(bridge, forURLScheme: WebBridge.scheme)
-        // 第一帧之前就让界面知道自己在应用里，好给左上角的三个按钮留位置
+        configuration.setURLSchemeHandler(bridge.previews, forURLScheme: PreviewPages.scheme)
+        // 应用主页面与原生桥接分属两个脚本世界，仅在主文档上交换字符串。
         configuration.userContentController.addUserScript(WKUserScript(
-            source: "document.documentElement.dataset.shell = 'window'", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            source: """
+                Object.defineProperty(window, '__mindnovaClient', {value: '\(bridge.client)'});
+                document.documentElement.dataset.shell = 'window';
+                """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: """
+                document.addEventListener('mindnova:host', function(event) {
+                    if (event.target !== document || typeof event.detail !== 'string') return;
+                    window.webkit.messageHandlers.shell.postMessage(JSON.parse(event.detail));
+                });
+                """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+        if Edition.preview {
+            configuration.userContentController.addUserScript(WKUserScript(
+                source: "document.documentElement.dataset.preview = 'true'", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         web = WKWebView(frame: .zero, configuration: configuration)
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
@@ -39,13 +62,14 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScri
         strip = DragStrip(drag)
         super.init()
 
-        configuration.userContentController.add(self, name: "shell")
+        configuration.userContentController.add(self, contentWorld: .defaultClient, name: "shell")
+        web.uiDelegate = self
         web.navigationDelegate = self
         web.allowsLinkPreview = false
         web.setValue(false, forKey: "drawsBackground")  // 深色主题打开时不先闪一下白
         web.pageZoom = UserDefaults.standard.object(forKey: Self.zoomKey) as? Double ?? 1
 
-        window.title = "MindNova"
+        window.title = Edition.name
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.tabbingMode = .disallowed
@@ -69,10 +93,51 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScri
         strip.autoresizingMask = [.width, .minYMargin]
         content.addSubview(web)
         content.addSubview(strip)
+        retryHome.isHidden = true
+        retryHome.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(retryHome)
+        NSLayoutConstraint.activate([
+            retryHome.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+            retryHome.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+        ])
     }
 
     func load() {
+        loadID += 1
+        awaitingHome = true
+        retryHome.isHidden = true
         web.load(URLRequest(url: WebBridge.home))
+        // 导航被拒绝时 WebKit 不一定回调 didFail。用实际挂载的界面判断是否需要恢复入口。
+        let id = loadID
+        for delay in [0.6, 2.0, 8.0, 20.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, self.loadID == id, self.readyID != id else { return }
+                self.checkWorkspace(id: id, offerReload: delay >= 8)
+            }
+        }
+    }
+
+    private func checkWorkspace(id: Int, offerReload: Bool) {
+        let state = """
+            (() => {
+                const pane = document.querySelector('#root > .app-shell');
+                if (pane && pane.clientWidth > 0 && pane.clientHeight > 0 && pane.querySelector('button')) return 'ready';
+                return document.querySelector('#root .crash') ? 'error' : 'empty';
+            })()
+            """
+        web.evaluateJavaScript(state) { [weak self] value, _ in
+            guard let self, self.loadID == id, self.readyID != id else { return }
+            if value as? String == "ready" {
+                self.readyID = id
+                self.awaitingHome = false
+                self.retryHome.isHidden = true
+                self.startup.notice("MindNova workspace rendered")
+            } else if offerReload {
+                self.awaitingHome = false
+                self.retryHome.isHidden = (value as? String == "error")
+                self.startup.error("MindNova workspace has not rendered")
+            }
+        }
     }
 
     /// 引擎坏了就顺便重新启动它。
@@ -94,7 +159,10 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScri
     // MARK: 界面发来的消息
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.frameInfo.isMainFrame, let body = message.body as? [String: Any] else { return }
+        guard message.webView === web, message.frameInfo.isMainFrame,
+              message.frameInfo.request.url?.scheme == WebBridge.scheme,
+              message.frameInfo.request.url?.host == WebBridge.home.host,
+              let body = message.body as? [String: Any] else { return }
         switch body["kind"] as? String {
         case "theme":
             guard let background = body["background"] as? String, let dark = body["dark"] as? Bool else { return }
@@ -105,8 +173,19 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScri
             drag.pressedInPage()
         case "update":
             installUpdate()
+        case "saveInteractive":
+            guard let text = body["text"] as? String, text.hasPrefix("<!doctype html>"),
+                  text.utf8.count <= 1_048_576, let data = text.data(using: .utf8),
+                  let name = body["name"] as? String, name.count <= 120, name.hasSuffix(".html"),
+                  !name.contains("/"), !name.contains(":"), !name.contains("\\"),
+                  name.rangeOfCharacter(from: .controlCharacters) == nil else { return }
+            chooseWhereToSave(name) { [weak self] target in
+                do { try data.write(to: target, options: .atomic) }
+                catch { self?.exportFailure("没能保存交互图", error.localizedDescription) }
+            }
         case "title":
-            window.title = (body["text"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "MindNova"
+            let title = (body["text"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            window.title = title.map { Edition.preview ? $0 + " · 预览版" : $0 } ?? Edition.name
         default: break
         }
     }
@@ -124,9 +203,25 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScri
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler decide: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { return decide(.cancel) }
-        if url.scheme == WebBridge.scheme {
+        // 子页面只准接收一次主页面签发的地址。此判断必须先于导出、打开外部链接等入口。
+        if action.targetFrame?.isMainFrame == false {
+            return decide(bridge.previews.recognizes(url) ? .allow : .cancel)
+        }
+        // web.load 发起的首次导航尚无主文档，sourceFrame 可能是一个合成的非主框架。
+        // 仅消费本窗口正等候的首页 GET。其它导航仍需来自真实的主文档。
+        if awaitingHome, url == WebBridge.home, action.request.httpMethod == "GET",
+           action.navigationType == .other {
+            awaitingHome = false
+            startup.notice("MindNova native home navigation allowed")
+            return decide(.allow)
+        }
+        guard action.sourceFrame.isMainFrame else { return decide(.cancel) }
+        if url == WebBridge.home, action.targetFrame?.isMainFrame == true, action.request.httpMethod == "GET" {
+            return decide(.allow)
+        }
+        if url.scheme == WebBridge.scheme, url.host == WebBridge.home.host {
             if url.path.hasSuffix("/export") { export(url) }
-            return decide(url.path == "/" ? .allow : .cancel)
+            return decide(.cancel)
         }
         // 回答里的网址在默认浏览器里打开，只有真的点了才打开
         if action.navigationType == .linkActivated, ["http", "https", "mailto"].contains(url.scheme) {
@@ -135,14 +230,23 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScri
         decide(.cancel)
     }
 
+    // 不提供 HTML 文件上传入口，导出和备份仍由主窗口单独处理。
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        completionHandler(nil)
+    }
+
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         load()
     }
 
     private var exporting: EngineRequest?
+    lazy var exportFailure: (String, String) -> Void = { [weak self] title, detail in self?.complain(title, detail) }
 
     private func export(_ url: URL) {
-        var name = "导出.md", body = Data(), status = 0
+        guard exporting == nil else { return }
+        let diagram = url.path.contains("/diagrams/")
+        var name = diagram ? "MindNova 图示.html" : "导出.md", body = Data(), status = 0
         exporting = EngineRequest(socket: engine.socket, request: URLRequest(url: url)) { [weak self] result in
             guard let self else { return }
             switch result {
@@ -154,13 +258,16 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScri
             case .success(.body(let data)): body += data
             case .success(.end):
                 self.exporting = nil
-                guard status == 200 else { return self.complain("没能导出", "这个区域可能已经被删除") }
+                guard status == 200 else {
+                    return self.exportFailure("没能导出", diagram ? "这张图示可能已经被删除" : "这个区域可能已经被删除")
+                }
                 self.chooseWhereToSave(name.replacingOccurrences(of: "/", with: "-")) { target in
-                    do { try body.write(to: target) } catch { self.complain("没能保存", error.localizedDescription) }
+                    do { try body.write(to: target, options: .atomic) }
+                    catch { self.exportFailure("没能保存", error.localizedDescription) }
                 }
             case .failure(let error):
                 self.exporting = nil
-                self.complain("没能导出", error.localizedDescription)
+                self.exportFailure("没能导出", error.localizedDescription)
             }
         }
     }
@@ -185,6 +292,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScri
     func windowWillExitFullScreen(_ notification: Notification) { setShell("window") }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if readyID != loadID { checkWorkspace(id: loadID, offerReload: false) }
         setShell(window.styleMask.contains(.fullScreen) ? "fullscreen" : "window")
     }
 

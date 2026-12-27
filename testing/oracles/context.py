@@ -14,6 +14,15 @@ def canaries(*texts: str) -> set[str]:
     return {mark for text in texts for mark in CANARY.findall(text)}
 
 
+# 本测试器的合成回答采用无缩进的单行 JSON。对照时独立遮去助手图示，
+# 仍然逐字核对其它正文、所有提问、位置和标记，不能把应用自己的解析器拿来当答案。
+_FIGURE = re.compile(r"(?m)^```mindnova\r?\n[^\r\n]*\r?\n```(?=\r?$)")
+
+
+def expected_text(role: str, text: str) -> str:
+    return _FIGURE.sub("〔交互图示〕", text) if role == "assistant" else text
+
+
 def allowed(world: World, node: str, question: str) -> list[tuple[str, str]]:
     """（谁说的，消息名字），按先后。只算到这一问为止，后来才聊的看不到。"""
     asked = next(item["seq"] for item in world.messages[node] if item["id"] == question)
@@ -42,7 +51,7 @@ def check(
     said = [(item["role"], item["content"]) for item in call["messages"] if item["role"] != "system"]
     system = [item["content"] for item in call["messages"] if item["role"] == "system"]
     found: list[Mismatch] = []
-    right = [(role, texts[key]) for role, key in expected]
+    right = [(role, expected_text(role, texts[key])) for role, key in expected]
     if whole and said != right:
         index = next((i for i, pair in enumerate(zip(right, said)) if pair[0] != pair[1]), min(len(right), len(said)))
         found.append(Mismatch(

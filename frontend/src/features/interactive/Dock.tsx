@@ -1,0 +1,157 @@
+import {
+  createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState,
+  type ReactNode,
+} from 'react';
+import { useEvent } from '../../shared/useEvent';
+
+type Drawer = 'left' | 'right' | null;
+type Item = { id: string; label: string; kind: 'html' | 'figure'; nodeId: string; regionId: string | null };
+type State = { item: Item; selected: boolean };
+
+/** 右栏只记录哪一个实例在展示，不保留 HTML、模型输入、表单内容或场景副本。 */
+export function useInteractionDock(nodeId: string | null, regionId: string | null, drawer: Drawer, open: (side: Drawer) => void,
+  graphOverride: boolean, reopen: (id: string) => void) {
+  const [state, setState] = useState<State>();
+  const [narrow, setNarrow] = useState(() => matchMedia('(max-width: 719px)').matches);
+  const saved = state?.item.regionId === regionId ? state.item : undefined;
+  const item = saved?.nodeId === nodeId ? saved : undefined;
+  const selected = !!item && !!state?.selected && !graphOverride;
+  const visible = selected && (!narrow || drawer === 'right');
+  const show = useEvent(() => {
+    if (!saved) return;
+    if (!item) reopen(saved.nodeId);
+    setState({ item: saved, selected: true });
+    open(narrow ? 'right' : null);
+  });
+  const pin = useEvent((id: string, label: string, kind: Item['kind']) => {
+    if (!nodeId) return;
+    setState({ item: { id, label, kind, nodeId, regionId }, selected: true });
+    open(narrow ? 'right' : null);
+  });
+  const hide = useEvent(() => {
+    setState(prev => prev?.selected ? { ...prev, selected: false } : prev);
+  });
+  const release = useEvent((id: string, back = false) => {
+    if (state?.item.id !== id) return;
+    setState(prev => prev?.item.id === id ? undefined : prev);
+    if (back) open(null);
+  });
+  useLayoutEffect(() => {
+    const media = matchMedia('(max-width: 719px)');
+    const update = () => {
+      setNarrow(media.matches);
+      if (item && selected) open(media.matches ? 'right' : null);
+    };
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, [item, selected, open]);
+
+  return useMemo(() => ({
+    item, saved, selected, visible, narrow, show, pin, hide, release,
+  }), [item, saved, selected, visible, narrow, show, pin, hide, release]);
+}
+export type InteractionDock = ReturnType<typeof useInteractionDock>;
+export const DockContext = createContext<InteractionDock | undefined>(undefined);
+
+/** DOM 的父元素及 React key 不随位置改变。移入右栏和移回时只改变布局规则。 */
+export function useDockItem(label: string, kind: Item['kind']) {
+  const dock = useContext(DockContext);
+  const id = useId();
+  const surface = useRef<HTMLDivElement>(null);
+  const pinned = dock?.saved?.id === id;
+  const visible = pinned && !!dock?.visible;
+  const release = dock?.release;
+  const returning = useRef(false);
+  const anchor = useRef<number>();
+  const [moving, setMoving] = useState(false);
+  useLayoutEffect(() => {
+    if (!pinned) return;
+    return () => release?.(id);
+  }, [id, pinned, release]);
+
+  const move = useEvent(() => {
+    returning.current = pinned;
+    if (pinned) {
+      setMoving(true);
+      dock?.release(id, true);
+    } else {
+      // 缩窄中栏会改变上方正文的行数。记住原位置，让占位条留在同一行附近。
+      const box = surface.current;
+      const scroll = box?.closest<HTMLElement>('.message-scroll');
+      if (box && scroll) anchor.current = box.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+      dock?.pin(id, label, kind);
+    }
+  });
+
+  useLayoutEffect(() => {
+    const box = surface.current;
+    if (!box) return;
+    const scroll = box.closest<HTMLElement>('.message-scroll');
+    if (pinned) {
+      setMoving(false);
+      const marker = box.nextElementSibling;
+      if (marker && scroll && anchor.current !== undefined) {
+        const rect = marker.getBoundingClientRect();
+        const bounds = scroll.getBoundingClientRect();
+        const offset = Math.max(0, Math.min(anchor.current, bounds.height - rect.height));
+        scroll.scrollTop += rect.top - bounds.top - offset;
+        scroll.dispatchEvent(new Event('scroll'));
+      }
+      anchor.current = undefined;
+      return;
+    }
+    if (!returning.current) return;
+    returning.current = false;
+    // 回到原消息，不影响网页自己的滚动条，也不让滚动容器在重排后跳回最新回答。
+    if (scroll) {
+      const bounds = scroll.getBoundingClientRect(), rect = box.getBoundingClientRect();
+      scroll.scrollTop += rect.top - bounds.top - Math.max(12, (bounds.height - rect.height) / 2);
+      scroll.dispatchEvent(new Event('scroll'));
+    }
+    box.querySelector<HTMLElement>('[data-dock-toggle]')?.focus({ preventScroll: true });
+    // 等两个绘制周期和可见性观察器交接，防止回到屏幕外的锚点时释放正在用的画布。
+    const timer = window.setTimeout(() => setMoving(false), 450);
+    return () => window.clearTimeout(timer);
+  }, [pinned]);
+
+  return { id, surface, pinned, visible, moving, label, kind, enabled: !!dock, move, show: dock?.show };
+}
+export type Placement = ReturnType<typeof useDockItem>;
+
+function SideIcon({ back }: { back: boolean }) {
+  return <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+    strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="1.7" y="3" width="16.6" height="14" rx="2.1" />
+    <path d="M12.6 3.5V16.5" />
+    <path d={back ? 'M10 10H4.7M7 7.6L4.5 10 7 12.4' : 'M4.5 10H10M7.5 7.6 10 10l-2.5 2.4'} />
+  </svg>;
+}
+
+export function DockToggle({ placement }: { placement: Placement }) {
+  if (!placement.enabled) return null;
+  return <button type="button" className="text-button dock-toggle" data-dock-toggle=""
+    title={placement.pinned ? '移回原来的回答，保留当前进度' : '固定在右侧，边看边聊'}
+    onClick={placement.move}>
+    <SideIcon back={placement.pinned} />{placement.pinned ? '移回对话' : '移至右侧'}
+  </button>;
+}
+
+export function DockSurface({ placement, children }: { placement: Placement; children: ReactNode }) {
+  const { id, surface, kind, label, move, show, pinned, visible } = placement;
+  return <>
+    <div ref={surface} id={id} className={pinned ? 'interaction-sheet dock-' + kind : 'interaction-origin'}
+      data-pinned={pinned || undefined} aria-hidden={pinned && !visible || undefined}
+      role={pinned ? 'region' : undefined} aria-label={pinned ? label : undefined}>
+      {children}
+    </div>
+    {pinned && <div className="interaction-marker">
+      <SideIcon back={false} />
+      <span title={label}>{label}</span>
+      <button type="button" className="text-button" aria-controls={id} data-dock-reveal="" onClick={() => {
+        show?.();
+        surface.current?.querySelector<HTMLElement>('[data-dock-toggle]')?.focus({ preventScroll: true });
+      }}>{visible ? '右侧查看' : '显示在右侧'}</button>
+      <button type="button" className="text-button" onClick={move}>移回对话</button>
+    </div>}
+  </>;
+}

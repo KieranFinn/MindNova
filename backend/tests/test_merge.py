@@ -177,10 +177,12 @@ async def test_the_same_request_never_pays_twice(client):
 async def test_two_windows_only_one_wins(client):
     region, a, b = await two(client)
     drafts = [await preview(client, region, a, b) for _ in range(2)]
+    llm = watch()
     answers = await asyncio.gather(*(client.post(f"/api/v1/regions/{region}/merges/apply", json={
         "id": new_id(), "nodeId": new_id(), "draftId": draft["draftId"], "selectedIds": pick(draft, "步长", "梯度噪声"),
     }) for draft in drafts))
     assert sorted(answer.status_code for answer in answers) == [200, 409]
+    assert len(llm.seen) == 1
     assert sum(node["mergeId"] is not None for node in (await nodes_of(client, region)).values()) == 1
 
 

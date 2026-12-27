@@ -42,6 +42,8 @@ function Row({ part, onNavigate }: { part: ContextPart; onNavigate: ContextBarPr
     case 'question': return <span>这个问题</span>;
     case 'own': return <span>本节点的 {count} 条消息</span>;
     case 'knowledge': return <span>{count} 条相关知识</span>;
+    case 'figure': return <span>{title}</span>;
+    case 'reference': return <span>本轮参考「{title}」的 {count} 张知识卡</span>;
     case 'opening': return <span>「{title}」的融合摘要</span>;
     case 'summary': return <span>「{title}」较早的 {count} 条，{part.ready ? '用写好的摘要' : '发送时先写成摘要'}</span>;
     case 'left_out': return <span>「{title}」较早的 {count} 条，放不下</span>;

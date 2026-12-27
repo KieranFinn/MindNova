@@ -1,16 +1,15 @@
 import uuid
+from functools import partial
 
 import httpx
 import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.deps import get_llm_client
 from app.main import app
 from domain.datetime_utils import utc_now
-from infra.db import DBGeneration, DBMessage, get_db, init_db
+from infra.db import AsyncSessionLocal, DBGeneration, DBMessage, get_db, init_db
 from infra.llm_client import FakeLLMClient
 from infra.repositories import MessageRepository
 from sqlalchemy.exc import SQLAlchemyError
@@ -20,7 +19,7 @@ from sqlalchemy.exc import SQLAlchemyError
 async def api(tmp_path):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'api.db'}")
     await init_db(engine)
-    sessions = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    sessions = partial(AsyncSessionLocal, bind=engine)
 
     async def override_db():
         async with sessions() as session:

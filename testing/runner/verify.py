@@ -8,6 +8,7 @@ from typing import Any
 from testing.oracles import context
 from testing.oracles.compare import Mismatch, differences
 from testing.oracles.observe import dangling, project, read, steps_of
+from testing.oracles.observe_knowledge import replay_knowledge
 from testing.runner.registry import Action, Step
 from testing.runner.run import Run
 from testing.runner.sandbox import ROOT
@@ -47,6 +48,7 @@ def _calls(run: Run, step: Step, expected: dict[str, int]) -> list[Mismatch]:
         run.started, run.calls_seen = run.engine.starts, 0
     seen = run.engine.control("GET", f"seen?since={run.calls_seen}")
     run.calls_seen += len(seen["calls"])
+    run.calls_total += len(seen["calls"])
     if seen["calls"]:
         run.journal.keep(f"model/{step.id}.json", seen["calls"])
     counts: dict[str, int] = {}
@@ -117,9 +119,10 @@ def _replay(run: Run) -> list[Mismatch]:
         frames = json.loads(subprocess.run(
             ["node", "testing/drivers/frames.mjs"], cwd=ROOT, input=json.dumps(steps), capture_output=True, text=True, encoding="utf-8", check=True,
         ).stdout)
-        expected = [{"kind": frame["kind"], "nodes": frame["nodes"]} for frame in run.folded(region)]
+        expected = run.folded(region)
         actual = [{
             "kind": frame["kind"],
+            **replay_knowledge(frame, run.b),
             "nodes": {run.b.named(key): {**run.b.named(node), "sources": sorted(run.b.named(node["sources"]), key=str)} for key, node in frame["nodes"].items()},
         } for frame in frames]
         found += differences("replay.frames", expected, actual, region)

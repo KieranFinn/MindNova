@@ -25,11 +25,22 @@ console.error = (...text) => { problems.push(text.join(' ')); error(...text); };
 window.until = async (what, limit = 8000) => {
   const start = performance.now();
   for (;;) {
-    const found = what();
+    const found = await what();
     if (found) return found;
     if (performance.now() - start > limit) throw new Error('等不到：' + what);
     await new Promise((done) => setTimeout(done, 20));
   }
+};
+// 删除时界面会先切回原图。只允许本次删除的临时项短暂留在读回的清单里。
+window.checkRemoval = async (read, original, removed, kind = 'regions') => {
+  if (!removed || original.includes(removed)) throw Error('删除检查的临时编号不正确');
+  await until(async () => {
+    const data = await read(kind);
+    const ids = (kind === 'regions' ? data.regions : data).map(item => item.id);
+    const rest = ids.filter(key => key !== removed).sort();
+    if (JSON.stringify(rest) !== JSON.stringify(original)) throw Error('清理临时项时原清单发生变化：' + kind);
+    return !ids.includes(removed);
+  });
 };
 window.$ = (selector) => document.querySelector(selector);
 window.byText = (text, scope = document) => [...scope.querySelectorAll('button, a, label')]
@@ -47,6 +58,8 @@ window.answered = (count) => until(() => !$('.streaming') && document.querySelec
 
 @MainActor
 final class AppCheck {
+    let recorder = Recorder()
+    var watchdog: DispatchWorkItem?
     let app: URL, engine: Engine, main: MainWindow, data: DataActions, folder: URL
 
     init(app: URL, folder: URL) {
@@ -72,6 +85,12 @@ final class AppCheck {
     func step(_ name: String, _ work: () async throws -> Void) async {
         guard failures == 0 else { return print("– 跳过：\(name)") }
         let before = failures, started = Date()
+        watchProgress(name)
+        recorder?.mark(name, "start")
+        defer {
+            recorder?.mark(name, failures == before ? "passed" : "failed")
+            watchProgress()
+        }
         do { try await work() } catch {
             let detail = (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String
             expect(false, detail ?? "\(error)")
@@ -144,7 +163,9 @@ final class AppCheck {
         main.load()
         main.window.setFrame(NSRect(x: 0, y: 0, width: 1280, height: 820), display: true)
         main.window.alphaValue = 0.01  // 测试窗口不挡着人
+        main.window.ignoresMouseEvents = true
         main.window.orderFrontRegardless()
+        recorder?.begin(main.web)
 
         await step("打开就能用，不用等，也不用管端口") {
             try await opened()
@@ -154,6 +175,7 @@ final class AppCheck {
             let ports = shell("/usr/sbin/lsof", ["-nP", "-a", "-p", "\(getpid()),\(enginePid() ?? 0)", "-iTCP", "-sTCP:LISTEN"])
             expect(ports.isEmpty, "不占用任何端口：\(ports)")
         }
+        await checkBrokenPipe()
         await step("新建区域、提问，回答一段一段出来") {
             try await page("fill($('[aria-label=\"区域名称\"]'), '光合作用'); await press('创建区域'); await until(() => $('.breadcrumbs .current'))")
             let steps = try await page("""
@@ -198,8 +220,12 @@ final class AppCheck {
                 """)
             expect(!main.bridge.isGenerating, "没有剩下的请求")
         }
-        await step("菜单栏：设置、新建区域、切换面板") {
+        await step("菜单栏打开设置") {
             main.tell("settings")
+            try await page("await until(() => $('dialog[open]'))")
+        }
+        await checkTheme()
+        await step("菜单栏：设置、新建区域、切换面板") {
             try await page("await until(() => $('dialog[open]')); await press('工坊'); await until(() => document.documentElement.dataset.theme === 'workshop')")
             try await wait("窗口换成深色", until: { main.window.appearance?.name == .darkAqua })
             try await shot("设置")
@@ -238,6 +264,7 @@ final class AppCheck {
         }
         // 应用不在前台时系统不把点击交给页面，所以这两步要到前台来，做完马上还回去
         let previous = NSWorkspace.shared.frontmostApplication
+        main.window.ignoresMouseEvents = false
         NSApp.activate(ignoringOtherApps: true)
         main.window.makeKeyAndOrderFront(nil)
         try? await wait("到前台", 3, until: { NSApp.isActive && main.window.isKeyWindow })
@@ -280,7 +307,13 @@ final class AppCheck {
             expect(abs(to.y - from.y - 80) < 12 && abs(to.x - from.x + 40) < 12, "从 \(from) 到了 \(to)")
         }
         await checkMerging()
+        await checkDiagram()
+        main.window.ignoresMouseEvents = true
         previous?.activate()
+        await checkPeerRoots()
+        await checkGraphTopics()
+        await checkCapsuleReplay()
+        await checkNativeExtras()
         await step("菜单里每一项都有人接") {
             let delegate = AppDelegate()  // 菜单不替我们留着它，要自己拿住
             let menu = AppMenu.make(target: delegate, main: main, data: data)
@@ -345,6 +378,7 @@ final class AppCheck {
             expect(kill(pid, 0) != 0, "引擎还在运行")
             expect(!FileManager.default.fileExists(atPath: socket), "套接字还在")
         }
+        await recorder?.finish(main.web)
         print(failures == 0 ? "应用检查全部通过" : "有 \(failures) 处没通过")
         exit(failures == 0 ? 0 : 1)
     }

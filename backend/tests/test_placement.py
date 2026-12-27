@@ -3,6 +3,7 @@
 import app.deps as deps  # noqa: F401
 from app.main import app
 from infra.db import get_db, init_db
+from infra.repositories import LayoutRepository, NodeRepository
 from sqlalchemy import text
 from tests.http_helpers import ask, new_region
 from tests.merge_helpers import call, everything, forbid, merge, nodes_of, two, watch
@@ -51,6 +52,11 @@ async def test_what_can_not_be_put_aside(client):
     await place(client, capsule["id"], "independent", 409)
     await place(client, "没有", "independent", 404)
     await place(client, region["rootNodeId"], "别处", 422)
+    before = await everything()
+    for key in (virtual, capsule["id"]):
+        await call(client, "PUT", f"/nodes/{region['rootNodeId']}/placement", 409,
+                   placement="independent", companionId=key)
+    assert await everything() == before
 
 
 async def test_it_leaves_with_the_node_and_never_leaves_strays(client):
@@ -93,3 +99,83 @@ async def test_asking_is_not_affected(client):
     await place(client, region["rootNodeId"], "independent")
     answer = await ask(client, child["id"], "怎么衰减")
     assert answer["context"]["inheritedMessages"] == 2  # 放到一边的，该看得到还是看得到
+
+
+async def test_pair_and_drag_have_one_commit_and_ordered_history(client):
+    region, a, b = await two(client)
+    merged = await merge(client, region, a, b)
+    forbid("移动融合来源和坐标无需调用模型")
+    request = {"placement": "independent", "regionId": region, "companionId": a}
+    path = f"/nodes/{b}/placement"
+    await call(client, "PUT", path, **request)
+    await call(client, "PUT", path, **request)
+    nodes = await nodes_of(client, region)
+    assert all(nodes[key]["placement"] == "independent" and nodes[key]["lockedBy"] == merged["id"] for key in [a, b])
+    assert nodes[merged["resultId"]]["placement"] == "main"
+    drop = {"placement": "main", "regionId": region, "at": {"x": -75, "y": 18.25}}
+    await call(client, "PUT", path, **drop)
+    await call(client, "PUT", path, **drop)
+    after = await nodes_of(client, region)
+    assert after[a]["placement"] == "independent" and after[b]["placement"] == "main"
+    timeline = await call(client, "GET", f"/regions/{region}/timeline")
+    moves = [(s["nodeId"], s["data"]["to"]) for s in timeline if s["kind"] == "placement"]
+    assert moves == [(b, "independent"), (a, "independent"), (b, "main")]
+    layout = await call(client, "GET", f"/regions/{region}/layout")
+    assert timeline[-1]["kind"] == "move"
+    assert layout == timeline[-1]["data"] == {"positions": [{"nodeId": b, **drop["at"]}]}
+
+
+async def test_placement_rejects_bad_second_source_and_coordinates_before_write(client):
+    first = await new_region(client, "一")
+    other = await new_region(client, "二")
+    key = first["rootNodeId"]
+    path = f"/nodes/{key}/placement"
+    before = await everything()
+    for data in [
+        {"companionId": key}, {"companionId": other["rootNodeId"]}, {"regionId": other["id"]},
+        {"at": {"x": 1, "y": 2}}, {"companionId": ""}, {"companionId": "x" * 65},
+        {"companionId": key, "at": {"x": 1, "y": 2}}, {"companionId": [key]},
+    ]:
+        await call(client, "PUT", path, 422, placement="independent", **data)
+    await call(client, "PUT", path, 404, placement="independent", companionId="missing")
+    await call(client, "PUT", path, 422, placement="main", companionId="missing", at={"x": 2, "y": 3})
+    for bad in [{"x": False, "y": 1}, {"x": 1}, {"x": 2, "y": "NaN"}, {"x": 0, "y": 2, "nodeId": key}]:
+        await call(client, "PUT", path, 422, placement="main", at=bad)
+    assert await everything() == before
+
+
+async def test_second_placement_storage_error_rolls_back_both_and_replay(client, monkeypatch):
+    region = await new_region(client, "来源")
+    second = await call(client, "POST", f"/regions/{region['id']}/roots", title="另一个来源")
+    original = NodeRepository.place
+    written = []
+
+    async def fail_last(repo, node, placement):
+        await original(repo, node, placement)
+        written.append(node.id)
+        if node.id == second["id"]:
+            raise ValueError("第二个来源写入失败")
+
+    monkeypatch.setattr(NodeRepository, "place", fail_last)
+    before = await everything()
+    await call(client, "PUT", f"/nodes/{region['rootNodeId']}/placement", 422,
+               placement="independent", companionId=second["id"])
+    assert written == [region["rootNodeId"], second["id"]]
+    assert await everything() == before
+
+
+async def test_coordinate_failure_undoes_placement_layout_and_history(client, monkeypatch):
+    region = await new_region(client, "撤销拖动")
+    origin = region["rootNodeId"]
+    await place(client, origin, "independent")
+    before = await everything()
+    original = LayoutRepository.upsert_many
+
+    async def fail_after_write(repo, points):
+        await original(repo, points)
+        raise ValueError("落点写入失败")
+
+    monkeypatch.setattr(LayoutRepository, "upsert_many", fail_after_write)
+    failed = await call(client, "PUT", f"/nodes/{origin}/placement", 422, placement="main", at={"x": 9, "y": 5})
+    assert failed["detail"] == "落点写入失败"
+    assert await everything() == before

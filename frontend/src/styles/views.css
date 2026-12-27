@@ -1,0 +1,50 @@
+/* 视图切换常驻，具体的选择只在当前视图出现。 */
+.view-switch { display: flex; flex: none; max-width: 480px; gap: var(--s-2); margin-bottom: var(--s-8); padding: var(--s-4); border-radius: var(--r-10); background: var(--soft); }
+.view-switch button { flex: 1; min-height: 28px; padding: var(--s-4) var(--s-8); border-radius: var(--r-6); color: var(--ink-soft); font-size: var(--f-13); font-weight: 550; white-space: nowrap; transition: background-color var(--t-quick), color var(--t-quick); }
+.view-switch button:hover, .view-tools [aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.view-switch [aria-pressed="true"] { background: var(--card); box-shadow: 0 1px 4px var(--shadow); color: var(--accent); font-weight: 700; }
+.view-tools { align-items: center; margin-left: 0; }
+.view-tools select, .view-parent select { display: block; min-width: 0; border: 1px solid var(--line-strong); border-radius: var(--r-6); background: var(--card); color: var(--ink); font: inherit; }
+.view-tools select { width: auto; min-height: 28px; margin-right: var(--s-4); padding: var(--s-4); font-size: var(--f-12); }
+.view-summary, .view-saving { padding: 0 0 var(--s-8); color: var(--muted); font-size: var(--f-12); }
+.view-saving { position: absolute; top: 48px; right: 8px; z-index: var(--z-popover); padding: var(--s-4); border-radius: var(--r-6); background: var(--card); }
+.view-choices { display: grid; gap: var(--s-4); max-height: min(45dvh, 450px); margin: var(--s-12) 0; overflow-y: auto; }
+.view-parent { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: var(--s-4) var(--s-12); padding: var(--s-12) 0; border-bottom: 1px solid var(--line); font-size: var(--f-13); }
+.view-parent strong { overflow-wrap: anywhere; }
+.view-parent small { grid-column: 1 / -1; color: var(--muted); font-size: var(--f-12); }
+.view-parent select { width: 100%; padding: var(--s-8); }
+.view-member { display: flex; gap: var(--s-8); align-items: center; padding: var(--s-8); border-radius: var(--r-6); color: var(--ink-soft); font-size: var(--f-13); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.view-member:hover { background: var(--soft); }
+.view-member:has(input:checked) { background: var(--accent-soft); color: var(--accent); }
+.view-member input { width: auto; accent-color: var(--accent); }
+.view-details article { padding: var(--s-16) 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.view-details b { color: var(--accent); }
+.graph-node.topic-group { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.network-wire .react-flow__edge-text { fill: var(--ink-soft); font-size: var(--f-12); font-weight: 550; }
+.network-wire .react-flow__edge-textbg { fill: var(--card); }
+.network-wire.active-path .react-flow__edge-text { fill: var(--accent); }
+.network-wire .react-flow__edge-path { stroke: var(--muted); }
+.network-wire.active-path .react-flow__edge-path, .network-wire:hover .react-flow__edge-path { stroke: var(--accent); stroke-width: 2; }
+@media (pointer: coarse) {
+  .view-switch button, .view-member, .view-tools select { min-height: var(--touch); }
+}
+@media (max-height: 720px) {
+  .graph-section .graph-canvas { min-height: 140px; }
+  .graph-section .graph-help { max-height: 4.5em; overflow: auto; }
+}
+.group-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: var(--s-12); margin: var(--s-16) 0; }
+.group-params label:last-child { grid-column: 1 / -1; }
+.group-params input[type="range"] { padding: 0; background: transparent; border: none; box-shadow: none; accent-color: var(--accent); }
+.group-list { display: grid; gap: var(--s-12); margin: var(--s-12) 0; }
+.group-list article { min-width: 0; padding: var(--s-12); border: 1px solid var(--line); border-radius: var(--r-10); overflow-wrap: anywhere; }
+.group-proof { margin-top: var(--s-8); font-size: var(--f-13); color: var(--ink-soft); overflow-wrap: anywhere; }
+.group-proof summary { cursor: pointer; padding: var(--s-4) 0; color: var(--accent); }
+.group-proof > div { margin-top: var(--s-8); border-left: 2px solid var(--line); padding-left: var(--s-12); }
+.group-proof p { margin: var(--s-4) 0; }
+.group-edit { margin-bottom: var(--s-8); }
+.group-edit summary { width: fit-content; max-width: 100%; }
+.group-edit[open] summary { margin-bottom: var(--s-4); }
+.group-edit .view-member + .view-member { margin-top: var(--s-4); }
+@media (pointer: coarse) {
+  .group-proof summary { padding: var(--s-12) 0; }
+}

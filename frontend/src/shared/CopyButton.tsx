@@ -19,8 +19,13 @@ export function CopyButton({ text, label = '复制', className = 'text-button' }
     <button
       type="button"
       className={className}
-      onClick={() => {
-        navigator.clipboard.writeText(text()).then(() => setResult('done'), () => setResult('failed'));
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text());
+          setResult('done');
+        } catch {
+          setResult('failed');
+        }
       }}
     >
       {result === 'done' ? '已复制' : result === 'failed' ? '复制失败' : label}

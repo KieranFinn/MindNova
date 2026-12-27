@@ -8,6 +8,12 @@
 
 和 AI 对话的学习工具。对话可以从任意一句回答分叉，走过的路会画成图；走得够远之后，还能回头分析自己是怎么一步步想明白的。
 
+### [打开完整使用手册](docs/guide/README.md)
+
+共 80 段视频，合计 13 分 30 秒。每项功能都配有案例、独立短片、操作步骤和结果核对。按 Mac 1.13.6 编写。下载仓库后，打开 `docs/guide/index.html` 即可离线检索和播放。
+
+[提出第一问](docs/guide/lessons/region.md)　·　[沿原句分支](docs/guide/lessons/sentence.md)　·　[操作交互图解](docs/guide/lessons/figure-create.md)　·　[备份对话](docs/guide/lessons/backup.md)
+
 <p align="center">
   <a href="docs/demo.mp4"><img src="docs/images/demo.webp" width="100%" alt="演示：提问，选中一句话分叉，从图谱回到起点再走一条路，生成报告"></a>
   <br><sub>画面是真实界面，其中的回答是为演示写好的内容。点画面看高清版。</sub>
@@ -28,9 +34,9 @@
 
 有 Mac、Windows 和安卓三个版本，对话只存在你自己的设备上。为什么这样设计、改代码要守什么规矩，都在 [DESIGN.md](DESIGN.md)。
 
-## Mac 独立预览
+## Mac 交互图解
 
-本机 **MindNova 图示预览 1.13** 可以和 1.12 并排打开。试问“演示梯度下降与学习率”，再点回答里的 **问这张图**。播放、拖动、调参、对照版本和导出都在本机完成。预览有独立的数据和模型设置，首次使用离线示例。详见[本地预览说明](docs/local-preview.md)和[图示引擎说明](docs/interactive-figures.md)。
+在一条完整回答下方生成图解，跟着案例逐步查看分支依据。已有图解可以播放、调参、对照版本和导出。详见[交互图解与案例讲解](docs/guide/lessons/figure-lesson.md)和 [Mac 1.13.6 说明](docs/mac-1.13.6.md)。
 
 ## 安装
 

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>候场实验 · 最后一排</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 system-ui;color:#153e40;background:#f0f8f6}
+main{width:min(100%,580px);margin:0 auto;padding:22px 20px 20px}
+header,nav,footer{display:flex;justify-content:space-between;align-items:center}
+header{font-size:13px;color:#287365;height:20px;letter-spacing:.04em}
+h1{font:600 23px/1.3 system-ui;margin:9px 0 16px}
+#seats{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin:13px 0}
+i{height:26px;display:block;border-radius:6px;background:#3b7c82;border-bottom:4px solid #215c61}
+i.free{border:2px dashed #61a19a;background:#e5f4f1}
+i.group{background:#e9993d;border-color:#b3681a}
+small{display:block;font-size:12px;color:#52726c}
+nav{height:50px;margin:16px 0}
+button{cursor:pointer;border:1px solid #9bc6bf;background:white;color:#12574b;border-radius:10px;width:74px;height:44px;font:600 21px/1 system-ui}
+button:disabled{opacity:.35}
+b{color:#123c37;font-size:20px}
+footer{border-top:1px solid #bdd8d0;padding-top:14px;font-weight:600;gap:10px;flex-wrap:wrap}
+strong{color:#155846}
+strong.wait{color:#a14a24}
+output{font-weight:400;font-variant-numeric:tabular-nums}
+</style></head>
+<body>
+<main>
+<header>候场实验 <span>12 个座位</span></header>
+<h1>这一组能一起入场吗？</h1>
+<div id="seats"></div>
+<small>蓝色已坐，橙色为本组预留，虚线为空位</small>
+<nav><button id="minus">− 1</button><b id="count"></b><button id="plus">+ 1</button></nav>
+<footer><strong id="result"></strong><output id="math"></output></footer>
+</main>
+<script>
+let people = 2;
+const get = id => document.getElementById(id);
+function refresh(){
+  const ok = people <= 3;
+  get('count').textContent = '本组 ' + people + ' 人';
+  get('result').textContent = ok ? '可以一起入场' : '整组等候';
+  get('result').className = ok ? '' : 'wait';
+  get('math').textContent = '9 + ' + people + ' = ' + (9 + people) +
+    (ok ? people === 3 ? '，正好满座' : '，还空 1 位' : '，多了 ' + (people - 3) + ' 人');
+  get('seats').replaceChildren();
+  for(let i = 0; i < 12; i++){
+    const seat = document.createElement('i');
+    seat.className = i < 9 ? '' : ok && i < 9 + people ? 'group' : 'free';
+    get('seats').appendChild(seat);
+  }
+  get('minus').disabled = people <= 2;
+  get('plus').disabled = people >= 6;
+}
+get('minus').onclick = () => { people--; refresh(); };
+get('plus').onclick = () => { people++; refresh(); };
+refresh();
+</script>
+</body>
+</html>

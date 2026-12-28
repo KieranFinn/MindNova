@@ -1,7 +1,7 @@
-import type { Chapter, Direction, Tour, View } from './contract.ts';
+import type { Chapter, Definition, Direction, Tour, View } from './contract.ts';
 import type { Lesson } from './lesson.ts';
+import { clamp } from './scalar.ts';
 
-const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 const integer = (v: number, n: number) => Number.isSafeInteger(v) && v >= 0 && v < n;
 const stepAt = (plan: Lesson, t: Tour) => plan.chapters[t.path[t.index]];
 
@@ -134,14 +134,27 @@ export function clockFor(plan: Lesson, tour: Tour, rate: number, maxStep: number
   return { tour,time,step:tour.index+1 };
 }
 
-export function progress(d: Direction) {
-  return Math.round((d.tour.index + d.fraction) * 1000);
+const ticks = 1000;
+const cursor = (d: Direction, frame: number) => d.raw ? frame : (d.tour.index + d.fraction) * ticks;
+export const progress = (d: Direction, step: number) => Math.round(cursor(d,step));
+export const maxProgress = (d: Direction, def: Definition) => d.raw ? def.maxStep : d.tour.path.length * ticks;
+export const awaitingChoice = (d: Direction) => d.waiting && d.fraction>=1;
+
+/** 拖动、逐帧和快进共用滑块刻度。快进从真实进度起算，保留不足一帧的部分。 */
+export function seekProgress(plan: Lesson, state: Clock, def: Definition, target?: number) {
+  const d = direction(plan,state.tour), end = maxProgress(d,def);
+  const exact = target ?? cursor(d,state.time * def.rate) + end/10;
+  // 只消除整数刻度处的浮点误差。最后一格直接落在当前路径末尾，不越过待选分叉。
+  const tick = Math.round(exact), value = Math.abs(exact - tick)<1e-8 ? tick : exact;
+  if (value >= end) return seekTour(plan,state.tour,state.tour.path.length);
+  return d.raw ? atTime(plan,state.tour,Math.max(0,value)/def.rate) : seekTour(plan,state.tour,value/ticks);
 }
+
 export function positionLabel(d: Direction, chapters: Chapter[]) {
   const {path,index} = d.tour;
   const tail = chapters[path[path.length-1]];
   const more = !tail.decision && tail.choices.some(c=>!path.includes(c.to));
-  if (d.waiting && d.fraction>=1) return '第 ' + (index+1) + ' 步 · 待选择';
+  if (awaitingChoice(d)) return '第 ' + (index+1) + ' 步 · 待选择';
   return more ? '第 ' + (index+1) + ' 步' : (index+1) + ' / ' + path.length;
 }
 export function lastFork(plan: Lesson, t: Tour) {

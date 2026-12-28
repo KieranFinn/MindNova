@@ -20,7 +20,7 @@ Mac 外壳连不上本机引擎或尚未收到应答头就断开时，返回 503
 | `GET /regions/{region_id}/export` | 导出成 Markdown 文件：路径树、对话、知识、最近的报告 |
 | `GET /regions/{region_id}/timeline` | 演化记录，按先后排好。每步 `{"seq", "kind", "at", "nodeId", "data", "inferred", "texts"}`，字段见下 |
 | `POST /regions/{region_id}/relations/preview` | 查找候选或手动比对两端原话，默认按共同词项在本机查找。见下文“寻找联系” |
-| `GET /regions/{region_id}/nodes` | 区域里的全部节点，带轮数 `rounds` 和知识数 `knowledgeCount` |
+| `GET /regions/{region_id}/nodes` | 区域里的全部节点，带轮数 `rounds` 和知识数 `knowledgeCount`。仅本机管理端的研究节点附带独立条数 `researchCount`，不含研究正文 |
 | `POST /regions/{region_id}/nodes` | 旧接口，必须带 `parent_id`。新代码用下面这个 |
 | `POST /nodes/{parent_node_id}/children` | 从一句回答分叉。`{"title", "fork_message_id"}` |
 | `POST /regions/{region_id}/roots` | 传 `{"title": "同级主题"}`，可带新编号 `id`。应答丢失时，界面通过节点清单核对区域、编号、标题和起点归属，不重发创建 |
@@ -28,7 +28,8 @@ Mac 外壳连不上本机引擎或尚未收到应答头就断开时，返回 503
 | `POST /regions/{region_id}/abstract/apply` | 传 `{"draftId": "..."}` 采用预览，返回新起点。主题、问题、归属均由服务端从原预览读取，不再调用模型 |
 | `POST /nodes/{node_id}/confirm` | 用户确认待探索的节点仍与父主题相关。至少需要一轮完整问答。返回转实的节点 |
 | `PATCH /nodes/{node_id}` | 改标题 |
-| `PUT /nodes/{node_id}/placement` | 放到图谱的独立区，或者放回来。`{"placement": "independent"}` 或 `"main"`。可传 `regionId` 核对所属区域。融合来源也可以移动。未确认的方向与灵感胶囊返回 409 |
+| `PUT /nodes/{node_id}/space` | 将一次拖动或撤销作为一个事务提交。传 `{regionId, adoption, before, after, expectedEntry?, restoreEntry?}`。前后状态均为 `{parent, placement, point}`。校验原位置、区域、收纳凭据与层级，无权改动原文来源。返回 `rootNodeId` |
+| `PUT /nodes/{node_id}/placement` | 放到图谱的自由区，或者放回来。`{"placement": "independent"}` 或 `"main"`。可传 `regionId` 核对所属区域。融合来源也可以移动。未确认的方向与灵感胶囊返回 409 |
 | `DELETE /nodes/{node_id}` | 删除节点和它下面的整棵子树。最后一个起点不能单独删 |
 
 所有 `parentId` 为空的节点都是起点，区域的 `rootNodeId` 是默认入口。节点的 `abstractionReason` 保存共同主题的依据，`virtual` 表示待探索，`suggestedQuestion` 是输入框里的预设提问，抽象时由模型写好，最多 100 字。新建区域、分支、同级起点和灵感胶囊时，都可以带上 `id`（标准写法的小写 UUID），后台照着建；区域还可以带 `rootNodeId`。不带就由后台起。编号已经用过的返回 409（区域返回 400），格式不对的返回 422。抽象预览里的 `nodeIds` 是采用之后各节点的编号，先是上层，后面依次是建议的方向。
@@ -174,9 +175,19 @@ Mac 外壳连不上本机引擎或尚未收到应答头就断开时，返回 503
 
 新增的 `kind` 包括 `relation_save` 保留或修订联系、`relation_remove` 撤下联系、`view_tree` 分类树或网状模板、`group` 分组、`view_move` 和 `view_tidy` 移动与整理、`capsule_return` 撤回、`diagram` 保存图示。回放使用当时的快照，不会重新请模型判断。
 
-原有步骤包括 `start` 建立区域、`root` 添加同级、`capsule` 放进灵感胶囊、`branch` 分支、`merge` 融合、`dissolve` 消解、`extend` 延伸、`abstract` 抽象、`confirm` 确认关联、`rename` 节点改名、`delete` 删节点、`ask` 提问、`knowledge` 记知识、`forget` 删知识、`report` 生成报告、`move` 拖动、`tidy` 重新整理、`placement` 放到独立区或放回来、`rename_region` 区域改名。`data` 是重做这一步需要的内容，从头依次重做，就得到任何一刻的图谱。`inferred` 为真表示那时没有记录，是推算的。`texts` 是问题开头（最多 200 字）、知识或报告概览里现在还在的部分。连着拖动的几下合成一步。
+原有步骤包括 `start` 建立区域、`root` 添加新思路、`capsule` 放进灵感胶囊、`branch` 分支、`merge` 融合、`dissolve` 消解、`extend` 延伸、`abstract` 抽象、`confirm` 确认关联、`rename` 节点改名、`delete` 删节点、`ask` 提问、`knowledge` 记知识、`forget` 删知识、`report` 生成报告、`move` 拖动、`tidy` 重新整理、`placement` 移入自由区或放回来、`reparent` 改变归属、`rename_region` 区域改名。`data` 是重做这一步需要的内容，从头依次重做，就得到任何一刻的图谱。`inferred` 为真表示那时没有记录，是推算的。`texts` 是问题开头（最多 200 字）、知识或报告概览里现在还在的部分。连着拖动的几下合成一步。
 
 `fork_message_id` 必须是父节点里一条完整的回答。不传时取父节点最后一条完整回答；父节点还没有回答，就建一个不继承内容的分支。
+
+### 1.14 本机学习记录
+
+| 接口 | 作用 |
+|---|---|
+| `GET /nodes/{node_id}/study` | 返回区域、接收方、配置版本、是否有本分支记录和两个独立开关 `chat`、`suggestCards` |
+| `PUT /nodes/{node_id}/study` | 携带 `regionId` 及要变更的开关。开启聊天参考须同时确认 `modelVersion`。关闭摘录时取消本区本机任务与未确认候选 |
+| `GET /regions/{region_id}/study/{seq}` | 回放详情，依现有区域、来源、收纳批次与版本核验。仅在选中相应步骤时读取。正文撤回后不响应原内容 |
+
+时间线新增 `sent`、`study`、`reparent`。第一次发送时保留原始动作上界，同号请求沿用。对话预估和发送可以带 `practiceFocus`、`skipStudy` 和 `omitStudy`。本次排除仅作减法，不能借此获得其它节点的材料。预估的 `study` 项有实际候选摘要 `studyDetails` 和编号，成功后的回执按实际引用保存 `studySeqs`、`studyPolicy`、`studyCutoff`。知识编号对应 `knowledgeVersions`。旧回执允许缺省以上字段。历史副本与离线跟学不写回本机活动。
 
 ## 自动更新
 
@@ -237,7 +248,31 @@ data: {"code": "llm_interrupted", "message": "给人看的说明"}
 | `summary` | 较早 `count` 条的摘要。`ready` 为 `false` 时还没写好，发送时会多调用一次模型，`tokens` 是猜的 |
 | `left_out` | 较早 `count` 条放不下，或者摘要也没放全 |
 
+### Mac 版的图解、连续练习和案例
+
+普通对话默认使用纯文字回答。用户明确要求成品 HTML 时，可以在回答中返回单文件页面。图解与首批练习由用户点击生成。续题另需明确操作或该次许可。两个入口使用当前聊天模型，按回答截断可见前文。生成请求的共同字段为 `{requestId,regionId,messageId,revision,modelVersion}`。`revision` 是该回答的 16 位内容修订标识。
+
+| 接口 | 作用 |
+|---|---|
+| `POST /nodes/{node_id}/illustrations` | 绘制并核对图解，再生成一条完整案例。返回主图，附加视角通过图列表读取 |
+| `POST /nodes/{node_id}/figures/{figure_id}/lesson` | 为旧图审图、按需修正并加入案例。传 `{requestId,regionId,figureRevision,modelVersion}`，同一次操作最多两次模型调用 |
+| `GET /nodes/{node_id}/practices` | 查询参数 `regionId`。返回标题、组号、来源回答与修订号等目录字段，不返回试题或作答 |
+| `POST /nodes/{node_id}/practices` | 传共同字段。新一组或续题另传最新组的 `previousId`。授权追加时带 `refill={count,revision,automatic,scope:'focus_once'}`，其中 `count` 为已有题库长度。无已核对框架时一次模型调用，有框架时最多两次 |
+| `GET /nodes/{node_id}/practices/{practice_id}` | 查询参数 `regionId`。返回题库 `items`、各轮已答选项 `rounds`、显示顺序 `orders`、辅助记录 `helps`、存疑题目 `disputed`、本轮已答数 `cursor` 及续题许可条件 |
+| `PUT /nodes/{node_id}/practices/{practice_id}` | 传 `{requestId,regionId,revision,kind,questionId?,optionId?,caseId?,caseStep?}`。动作包括 `pick`、`hint`、`reveal`、`retry`、`dispute`。返回带新进度的题库。透传相同请求号及原动作可以核对刚才的提交 |
+| `GET /nodes/{node_id}/practices/{practice_id}/coverage` | 展开关联清单后按 `regionId` 查询。返回同源回答中从指定组向前最多三组的已答题图解引用、待答题关联与缺口数量，不返回答案或待答题顺序 |
+| `GET /nodes/{node_id}/practices/{practice_id}/cases` | 查询参数 `regionId`。读取该组所有适用的案例路径，含题号、图号、结构标识、`walk`、错误选项定位、前置案例、现场及其修订号 |
+| `PUT /nodes/{node_id}/practices/{practice_id}/cases/{case_id}` | 传 `{regionId,revision,state}`，保存这条案例自己的进度、视角和参数，返回新 `revision` |
+| `POST /nodes/{node_id}/practices/{practice_id}/cases/{case_id}/open` | 用户主动查看已答题关联案例，传 `{requestId,regionId,attempt,number,step}`。轮次、显示题号从 1 起，步骤从 0 起。自动播放和历史回放不调用 |
+
+- 图示记录增加 `framework`。主图与补充视角各有唯一图号，依次占回答的槽 16 至 20。旧槽位 0 至 15 继续读取。修订来源另含 `lesson` 和 `repair`。三维对象的 `color` 与 `flowColor` 支持 `auto`、`accent`、`secondary`、`warm`、`muted`、`ink` 或明确的十六进制色。
+- `items` 中题目与选项均有固定的 `id` 和 `version`。首批目标五题，材料不足可少于五题，兼容原六题。客户端只消费已确认的出题顺序和补题条件。题号 `question` 使用原题数组从零起算的下标，`questionId` 是实际题目编号，二者都不随出题顺序改变。`targets` 按选项编号映射到讲解步骤下标，旧数据在读取时按历史位置转换。`fromCase` 只能引用同题先前已验证视角的结论。状态变更重传同一修订和结果时只确认已成功写入的那次操作。读取与保存不用模型。
+- 付费回执动作分别为 `illustration` 和 `practice`。生题进入第二阶段时可见 `phase=paths`。初次生题与图解使用教学材料。仅在用户授权续题时可另附最多两个需要复验的考点名称及方向，不发具体选择、分数和个人操作历史。每次补充至多两题，只追加候选，不覆盖已显示的题。离开卡片、切换对话、窗口进入后台或撤销许可后不启动新请求，已经送出的内容可能产生费用。
+- 静态图 `GET /diagrams/{diagram_id}/export` 在 Mac 上可带本机配色参数 `palette`。首字符为 `l` 或 `d`，后接 9 组各 6 位的十六进制颜色。缺省仍支持原有浅色文件。此接口只生成无脚本 HTML。
+
 ### 对话内嵌交互式图示
+
+> 下列自动配图模板与示例为早期协议记录。当前 Mac 版用上方按回答生成的图解和练习，保留已有图示的现场、存档与追问接口。
 
 提问和估算上下文使用相同的可选字段。客户端在两次请求中传相同的 `figures`、`figure`，估算就会计入实际交给模型的规则和参数。
 
@@ -275,7 +310,9 @@ data: {"code": "llm_interrupted", "message": "给人看的说明"}
 
 同一图示重发相同 `requestId` 和内容时只返回当前图示。复用编号修改其他内容返回 409 `request_reused`。修订号过期返回 409 `figure_changed`。追问进行中暂时禁止修改目标图，返回 409 `figure_busy`，同节点的其他图仍可操作。未再次指定中断追问的目标返回 409 `figure_required`。节点被冻结时只读。图示不属于当前节点或指定版本不存在时返回 404。非法状态或操作组合返回 422。删除节点会清理关联图示、存档和修改凭据。
 
-#### 图示描述
+#### 早期预览版图示描述
+
+以下图种仅供辨认早期数据。新图使用 `flow`、`tree`、`network`、`chart` 和 `scene`，具体字段见[场景校验](../backend/domain/scene_spec.py)。
 
 `spec` 必填 `kind`，可带 1 至 80 字标题 `title` 及 `params`。参数范围和默认值由 [服务端校验表](../backend/domain/figure_specs.py) 定义。下表列出可选参数和图种专用的顶层字段。
 
@@ -291,7 +328,7 @@ data: {"code": "llm_interrupted", "message": "给人看的说明"}
 | `chart` | `scale` | `values` 含 1 至 32 个数，可带等长的 `labels`，每项最多 48 字。两类 `values` 的绝对值均不超过 1,000,000 |
 | `custom` | `a,b,c` | 仅限明确请求自定义交互的轮次。必填受限绘图程序 `js`，最多 5000 字。可选 `html` 和 `css`，各最多 1024 字 |
 
-服务端只校验数据和[受限语法](../backend/domain/figure_syntax.py)。自定义模板只接受无属性的 `h3`、`p` 和空 `canvas`，样式只允许标题与段落的主题色及文字对齐。绘图程序只允许数值常量、单层有界循环和 `line`、`circle`、`rect`。单循环最多 256 次，总绘制次数最多 512 次。按循环次数展开计算，每帧累计不超过 65,536 个表达式词元。服务端不执行模型返回的代码。旧版 `diagrams` 的静态图示和无脚本 HTML 导出继续使用原有接口。
+当前 Mac 版只接入[通用图示](../backend/domain/figure_specs.py)与[受限场景表达式](../backend/domain/scene_math.py)。上表所列为早期预览版，其自定义模板只接受无属性的 `h3`、`p` 和空 `canvas`，样式只允许标题与段落的主题色及文字对齐。绘图程序只允许数值常量、单层有界循环和 `line`、`circle`、`rect`。单循环最多 256 次，总绘制次数最多 512 次。按循环次数展开计算，每帧累计不超过 65,536 个表达式词元。服务端不执行模型返回的代码。旧版 `diagrams` 的静态图示和无脚本 HTML 导出继续使用原有接口。
 
 ## 图谱位置
 
@@ -309,9 +346,14 @@ data: {"code": "llm_interrupted", "message": "给人看的说明"}
 | `GET /nodes/{node_id}/follow-ups` | 用 `?requestId=…&messageId=…` 找回同一节点、同一回答的已提交建议。只读，不调用模型。请求或归属不符返回 404，内存结果已失效返回 409 |
 | `POST /nodes/{node_id}/knowledge` | 从一条回答提取知识，返回当前可见的全部知识卡 |
 | `GET /nodes/{node_id}/knowledge` | 当前分支可见的知识卡。加 `?query=问题&limit=20` 按相关程度排序，`q` 等同于 `query`，`limit` 为 1 到 50 |
-| `DELETE /nodes/{node_id}/knowledge/{card_id}` | 删除一张知识卡 |
-| `POST /regions/{region_id}/analysis/bigbang` | 生成报告，推送 `progress`、`report`、`error`。区域里不满 3 轮会报 `conflict` |
-| `GET /regions/{region_id}/analysis/bigbang` | 默认读取最近一份报告，没有就是 `null`。带 `?requestId=…` 时只读取该区域这次已提交的报告，找不到时不以新报告替代 |
+| `DELETE /nodes/{node_id}/knowledge/{card_id}` | 删除本节点未锁定卡，使用 `?version=当前版本` 拦截过期操作 |
+| `GET /nodes/{node_id}/knowledge/proposals` | 本节点待确认原文、建议类型、来源和关联版本。候选不进入正式卡、导出和对话 |
+| `POST /nodes/{node_id}/knowledge/proposals/{proposal_id}` | 传 `{accept}` 采纳或忽略。采纳前重新核对来源，单独收录，不覆盖旧卡 |
+| `GET /nodes/{node_id}/knowledge/{card_id}/editions` | 来源节点的版本历史，按版本倒序返回正文、时间和保护状态 |
+| `POST /nodes/{node_id}/knowledge/{card_id}/editions` | 传 `version` 与 `content`、`locked`、`restore` 三者之一。每次有效变更追加一版，恢复不修改旧版 |
+| `GET /regions/{region_id}/analysis/bigbang/opportunity` | 本机评估已有材料。提供可用候选、对照理由与历史入口。可传 `previous`，本接口不调用模型 |
+| `POST /regions/{region_id}/analysis/bigbang` | 传当前 `opportunity` 和 `modelVersion`，按选材核对 `includeStudy`，生成时推送 `progress`、`report`、`error`。过期或不适用时停止，不以轮数放行 |
+| `GET /regions/{region_id}/analysis/bigbang` | 默认读取最近一份报告，没有就是 `null`。带 `?reportId=…` 按 ID 查看已有成果。带 `?requestId=…` 时只读取该区域这次已提交的报告，找不到时不以新报告替代 |
 
 检索结果多两个字段：`score` 只用来排序，不是概率；`matchedKeywords` 是命中的词。英文按词匹配，中文按相邻的两个字匹配，整句命中加分。
 
@@ -497,3 +539,53 @@ data: {"code": "llm_interrupted", "message": "给人看的说明"}
 - 只发送所选 `evidence.from` 与 `evidence.to` 中的引文及局部编号。请求不可附加原文。全部材料和输入预算通过核验后，整批最多调用一次。离线演示返回零次调用。相同请求编号和内容可取回原结果。
 - 返回新的 `draftId`、原文版本 `revision`、所选对数 `total`、完成判断的对数 `judged`、调用次数 `calls` 和 `items`。每项保留原始 `proposalId`。明确表示不建议连线或材料不足也计入已判断。无法核对的结果给出 `reason`，不会写入图谱。
 - 每项的 `relations` 可有多个建议。各自带新 `proposalId`、类型、方向、解释、条件、机制、可选强度及双侧证据。确认时向 `POST /regions/{region_id}/relations` 提交新草稿和所采纳建议的编号，附经用户核对的解释字段及新的请求编号。`evidence` 和 `strength` 仅供核对。草稿只在本次运行中短暂保留，过期后重新发起判断可能再次计费。
+
+## Mac 1.14.1 · 知识单元与个人证据
+
+以下节点接口仍须通过本机应用和所属区域核对。它们不会把内容转交给外部研究连接。
+
+| 接口 | 功能与约束 |
+| --- | --- |
+| `GET /nodes/{node_id}/knowledge/units` | 用 `regionId` 获取可见单元、证据、修订和现有显式关系。读取不覆盖卡片 |
+| `POST /nodes/{node_id}/knowledge/units/{unit_id}/relations` | 传 `regionId`、`version`、`targetId`、`targetVersion`、`type` 和 `remove`，核对两侧当前可见版本后增删单项关系 |
+| `GET /nodes/{node_id}/inspiration` | 传 `regionId` 读当前可展示的候选和设置。无合适机会可为空 |
+| `PUT /nodes/{node_id}/inspiration` | 在所属区域用 `observe`、`enabled` 分别调整观察与提示 |
+| `POST /nodes/{node_id}/inspiration` | 传 `regionId`、`token`、`action`。支持展示、打开、填入、忽略、否决和撤销否决，不替用户发问 |
+| `GET /nodes/{node_id}/reflection` | 传 `regionId` 读取变化及出处。点击、生成和播放不构成独立掌握证据 |
+
+## 私有研究脉络
+
+Mac 管理界面和 Android 主文档可预览、接入、查询和撤回本机 MTL 0.1 文件。Android 不创建桌面套接字，配对、连接管理与同步路由均返回 404。Web 默认关闭研究管理。文件内容按资料处理。外部工具通过已授权的 [Mac 本机命令](mac-research-api-1.14.1.md) 访问。
+
+| 应用内接口 | 功能与约束 |
+| --- | --- |
+| `GET /research` | 列出本机私有研究、授权状态与本机工具是否在线，不返回连接密钥 |
+| `GET /research/{stream_id}` | 查看来源、主题、批次、前向关联与回执。可选 `at` 为已有批次编号 |
+| `POST /research/preview` | 指定 `document`、可选的已有目标 `stream` 与 `base`。验证资料，生成与内容和范围绑定的临时预览 |
+| `POST /research/apply` | 在原预览上提交 `document`、`base`、`preview`、`requestId` 及原有目标。按版本和请求编号做原子确认 |
+| `POST /research/{stream_id}/resolve` | 按 `intent`、`budget`、`topic`、`at`、`throughTurn`、`exclude`、`omitSources` 等选取当前可见依据 |
+| `POST /research/{stream_id}/connect` | 设定 `alias`、`client`、`permissions`、`days`，只返回一次配对短码 |
+| `POST /research/connections/{connection_id}` | 用 `action` 暂停、恢复、撤销授权。已接入材料保留 |
+| `POST /research/{stream_id}/withdraw` | 按 `revision` 撤回选中的私有脉络及其从属凭据，不动旧区域和其他研究 |
+
+同一预览或版本失效时返回 409，资料不可用返回 404，格式错误 422，超限 413。本机忙时可返回 503。已经保存但响应遗失时用原编号和相同内容查询，不要自动另发新的写入。
+
+## Mac 1.14.2 · 原生研究区域
+
+仅原生应用本机管理端可用。独立的研究工具连接没有这些操作。详见[目录与私有材料](mac-1.14.2.md)。
+
+| 请求 | 作用 |
+| --- | --- |
+| `POST /research/{stream_id}/region` | 在指定研究版本上用 `requestId`、`revision`、`name`、`nodes`、`sources` 建立一次原生目录，返回区域、入口和计数。完全相同的重试只返回已有回执 |
+| `GET /research/regions/{region_id}/nodes/{node_id}` | 读取该处有权显示的摘要、研究记录、原始消息和子专题。普通节点或绑定撤回时仅返回 `linked=false` |
+
+## Mac 1.14.3 · 单会话增量接入
+
+继续使用现有的原生应用管理接口和已授权的本机命令。详见[单会话接入与恢复](mac-sync-codex.md)。
+
+| 请求 | 作用 |
+| --- | --- |
+| `GET /research/{stream_id}/sync` | 返回当前来源与连接都匹配的本机绑定、匿名指纹、检查位置、缺口、待交数和最近回执。排除原始会话号、正文和令牌 |
+| `POST /research/{stream_id}/sync` | 必填 `connectionId`、`action`。绑定用 `bind`、`host=codex`、`thread`、`consent=true` 和布尔值 `recovery`。后续用 `bindingId` 和 `pause`、`resume`、`exclude`、`retry`、`flush` 或 `unbind`。单轮排除可指定已核实的 `turn`，省略表示下一轮 |
+
+操作受理后重新读取状态，只有正式回执可以证明已写入。外部助手使用 `app.research sync`，无法通过研究连接调用上述管理路由。`research.changes` 的 `headOnly=true` 只读有权访问的当前前序，与分页和历史时点互斥。`research.receipt` 允许用 `allowMissing=true` 核实本连接尚无回执的请求，不授予跨连接查询权限。

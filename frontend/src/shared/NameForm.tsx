@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { errorText } from '../../shared/api';
-import { isComposingKey } from '../../shared/keyboard';
-import { TITLE_LIMIT } from '../../shared/text';
+import { errorText } from './api';
+import { isComposingKey } from './keyboard';
+import { TITLE_LIMIT } from './text';
 
 interface NameFormProps {
   label: string;
@@ -10,13 +10,14 @@ interface NameFormProps {
   placeholder?: string;
   className?: string;
   buttonClass?: string;
-  onSubmit: (name: string) => Promise<void>;
+  cancel?: boolean;
+  onSubmit: (name: string) => void | Promise<void>;
   onDone: () => void;
 }
 
 /** 新建和改名共用的一行表单：失败时留在原地并说明原因，不会悄悄丢掉输入。 */
 export function NameForm({
-  label, submitLabel, initial = '', placeholder, className, buttonClass = 'text-button', onSubmit, onDone,
+  label, submitLabel, initial = '', placeholder, className, buttonClass = 'text-button', cancel, onSubmit, onDone,
 }: NameFormProps) {
   const [name, setName] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -46,10 +47,12 @@ export function NameForm({
         placeholder={placeholder}
         maxLength={Math.max(TITLE_LIMIT, initial.length)}
         autoFocus
+        onFocus={cancel ? event => event.target.select() : undefined}
         onChange={(event) => setName(event.target.value)}
-        onKeyDown={(event) => { if (event.key === 'Escape' && !isComposingKey(event.nativeEvent)) onDone(); }}
+        onKeyDown={(event) => { if (!busy && event.key === 'Escape' && !isComposingKey(event.nativeEvent)) onDone(); }}
       />
       <button className={buttonClass} disabled={busy || !name.trim()} aria-busy={busy}>{busy ? '请稍等…' : submitLabel}</button>
+      {cancel && <button type="button" className="text-button" disabled={busy} onClick={onDone}>取消</button>}
       {error && <span className="error-text" role="alert">{error}</span>}
     </form>
   );

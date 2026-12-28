@@ -1,45 +1,70 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { recallFrame, storeFrame } from '../../src/features/interactive/custom/cache.ts';
-import type { Command, Input } from '../../src/features/interactive/custom/program.ts';
+import type { Model } from '../../src/features/interactive/contract.ts';
+import { Assembly } from '../../src/features/interactive/scene/model.ts';
+import { motion, piece, palette } from '../graphics.ts';
 
-const frame: Input = { w: 320, h: 192, t: 5, a: 1, b: 2, c: 3 };
-const program = 'line(a,b,w,h,c);';
-const data: Command[] = [{ name: 'line', args: [1, 2, 320, 192, 3] }];
+const route:Model = {
+  ...motion,
+  programs: { slide:['$u','$rate','*','$t','+'], index:['$i'], ramp:['$u'] },
+  controls:[...motion.controls, {...motion.controls[0], key:'extra'}],
+  objects:[{ ...piece,type:'tube',curve:['slide',0,0],radius:.02 }],
+};
 
-test('自定义画布只复用同一对话中程序、尺寸、时间、全部参数相等的数值输出', () => {
-  const first = Object.freeze({}), another = Object.freeze({});
-  storeFrame(first, program, { data, frame });
-  assert.deepEqual(recallFrame(first, program, { ...frame }), { data, frame });
-  assert.equal(recallFrame(another, program, frame), undefined);
-  assert.equal(recallFrame(first, program + ' ', frame), undefined);
-  for (const key of Object.keys(frame) as (keyof Input)[]) {
-    assert.equal(recallFrame(first, program, { ...frame, [key]: frame[key] + 0.001 }), undefined);
-  }
-  storeFrame(undefined, program, { frame, data });
-  assert.equal(recallFrame(undefined, program, frame), undefined);
+test('几何只在当前场景复用，时间或相关参数变化时更新，配色和无关参数不重算',()=>{
+  const first=new Assembly(route), other=new Assembly(route);
+  const p={rate:1,extra:.2};
+  const mesh=first.frame(5,p,palette)[0].mesh, stamp=mesh.stamp;
+  assert.notEqual(other.frame(5,p,palette)[0].mesh,mesh);
+  first.frame(5,{...p,extra:1.5},{...palette,dark:true});
+  assert.equal(mesh.stamp,stamp);
+  first.frame(5,p,palette);
+  p.rate=1.5;
+  first.frame(5,p,palette);
+  assert.equal(mesh.stamp,stamp+1);
+  assert.ok(Math.abs(mesh.box.center[0]-5.75)<1e-5);
+  first.frame(6,p,palette);
+  assert.equal(mesh.stamp,stamp+2);
+  assert.ok(Math.abs(mesh.box.center[0]-6.75)<1e-5);
 });
 
-test('只留最近使用的 128 帧，允许缓存没有图元的有效结果', () => {
-  const scope = {};
-  const tick = (t: number) => ({ ...frame, t });
-  for (let t = 0; t < 128; ++t) storeFrame(scope, program, { data: [], frame: tick(t) });
-  assert.deepEqual(recallFrame(scope, program, tick(0))?.data, []);
-  storeFrame(scope, program, { data, frame: tick(128) });
-  assert.equal(recallFrame(scope, program, tick(1)), undefined);
-  assert.deepEqual(recallFrame(scope, program, tick(0))?.data, []);
+test('连续 129 帧原地复用网格，不积累历史帧，零实例不绘制',()=>{
+  const source = new Assembly(route), p={rate:1,extra:.2};
+  const first=source.frame(0,p,palette)[0].mesh;
+  for(let i=1;i<=128;i++) assert.equal(source.frame(i/16,p,palette)[0].mesh,first);
+  const vanishing=new Assembly({...route,objects:[{...route.objects[0],count:0}]});
+  assert.deepEqual(vanishing.frame(1,p,palette),[]);
 });
 
-test('每帧最多缓存 512 个图元，每个对话最多 8192 个，重复写入不会重复计数', () => {
-  const scope = {};
-  const shapes = Array(512).fill(data[0]);
-  const add = (t: number) => storeFrame(scope, program, { frame: { ...frame, t }, data: shapes });
-  for (let t = 0; t < 16; ++t) { add(t); add(t); }
-  assert.deepEqual(recallFrame(scope, program, { ...frame, t: 0 })?.data, shapes);
-  add(16);
-  assert.equal(recallFrame(scope, program, { ...frame, t: 1 }), undefined);
-  const extra = { ...frame, t: 17 };
-  storeFrame(scope, program, { frame: extra, data: [...shapes, data[0]] });
-  assert.equal(recallFrame(scope, program, extra), undefined);
-  assert.equal(recallFrame(scope, program, { ...frame, t: 0 })?.data.length, 512);
+test('暂停时重用坐标，原地调参、换主题和失败后重试都不使用旧值',()=>{
+  const scene=new Assembly(motion);
+  const values={rate:.25};
+  const frame=scene.frame(1,values,palette);
+  assert.equal(frame[0].matrix.o[0],3);
+  assert.equal(frame,scene.frame(1,{...values},palette));
+  values.rate=.5;
+  const moved=scene.frame(1,values,palette);
+  assert.equal(moved[0].matrix.o[0],2);
+  assert.notEqual(frame,moved);
+  let reads=0;
+  assert.throws(()=>scene.frame(1,{get rate(){reads++;return .5;}},palette));
+  assert.equal(reads,0);
+  const retried=scene.frame(1,values,palette);
+  assert.notEqual(retried,moved);
+  assert.equal(retried[0].matrix.o[0],2);
+  const dark=scene.frame(1,values,{...palette,accent:'#ffcc33'});
+  assert.notDeepEqual(retried[0].color,dark[0].color);
+  assert.equal(dark[0].mesh,retried[0].mesh);
+});
+
+test('重复体按依赖共用或分开采样，超过实例预算立即终止',()=>{
+  const p={rate:1,extra:.2};
+  const body={...route.objects[0],count:8};
+  const shared = new Assembly({...route,objects:[body]});
+  assert.equal(new Set(shared.frame(1,p,palette).map(i=>i.mesh)).size,1);
+  const split = new Assembly({...route,objects:[{...body,curve:['ramp','index',0]}]});
+  const instances=split.frame(1,p,palette);
+  assert.equal(new Set(instances.map(i=>i.mesh)).size,8);
+  for (let i=0;i<8;i++) assert.ok(Math.abs(instances[i].mesh.box.center[1]-i)<1e-5);
+  assert.throws(()=>new Assembly({...route,objects:Array.from({length:8},(_,i)=>({...piece,id:'part'+i,count:96}))}),/过多/);
 });

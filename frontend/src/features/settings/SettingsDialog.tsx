@@ -11,6 +11,7 @@ import { THEMES, applyTheme, readTheme } from '../../shared/theme';
 import type { ModelSettings, ModelSettingsInput, ModelTask } from '../../shared/types';
 import { ModelPending } from './ModelPending';
 import { ProfileManager } from './ProfileManager';
+import { ConnectionFields } from './ConnectionFields';
 import { PRESETS } from './presets';
 
 interface SettingsDialogProps {
@@ -30,8 +31,7 @@ export function SettingsDialog({ settings, retrySettings, onSaved, onClose, chil
   );
   return (
     <Modal title="设置" onClose={onClose}>
-      <ThemePicker />
-      <HintPicker />
+      <Preferences />
       {settings
         ? <ModelForm settings={settings} onSaved={onSaved} onProfiles={() => setProfiles(true)} />
         : <ModelPending retry={retrySettings} />}
@@ -52,7 +52,7 @@ function StorageNote() {
     <section className="storage-note">
       <h3>数据</h3>
       <p className="panel-description">{onPhone
-        ? '对话只存在这台手机的应用里。卸载应用会一起删掉，卸载或换手机之前先备份。'
+        ? '对话和研究资料保存在本机，卸载应用会一起删掉。换机前请备份并妥善保管。备份含私有资料，不含外部研究连接授权。'
         : <>对话只存在这台电脑的这个文件里，删掉应用也不会丢。{!noMenuBar && <Hint id="settings.backup" inline>想留底，用菜单「文件」里的「备份对话」。</Hint>}</>}</p>
       {noMenuBar && (
         <div className="preset-row">
@@ -65,50 +65,39 @@ function StorageNote() {
   );
 }
 
-function ThemePicker() {
-  const [theme, setTheme] = useState(readTheme);
-  return (
-    <fieldset className="choice-group">
-      <legend>外观</legend>
-      {THEMES.map((item) => (
-        <label key={item.id} className="choice">
-          <input
-            type="radio"
-            name="theme"
-            checked={theme === item.id}
-            onChange={() => {
-              applyTheme(item.id);
-              setTheme(item.id);
-            }}
-          />
-          <span className="theme-swatch" data-theme={item.id} />
-          {item.label}
-        </label>
-      ))}
-    </fieldset>
-  );
-}
-
 const HINT_MODES: Array<{ id: HintMode; label: string }> = [
   { id: 'never', label: '永不' }, { id: 'first', label: '仅初次显示' }, { id: 'always', label: '一直' },
 ];
+const PROVIDERS = [{ id: 'fake', label: '离线演示' }, { id: 'openai', label: '接入真正的模型' }] as const;
 
-function HintPicker() {
+function Choices<T extends string>({ title, name, choices, current, disabled, children, onPick }: {
+  title: string; name: string; choices: ReadonlyArray<{id:T; label:string}>; current: T; disabled?: boolean;
+  children?: ReactNode; onPick: (id:T) => void;
+}) {
+  return <fieldset className="choice-group" disabled={disabled}>
+    <legend>{title}</legend>
+    {choices.map(({id, label}) => <label key={id} className="choice">
+      <input type="radio" name={name} checked={id === current} onChange={() => onPick(id)} />
+      {name === 'theme' && <span className="theme-swatch" data-theme={id} />}
+      {label}
+    </label>)}
+    {children}
+  </fieldset>;
+}
+
+function Preferences() {
+  const [theme, setTheme] = useState(readTheme);
   const { mode, seen, setMode, forget } = useHints();
-  return (
-    <fieldset className="choice-group">
-      <legend>说明文字</legend>
-      {HINT_MODES.map((item) => (
-        <label key={item.id} className="choice">
-          <input type="radio" name="hints" checked={mode === item.id} onChange={() => setMode(item.id)} />
-          {item.label}
-        </label>
-      ))}
+  return <>
+    <Choices name="theme" title="外观" choices={THEMES} current={theme} onPick={value => {
+      applyTheme(value); setTheme(value);
+    }} />
+    <Choices name="hints" title="说明文字" choices={HINT_MODES} current={mode} onPick={setMode}>
       <button type="button" className="text-button branch-button" disabled={mode !== 'first' || !Object.keys(seen).length} onClick={forget}>
         重新显示初次说明
       </button>
-    </fieldset>
-  );
+    </Choices>
+  </>;
 }
 
 interface ModelFormProps {
@@ -125,7 +114,7 @@ function ModelForm({ settings, onSaved, onProfiles }: ModelFormProps) {
   const [busy, setBusy] = useState(false);
   const [stale, setStale] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
-  const preset = PRESETS.find((item) => item.baseUrl === baseUrl);
+  const locked = settings.locked || busy || stale;
   const keyKnown = settings.keyOrigins.includes(originOf(baseUrl));
   const testing = useRef<AbortController | null>(null);
   useEffect(() => () => testing.current?.abort(), []);
@@ -133,12 +122,6 @@ function ModelForm({ settings, onSaved, onProfiles }: ModelFormProps) {
     const profile = settings.taskModels?.[task]?.profileName;
     return profile ? `${TASKS[task]}「${profile}」` : TASKS[task];
   });
-
-  function changeAddress(next: string) {
-    if (next !== baseUrl) setApiKey('');
-    setBaseUrl(next);
-    setResult(null);
-  }
 
   async function run(work: (input: ModelSettingsInput) => Promise<{ ok: boolean; message: string }>) {
     if (busy || stale) return;
@@ -190,55 +173,19 @@ function ModelForm({ settings, onSaved, onProfiles }: ModelFormProps) {
         {!stale && !settings.locked && <button type="button" className="text-button" disabled={busy}
           onClick={() => void reload()}>重新加载设置</button>}
       </div>}
-      <fieldset className="choice-group" disabled={settings.locked || busy || stale}>
-        <legend>模型</legend>
-        <label className="choice">
-          <input type="radio" name="provider" checked={provider === 'fake'} onChange={() => {
-            setApiKey(''); setProvider('fake'); setResult(null);
-          }} />
-          离线演示
-        </label>
-        <label className="choice">
-          <input type="radio" name="provider" checked={provider === 'openai'} onChange={() => { setProvider('openai'); setResult(null); }} />
-          接入真正的模型
-        </label>
-      </fieldset>
+      <Choices title="模型" name="provider" choices={PROVIDERS} current={provider} disabled={locked}
+        onPick={next => { setApiKey(''); setProvider(next); setResult(null); }} />
       {settings.locked && (
         <p className="warning-banner">{settings.problem ?? '模型由启动时的环境变量 LLM_PROVIDER 指定，这里改不了。去掉那个变量再启动，就能在这里设置。'}</p>
       )}
       {provider === 'fake' ? (
         <p className="panel-description">对话使用固定的占位回答，不调用在线模型。<Hint id="settings.offline" inline>适合先熟悉怎么分支、怎么用图谱。</Hint></p>
       ) : (
-        <fieldset className="field-group" disabled={settings.locked || busy || stale}>
-          <div className="preset-row">
-            {PRESETS.filter((item) => !onPhone || item.id !== 'ollama').map((item) => (
-              <button
-                type="button"
-                key={item.id}
-                className={`preset ${item.id === preset?.id ? 'active' : ''}`}
-                onClick={() => {
-                  changeAddress(item.baseUrl);
-                  setModel(item.model);
-                  setResult(null);
-                }}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-          {preset && <Hint id="settings.preset" className="panel-description">{preset.hint}</Hint>}
-          <label>接口地址<input value={baseUrl} spellCheck={false} onChange={(event) => changeAddress(event.target.value)} /></label>
-          <label>模型名称<input value={model} spellCheck={false} onChange={(event) => { setModel(event.target.value); setResult(null); }} /></label>
-          <label>
-            API 密钥
-            <input
-              type="password"
-              autoComplete="off"
-              value={apiKey}
-              placeholder={keyKnown ? '这个地址已经有密钥，留空就继续用' : preset?.id === 'ollama' ? '本机服务可以不填' : '粘贴这个服务商给你的密钥'}
-              onChange={(event) => { setApiKey(event.target.value); setResult(null); }}
-            />
-          </label>
+        <fieldset className="field-group" disabled={locked}>
+          <ConnectionFields baseUrl={baseUrl} model={model} secret={apiKey} saved={keyKnown}
+            onAddress={(url, item) => { setBaseUrl(url); if (item) setModel(item.model); setResult(null); }}
+            onModel={value => { setModel(value); setResult(null); }}
+            onSecret={value => { setApiKey(value); setResult(null); }} />
           <p className="panel-description">
             密钥只存在{onPhone ? '这台手机的应用里' : '这台电脑你的用户目录里'}，不会再显示出来。
             提问、相关的上文和知识卡会发给上面这个地址，费用由那家服务商收取。

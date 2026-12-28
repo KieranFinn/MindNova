@@ -1,4 +1,4 @@
-import type { BigBangReport, KnowledgeCard } from '../types';
+import type { Readiness, BigBangReport, KnowledgeCard } from '../types';
 import { ApiError, openStream, paid, request, type Status } from './core';
 
 interface AnalysisTask { version: number; signal: AbortSignal }
@@ -28,18 +28,24 @@ export const extractKnowledge = (nodeId: string, messageId: string, task: Analys
   analyze(task, (requestId) => request<KnowledgeCard[]>(`/nodes/${nodeId}/knowledge`, 'POST', {
     messageId, requestId, modelVersion: task.version,
   }, task.signal), () => getKnowledge(nodeId));
-export const deleteKnowledge = (nodeId: string, cardId: string) =>
-  request<Status>(`/nodes/${nodeId}/knowledge/${cardId}`, 'DELETE');
+export const deleteKnowledge = (nodeId: string, cardId: string, version: number) =>
+  request<Status>(`/nodes/${nodeId}/knowledge/${cardId}?version=${version}`, 'DELETE');
 
-export const getBigBang = (regionId: string) =>
-  request<BigBangReport | null>(`/regions/${regionId}/analysis/bigbang`);
+export const getBigBang = (regionId: string, id?: string) =>
+  request<BigBangReport | null>(`/regions/${regionId}/analysis/bigbang${id ? '?reportId=' + encodeURIComponent(id) : ''}`);
+
+export const inspectBigBang = (regionId: string, stamp?: string, signal?: AbortSignal) =>
+  request<Readiness>(`/regions/${regionId}/analysis/bigbang/opportunity${stamp ? '?previous=' + stamp : ''}`, 'GET', undefined, signal);
 
 export const generateBigBang = (
-  regionId: string, onProgress: (progress: number, stage: string) => void, task: AnalysisTask,
+  regionId: string, onProgress: (progress: number, stage: string) => void,
+  task: AnalysisTask & { opportunity: string; includeStudy: boolean },
 ) => {
   const path = `/regions/${regionId}/analysis/bigbang`;
   return analyze(task, async (requestId) => {
-    const body = JSON.stringify({ requestId, modelVersion: task.version });
+    const body = JSON.stringify({
+      requestId, modelVersion: task.version, opportunity: task.opportunity, includeStudy: task.includeStudy,
+    });
     const received: BigBangReport[] = [];
     await openStream(path, { body, signal: task.signal }, '报告生成失败', (event, payload, raw) => {
       if (event === 'progress') onProgress(payload.progress ?? 0, payload.stage ?? '');

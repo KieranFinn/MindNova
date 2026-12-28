@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { answers, artifact, composer, createRegion } from './helpers';
+import { answers, artifact, composer, createRegion, rootAction } from './helpers';
 
 const model = '**/settings/model?includeVersion=true';
 const idea = (page: Page) => page.getByRole('textbox', { name: '新的灵感' });
@@ -69,10 +69,10 @@ test('读取设置超时也能补全和改写虚影，重读配置后不补发�
   await createRegion(page, '梯度下降');
   const graph = page.locator('.graph-section');
   const candidate = graph.locator('.react-flow__node').filter({ hasText: '牛顿法' });
-  await graph.getByRole('button', { name: '抽象', exact: true }).click();
-  await page.getByRole('button', { name: '开始抽象' }).click();
+  await rootAction(page, '向上归纳');
+  await page.getByRole('button', { name: '开始归纳' }).click();
   const applied = page.waitForResponse('**/abstract/apply');
-  await page.getByRole('button', { name: '采用抽象' }).click();
+  await page.getByRole('button', { name: '采用归纳' }).click();
   expect((await applied).ok()).toBe(true);
   await candidate.click();
   await expect(composer(page)).toHaveAttribute('placeholder', /牛顿法.*发散/);

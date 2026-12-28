@@ -15,6 +15,7 @@ from testing.runner.actions import new
 from testing.runner.actions_tools import backup
 from testing.runner.registry import Step, action
 from testing.runner.run import Run
+from testing.runner.sandbox import ROOT
 
 
 @action("capsule.return")
@@ -66,6 +67,36 @@ def _schema(path: Path) -> list[tuple]:
         return db.execute("SELECT type,name,sql FROM sqlite_master ORDER BY type,name").fetchall()
 
 
+def _legacy_sample(run: Run, step: Step) -> Path:
+    """用 V1 原表构造旧格式，另保留样本已有的请求、小票和演化记录。旧库没有新版本触发器。"""
+    source = run.box.path("snapshots", f"{step.id}-source.db")
+    sample = run.box.path("snapshots", f"{step.id}-legacy.db")
+    backup(run, "--to", str(source))
+    with closing(sqlite3.connect(sample, uri=True)) as db, db:
+        db.executescript((ROOT / "backend/scripts/v1_schema.sql").read_text(encoding="utf-8"))
+        db.executescript("""
+            ALTER TABLE messages ADD COLUMN request_id VARCHAR(64);
+            ALTER TABLE messages ADD COLUMN context_trace TEXT;
+            CREATE TABLE node_summaries (
+                id VARCHAR PRIMARY KEY, node_id VARCHAR NOT NULL, content TEXT NOT NULL,
+                message_count INTEGER NOT NULL, created_at DATETIME NOT NULL
+            );
+            CREATE TABLE region_steps (
+                seq INTEGER PRIMARY KEY AUTOINCREMENT, region_id VARCHAR NOT NULL, kind VARCHAR(16) NOT NULL,
+                node_id VARCHAR, data TEXT NOT NULL, inferred BOOLEAN NOT NULL, created_at DATETIME NOT NULL
+            );
+            CREATE INDEX ix_region_steps_region_id ON region_steps(region_id);
+        """)
+        # 仅从本次专用引擎的只读备份投影旧列，入口、深度、消息顺序、状态和摘要边界交给真实升级补齐。
+        db.execute("ATTACH DATABASE ? AS original", (f"{source.as_uri()}?mode=ro",))
+        for table in ("regions", "nodes", "messages", "region_steps", "edges", "knowledge_points", "llm_cache"):
+            columns = ", ".join(row[1] for row in db.execute(f"PRAGMA main.table_info({table})"))
+            db.execute(f"INSERT INTO main.{table} ({columns}) SELECT {columns} FROM original.{table}")
+        db.execute("INSERT INTO node_summaries(id,node_id,content,message_count,created_at) VALUES(?,?,?,2,CURRENT_TIMESTAMP)",
+                   (new(), step.real, "旧库合成摘要，保存第一轮对话。"))
+    return sample
+
+
 @action("storage.upgradeTwice", drivers=("runner",), page=False)
 class UpgradeTwice:
     """保留旧对话和演化记录，退回缺少摘要截止序号等列的旧格式，再交给两次真实启动升级。"""
@@ -76,31 +107,18 @@ class UpgradeTwice:
             raise ValueError("旧库样本需要一个起点和一轮完整对话")
         if any(row["node_id"] != step.real or row["status"] != "completed" for row in before["messages"]):
             raise ValueError("旧库样本目标或轮次无效")
-        sample = run.box.path("snapshots", f"{step.id}-legacy.db")
-        backup(run, "--to", str(sample))
-        # 构造输入时只改刚生成的合成备份。绝不接收外部文件路径。
-        with closing(sqlite3.connect(sample)) as db, db:
-            db.executescript("""
-                ALTER TABLE node_summaries DROP COLUMN through_seq;
-                ALTER TABLE nodes DROP COLUMN depth;
-                ALTER TABLE nodes DROP COLUMN legacy_unanchored;
-                ALTER TABLE nodes DROP COLUMN virtual;
-                ALTER TABLE nodes DROP COLUMN suggested_question;
-                ALTER TABLE nodes DROP COLUMN abstraction_reason;
-                ALTER TABLE messages DROP COLUMN status;
-                DROP TABLE capsule_adoptions;
-                DROP TABLE semantic_relations;
-                DROP TABLE diagrams;
-            """)
-            db.execute("INSERT INTO node_summaries(id,node_id,content,message_count,created_at) VALUES(?,?,?,2,CURRENT_TIMESTAMP)",
-                       (new(), step.real, "旧库合成摘要，保存第一轮对话。"))
+        triggers = [item for item in _schema(run.box.database) if item[0] == "trigger"]
+        sample = _legacy_sample(run, step)
+        [summary] = read(sample)["node_summaries"]
         run.engine.stop()
         backup(run, "--restore", str(sample))
         run.engine.start()
         first = read(run.box.database)
         schema = _schema(run.box.database)
-        if set(first) != set(before) or first["node_summaries"][0].get("through_seq") != 2:
-            raise ValueError("没有补齐新表或摘要截止序号")
+        if set(first) != set(before) or first["node_summaries"] != [{**summary, "through_seq": 2}]:
+            raise ValueError("没有补齐新表、保留摘要或恢复摘要截止序号")
+        if [item for item in schema if item[0] == "trigger"] != triggers:
+            raise ValueError("第一次升级没有完整恢复触发器")
         if any(first[table] != rows for table, rows in before.items() if table != "node_summaries"):
             raise ValueError("第一次升级改写了旧样本")
         run.engine.stop()

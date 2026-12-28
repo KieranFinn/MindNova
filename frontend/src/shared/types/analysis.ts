@@ -5,6 +5,8 @@ export interface KnowledgeCard {
   regionId: string;
   nodeId: string;
   sourceMessageId: string;
+  version: number;
+  locked: boolean;
   content: string;
   createdAt: string;
   score?: number | null;
@@ -23,6 +25,15 @@ interface Sourced {
 
 /** 除了概览和来源，其余字段都可能缺：旧版本生成的报告没有它们。 */
 export interface ReportContent extends Sourced {
+  unavailable?: boolean;
+  anchors?: ReportAnchor[];
+  insight?: Sourced & {
+    discovery: string;
+    known: string;
+    added: string;
+    limit: string;
+    verify: string;
+  };
   overview: string;
   path?: Array<Sourced & { step: string }>;
   patterns?: Array<Sourced & { title: string; evidence?: string }>;
@@ -58,3 +69,42 @@ export interface BigBangReport {
   sources: ReportSource[];
   newRounds: number;
 }
+
+export interface ReportAnchor {
+  messageId: string;
+  seq: number;
+  label: string;
+}
+
+export interface ReportEdition {
+  id: string;
+  createdAt: string;
+  hidden: boolean;
+}
+
+export interface Opportunity {
+  token: string;
+  key: string;
+  fits: boolean;
+  hasStudy: boolean;
+  reason: string;
+  evidence: ReportAnchor[];
+  data: {
+    对照线索: string;
+    前因: Reading[];
+    先后两侧: Reading[];
+  };
+}
+
+export interface Reading {
+  所在思路: string;
+  问题: string;
+  回答节选: string;
+  这次作答?: Record<string, string>;
+  这次实验?: Record<string, unknown>;
+}
+
+export type Readiness =
+  | { changed: true }
+  | { unchanged: true; stamp: string }
+  | { stamp: string; history: ReportEdition[]; opportunity: Opportunity | null };

@@ -1,19 +1,12 @@
-import type { LayoutPosition, RelationKind, Template } from '../../shared/types';
+import type { LayoutPosition, RelationKind, RelationOutline, Template } from '../../shared/types';
 import { symmetric as undirected } from '../relations/kinds.ts';
-import { GAP, NODE_SIZE, type Point } from '../graph/layout.ts';
+import { nodeSlots, STEP } from '../graph/layout.ts';
 
-export interface Connection {
-  id: string;
-  fromId: string;
-  toId: string;
-  kind: RelationKind;
-  status: 'active' | 'review';
-}
+export type Connection = Pick<RelationOutline, 'id' | 'fromId' | 'toId' | 'kind' | 'status'>;
 
 export type Direction = 'any' | 'out' | 'in';
 export interface Pair { id: string; a: string; b: string; members: Connection[] }
-const WIDTH = NODE_SIZE.width + GAP.x;
-const HEIGHT = NODE_SIZE.height + GAP.y;
+const { x: WIDTH, y: HEIGHT } = STEP;
 const kinds: Record<Template, RelationKind[]> = {
   all: [], study: ['prerequisite'], cause: ['causal'], debate: ['contradiction'],
   community: ['similar', 'complement'], analogy: ['analogy'],
@@ -118,38 +111,32 @@ function circles(keys: string[], pairs: Pair[]): LayoutPosition[] {
 
 /** 固定点不挪动。用网格查找附近的卡片，散点很多时无需和整个区域逐一比较。 */
 export function spaceApart(positions: LayoutPosition[], saved: LayoutPosition[]): LayoutPosition[] {
-  const occupied = new Map<string, Point[]>();
+  const { add, occupied } = nodeSlots();
   const result = new Map<string, LayoutPosition>();
-  const cell = ({ x, y }: Point) => [Math.floor(x / WIDTH), Math.floor(y / HEIGHT)];
   function put(at: LayoutPosition) {
     result.set(at.nodeId, at);
-    const key = cell(at).join();
-    if (!occupied.has(key)) occupied.set(key, []);
-    occupied.get(key)!.push(at);
-  }
-  function free(p: Point) {
-    const [a, b] = cell(p);
-    for (let i = a - 1; i <= a + 1; i++) for (let j = b - 1; j <= b + 1; j++) {
-      const around = occupied.get([i, j].join());
-      if (around?.some(q => Math.abs(q.x - p.x) < NODE_SIZE.width + 8 && Math.abs(q.y - p.y) < NODE_SIZE.height + 8)) return false;
-    }
-    return true;
+    add(at);
   }
   const known = new Set(positions.map(p => p.nodeId));
   for (const at of saved) if (known.has(at.nodeId)) put(at);
   for (const point of positions) if (!result.has(point.nodeId)) {
     const p = { ...point };
-    for (let i = 1; !free(p); i++) p.x = point.x + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * WIDTH;
+    for (let i = 1; occupied(p); i++) p.x = point.x + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * WIDTH;
     put(p);
   }
   return [...result.values()].sort((a, b) => a.nodeId.localeCompare(b.nodeId));
 }
 
-export function networkLayout(keys: string[], pairs: Pair[], saved: LayoutPosition[], study: boolean) {
-  if (!study) return spaceApart(circles(keys, pairs), saved);
+export function networkPlan(keys: string[], pairs: Pair[], saved: LayoutPosition[], study: boolean) {
+  if (!study) return { positions: spaceApart(circles(keys, pairs), saved), conflicts: [] };
   const { levels, conflicts } = studyLevels(keys, pairs);
   if (conflicts.length) levels.push(conflicts);
-  return spaceApart(levels.flatMap((level, row) => level.map((nodeId, col) => ({
+  const positions = spaceApart(levels.flatMap((level, row) => level.map((nodeId, col) => ({
     nodeId, x: (col - (level.length - 1) / 2) * WIDTH, y: row * HEIGHT,
   }))), saved);
+  return { positions, conflicts };
+}
+
+export function networkLayout(keys: string[], pairs: Pair[], saved: LayoutPosition[], study: boolean) {
+  return networkPlan(keys, pairs, saved, study).positions;
 }

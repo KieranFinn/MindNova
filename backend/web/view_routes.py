@@ -9,11 +9,10 @@ from app.deps import get_discovery_service, get_graph_views, get_operations
 from domain.graph_view import GraphView, Template, TopicGroup, ViewName
 from domain.history import positions_data
 from domain.operation import Action
-from domain.ports import LLMError
 from services.discovery_service import DiscoveryService
 from services.graph_views import GraphViews
 from services.operations import Operations
-from web.errors import http_error
+from web.errors import api_errors
 from web.schemas.base import ApiModel, KnownId, UUID_TEXT
 
 router = APIRouter(prefix="/api/v1/regions/{region_id}/views")
@@ -75,20 +74,16 @@ async def _store(
     async def recall(_):
         return response(await service.read(region, view))
 
-    try:
+    with api_errors():
         return await ledger.local(
             request.request_id, region, action, {**request.model_dump(), "view": view}, work, recall,
         )
-    except ValueError as error:
-        raise http_error(error) from error
 
 
 @router.get("/{view}")
 async def get(region_id: str, view: ViewName, service: Views):
-    try:
+    with api_errors():
         return response(await service.read(region_id, view))
-    except ValueError as error:
-        raise http_error(error) from error
 
 
 @router.put("/{view}")
@@ -125,11 +120,9 @@ async def preview(
     region_id: str, body: SelectParents, service: Views,
     discovery: DiscoveryService = Depends(get_discovery_service),
 ):
-    try:
+    with api_errors(model_errors=True):
         result = await service.preview(region_id, body.pinned_parents, body.root_threshold, body.node_ids,
                                        discovery if body.use_vectors else None)
-    except (ValueError, LLMError) as error:
-        raise http_error(error) from error
     return {
         "draftId": result.id, "revision": result.revision, "version": result.state.version,
         "roots": result.state.roots, "pinnedParents": result.state.pinned,

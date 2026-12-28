@@ -6,32 +6,42 @@ import json
 import pytest
 
 from app.config import settings
-from app.deps import get_llm_client
-from app.main import app
 from domain.figure_blocks import blocks
-from domain.figure_intent import HEADER, edit_request
-from domain.figure_specs import RANGES, parse_body
+from domain.figure_intent import edit_request
+from domain.figure_review import initial
+from domain.figure_specs import limits_for, parse_body
 from domain.figures import Choice
-from services.figure_prompt import prepare
+from services.figure_service import FigureService
+from services.scene_prompt import SCENE_PROMPT
+from tests.graphics_examples import CASES, quantitative
 from tests.http_helpers import new_region
 from tests.merge_helpers import watch
-from tests.test_inline_figures import EXAMPLES, change, chat, fence, figures, key, response, route
+from tests.test_inline_figures import change, chat, fence, figures, illustrate, key, response, route
 
 
-@pytest.mark.parametrize("kind,question", [
-    *[(k, q) for k, q, *_ in EXAMPLES],
-    ("flow", "请给流程图"), ("tree", "请给树形图"), ("chart", "演示柱状图"), ("custom", "自定义相位花环"),
-])
-def test_prompt_examples_match_schema_and_never_teach_range_arrays(kind, question):
-    prompt = prepare(question, Choice("auto"), None)
-    example, = blocks(prompt.text)
-    parsed = parse_body(example.body, custom=kind == "custom")
-    assert parsed["kind"] == kind and parsed["params"] == {name: rule[2] for name, rule in RANGES[kind].items()}
-    assert "禁止数组" in prompt.text or "严禁数组" in prompt.text
-    assert "rate[" not in prompt.text and "x0[" not in prompt.text
-    if kind == "solar":
-        assert all(s in prompt.text for s in ("八组日心二体近似", "束缚轨道", "不模拟逃逸或行星互扰"))
-    assert prepare(question, Choice("off"), None) is None
+HEADER = "你在回答用户明确选中的现有图"
+
+
+@pytest.mark.parametrize("name", [*CASES, "flow", "tree", "chart"])
+def test_prompt_examples_match_schema_and_never_teach_range_arrays(name):
+    if name in CASES:
+        plan = quantitative(name)
+    elif name == "chart":
+        plan = {"kind": name, "labels": ["前值", "后值"], "values": [1, 2], "review": "已核对两处原文数值。"}
+    else:
+        plan = {"kind": name, "nodes": ["初始", "完成"], "edges": [[0, 1]], "review": "已核对两个节点的方向。"}
+    result = initial(plan, "前值为1，后值为2。")
+    kind = plan["kind"]
+    assert kind in SCENE_PROMPT and "只返回一个完整 JSON 对象" in SCENE_PROMPT
+    assert '"initial":非退化初值' in SCENE_PROMPT and "rate[" not in SCENE_PROMPT and "x0[" not in SCENE_PROMPT
+    assert result.spec["kind"] == kind and result.params == {k: r[2] for k, r in limits_for(result.spec).items()}
+    assert all(type(value) in (float, int) for value in result.params.values())
+    assert parse_body(json.dumps(result.spec)) == result.spec
+    if kind == "scene":
+        control = plan["controls"][0]
+        control["initial"] = [control["min"], control["max"]]
+        with pytest.raises(ValueError):
+            initial(plan, "无关材料")
 
 
 @pytest.mark.parametrize("question", [
@@ -40,8 +50,10 @@ def test_prompt_examples_match_schema_and_never_teach_range_arrays(kind, questio
     "请介绍 JavaScript 闭包函数", "自定义字段如何保存", "什么是函数回调？",
     "What is a Python function?", "Text only, describe the solar system.", "Translate gradient descent.",
 ])
-def test_plain_or_text_only_turns_need_no_optional_system_prompt(question):
-    assert prepare(question, Choice("auto"), None) is None
+async def test_plain_or_text_only_turns_need_no_optional_system_prompt(question):
+    service = FigureService(None, None, None, None, None)
+    for mode in ("auto", "prefer", "off"):
+        assert await service.prepare("node", question, Choice(mode)) is None
 
 
 @pytest.mark.parametrize("question", [
@@ -63,21 +75,23 @@ def test_direct_requests_to_change_still_work(question):
 
 
 async def test_explanation_only_cannot_be_hijacked_by_a_model_patch(client):
-    node = (await new_region(client))["rootNodeId"]
-    await chat(client, node, "演示梯度下降")
-    record, = await figures(client, node)
+    region = await new_region(client)
+    node = region["rootNodeId"]
+    record = await illustrate(client, region, "gradient")
     path = route(node) + "/figures/" + record["id"]
     draft = (await change(client, path, 1, "draft", state={"params": {"rate": 1.8, "curvature": 1.5}})).json()
     focus = {"id": record["id"], "revision": 2}
+    model = watch({"": "每一步倍率是 −1.7，故振荡发散。"})
     read = await chat(client, node, "为什么现在出现了震荡？", figure=focus)
     assert "event: done" in read.text
     last = (await client.get(route(node) + "/messages")).json()[-1]
     assert "发散" in last["content"] and "```" not in last["content"]
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setitem(app.dependency_overrides, get_llm_client, app.dependency_overrides[get_llm_client])
-        response("不应应用。" + fence("patch", params={"rate": 1}))
-        await chat(client, node, "为什么现在出现了震荡？", figure=focus)
+    assert len(model.seen) == 1 and '"current":{"rate":1.8,"curvature":1.5,"x0":4}' in model.seen[0]
+    assert "可改键为" not in model.seen[0]
+    response("不应应用。" + fence("patch", params={"rate": 1}))
+    await chat(client, node, "为什么现在出现了震荡？", figure=focus)
     assert await figures(client, node) == [draft]
+    response("倍率为 0.7，轨迹趋近最低点。" + fence("patch", params={"rate": .2}))
     await chat(client, node, "将学习率调成 0.2 并解释为什么", figure=focus)
     edited, = await figures(client, node)
     assert edited["state"] == {"params": {"rate": .2, "curvature": 1.5}}
@@ -85,9 +99,9 @@ async def test_explanation_only_cannot_be_hijacked_by_a_model_patch(client):
 
 
 async def test_tiny_context_can_drop_optional_prompt_but_never_selected_state(client, monkeypatch):
-    node = (await new_region(client))["rootNodeId"]
-    await chat(client, node, "演示太阳系")
-    first, = await figures(client, node)
+    region = await new_region(client)
+    node = region["rootNodeId"]
+    first = await illustrate(client, region, "solar")
     watcher = watch()
     monkeypatch.setattr(settings, "max_context_tokens", 100)
     est = route(node) + "/context/estimate"
@@ -106,9 +120,9 @@ async def test_tiny_context_can_drop_optional_prompt_but_never_selected_state(cl
 
 
 async def test_same_chat_request_replayed_across_windows_applies_only_one_patch(client):
-    node = (await new_region(client))["rootNodeId"]
-    await chat(client, node, "演示太阳系")
-    first, = await figures(client, node)
+    region = await new_region(client)
+    node = region["rootNodeId"]
+    first = await illustrate(client, region, "solar")
     focus = {"id": first["id"], "revision": 1}
     request_id = key()
     watcher = watch({HEADER: fence("patch", params={"earthMass": 10})})
@@ -134,8 +148,10 @@ async def test_never_resend_unapproved_history_to_automatic_tools(client):
     raw = "观察这个例子。\n" + fence("custom", html=f"<p>{sensitive}</p>", js="circle(1,2,3,1);") + "示例结束。"
     response(raw)
     await chat(client, node, "自定义交互图示")
-    original, = await figures(client, node)
-    msg = {"messageId": original["anchors"][0]["messageId"]}
+    assert not await figures(client, node)
+    original = (await client.get(route(node) + "/messages")).json()[-1]
+    assert original["content"] == raw
+    msg = {"messageId": original["id"]}
     watcher = watch()
     for method in ("follow-ups", "knowledge"):
         result = await client.post(route(node) + "/" + method, json=msg)
@@ -145,17 +161,19 @@ async def test_never_resend_unapproved_history_to_automatic_tools(client):
     assert len(watcher.seen) == 4
     assert all(sensitive not in prompt and "circle(1,2,3,1)" not in prompt for prompt in watcher.seen)
     assert all("观察这个例子。" in prompt and "示例结束。" in prompt for prompt in watcher.seen)
-    assert not watcher.seen[-2].startswith(HEADER) and watcher.seen[-1].startswith(HEADER)
+    assert all(HEADER not in prompt for prompt in watcher.seen)
+    assert not await figures(client, node)
 
 
 async def test_solar_parameter_edit_keeps_time_and_the_other_controls(client):
-    node = (await new_region(client))["rootNodeId"]
-    await chat(client, node, "三维太阳系")
-    record, = await figures(client, node)
+    region = await new_region(client)
+    node = region["rootNodeId"]
+    record = await illustrate(client, region, "solar")
     path = route(node) + "/figures/" + record["id"]
     state = {"time": 120.5, "step": 1446, "params": {"earthMass": 10, "speed": 2, "velocity": 1.2}}
     await change(client, path, 1, "draft", state=state)
     focus = {"id": record["id"], "revision": 2}
+    response("只改初始速度。" + fence("patch", params={"velocity": 1.26}))
     await chat(client, node, "保留其他条件，只修改初始速度", figure=focus)
     edited, = await figures(client, node)
     assert edited["state"] == {**state, "params": {**state["params"], "velocity": 1.26}}

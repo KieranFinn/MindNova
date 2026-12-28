@@ -9,7 +9,7 @@ from typing import Any, Literal
 Action = Literal[
     "model_test", "prevent_start",
     "abstract", "follow_ups", "knowledge", "report", "merge_points", "merge",
-    "view_tree", "view_move", "view_tidy", "group", "group_name", "relation_judge", "diagram", "illustration",
+    "view_tree", "view_move", "view_tidy", "group", "group_name", "relation_judge", "diagram", "illustration", "practice",
     "relation_save", "relation_remove", "relation_dismiss", "relation_restore",
 ]
 # unknown：发出去以后程序意外退出了，不知道模型有没有收费，所以绝不替人再发一次

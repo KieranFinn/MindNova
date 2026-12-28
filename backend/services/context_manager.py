@@ -1,20 +1,21 @@
 from dataclasses import dataclass
 
+from domain.study import StudyChoice
+from services.study_context import Material, POLICY, StudyContext
+from domain.context_policy import Restrictions, wants_page
 from domain.context_window import WindowLimits, plan_recent
 from domain.knowledge_search import rank_knowledge
 from domain.figure_blocks import for_context
 from domain.figures import Instruction
-from domain.link import visible_sources
 from domain.message import ContextTrace, LLMMessage, Message, format_messages
 from domain.node import Node
 from domain.references import Reference
 from domain.ports import KnowledgeRepository, MergeRepository, MessageRepository, NodeRepository, NodeSummaryRepository, UnitOfWork
 from services import prompts
-from services.errors import ContextBudgetExceeded, InvalidReferenceError
+from services.errors import ConflictError, ContextBudgetExceeded, InvalidReferenceError
 from services.node_summaries import MessageSummarizer, NodeSummaries
 from services.tokens import CharTokenEstimator, TokenEstimator
-
-Segment = tuple[Node, list[Message]]
+from services.visibility import Segment, ancestry, visible_ranges, visible_segments
 
 # 摘要和知识合起来最多占总预算的四分之一，知识自己最多占一成。
 SUPPORT_SHARE = 0.25
@@ -60,6 +61,8 @@ class ContextPlan:
     missing: int = 0
     # 普通聊天的可选输出格式说明。与图解追问互斥，和本次问题合并计费估算。
     output_tokens: int = 0
+    study: Material = Material()
+    knowledge_versions: tuple[int, ...] = ()
 
 
 class ContextManager:
@@ -80,6 +83,7 @@ class ContextManager:
         token_estimator: TokenEstimator | None = None,
         knowledge_repo: KnowledgeRepository | None = None,
         merge_repo: MergeRepository | None = None,
+        study: StudyContext | None = None,
     ):
         self.message_repo = message_repo
         self.node_repo = node_repo
@@ -87,13 +91,15 @@ class ContextManager:
         self.token_estimator = token_estimator or CharTokenEstimator()
         self.knowledge_repo = knowledge_repo
         self.merge_repo = merge_repo
+        self.study = study
         self.summaries = NodeSummaries(summary_repo, summarizer, unit_of_work, self.cost)
 
     async def visible_messages(self, node_id: str) -> list[Message]:
         return [message for _, messages in await self._visible_segments(node_id) for message in messages]
 
-    async def visible_path(self, node_id: str) -> list[Node]:
-        return [node for node, _ in await self._visible_segments(node_id)]
+    async def visible_path(self, node: Node) -> list[Node]:
+        path, _ = await visible_ranges(self.node_repo, self.message_repo, node)
+        return path
 
     def afford(
         self, instruction: Instruction | None, content: str, opening: int, reference: Reference | None,
@@ -131,20 +137,16 @@ class ContextManager:
 
     def output_cost(self, question: str | None, instruction: Instruction | None, spare: int) -> int:
         """只使用本轮问题、必带材料和最近对话之外的余额，不因格式提示挤掉上文。"""
-        if not question or instruction:
+        if not question or instruction or not wants_page(question):
             return 0
         tokens = self.cost_text("system", prompts.CHAT_OUTPUT)
         return tokens if tokens <= spare else 0
 
     async def opening_cost(self, node_id: str) -> int:
         """这条路上的融合摘要要占多少。它们是对话的开头，不能悄悄丢掉。"""
-        node = await self.node_repo.get_by_id(node_id)
-        if node is None:
-            return 0
-        nodes = {item.id: item for item in await self.node_repo.get_by_region(node.region_id)}
         try:
-            path = [item for item, _ in visible_sources(nodes, node_id)]
-        except ValueError:
+            path = [item for item, _ in await ancestry(self.node_repo, node_id)]
+        except InvalidReferenceError:
             return 0  # 来历不全的旧节点，到真正提问时再说明原因
         return sum(self.cost_text("system", text) for text, _ in (await self._openings(path)).values())
 
@@ -158,43 +160,59 @@ class ContextManager:
     async def build_context(self, node_id: str, current_message_id: str | None = None) -> list[LLMMessage]:
         return (await self.build(node_id, current_message_id)).messages
 
+    async def _budget(
+        self, question: str | None, openings: dict[str, tuple[str, str]], reference: Reference | None,
+        instruction_tokens: int, study: StudyChoice | None, current: Segment,
+    ) -> tuple[int, Material]:
+        """先扣必带内容。学习材料最多用剩余的三分之一，来源由各自的策略先筛选。"""
+        limit = self.config.max_context_tokens
+        available = limit - (self.cost_text("user", question) if question else 0)
+        available -= sum(self.cost_text("system", text) for text, _ in openings.values())
+        available -= self.reference_cost(reference) + instruction_tokens
+        if available < 0 or not self.study or not study:
+            return available, Material()
+        material = await self.study.select(*current, question, study, self.cost_text,
+                                           min(available // 3, limit // 6, 1400))
+        if material.text:
+            available -= self.cost_text("system", material.text)
+        return available, material
+
     async def plan(
         self, node_id: str, question: str | None = None, before: int | None = None, reference: Reference | None = None,
-        instruction: Instruction | None = None,
+        instruction: Instruction | None = None, study: StudyChoice | None = None,
+        restrictions: Restrictions = Restrictions(),
     ) -> ContextPlan:
         """before 是这一问在本节点里的位置，只算它前面的；不给就是还没发出去。"""
-        segments = [(n, [for_context(m) for m in messages]) for n, messages in await self._visible_segments(node_id)]
-        if before is not None:
-            node, messages = segments[-1]
-            segments[-1] = (node, [item for item in messages if item.seq < before])
-
+        visible = await self._visible_segments(node_id, before)
+        segments = [(n, [for_context(m) for m in messages]) for n, messages in visible]
         openings = await self._openings([node for node, _ in segments])
-        available = self.config.max_context_tokens - (self.cost_text("user", question) if question else 0)
-        available -= sum(self.cost_text("system", text) for text, _ in openings.values())
-        available -= self.reference_cost(reference) + self.instruction_cost(instruction)
+        available, material = await self._budget(question, openings, reference, self.instruction_cost(instruction),
+                                                 study, segments[-1])
         if available < 0:
             return ContextPlan(segments, [[] for _ in segments], openings, None, (), 0, -available)
 
         recent = self._choose_recent([messages for _, messages in segments], available)
         spare = available - sum(self.cost(message) for messages in recent for message in messages)
-        knowledge, knowledge_ids = await self._knowledge_text(segments, recent, question, spare)
+        knowledge, knowledge_ids, editions = await self._knowledge_text(segments, recent, question, spare, material.familiar)
         if knowledge:
             spare -= self.cost_text("system", knowledge)
         output = self.output_cost(question, instruction, spare)
-        return ContextPlan(segments, recent, openings, knowledge, knowledge_ids, spare - output, output_tokens=output)
+        return ContextPlan(segments, recent, openings, knowledge, knowledge_ids, spare - output,
+                           output_tokens=output, study=material, knowledge_versions=editions)
 
     async def build(
         self, node_id: str, current_message_id: str | None = None, reference: Reference | None = None,
-        instruction: Instruction | None = None,
+        instruction: Instruction | None = None, study: StudyChoice | None = None,
+        restrictions: Restrictions = Restrictions(),
     ) -> BuiltContext:
         current = await self.message_repo.get_by_id(current_message_id) if current_message_id else None
         if current_message_id and (current is None or current.node_id != node_id):
             raise InvalidReferenceError("Current message is not on this node")
         plan = await self.plan(
-            node_id, current.content if current else None, current.seq if current else None, reference, instruction,
+            node_id, current.content if current else None, current.seq if current else None, reference, instruction, study, restrictions,
         )
         if plan.missing:
-            raise ContextBudgetExceeded("Current message exceeds the context token budget")
+            raise ContextBudgetExceeded(f"问题和所需原文超过输入预算约 {plan.missing} token，请指定更短的片段或提高输入预算")
         summaries, summarized, shortened = await self._summary_texts(plan)
 
         context: list[LLMMessage] = []
@@ -209,6 +227,8 @@ class ContextManager:
             if summary:
                 context.append(LLMMessage(role="system", content=summary))
             context.extend(format_messages(messages))
+        if plan.study.text:
+            context.append(LLMMessage(role="system", content=plan.study.text))
         if plan.knowledge:
             context.append(LLMMessage(role="system", content=plan.knowledge))
         if reference:
@@ -225,6 +245,10 @@ class ContextManager:
                 inherited_messages=sum(len(messages) for messages in plan.recent[:-1]),
                 summarized_nodes=summarized,
                 knowledge_ids=plan.knowledge_ids,
+                knowledge_versions=plan.knowledge_versions,
+                study_seqs=plan.study.seqs,
+                study_cutoff=plan.study.cutoff or None,
+                study_policy=POLICY if plan.study.seqs else None,
                 merge_ids=tuple(merge_id for _, merge_id in plan.openings.values()),
                 reference_ids=reference.ids if reference else (),
                 figure_id=focus.id if focus else None,
@@ -232,6 +256,7 @@ class ContextManager:
                 used=self.token_estimator.estimate_messages(context),
                 limit=self.config.max_context_tokens,
                 shortened=shortened,
+                audit=getattr(plan, "audit", None),
             ),
         )
 
@@ -250,21 +275,42 @@ class ContextManager:
         reserved = min(int(self.config.max_context_tokens * SUPPORT_SHARE), available // 2)
         return plan_recent(histories, WindowLimits(limit, available - reserved), self.cost)
 
+    async def visible_cards(self, node_id: Node | str, repo: KnowledgeRepository, segments: list[Segment] | None = None):
+        if segments:
+            path = [n for n, _ in segments]
+            owners = {m.id: n.id for n, messages in segments for m in messages
+                      if m.status == "completed" and m.role == "assistant"}
+            cards = await repo.list_visible(path)
+        else:
+            path, limits = await visible_ranges(self.node_repo, self.message_repo, node_id)
+            cards = await repo.list_visible(path)
+            places = await self.message_repo.answer_positions({card.source_message_id for card in cards})
+            owners = {mid: owner for mid, (owner, seq) in places.items()
+                      if owner in limits and (limits[owner] is None or seq <= limits[owner])}
+        return [c for c in cards if owners.get(c.source_message_id) == c.node_id]
+
+    async def recheck_cards(self, node_id: str, trace: ContextTrace) -> None:
+        if trace.knowledge_ids and self.knowledge_repo:
+            cards = {c.id: c.version for c in await self.visible_cards(node_id, self.knowledge_repo)}
+            if tuple(cards.get(key) for key in trace.knowledge_ids) != trace.knowledge_versions:
+                raise ConflictError("准备回答期间知识卡有变化，请重新发送。")
+
     async def _knowledge_text(
         self,
         segments: list[Segment],
         recent: list[list[Message]],
         question: str | None,
         budget: int,
-    ) -> tuple[str | None, tuple[str, ...]]:
+        familiar: tuple[tuple[str, str], ...] = (),
+    ) -> tuple[str | None, tuple[str, ...], tuple[int, ...]]:
         if self.knowledge_repo is None or question is None:
-            return None, ()
+            return None, (), ()
         visible = {message.id for _, messages in segments for message in messages}
         in_window = {message.id for messages in recent for message in messages}
         # 来源原文已经在窗口里的卡片不再重复带入
         candidates = [
             card
-            for card in await self.knowledge_repo.list_by_region(segments[-1][0].region_id)
+            for card in await self.visible_cards(segments[-1][0].id, self.knowledge_repo, segments)
             if card.source_message_id in visible and card.source_message_id not in in_window
         ]
         matches = [
@@ -272,13 +318,22 @@ class ContextManager:
             for match in rank_knowledge(candidates, question, KNOWLEDGE_LIMIT)
             if match.score >= KNOWLEDGE_MIN_SCORE
         ]
+        if familiar:
+            def priority(match):
+                lowered = match.card.content.casefold()
+                known = any(mid == match.card.source_message_id and topic in lowered and topic not in question.casefold()
+                            for mid, topic in familiar)
+                return match.score * (.7 if known else 1)
+            matches.sort(key=priority, reverse=True)
         limit = min(budget, int(self.config.max_context_tokens * KNOWLEDGE_SHARE))
         while matches:
             text = prompts.knowledge_block([match.card.content for match in matches])
             if self.cost_text("system", text) <= limit:
-                return text, tuple(match.card.id for match in matches)
+                ids = tuple(match.card.id for match in matches)
+                versions = tuple(match.card.version for match in matches)
+                return text, ids, versions
             matches.pop()
-        return None, ()
+        return None, (), ()
 
     async def _summary_texts(self, plan: ContextPlan) -> tuple[list[str | None], tuple[str, ...], tuple[str, ...]]:
         """各来处的摘要、带了谁的摘要、谁的较早内容没能全带上。"""
@@ -319,28 +374,7 @@ class ContextManager:
                 high = middle - 1
         return text[:low] + "…" if low else None
 
-    async def _visible_segments(self, node_id: str) -> list[Segment]:
-        return await visible_segments(self.node_repo, self.message_repo, node_id)
-
-
-async def visible_segments(node_repo: NodeRepository, message_repo: MessageRepository, node_id: str) -> list[Segment]:
-    """沿着带对话的线往上找，来处在前，自己在最后。"""
-    target = await node_repo.get_by_id(node_id)
-    if target is None:
-        raise InvalidReferenceError("Node ancestry is incomplete")
-    nodes = {node.id: node for node in await node_repo.get_by_region(target.region_id)}
-    try:
-        visible = visible_sources(nodes, node_id)
-    except ValueError as error:
-        raise InvalidReferenceError(str(error)) from error
-
-    segments: list[Segment] = []
-    for node, anchors in visible:
-        messages = [m for m in await message_repo.get_by_node(node.id) if m.status == "completed"]
-        if anchors is not None:
-            seen = [message.seq for message in messages if message.id in anchors]
-            if len(seen) != len(anchors):
-                raise InvalidReferenceError("Fork anchor is not visible")
-            messages = [message for message in messages if message.seq <= max(seen)]
-        segments.append((node, messages))
-    return segments
+    async def _visible_segments(self, node_id: str, before: int | None = None) -> list[Segment]:
+        # 上界只约束当前节点。祖先仍由各自的分叉锚点决定。
+        through = None if before is None else before - 1
+        return await visible_segments(self.node_repo, self.message_repo, node_id, through=through)

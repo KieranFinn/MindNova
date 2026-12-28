@@ -33,7 +33,7 @@ const WRITING = 'writing';
  * 点了生成，新节点马上长出来，摘要写好再填进去；没写成就收回去，挑好的都还在。
  */
 export function useMerge({ workspace, activeNodeId, generating, openNode, visit, putDraft, onError }: MergeOptions) {
-  const { nodes: saved, refresh, release, place } = workspace;
+  const { nodes: saved, refresh, release } = workspace;
   const [partnerFor, setPartnerFor] = useState<ConversationNode | null>(null);
   const [session, setSession] = useState<MergeSession | null>(null);
   const [extending, setExtending] = useState<[ConversationNode, ConversationNode] | null>(null);
@@ -42,6 +42,13 @@ export function useMerge({ workspace, activeNodeId, generating, openNode, visit,
   const reading = useRef<AbortController | null>(null);
 
   const regionId = useAppStore((state) => state.activeRegionId);
+  // 区域切换后不保留另一张图中仍在读取的选择器。后台已提交的融合单独跟踪。
+  useEffect(() => {
+    setPartnerFor(null);
+    setSession(null);
+    setExtending(null);
+    return () => reading.current?.abort();
+  }, [regionId]);
   const drawn = writing?.node.regionId === regionId ? writing : null;
   // 存好的那份一到，就换成它
   const nodes = useMemo<NodeMap>(() => {
@@ -86,7 +93,7 @@ export function useMerge({ workspace, activeNodeId, generating, openNode, visit,
 
   const meet = useEvent((draggedId: string, targetId: string, action: MeetAction) => {
     const [dragged, target] = [nodes[draggedId], nodes[targetId]];
-    if (!dragged || !target) return;
+    if (!dragged || !target || draggedId === targetId || dragged.regionId !== regionId || target.regionId !== regionId) return;
     setPartnerFor(null);
     if (action === 'extend') setExtending([dragged, target]);
     else void load([dragged, target]);
@@ -102,7 +109,11 @@ export function useMerge({ workspace, activeNodeId, generating, openNode, visit,
   }));
 
   const generate = useEvent(async () => {
-    if (!session?.recipient?.ready) return;
+    if (!session?.recipient?.ready || session.loading || writing) return;
+    if (session.sources.some(node => !nodes[node.id] || node.regionId !== regionId || why(node.id))) {
+      setSession({ ...session, error: '来源状态已改变，请重新核对。' });
+      return;
+    }
     const order = { id: crypto.randomUUID(), nodeId: crypto.randomUUID(), draftId: session.draftId, selectedIds: session.picked, question: session.question.trim() };
     const node = { ...newMerged(order.nodeId, session.sources), lockedBy: WRITING };
     const controller = new AbortController();
@@ -130,7 +141,7 @@ export function useMerge({ workspace, activeNodeId, generating, openNode, visit,
 
   const active = activeNodeId ? nodes[activeNodeId] : undefined;
   // 来源删掉以后要重读：指向它的原话已经不在了
-  const known = active?.mergeId ? merges[active.mergeId] : undefined;
+  const known = active?.mergeId && merges[active.mergeId]?.resultId === active.id ? merges[active.mergeId] : undefined;
   const stale = active?.mergeId && (!known || known.sources.some((source) =>
     (source.title !== null) !== Boolean(nodes[source.nodeId] && active.sources.some((link) =>
       link.kind === 'merge' && link.sourceId === source.nodeId))));
@@ -159,7 +170,6 @@ export function useMerge({ workspace, activeNodeId, generating, openNode, visit,
     if (!mergeId) return undefined;
     // 有没有消解以图上为准：别的窗口也可能消解
     const active = list.some((other) => other.lockedBy === mergeId);
-    const from = node.sources.filter((source) => source.kind === 'merge' && nodes[source.sourceId]).map((source) => source.sourceId);
     return {
       kind: 'born', merge: !stale && known ? {
         ...known, active,
@@ -167,7 +177,6 @@ export function useMerge({ workspace, activeNodeId, generating, openNode, visit,
           ...source, title: nodes[source.nodeId]?.title ?? source.title,
         }),
       } : undefined, onVisit: visit, onDissolve: () => void release(mergeId),
-      aside: from.length > 0 && from.every((id) => nodes[id].placement === 'independent'), onPlace: (to) => place(from, to),
     };
   }
 

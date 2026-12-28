@@ -21,7 +21,7 @@ final class DataActions: NSObject {
     @objc func restore(_ sender: Any?) {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "db") ?? .data]
-        panel.message = "选一个以前的备份。现在的对话会先另存一份，再换成备份里的内容。"
+        panel.message = "将先另存现有对话和私有研究资料，再用备份替换。备份之后新增的内容可从恢复前副本找回。所有研究连接都需要重新配对。"
         panel.prompt = "恢复"
         panel.beginSheetModal(for: main.window) { [weak self] answer in
             if answer == .OK, let url = panel.url { self?.restore(from: url) { self?.report($0) } }
@@ -32,19 +32,25 @@ final class DataActions: NSObject {
 
     /// 先备份到临时文件再搬过去：写到你选的位置由应用本身来做，系统不会另外弹出授权。
     func backUp(to target: URL, then finish: @escaping (Outcome) -> Void) {
+        guard !Self.currentDatabase(target) else {
+            return finish(.failure(.init(errorDescription: "请选一个单独的备份位置，不能覆盖正在使用的数据库。")))
+        }
         let draft = Self.temporary()
         engine.run(["app.backup", "--to", draft.path]) { result in
             defer { try? FileManager.default.removeItem(at: draft) }
             finish(result.flatMap { _ in
                 do {
-                    try Data(contentsOf: draft).write(to: target)
-                    return .success("已备份到「\(target.lastPathComponent)」。")
+                    try Self.saveSnapshot(draft, to: target)
+                    return .success("已备份到「\(target.lastPathComponent)」。文件包含私有研究资料，未保存研究连接权限。")
                 } catch { return .failure(.init(errorDescription: error.localizedDescription)) }
             })
         }
     }
 
     func restore(from source: URL, then finish: @escaping (Outcome) -> Void) {
+        guard !Self.currentDatabase(source) else {
+            return finish(.failure(.init(errorDescription: "这是正在使用的数据库。请选择之前保存的备份。")))
+        }
         let copy = Self.temporary()
         do {
             try FileManager.default.copyItem(at: source, to: copy)
@@ -55,8 +61,32 @@ final class DataActions: NSObject {
                 try? FileManager.default.removeItem(at: copy)
                 engine.start()
                 main.load()
-                finish(result.map { $0.isEmpty ? "已恢复。" : "已恢复。原来的对话另存在：\n\($0)" })
+                finish(result.map { path in
+                    let saved = path.isEmpty ? "" : "\n恢复前的副本保存在\n\(path)"
+                    return "已恢复。要让外部工具继续访问，请在「研究脉络」重新配对。" + saved
+                })
             }
+        }
+    }
+
+    private static func currentDatabase(_ file: URL) -> Bool {
+        let current = Edition.data.appendingPathComponent(Edition.preview ? "preview.db" : "deep_mind.db")
+        return file.resolvingSymlinksInPath().path == current.resolvingSymlinksInPath().path
+    }
+
+    /// 在目标所在卷先备妥私有副本，再一次换入。写入失败时不截断用户选中的旧备份。
+    private static func saveSnapshot(_ draft: URL, to target: URL) throws {
+        let manager = FileManager.default
+        let staging = try manager.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                      appropriateFor: target, create: true)
+        defer { try? manager.removeItem(at: staging) }
+        let clean = staging.appendingPathComponent("snapshot.db")
+        try manager.copyItem(at: draft, to: clean)
+        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: clean.path)
+        if manager.fileExists(atPath: target.path) {
+            _ = try manager.replaceItemAt(target, withItemAt: clean, options: [.usingNewMetadataOnly])
+        } else {
+            try manager.moveItem(at: clean, to: target)
         }
     }
 

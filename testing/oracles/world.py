@@ -9,6 +9,7 @@ from typing import Any
 
 from testing.oracles.compare import NONEMPTY, Say
 from testing.oracles.knowledge import Knowledge
+from testing.oracles.receipt import expected as expected_audit
 
 CAPSULES = "capsules"
 CAPSULE_LIMIT = 20
@@ -120,14 +121,18 @@ class World:
         asked = next((item for item in said if item["id"] == question), None)
         if asked is None:
             said.append({"id": question, "seq": len(said) + 1, "role": "user", "status": "completed", "request": request, "text": text, "receipt": None})
+            if self.nodes[node]["region"] != CAPSULES:
+                self._step(self.nodes[node]["region"], "sent", node, question=question)
+        asked = asked or said[-1]
+        before = [item for item in said if item["seq"] < asked["seq"]]
+        # 首字前断线的记录留在提问上。成功重试后应清掉旧回执。
+        asked["receipt"] = None if answer else self._receipt(node, before, "unknown")
         if answer:
-            seen = [item for item in said if item["id"] != question and item["id"] != answer and item["status"] == "completed"]
-            before = [item for item in seen if item["seq"] < next(m["seq"] for m in said if m["id"] == question)]
             done = status == "completed"
             entry = {
                 "id": answer, "role": "assistant", "status": status, "request": request,
                 "text": reply if reply is not None else Say(f"含有「{text[:20]}」", lambda value: bool(value) and (text in value or not done)),
-                "receipt": self._receipt(node, len(before)) if done else None,
+                "receipt": self._receipt(node, before, "completed" if done else "partial"),
             }
             old = next((item for item in said if item["id"] == answer), None)
             if old:
@@ -161,14 +166,23 @@ class World:
         path = [*(item for item, _ in self.visible(node)), node]
         return [merge for item in path if (merge := self.nodes[item]["mergeId"])]
 
-    def _receipt(self, node: str, own: int) -> dict[str, Any]:
-        inherited = sum(
-            item["status"] == "completed" and item["seq"] <= last for source, last in self.visible(node) for item in self.messages.get(source, [])
-        )
+    def _receipt(self, node: str, before: list[dict[str, Any]], status: str) -> dict[str, Any]:
+        path = [(source, [m for m in self.messages.get(source, []) if m["seq"] <= last]) for source, last in self.visible(node)]
+        turns, openings = [], []
+        for source, messages in [*path, (node, before)]:
+            if merge := self.nodes[source]["mergeId"]:
+                openings.append((source, merge))
+            questions = {m["request"]: m for m in messages if m["role"] == "user"}
+            turns.extend((source, questions[m["request"]], m) for m in messages if m["role"] == "assistant" and m["status"] == "completed")
+        own = sum(source == node for source, _, _ in turns) * 2
+        sent = status != "unknown"
         return {
-            "own_messages": own, "inherited_messages": inherited, "summarized_nodes": [], "knowledge_ids": [], "merge_ids": self.openings(node),
+            "own_messages": own if sent else 0, "inherited_messages": len(turns) * 2 - own if sent else 0,
+            "summarized_nodes": [], "knowledge_ids": [], "merge_ids": self.openings(node) if sent else [],
+            "audit": expected_audit(turns, openings, status),
             # 具体多少，由 context.check 拿真正发出去的内容去对
-            "used": Say("大于零", lambda value: isinstance(value, int) and value > 0), "limit": LIMIT, "shortened": [],
+            "used": Say("大于零", lambda value: type(value) is int and value > 0) if sent else None,
+            "limit": LIMIT if sent else None, "shortened": [],
         }
 
     def pay(self, action: str, region: str, state: str = "committed") -> None:
@@ -255,6 +269,7 @@ class World:
         self._stale(region)
         self._step(
             region, "capsule", node, title=self.nodes[node]["title"], asked=asked,
+            placement=self.nodes[node]["placement"], sealedCount=len(self.messages.get(node, [])),
             position={"nodeId": node, "x": place[0], "y": place[1]} if place else None,
         )
 

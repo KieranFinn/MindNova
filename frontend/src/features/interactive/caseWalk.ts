@@ -1,3 +1,4 @@
+import { connections } from './plots/layout.ts';
 import type { Alternative, Chapter, FigureSpec, LessonBeat, WalkStep } from './contract.ts';
 
 const text = (s: unknown, limit: number): s is string => typeof s === 'string' && !!s.trim()
@@ -7,12 +8,8 @@ const near = (n: unknown, lo: number, hi: number): n is number => typeof n === '
 const compact = (v:string) => v.normalize('NFKC').toLowerCase().replace(/\s+/gu,'');
 
 export function branches(spec:FigureSpec, id:number) {
-  const edges = new Set<number>();
-  for (const [a,b] of spec.edges ?? []) {
-    if (a === id) edges.add(b);
-    if (spec.kind==='network' && b===id) edges.add(a);
-  }
-  return [...edges];
+  if (spec.kind==='scene' || spec.kind==='chart') return [];
+  return connections(spec.kind,spec.edges??[],id).outgoing;
 }
 
 function validFocus(spec: FigureSpec, ids: WalkStep['focus'], wide = false) {
@@ -29,7 +26,15 @@ export function validWalk(spec: FigureSpec):boolean {
   if (!Array.isArray(steps) || steps.length<(scene?3:2) || steps.length>32 || !steps.every(s=>!!s && typeof s==='object')) return false;
   if (scene && (!w.baseline || !spec.controls.every(c=>near(w.baseline?.[c.key],c.min,c.max))
       || Object.keys(w.baseline).length !== spec.controls.length || !steps.some(s=>s.focus?.length))) return false;
-  if (spec.nodes && new Set(steps.map(s=>s.node)).size!==steps.length) return false;
+  if (spec.nodes) {
+    const path=new Set(steps.map(s=>s.node));
+    if (path.size!==steps.length) return false;
+    if (spec.kind!=='network') {
+      const incoming=new Set(spec.edges!.map(([,to])=>to));
+      if (incoming.size<spec.nodes.length && incoming.has(steps[0].node!)) return false;
+      if (branches(spec,steps[steps.length-1].node!).some(id=>!path.has(id))) return false;
+    }
+  } else if (steps.some(s=>s.node!==undefined)) return false;
   const groups = w.decisions ?? [];
   if (!Array.isArray(groups) || groups.length>steps.length || (spec.nodes && groups.length)) return false;
   const covered = new Set<number>();

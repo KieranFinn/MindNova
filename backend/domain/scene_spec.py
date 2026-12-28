@@ -11,7 +11,8 @@ _TIME = {"t", "p"}
 _COPY = {"i", "n"}
 _LINE = {"tube", "arrow"}
 _FORBIDDEN = re.compile(r"(?i)(?:\w+://|javascript:|data:|<[/!a-z][^>]*>|[\x00-\x1f\u007f-\u009f\u202a-\u202e\u2066-\u2069])")
-_COLORS = ("#357BBD", "#DA7953", "#29A69B", "#E6AE46", "#8B79C6", "#88A5B9", "#CD5471")
+# 只保存有限的外观角色。需要表达物理含义时仍保存确切色值；旧图也按原色恢复。
+_COLOR_ROLES = frozenset({"auto", "accent", "secondary", "warm", "muted", "ink"})
 _OBJECT_KEYS = {
     "id", "type", "name", "parent", "info", "color", "opacity", "pos", "rot", "size", "scale", "pivot",
     "count", "path", "radius", "smooth", "closed", "flow", "dots", "flowColor", "curve", "surface", "thickness",
@@ -39,8 +40,10 @@ def _fields(item: object, keys: set[str]) -> Spec:
 
 
 def _color(value: object) -> str:
+    if isinstance(value, str) and value in _COLOR_ROLES:
+        return value
     if not isinstance(value, str) or not re.fullmatch(r"#?(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})", value):
-        raise ValueError("颜色应为十六进制数")
+        raise ValueError("颜色应为主题角色或十六进制数")
     hexcode = value.lstrip("#")
     return "#" + ("".join(c*2 for c in hexcode) if len(hexcode) == 3 else hexcode)
 
@@ -89,7 +92,7 @@ def _shape(c: Compiler, raw: object, index: int) -> Spec:
         raise ValueError("不支持该几何体")
     item = dict(
         type=kind, id=symbol(raw.get("id", f"o{index}"), variable=False),
-        color=_color(raw.get("color", _COLORS[index % len(_COLORS)])),
+        color=_color(raw.get("color", "auto")),
         pos=_vector(c, raw.get("pos", raw.get("position", [0]*3))),
         rot=_vector(c, raw.get("rot", raw.get("rotation", [0]*3))),
         size=_vector(c, raw.get("size", 1), True),
@@ -126,7 +129,7 @@ def _shape(c: Compiler, raw: object, index: int) -> Spec:
         if "flow" in raw:
             item["flow"] = c.scalar(raw["flow"])
             item["dots"] = int(number(raw.get("dots", 10), 1, 48, integer=True))
-            item["flowColor"] = _color(raw.get("flowColor", "#F8CE73"))
+            item["flowColor"] = _color(raw.get("flowColor", "auto"))
             if raw.get("marker", "sphere") not in ("sphere", "box", "cylinder", "cone"):
                 raise ValueError("路径上的几何体无效")
             item["marker"] = raw.get("marker", "sphere")
@@ -153,7 +156,8 @@ def _motion_fields(item: Spec):
             yield field, [item[field]]
 
 
-def _check_motion(items: list[Spec], controls: list[Spec], formulas: dict[str, Scalar], c: Compiler, duration: Number):
+def _check_motion(items: list[Spec], controls: list[Spec], formulas: dict[str, Scalar], c: Compiler, duration: Number,
+                  *, stored: bool):
     """确认默认值下存在随时间变化的几何量，并且滑杆能改变模型。拒绝仅相机、字幕、空组或恒定 t*0。"""
     keys = {control["key"] for control in controls}
     defaults = {control["key"]: control["initial"] for control in controls}
@@ -216,15 +220,39 @@ def _check_motion(items: list[Spec], controls: list[Spec], formulas: dict[str, S
             instances += count * (1 + obj.get("dots", 0))
         if instances > 720:
             raise ValueError("场景实例太多")
+        # 与播放器一致，子部件的可见度取自身和全部上级的乘积。
+        # 旧存档沿用保存时的验收口径，避免恢复时移走原有滑杆或丢失参数。
+        opacity: dict[str, float] = {}
+        visible: dict[str, list[int]] = {}
+        for obj in items:
+            key = obj["id"]
+            n = counts[key]
+            if not n or obj["type"] == "group" and key not in parents:
+                continue
+            upper = 1.0 if stored else opacity.get(obj.get("parent"), 1.0)
+            shown = []
+            for i in ([0, n-1] if n > 1 else [0]):
+                env.update(i=i, n=n)
+                weight = min(1.0, max(0.0, c.calculate(obj["opacity"], env))) * upper
+                if key in parents:
+                    opacity[key] = weight
+                if weight > .001:
+                    shown.append(i)
+            if shown:
+                visible[key] = shown
+        if not stored:
+            # 只移动一个所有子件都隐藏的组也不会产生可观察的运动。
+            contributing = {obj["id"] for obj in items if obj["type"] != "group" and obj["id"] in visible}
+            for obj in reversed(items):
+                if obj["id"] in contributing and "parent" in obj:
+                    contributing.add(obj["parent"])
+                elif obj["type"] == "group" and obj["id"] not in contributing:
+                    visible.pop(obj["id"], None)
         snapshot = []
         for field, values, obj in geometry:
             n = counts[obj["id"]]
-            if not n:
-                continue
-            for i in ([0, n-1] if n > 1 else [0]):
+            for i in visible.get(obj["id"], ()):
                 env.update(i=i, n=n)
-                if c.calculate(obj["opacity"], env) <= .001:
-                    continue
                 for u in ([.21, .63] if field in ("surface", "curve", "radius") else [.5]):
                     env.update(u=u, v=.37)
                     for v in values:
@@ -303,7 +331,7 @@ def normalize_scene(raw: Spec, *, stored: bool = False) -> Spec:
         _fields(row, {"at", "text"})
         cues.append(dict(at=number(row.get("at"), 0, duration), text=plain(row.get("text"), 128)))
     cues.sort(key=lambda x: x["at"])
-    active = _check_motion(items, controls, formulas, c, duration)
+    active = _check_motion(items, controls, formulas, c, duration, stored=stored)
     # 无效滑杆不显示，作为常数保留，确保其他表达式引用仍有效。
     constants = {it["key"]: it["initial"] for it in controls if it["key"] not in active}
     return dict(kind="scene", title=plain(raw.get("title") or raw.get("goal"), 80),

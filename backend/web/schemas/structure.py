@@ -57,6 +57,7 @@ class NodeResponse(ApiModel):
     last_active_at: UtcTime | None = None
     rounds: int = 0
     knowledge_count: int = 0
+    research_count: int | None = Field(default=None, exclude_if=lambda value: value is None)
     # 由哪次融合长出来的；正作为来源参与哪次融合，这时只能看
     merge_id: str | None = None
     locked_by: str | None = None
@@ -86,6 +87,23 @@ class PlacementPoint(ApiModel):
     y: float = Field(strict=True, allow_inf_nan=False)
 
 
+class SpaceStateRequest(ApiModel):
+    model_config = ConfigDict(extra="forbid")
+    parent: KnownId | None
+    placement: Placement
+    point: PlacementPoint | None
+
+
+class SpaceMoveRequest(ApiModel):
+    model_config = ConfigDict(extra="forbid")
+    region_id: KnownId
+    adoption: int | None = Field(default=None, gt=0, strict=True)
+    before: SpaceStateRequest
+    after: SpaceStateRequest
+    expected_entry: KnownId | None = None
+    restore_entry: bool = Field(default=False, strict=True)
+
+
 class PlacementRequest(ApiModel):
     model_config = ConfigDict(extra="forbid")
     placement: Placement
@@ -99,6 +117,7 @@ class NewNodeRequest(NodeTitleRequest):
 
 
 class AdoptCapsuleRequest(ApiModel):
+    placement: Placement = "main"
     region_id: KnownId
     confirm_references: bool = Field(default=False, strict=True)
     # 在图谱上放下的位置；放到区域名字上就不带，由程序排

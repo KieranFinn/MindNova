@@ -1,6 +1,6 @@
 """付费请求的登记。"""
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
 
@@ -12,8 +12,7 @@ from infra.repositories.base import SQLiteRepository
 
 class OperationRepository(SQLiteRepository):
     async def get(self, request_id: str) -> Operation | None:
-        rows = await self.db.execute(select(DBOperation).where(DBOperation.request_id == request_id).execution_options(populate_existing=True))
-        row = rows.scalar_one_or_none()
+        row = await self.db.get(DBOperation, request_id, populate_existing=True)
         return Operation(
             row.request_id, row.region_id, row.action, row.fingerprint, row.state, row.created_at, row.result_id, row.error_code,
         ) if row else None
@@ -26,21 +25,22 @@ class OperationRepository(SQLiteRepository):
         ))
 
     async def start(self, operation: Operation) -> None:
-        # 上次明确没做成的可以重来，正在做的、做成的、说不清的都不行
-        again = await self.db.execute(
-            update(DBOperation).where(
-                DBOperation.request_id == operation.request_id, DBOperation.state.in_(("failed", "cancelled")),
-                DBOperation.region_id == operation.region_id, DBOperation.action == operation.action,
-                DBOperation.fingerprint == operation.fingerprint, DBOperation.error_code.is_distinct_from(CANCELLED_FINAL),
-            )
-            .values(state="running", result_id=None, error_code=None)
+        # 同一请求明确失败或普通取消后才可重试。保留最初登记时间，不覆盖已封存的编号。
+        claim = insert(DBOperation).values(**vars(operation))
+        retry = and_(
+            DBOperation.state.in_(("failed", "cancelled")), DBOperation.error_code.is_distinct_from(CANCELLED_FINAL),
+            DBOperation.region_id == claim.excluded.region_id, DBOperation.action == claim.excluded.action,
+            DBOperation.fingerprint == claim.excluded.fingerprint,
         )
-        if again.rowcount:
-            return
         try:
-            await self.db.execute(insert(DBOperation), [operation.__dict__])
+            saved = await self.db.execute(claim.on_conflict_do_update(
+                index_elements=[DBOperation.request_id], where=retry,
+                set_={"state": "running", "result_id": None, "error_code": None},
+            ))
         except IntegrityError as error:
             raise RepositoryIntegrityError(str(error)) from error
+        if saved.rowcount != 1:
+            raise RepositoryIntegrityError("请求编号已登记")
 
     async def finish(self, request_id: str, state: State, *, result_id: str | None = None, error_code: str | None = None) -> None:
         await self.db.execute(

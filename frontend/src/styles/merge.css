@@ -1,8 +1,8 @@
-/* 拖到另一个节点上：对方外面的一圈慢慢亮起来，亮满了就展开两个落区 */
-.react-flow__node.meeting .graph-node::after { position: absolute; inset: 0; border-radius: inherit; outline: 2px solid var(--accent); outline-offset: 4px; content: ""; animation: fade-in 1s linear; }
+/* 拖到另一个节点上：对方外面的一圈慢慢亮起来，亮满了就展开落区 */
+.react-flow__node.meeting .graph-node::after { position: absolute; inset: 0; border-radius: inherit; outline: 2px solid var(--accent); outline-offset: 4px; content: ""; animation: fade-in var(--t-travel) var(--ease); }
 .graph-canvas.meeting .react-flow__node.dragging { opacity: .6; }
-.meet-zones span { position: absolute; z-index: var(--z-popover); display: grid; place-items: center; border: 1px solid var(--accent); border-radius: var(--r-10); background: var(--card); box-shadow: 0 6px 18px -8px var(--shadow); color: var(--accent); font-size: var(--f-13); font-weight: 650; transition: background-color var(--t-quick), color var(--t-quick); }
-.meet-zones span.over { background: var(--accent); color: var(--on-accent); }
+.meet-zones span { position: absolute; z-index: var(--z-popover); display: grid; place-items: center; border: 1px solid var(--accent); border-radius: var(--r-10); background: var(--card); box-shadow: 0 6px 18px -8px var(--shadow); color: var(--accent); font-size: var(--f-13); font-weight: 650; transition: box-shadow var(--t-quick) var(--ease); }
+.meet-zones span.over:not([aria-disabled="true"]) { background: var(--accent); color: var(--on-accent); box-shadow: 0 6px 18px -8px var(--shadow), 0 0 0 4px var(--accent-soft); }
 .meet-reason { position: absolute; z-index: var(--z-popover); max-width: 240px; margin: 0; padding: var(--s-8) var(--s-12); border: 1px solid var(--line-strong); border-radius: var(--r-10); background: var(--card); box-shadow: 0 6px 18px -8px var(--shadow); color: var(--ink-soft); font-size: var(--f-12); line-height: 1.6; transform: translateX(-50%); }
 
 /* 参与融合的来源：退后一点，说明只能看 */
@@ -14,13 +14,12 @@
 .merge-tabs button { display: flex; align-items: center; justify-content: center; gap: var(--s-4); min-width: 0; padding: var(--s-8); border-radius: var(--r-6); color: var(--ink-soft); font-size: var(--f-13); }
 .merge-tabs button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .merge-tabs small, .merge-option small { flex: 0 0 auto; color: var(--muted); font-size: var(--f-12); }
-.merge-tabs button[aria-selected="true"] { background: var(--card); color: var(--accent); font-weight: 650; }
+.merge-tabs button[aria-selected="true"] { color: var(--accent); font-weight: 650; }
 .merge-body { height: min(400px, 46dvh); overflow-y: auto; margin: 0 calc(-1 * var(--s-8)); padding: 0 var(--s-8); }
 .merge-body.short { height: auto; max-height: min(400px, 46dvh); margin-top: var(--s-16); }
 .merge-body > p { margin: 0; color: var(--muted); }
 .merge-side { display: grid; min-width: 0; margin: 0 0 var(--s-24); padding: 0; border: 0; }
 .merge-side legend { margin-bottom: var(--s-4); padding: 0; color: var(--ink-soft); font-size: var(--f-13); font-weight: 650; }
-.merge-side .muted { margin: var(--s-4) 0 0; }
 .merge-option { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-8); padding: var(--s-8); border-radius: var(--r-10); }
 .merge-option:hover { background: var(--soft); }
 .merge-option:has(input:checked) { background: var(--accent-soft); }

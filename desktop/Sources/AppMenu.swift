@@ -23,7 +23,7 @@ enum AppMenu {
             item("新建区域", page, "n", target, command: "new-region"),
             item("导出当前区域…", page, "e", target, command: "export"),
             .separator(),
-            item("备份对话…", #selector(DataActions.backUp(_:)), target: data),
+            item("备份对话与研究…", #selector(DataActions.backUp(_:)), target: data),
             item("从备份恢复…", #selector(DataActions.restore(_:)), target: data),
             .separator(),
             item("关闭窗口", #selector(NSWindow.performClose), "w"),
@@ -40,7 +40,6 @@ enum AppMenu {
         add("显示", to: bar, items: [
             item("图谱", page, "1", target, command: "panel-graph"),
             item("知识", page, "2", target, command: "panel-knowledge"),
-            item("报告", page, "3", target, command: "panel-report"),
             .separator(),
             item("放大", #selector(AppDelegate.zoomIn), "=", target),
             item("缩小", #selector(AppDelegate.zoomOut), "-", target),

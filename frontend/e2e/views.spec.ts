@@ -62,7 +62,7 @@ test('R07 · 切换图谱、拖动、取消整理和退出回放都不改探索�
   await page.getByRole('button', { name: /调整主题分组/ }).click();
   await expect(page.locator('.replay .topic-group')).toContainText('速度的计算');
   await page.getByRole('button', { name: '退出回放' }).click();
-  await click(page, '探索路径');
+  await click(page, '思维星图');
   await expect(graph(page).locator('.topic-group')).toHaveCount(0);
   expect(await (await page.request.get(url + '/layout')).json()).toEqual(before);
   expect(await (await page.request.get(url + '/nodes')).json()).toEqual(beforeNodes);

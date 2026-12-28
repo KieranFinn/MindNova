@@ -11,12 +11,13 @@ export const answers = (page: Page): Locator => page.locator('.message.assistant
 export const currentTitle = (page: Page): Locator => page.locator('.breadcrumbs button.current');
 
 export async function openRegions(page: Page) {
-  const visible = await page.locator('.left-sidebar').evaluate((element) => {
-    const rect = element.getBoundingClientRect();
-    return rect.left >= 0 && rect.left < window.innerWidth;
-  });
-  if (!visible) {
+  // 退场首帧还在原位置，但已经不能接收输入。按应用里的开关判断，不等动画或测坐标。
+  const sidebar = page.locator('.left-sidebar');
+  const open = await sidebar.evaluate(element =>
+    getComputedStyle(element).position !== 'fixed' || element.classList.contains('drawer-open'));
+  if (!open) {
     await page.getByRole('button', { name: /打开区域栏|创建第一个研究区域|选择研究区域/ }).first().click();
+    await expect(sidebar).toHaveClass(/drawer-open/);
   }
 }
 
@@ -97,10 +98,23 @@ export async function selectText(page: Page, paragraph: Locator, width: number) 
   await expect(page.getByRole('toolbar', { name: '选中文字的操作' })).toBeVisible();
 }
 
-/** 从图谱上加一个独立的起点，建好后停在里面。 */
+/** 宽屏只在左栏展示。优先使用全屏或抽屉中露出的星图入口。 */
+export async function rootAction(page: Page, name: '新思路' | '向上归纳') {
+  const button = (selector: string) => page.locator(selector).getByRole('button', { name, exact: true });
+  const graph = button('.graph-section');
+  await (await graph.isVisible() ? graph : button('.tree-section')).click();
+}
+
 export async function addRoot(page: Page, title: string) {
-  await page.locator('.graph-section').getByRole('button', { name: '添加同级起点' }).click();
-  await page.getByRole('textbox', { name: '同级主题' }).fill(title);
-  await page.getByRole('button', { name: '创建起点' }).click();
+  await rootAction(page, '新思路');
+  await page.getByRole('textbox', { name: '思路名称' }).fill(title);
+  await page.getByRole('button', { name: '开始对话', exact: true }).click();
   await expect(currentTitle(page)).toHaveText(title);
+}
+
+export async function nodeMenu(page: Page, title: string) {
+  await page.locator('.node-tree').getByRole('button', { name: title, exact: true }).click({ button: 'right' });
+  const menu = page.getByRole('group', { name: '整理思路' });
+  await expect(menu).toBeVisible();
+  return menu;
 }

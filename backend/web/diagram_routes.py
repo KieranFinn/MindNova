@@ -12,7 +12,7 @@ from domain.model_profiles import ModelProfiles
 from domain.ports import LLMClient
 from services.diagram_service import DiagramService, DiagramView
 from services.operations import Operations, Settle
-from web.errors import http_error
+from web.errors import api_errors
 from web.run_task import run_task
 from web.schemas.base import UUID_TEXT, ApiModel, KnownId, UtcTime
 
@@ -61,12 +61,10 @@ async def preview_diagram(
     profiles: ModelProfiles = Depends(get_model_profiles),
 ):
     chosen = req.selection
-    try:
+    with api_errors():
         preview = await service.preview(
             node_id, profiles, req.message_ids, (chosen.message_id, chosen.text) if chosen else None, req.diagram_id,
         )
-    except ValueError as error:
-        raise http_error(error)
     model = preview.profile
     items = []
     for entry in preview.candidates:
@@ -97,10 +95,8 @@ async def generate_diagram(
     profiles: ModelProfiles = Depends(get_model_profiles), model: LLMClient = Depends(get_diagram_client),
     operations: Operations = Depends(get_operations),
 ):
-    try:
+    with api_errors():
         node = await service.node(node_id)
-    except ValueError as error:
-        raise http_error(error)
     use_model = req.mode == "model"
 
     async def work(settle: Settle) -> DiagramView:
@@ -120,26 +116,22 @@ async def generate_diagram(
 
 @router.get(_DIAGRAMS, response_model=list[DiagramResponse])
 async def saved_diagrams(node_id: str, service: DiagramService = Depends(get_diagram_service)):
-    try:
+    with api_errors():
         return [_shown(item) for item in await service.list(node_id)]
-    except ValueError as error:
-        raise http_error(error)
 
 
 @router.get(_DIAGRAMS + "/{diagram_id}", response_model=DiagramResponse)
 async def recall_diagram(node_id: str, diagram_id: str, service: DiagramService = Depends(get_diagram_service)):
-    try:
+    with api_errors():
         return _shown(await service.recall(node_id, diagram_id))
-    except ValueError as error:
-        raise http_error(error)
 
 
 @router.get("/diagrams/{diagram_id}/export", response_class=Response)
-async def export_diagram(diagram_id: str, service: DiagramService = Depends(get_diagram_service)):
-    try:
-        name, html = await service.export(diagram_id)
-    except ValueError as error:
-        raise http_error(error)
+async def export_diagram(
+    diagram_id: str, service: DiagramService = Depends(get_diagram_service), palette: str | None = None,
+):
+    with api_errors():
+        name, html = await service.export(diagram_id, palette)
     return Response(html, media_type="text/html; charset=utf-8", headers={
         "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name, safe='')}",
         "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",

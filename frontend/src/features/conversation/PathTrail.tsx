@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { WindowRows } from '../../shared/WindowRows';
 import { isSubmitKey } from '../../shared/keyboard';
 import { Modal } from '../../shared/Modal';
 import type { ConversationNode } from '../../shared/types';
@@ -25,11 +26,14 @@ function follow(event: KeyboardEvent<HTMLElement>) {
 }
 
 /** 只移动路径条。换到很深的分支时，不能把下面的对话或上面的窗口拖动区一起滚走。 */
-export function PathTrail({ path, onChoose, onOpen }: PathProps & { onOpen: () => void }) {
+export const PathTrail = memo(function PathTrail({ path, onChoose, onOpen }: PathProps & { onOpen: () => void }) {
   const trail = useRef<HTMLElement>(null);
   const [limit, setLimit] = useState<number>();
   const current = path[path.length - 1]?.id;
-  const titles = path.map(node => node.title).join('\n');
+  // 宽度测量只需最近几级。更早的路径可从「完整路径」搜索、跳转。
+  const recent = path.slice(-24);
+  const earlier = recent.length < path.length;
+  const titles = recent.map(node => node.title).join('\n');
   useLayoutEffect(() => {
     const nav = trail.current;
     const row = nav?.parentElement;
@@ -39,7 +43,7 @@ export function PathTrail({ path, onChoose, onOpen }: PathProps & { onOpen: () =
       const widths = [...nav.querySelectorAll('button')].map(button =>
         button.parentElement!.getBoundingClientRect().width + button.scrollWidth - button.clientWidth);
       const total = row.clientWidth;
-      if (widths.reduce((sum, value) => sum + value, 0) > total + 1) {
+      if (earlier || widths.reduce((sum, value) => sum + value, 0) > total + 1) {
         const room = Math.max(0, total - MORE_WIDTH);
         let width = 0;
         for (const item of widths.reverse()) {
@@ -54,7 +58,7 @@ export function PathTrail({ path, onChoose, onOpen }: PathProps & { onOpen: () =
     const observer = new ResizeObserver(reveal);
     observer.observe(row);
     return () => observer.disconnect();
-  }, [current, titles]);
+  }, [current, earlier, titles]);
   useLayoutEffect(() => {
     if (trail.current) trail.current.scrollLeft = trail.current.scrollWidth;
   }, [limit]);
@@ -69,7 +73,7 @@ export function PathTrail({ path, onChoose, onOpen }: PathProps & { onOpen: () =
         onBlur={event => {
           if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.scrollLeft = event.currentTarget.scrollWidth;
         }}>
-        {path.map(({ id, title }, index) => (
+        {recent.map(({ id, title }, index) => (
           <span key={id}>
             {index > 0 && <span className="breadcrumb-separator" aria-hidden="true">/</span>}
             <button type="button" onClick={() => onChoose(id)} title={title}
@@ -81,13 +85,16 @@ export function PathTrail({ path, onChoose, onOpen }: PathProps & { onOpen: () =
       </nav>
     </div>
   );
-}
+});
 
 export function PathDialog({ path, onChoose, onClose }: PathProps & { onClose: () => void }) {
   const [find, setFind] = useState('');
+  const list = useRef<HTMLOListElement>(null);
   const current = path[path.length - 1]?.id;
   const query = find.trim().toLocaleLowerCase();
-  const matches = path.filter(node => node.title.toLocaleLowerCase().includes(query)).reverse();
+  const matches = useMemo(() => (query ? path.filter(node =>
+    node.title.toLocaleLowerCase().includes(query)) : [...path]).reverse(), [path,query]);
+  useLayoutEffect(() => { if (list.current) list.current.scrollTop = 0; }, [query]);
 
   return (
     <Modal title="完整路径" onClose={onClose}>
@@ -102,16 +109,18 @@ export function PathDialog({ path, onChoose, onClose }: PathProps & { onClose: (
           }} />
       )}
       {matches.length === 0 && <p className="empty-note" role="status">当前路径里没有这个标题</p>}
-      <ol className="path-choices" onKeyDown={follow}>
-        {matches.map(({ id, depth, title }) => (
-          <li key={id}>
+      <ol className="path-choices" onKeyDown={follow} ref={list}>
+        <WindowRows list={list} rows={matches} pitch={48} keep={[0, matches.length - 1]} spacer="li">
+        {({ id, depth, title }, index, total) => (
+          <li key={id} aria-setsize={total} aria-posinset={total ? index + 1 : undefined}>
             <button type="button" aria-current={id === current ? 'page' : undefined} onClick={() => onChoose(id)}
-              aria-label={title} aria-describedby={'level-' + id}>
+              aria-label={title} title={title} aria-describedby={'level-' + id}>
               <small id={'level-' + id}>{depth ? '第 ' + depth + ' 层' : '起点'}</small>
               <span>{title}</span>
             </button>
           </li>
-        ))}
+        )}
+        </WindowRows>
       </ol>
     </Modal>
   );

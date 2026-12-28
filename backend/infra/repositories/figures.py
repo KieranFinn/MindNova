@@ -7,12 +7,15 @@ from typing import get_args
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from domain.figure_blocks import ANSWER_SLOT, MAX_BYTES, MAX_FIGURES
+from domain.evidence import content_revision
+from domain.experiment import checkpoint
+from domain.figure_blocks import LAST_ANSWER_SLOT, MAX_BYTES, MAX_FIGURES
 from domain.figure_specs import MAX_SPEC_BYTES, parse_body
 from domain.figures import Anchor, Figure, Source, Version, valid_state
 from domain.lesson import align_lesson
 from domain.ports import RepositoryIntegrityError
-from infra.db import DBFigure, DBFigureEdit, DBFigureVersion, DBMessage
+from infra.db import DBFigure, DBFigureEdit, DBFigureVersion, DBMessage, DBNode
+from infra.repositories.study import StudyRepository
 from infra.repositories.base import SQLiteRepository
 
 
@@ -58,7 +61,7 @@ class FigureRepository(SQLiteRepository):
         v = DBFigureVersion
         query = (
             select(v.slot, v.figure_id).join(DBFigure, DBFigure.id == v.figure_id)
-            .where(DBFigure.node_id == node_id, v.message_id == message_id, v.slot.between(0, ANSWER_SLOT))
+            .where(DBFigure.node_id == node_id, v.message_id == message_id, v.slot.between(0, LAST_ANSWER_SLOT))
         )
         return {slot: key for slot, key in await self.db.execute(query)}
 
@@ -86,8 +89,8 @@ class FigureRepository(SQLiteRepository):
             .join(DBMessage, DBMessage.id == v.message_id)
             .where(*conditions, DBMessage.node_id == node_id, DBMessage.role == "assistant",
                    DBMessage.status == "completed", v.message_id.is_not(None),
-                   # 新图解只用 16。旧正文图及其存档可继续读取，追问只准改已有图的参数。
-                   ((v.version == 1) & (v.source == "initial") & v.slot.between(0, ANSWER_SLOT))
+                   # 主图从 16 开始，其他视角占用独立槽位。旧正文图及其存档可继续读取，追问只准改已有图的参数。
+                   ((v.version == 1) & (v.source == "initial") & v.slot.between(0, LAST_ANSWER_SLOT))
                    | ((v.version > 1) & (v.source == "patch") & v.slot.between(0, MAX_FIGURES - 1)))
             .order_by(DBMessage.seq, v.slot)
         )
@@ -150,6 +153,22 @@ class FigureRepository(SQLiteRepository):
         ))
         self._append(figure, [figure.archive("initial")])
         await self._flush()
+        await self._record(figure, None, "initial", f"initial:{figure.id}")
+
+    async def _record(self, figure: Figure, previous: dict | None, source: str, request_id: str) -> None:
+        entry = checkpoint(figure, previous, source)
+        if not entry or not figure.anchors:
+            return
+        anchor = figure.anchors[-1].message_id
+        row = (await self.db.execute(select(DBNode.region_id, DBMessage.content)
+               .join(DBMessage, DBMessage.node_id == DBNode.id)
+               .where(DBNode.id == figure.node_id, DBMessage.id == anchor, DBMessage.status == "completed"))).first()
+        if row:
+            kind, actor, evidence = entry
+            await StudyRepository(self.db).record(
+                region_id=row[0], node_id=figure.node_id, message_id=anchor, source_revision=content_revision(row[1]),
+                kind=kind, actor=actor, subject_id=figure.id, version=figure.version,
+                operation_id=request_id, evidence=evidence)
 
     async def update(
         self, figure: Figure, versions: list[Version], request: tuple[str, str] | None = None,
@@ -163,6 +182,11 @@ class FigureRepository(SQLiteRepository):
                 raise ValueError("缺少结构修订版本")
             new_spec = _dump(figure.spec)
             values["spec"] = new_spec
+        source = versions[-1].source if versions else "draft"
+        prior = None
+        if source in ("draft", "save") and figure.kind == "scene":
+            previous = await self.db.scalar(select(DBFigure.state).where(DBFigure.id == figure.id))
+            prior = json.loads(previous) if previous else {}
         changed = await self.db.execute(
             update(DBFigure)
             .where(DBFigure.id == figure.id, DBFigure.node_id == figure.node_id,
@@ -181,3 +205,4 @@ class FigureRepository(SQLiteRepository):
         if request:
             self.db.add(DBFigureEdit(figure_id=figure.id, request_id=request[0], fingerprint=request[1]))
         await self._flush()
+        await self._record(figure, prior, source, request[0] if request else f"{figure.id}:{figure.revision}")

@@ -1,7 +1,7 @@
 interface FlowLike {
   id: string;
   position: { x: number; y: number };
-  data: object;
+  data: Record<string, unknown>;
   className?: string;
   selected?: boolean;
   dragging?: boolean;
@@ -12,10 +12,9 @@ export function graphClass(onPath: boolean, virtual = false, leaving = false): s
   return [onPath && 'active-path', virtual && 'virtual', leaving && 'leaving'].filter(Boolean).join(' ');
 }
 
-const sameData = (a: object, b: object) => {
-  const left = Object.entries(a);
-  return left.length === Object.keys(b).length
-    && left.every(([key, value]) => (b as Record<string, unknown>)[key] === value);
+const sameData = (a: FlowLike['data'], b: FlowLike['data']) => {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(key => key in b && a[key] === b[key]);
 };
 
 /**
@@ -23,19 +22,22 @@ const sameData = (a: object, b: object) => {
  * 正在拖动的节点保留手里的位置，不会因为别处刷新而跳回去。
  */
 export function reconcile<T extends FlowLike>(current: T[], next: T[]): T[] {
-  const previous = new Map(current.map((node) => [node.id, node]));
+  // 换选中项、改标题、拖动时顺序都不变。第一次错位后才需要查表。
+  let previous: Map<string, T> | undefined;
   let changed = current.length !== next.length;
   const merged = next.map((node, index) => {
-    const old = previous.get(node.id);
-    if (!old) {
+    let old: T | undefined = current[index];
+    if (old?.id !== node.id) {
       changed = true;
-      return node;
+      if (!old && !previous) return node;
+      previous ??= new Map(current.map(item => [item.id, item]));
+      old = previous.get(node.id);
+      if (!old) return node;
     }
     const position = old.dragging ? old.position : node.position;
     const same = old.position.x === position.x && old.position.y === position.y
       && old.className === node.className && Boolean(old.selected) === Boolean(node.selected)
       && sameData(old.data, node.data);
-    if (current[index]?.id !== node.id) changed = true;
     if (same) return old;
     changed = true;
     // 保留画布量出来的尺寸等内部字段

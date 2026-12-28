@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { arrange, asideRoot, contains } from '../../src/features/graph/aside.ts';
+import { prepareEdges } from '../../src/features/graph/edges.ts';
+import { EMPTY_STAGE } from '../../src/features/graph/stage.ts';
 import { NODE_SIZE, ancestorPath, placeNodes, subtreeIds, treeLayout, type Point } from '../../src/features/graph/layout.ts';
 import { graphClass, reconcile } from '../../src/features/graph/reconcile.ts';
 import { chooseViewport, focusViewport, hasUpwardCurve, isInView } from '../../src/features/graph/viewport.ts';
@@ -184,6 +186,54 @@ test('正在拖动的节点不会被别处的刷新拽回去', () => {
   assert.deepEqual((result as { measured?: object }).measured, { width: 168 });
 });
 
+test('同一节点重排后仍复用原对象，尾部追加、删除和字段变化不漏掉', () => {
+  const [a, b, c] = ['a', 'b', 'c'].map(id => flow(id));
+  const before = [a, b, c];
+  const next = reconcile(before, ['b', 'd', 'a', 'c'].map(id => flow(id)));
+  assert.equal(next[0], b);
+  assert.equal(next[2], a);
+  assert.equal(next[3], c);
+  assert.deepEqual(reconcile(next, [a, c]), [a, c]);
+  assert.deepEqual(reconcile([a], before), before);
+  const old = flow('a', { data: { left: undefined } });
+  assert.deepEqual(reconcile([old], [flow('a', { data: { right: undefined } })])[0].data, { right: undefined });
+});
+
+test('只切换两条路径间有变化的线，退场、虚线和手动挪动仍按当前布局画', () => {
+  const nodes = { a: node('a'), b: node('b', 'a'), c: node('c', 'b'), d: { ...node('d', 'b'), virtual: true } };
+  const stage = { ...EMPTY_STAGE, nodes, leaving: { e: node('e', 'b') } };
+  const route = { kind: 'rail' } as const;
+  const layout = { routes: new Map([['c', route]]), moved: new Set<string>() };
+  const show = prepareEdges(stage, new Set(['d']), undefined, layout);
+  const first = show(new Set(['a', 'b', 'c']), 'c');
+  const other = show(new Set(['a', 'b', 'd']), 'd');
+  const back = show(new Set(['a', 'b', 'c']), 'c');
+  const to = (edges: typeof first, target: string) => edges.find(e => e.target === target)!;
+  assert.equal(to(first, 'b'), to(other, 'b'));
+  assert.notEqual(to(first, 'c'), to(other, 'c'));
+  assert.equal(to(first, 'c').data, to(other, 'c').data);
+  assert.equal(to(first, 'c').data?.route, route);
+  assert.equal(to(other, 'd').className, 'active-path virtual across');
+  assert.match(String(to(other, 'e').className), /leaving/);
+  assert.ok(first.every((edge, i) => edge === back[i]));
+  layout.moved.add('b');
+  assert.equal(to(prepareEdges(stage, new Set(), undefined, layout)(new Set(), null), 'c').data, undefined);
+});
+
+test('关系网只亮直接相邻线，大图隐藏其余标签，复用时保留箭头朝向', () => {
+  const links = Array.from({ length: 25 }, (_, i) => ({
+    id: String(i), source: 'n' + i, target: 'n' + (i + 1), start: i === 0, end: true, label: '线' + i,
+  }));
+  const draw = prepareEdges(EMPTY_STAGE, new Set(), links);
+  const a = draw(new Set(['n3', 'n4']), 'n1'), b = draw(new Set(), 'n2');
+  assert.deepEqual(a.filter(e => e.label).map(e => e.label), ['线0', '线1']);
+  assert.equal(a[1], b[1]);
+  assert.equal(a[3], b[3]);
+  assert.ok(a[0].markerStart && a[0].markerEnd);
+  assert.equal(a[1].markerStart, undefined);
+  assert.equal(prepareEdges(EMPTY_STAGE, new Set(), links.slice(0, 24))(new Set(), null)[3].label, '线3');
+});
+
 test('窄栏的三个同级节点都在画布内，切换选择不会裁掉两端', () => {
   const peers = [{ x: 0, y: 0 }, { x: 192, y: 0 }, { x: 384, y: 0 }];
   const points = [{ x: 192, y: -112 }, ...peers];
@@ -193,6 +243,22 @@ test('窄栏的三个同级节点都在画布内，切换选择不会裁掉两�
       const view = chooseViewport(points, focus, panel);
       assert.ok(view.zoom >= (width >= 320 ? 0.55 : 0.46));
       assert.ok(points.every((point) => isInView(point, view, panel)));
+    }
+  }
+});
+
+test('同一张小树随宽度逐步放大，回放和全屏靠近画面中心', () => {
+  const points = [{ x: 0, y: -112 }, { x: -192, y: 0 }, { x: 0, y: 0 }, { x: 192, y: 0 }, { x: -192, y: 112 }];
+  let scale = 0;
+  for (const width of [330, 480, 680, 810, 1280, 2560]) {
+    const size = { width, height: 820 };
+    const view = chooseViewport(points, points[0], size);
+    assert.ok(view.zoom >= scale && view.zoom <= 1.35);
+    scale = view.zoom;
+    assert.ok(points.every(point => isInView(point, view, size)));
+    if (width > 800) {
+      const center = view.y + NODE_SIZE.height * view.zoom / 2;
+      assert.ok(center > .4 * size.height && center < .5 * size.height && view.zoom > 1.2);
     }
   }
 });

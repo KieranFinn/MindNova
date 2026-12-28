@@ -4,6 +4,7 @@ import { beginTour, clockFor } from './tour.ts';
 import { connections, splitLevels } from './plots/layout.ts';
 import { plotDefinition } from './plots/definition.ts';
 import { validateScene } from './scene/validate.ts';
+import { clamp } from './scalar.ts';
 
 export interface FigureState {
   params: Params;
@@ -23,6 +24,7 @@ export interface FigureRecord extends Omit<FigureVersion, 'source'> {
   id: string;
   nodeId: string;
   revision: number;
+  framework?: string;
   anchors: { messageId: string; slot: number; version: number }[];
 }
 export const kinds: FigureKind[] = ['scene','chart','network','tree','flow'];
@@ -33,7 +35,6 @@ export function definition(spec: FigureSpec): Definition {
   };
   return plotDefinition(spec);
 }
-export const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
 function bounded(value: unknown, min: number, max: number, fallback: number) {
   return typeof value === 'number' && Number.isFinite(value) ? clamp(value, min, max) : fallback;
 }
@@ -75,18 +76,6 @@ export function startingState(spec: FigureSpec, saved?: Partial<FigureState>): F
   if (!plan.scene && spec.kind !== 'chart' && !spec.walk) view.selected = -1;
   if (spec.kind === 'chart' && !saved?.tour) view.selected = -1;
   return { params,view,...clockFor(plan,tour,def.rate,def.maxStep) };
-}
-
-export const currentStep = (time: number, def: Definition) => Math.min(def.maxStep, Math.floor(time * def.rate + 1e-8));
-
-export function advance(state: FigureState, def: Definition, elapsed: number): FigureState {
-  const time = clamp(state.time + elapsed * (state.view.rate ?? 1), 0, def.maxStep / def.rate);
-  return { ...state, time, step: currentStep(time, def) };
-}
-
-export function seek(state: FigureState, def: Definition, target: number): FigureState {
-  const step = clamp(Math.round(target), 0, def.maxStep);
-  return { ...state, step, time: step / def.rate };
 }
 
 export function validKeys(input: unknown, allowed: string[]): input is Record<string, unknown> {

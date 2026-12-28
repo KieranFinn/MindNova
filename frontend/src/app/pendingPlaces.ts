@@ -5,7 +5,20 @@
 export class PendingPlaces<T> {
   private entries = new Map<string, { saved: T; latest: symbol }>();
 
+  private tail?: Promise<void>;
+
   keys() { return this.entries.keys(); }
+
+  saved(id: string) { return this.entries.get(id)?.saved; }
+
+  /** 显示不等写入。要等上一笔回执后，才能确定下一笔应核对的原坐标。 */
+  enqueue<R>(work: () => Promise<R>): Promise<R> {
+    const result = this.tail ? this.tail.then(work) : work();
+    const release = () => { if (this.tail === settled) this.tail = undefined; };
+    const settled = result.then(release, release);
+    this.tail = settled;
+    return result;
+  }
 
   stage(next: Map<string, T>, before: (id: string) => T, put: (values: Map<string, T>) => void) {
     const gesture = Symbol();
@@ -15,17 +28,17 @@ export class PendingPlaces<T> {
       this.entries.set(id, entry);
     }
     put(next);
-    return (ok: boolean) => {
-      const rollback = new Map<string, T>();
+    return (ok: boolean, corrected?: Map<string, T>) => {
+      const sync = new Map<string, T>();
       for (const [id, value] of next) {
         const entry = this.entries.get(id);
         if (!entry) continue;
-        if (ok) entry.saved = value;
+        if (ok) entry.saved = corrected?.has(id) ? corrected.get(id)! : value;
         if (entry.latest !== gesture) continue;
-        if (!ok) rollback.set(id, entry.saved);
+        if (!ok || corrected?.has(id)) sync.set(id, entry.saved);
         this.entries.delete(id);
       }
-      if (rollback.size) put(rollback);
+      if (sync.size) put(sync);
     };
   }
 }

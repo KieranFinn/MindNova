@@ -58,6 +58,8 @@ class Server(uvicorn.Server):
     async def startup(self, sockets=None) -> None:
         await super().startup(sockets=sockets)
         if self.started:
+            if self.config.uds:
+                os.chmod(self.config.uds, 0o600)
             print("ready", flush=True)  # 窗口程序在等这一行
 
 
@@ -73,12 +75,13 @@ def main() -> None:
     shell = ask_shell(names)
     # 载入这些比较慢，正好和上面那一步同时进行
     import fastapi  # noqa: F401
-    import openai  # noqa: F401
+    import httpx2  # noqa: F401
     import sqlalchemy.ext.asyncio  # noqa: F401
 
     os.environ.update(read_answer(shell, names))
     from app.main import app  # 会读取配置，所以要等密钥就位
 
+    app.state.research_owner = sys.platform == "darwin"
     server = Server(uvicorn.Config(app, uds=socket, log_level="warning", timeout_graceful_shutdown=2))
     threading.Thread(target=_follow_window, args=(server,), daemon=True).start()
     try:

@@ -1,12 +1,13 @@
 """做到一半，引擎当场退出，再打开：没有半个融合，没有锁死的节点，不自动再花一次钱，已经存好的找得回来。"""
 
-import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
 
 from testing.oracles.observe import dangling, read
+from testing.runner.report_fixture import prepare_report
 from testing.runner.sandbox import Engine
 
 MOMENTS = {"还在写": "unknown", "正要存": "unknown", "刚存好": "committed"}
@@ -30,11 +31,27 @@ class Desk:
         assert answer.status_code == 200, answer.text
         return answer.json()
 
+    def report_pair(self) -> None:
+        """引擎会排除默认的离线占位答复。用两次有实际内容的合成问答形成对照。"""
+        self.answers = []
+        for node, question, reply in (
+            (self.a, "固定批量时，为什么减小学习率会影响梯度下降的步长？", "更新量与学习率成正比。"),
+            (self.b, "固定学习率时，如何验证样本翻倍对梯度下降噪声的影响？", "独立样本的平均可以降低估计方差。"),
+        ):
+            self.engine.control("POST", "fault", {"point": "model.answer", "action": "answer", "task": "chat", "text": reply})
+            path = f"/nodes/{node}/messages"
+            assert "event: done" in self.client.post(f"{path}?stream=v2", json={"content": question}).text
+            answer = self.client.get(path).json()[-1]
+            assert answer["content"] == reply
+            self.answers.append(answer["id"])
+
     def order(self, kind: str, number: str) -> tuple[str, dict]:
         if kind == "knowledge":
             return f"/nodes/{self.a}/knowledge", {"messageId": self.said, "requestId": number}
         if kind == "report":
-            return f"/regions/{self.region}/analysis/bigbang", {"requestId": number}
+            path = f"/regions/{self.region}/analysis/bigbang"
+            consent = prepare_report(self.engine, lambda url: self.client.get(url).raise_for_status().json(), path, self.answers)
+            return path, {"requestId": number, **consent}
         draft = self.post(f"/regions/{self.region}/merges/preview", sourceIds=[self.a, self.b])
         chosen = [next(item["id"] for item in draft["options"] if item["nodeId"] == node) for node in (self.a, self.b)]
         return f"/regions/{self.region}/merges/apply", {"id": number, "nodeId": str(uuid.uuid4()), "draftId": draft["draftId"], "selectedIds": chosen}
@@ -43,22 +60,24 @@ class Desk:
         """发出去，走到说好的那一刻，引擎当场没了。"""
         path, body = self.order(kind, str(uuid.uuid4()))
         control = self.engine.control
+        since = len(control("GET", "seen")["calls"])
         control("POST", "fault", {"point": "model.chunk", "action": "hold", "name": "写着", "task": kind})
 
-        def send() -> None:
-            with pytest.raises(httpx.HTTPError):
-                self.client.post(path, json=body)
-
-        sending = threading.Thread(target=send)
-        sending.start()
-        assert control("GET", "reached?name=写着&wait=10", timeout=15)["reached"]
-        if moment == "还在写":
+        with ThreadPoolExecutor(1) as pool:
+            sending = pool.submit(self.client.post, path, json=body)
+            if not control("GET", "reached?name=写着&wait=10", timeout=15)["reached"]:
+                pytest.fail(f"请求未进入模型输出阶段：{sending.result(timeout=1).text}")
             assert self.engine.process
-            self.engine.process.kill()
-        else:
-            control("POST", "fault", {"point": "db.commit" if moment == "正要存" else "db.committed", "action": "crash"})
-            control("POST", "open", {"name": "写着"})
-        sending.join(15)
+            seen = control("GET", f"seen?since={since}")
+            assert not seen["blocked"] and not seen["requests"]
+            assert [(call["task"], call["status"], call["physical"]) for call in seen["calls"]] == [(kind, "running", 0)]
+            if moment == "还在写":
+                self.engine.process.kill()
+            else:
+                control("POST", "fault", {"point": "db.commit" if moment == "正要存" else "db.committed", "action": "crash"})
+                control("POST", "open", {"name": "写着"})
+            with pytest.raises(httpx.HTTPError):
+                sending.result(timeout=15)
         assert self.engine.process and self.engine.process.wait(5) != 0
         self.engine.start()
         return path, body
@@ -68,6 +87,8 @@ class Desk:
 @pytest.mark.parametrize("kind", ["merge", "knowledge", "report"])
 def test_quitting_halfway_is_told_honestly_and_never_paid_twice(engines, kind, moment):
     desk = Desk(engines())
+    if kind == "report":
+        desk.report_pair()
     before = read(desk.engine.sandbox.database)
     path, body = desk.crash_during(kind, moment)
     number, done = body.get("requestId") or body["id"], MOMENTS[moment] == "committed"
@@ -87,6 +108,14 @@ def test_quitting_halfway_is_told_honestly_and_never_paid_twice(engines, kind, m
         assert again.status_code == 200 and "error" not in again.text.split("event:")[-1]
     else:
         assert "outcome_unknown" in again.text and "收费" in again.text
+    if kind == "report":
+        recovered = desk.client.get(path, params={"requestId": number})
+        if done:
+            assert "event: report" in again.text
+            assert recovered.json()["id"] == found["resultId"] == now["reports"][0]["id"]
+            assert recovered.json()["content"]["insight"]["source_ids"] == desk.answers
+        else:
+            assert recovered.status_code == 404 and found["resultId"] is None
     assert desk.engine.control("GET", "seen")["calls"] == []
     assert len(read(desk.engine.sandbox.database)[made[0]]) == len(now[made[0]])
 
@@ -95,5 +124,11 @@ def test_quitting_halfway_is_told_honestly_and_never_paid_twice(engines, kind, m
         for node in (desk.a, desk.b):
             assert "event: done" in desk.client.post(f"/nodes/{node}/messages?stream=v2", json={"content": "接着聊"}).text
         path, body = desk.order(kind, str(uuid.uuid4()))
-        assert desk.client.post(path, json=body).status_code == 200
+        retried = desk.client.post(path, json=body)
+        assert retried.status_code == 200
+        if kind == "report":
+            assert "event: report" in retried.text
+            seen = desk.engine.control("GET", "seen")
+            assert not seen["blocked"] and not seen["requests"]
+            assert [call["task"] for call in seen["calls"]] == ["chat", "chat", "report"]
         assert len(read(desk.engine.sandbox.database)[made[0]]) == len(before[made[0]]) + 1

@@ -4,7 +4,10 @@ from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from domain.context_window import covering_summary
+from domain.context_policy import Restrictions
+from services.context_native import LocalPlan
 from domain.references import Reference
+from domain.study import StudyChoice
 from domain.figures import Instruction
 from services import prompts
 from services.context_manager import MIN_BLOCK_TOKENS, ContextManager, ContextPlan
@@ -12,7 +15,7 @@ from services.errors import NotFoundError
 
 # question 这个问题；opening 融合摘要；own 本节点原文；source 来源路径原文；knowledge 知识卡；
 # summary 较早内容的摘要；left_out 放不下、也没有摘要的
-PartKind = Literal["question", "opening", "own", "source", "knowledge", "summary", "left_out", "reference", "figure"]
+PartKind = Literal["question", "opening", "own", "source", "knowledge", "summary", "left_out", "reference", "figure", "study"]
 # 还没写的摘要只能猜它多长。提示词里要求不超过 300 字
 UNWRITTEN = 300
 
@@ -30,6 +33,8 @@ class ContextPart:
     seq: int | None = None
     # 摘要已经写好了。没写好的，发送时要多调用一次模型
     ready: bool = True
+    study_seqs: tuple[int, ...] = ()
+    study_details: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -39,6 +44,7 @@ class ContextEstimate:
     parts: list[ContextPart] = field(default_factory=list)
     # 必须带的都放不下，还差多少
     missing: int = 0
+    audit: dict | None = None
 
 
 class ContextEstimator:
@@ -48,6 +54,8 @@ class ContextEstimator:
     async def estimate(
         self, node_id: str, question: str, reference: Reference | None = None,
         starting: bool = False, request_id: str | None = None, instruction: Instruction | None = None,
+        study: StudyChoice | None = None,
+        restrictions: Restrictions = Restrictions(),
     ) -> ContextEstimate:
         text = question.strip()
         cost = self.contexts.cost_text
@@ -74,7 +82,13 @@ class ContextEstimator:
             if not original or original[0].content != text:
                 raise NotFoundError("找不到这一次提问")
             before = original[0].seq
-        plan = await self.contexts.plan(node_id, text or None, before, reference, instruction)
+            restrictions, study = restrictions.retry(original[0].context, study)
+            if study and self.contexts.study:
+                node = await self.contexts.node_repo.get_by_id(node_id)
+                if node:
+                    end = await self.contexts.study.store.boundary(node.region_id, node_id, original[0].id)
+                    study = replace(study, cutoff=end)
+        plan = await self.contexts.plan(node_id, text or None, before, reference, instruction, study, restrictions)
         if plan.output_tokens:
             parts[0] = replace(parts[0], tokens=parts[0].tokens + plan.output_tokens)
         parts += [
@@ -83,7 +97,8 @@ class ContextEstimator:
         ]
         if not plan.missing:
             parts += await self._carried(plan)
-        return ContextEstimate(sum(part.tokens for part in parts), self.contexts.config.max_context_tokens, parts, plan.missing)
+        return ContextEstimate(sum(part.tokens for part in parts), self.contexts.config.max_context_tokens,
+                               parts, plan.missing, getattr(plan, "audit", None))
 
     async def _carried(self, plan: ContextPlan) -> list[ContextPart]:
         raw: list[ContextPart] = []
@@ -92,10 +107,20 @@ class ContextEstimator:
                 own = node is plan.segments[-1][0]
                 raw.append(ContextPart(
                     "own" if own else "source", sum(self.contexts.cost(message) for message in kept), len(kept), node.id, node.title,
-                    None if own else visible[-1].id, None if own else visible[-1].seq,
+                    None if own else kept[-1].id, None if own else kept[-1].seq,
                 ))
+        if plan.study.text:
+            raw.append(ContextPart("study", self.contexts.cost_text("system", plan.study.text), len(plan.study.seqs),
+                                   study_seqs=plan.study.seqs, study_details=plan.study.details))
         if plan.knowledge:
             raw.append(ContextPart("knowledge", self.contexts.cost_text("system", plan.knowledge), len(plan.knowledge_ids)))
+        if isinstance(plan, LocalPlan):
+            for index, (node, _) in enumerate(plan.segments):
+                if note := plan.notes[index]:
+                    raw.append(ContextPart("summary", self.contexts.cost_text("system", note), plan.quoted[index], node.id, node.title))
+                if plan.left[index]:
+                    raw.append(ContextPart("left_out", 0, plan.left[index], node.id, node.title))
+            return raw
         # 写摘要时从近到远分预算，这里照着算一遍；列出来时按来处在前
         folded: list[ContextPart] = []
         budget = plan.spare

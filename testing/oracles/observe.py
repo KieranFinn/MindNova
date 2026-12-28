@@ -8,6 +8,7 @@ from typing import Any
 
 from testing.oracles.knowledge import clean_step
 from testing.oracles.observe_knowledge import inspect_knowledge, project_knowledge
+from testing.oracles.receipt import observed
 from testing.runner.bindings import Bindings
 
 Tables = dict[str, list[dict[str, Any]]]
@@ -54,7 +55,7 @@ def project(tables: Tables, names: Bindings) -> dict[str, Any]:
     for row in sorted(tables["messages"], key=lambda row: (row["node_id"], row["seq"])):
         messages.setdefault(name(row["node_id"]), []).append({
             "id": name(row["id"]), "seq": row["seq"], "role": row["role"], "status": row["status"], "request": name(row["request_id"]),
-            "text": row["content"], "receipt": name(json.loads(row["context_trace"])) if row["context_trace"] else None,
+            "text": row["content"], "receipt": name(observed(json.loads(row["context_trace"]))) if row["context_trace"] else None,
         })
     return {
         "regions": {name(row["id"]): {"name": row["name"], "root": name(row["root_node_id"])} for row in tables["regions"]},

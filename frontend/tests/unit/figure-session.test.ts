@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { motion, studyEvents, example, path } from '../graphics.ts';
 import { FigureSession, sameSpec } from '../../src/features/interactive/session.ts';
 import { startingState, type FigureRecord } from '../../src/features/interactive/state.ts';
 import type { FigureChange } from '../../src/shared/api/figures.ts';
 
+const study = studyEvents();
 function initial(changes: Partial<FigureRecord> = {}): FigureRecord {
-  return { id: 'chart', nodeId: 'here', revision: 1, version: 1, anchors: [], spec: { kind: 'gradient' }, state: {}, ...changes };
+  return { id: 'chart', nodeId: 'here', revision: 1, version: 1, anchors: [], spec: motion, state: {}, ...changes };
 }
-function change(rate: number) { return startingState({ kind: 'gradient' }, { params: { rate } }); }
+function change(rate: number) { return startingState(motion, { params: { rate } }); }
 function deferred() {
   let finish!: () => void;
   const waiting = new Promise<void>(resolve => { finish = resolve; });
@@ -18,7 +20,7 @@ function ack(row: FigureRecord, action: FigureChange) {
     state: action.action === 'restore' ? change(.2) : action.state };
 }
 
-test('流式操作不能写库，核对节点、描述和初版后保留场景引用并自动存草稿', async () => {
+test('未入库操作不能写库或替换身份，已入库的版本单独核对草稿和场景引用', async () => {
   const actions: string[] = [];
   const draft = initial({ id: '', revision: 0, version: 0 });
   const session = new FigureSession(draft, async (r, a) => { actions.push(a.action); return ack(r, a); });
@@ -27,22 +29,51 @@ test('流式操作不能写库，核对节点、描述和初版后保留场景�
   session.settle();
   await assert.rejects(session.save(), /没有保存/);
   await assert.rejects(session.flush(), /没有保存/);
-  assert.deepEqual(actions, []);
-  for (const other of [initial({ revision: 2 }), initial({ version: 3 }), initial({ nodeId: 'elsewhere' }),
-    initial({ spec: { kind: 'function' } }), initial({ state: change(.8) })]) assert.equal(session.promote(other), false);
-  assert.equal(session.promote(initial()), true);
-  await session.flush();
-  assert.equal(session.get().record.spec, draft.spec);
+  assert.equal(actions.length, 0);
+  for (const other of [initial(), initial({ revision:2 }), initial({version:3}), initial({nodeId:'elsewhere'}),
+    initial({spec:path}), initial({state:change(.8)})]) session.receive(other);
+  assert.equal(session.get().record, draft);
   assert.equal(session.get().state, value);
-  assert.equal(session.get().dirty, false);
+  const saved = new FigureSession(initial(), async (r,a)=>{ actions.push(a.action); return ack(r,a); });
+  let events = 0;
+  study.addEventListener('mindnova:study', ()=>events++, {once:true});
+  saved.change(value);
+  saved.settle();
+  await saved.flush();
+  assert.equal(saved.get().record.spec, motion);
+  assert.equal(saved.get().state, value);
+  assert.equal(saved.get().dirty, false);
+  assert.equal(events, 1);
   assert.deepEqual(actions, ['draft']);
-  assert.equal(session.promote(initial()), false);
 });
 
 test('参数键顺序不影响场景，增减字段和数组重排必须重新核对', () => {
-  assert.ok(sameSpec({ kind: 'solar', params: { velocity: 1, speed: 2 } }, { params: { speed: 2, velocity: 1 }, kind: 'solar' }));
-  assert.ok(!sameSpec({ kind: 'solar', params: { speed: 2 } }, { kind: 'solar' }));
+  assert.ok(sameSpec({ ...motion, vars: { velocity:1, speed:2 } }, { ...motion, vars: { speed:2, velocity:1 } }));
+  assert.ok(!sameSpec({ ...motion, vars: { speed:2 } }, motion));
   assert.ok(!sameSpec({ kind: 'chart', values: [2, 5] }, { kind: 'chart', values: [5, 2] }));
+});
+
+test('升级讲解先保存再核对原图和修订，异常回执保留旧图，审核期间不可覆盖', async () => {
+  const history: string[] = [];
+  const session = new FigureSession(initial({spec:path}),async (r,a)=>{ history.push(a.action); return ack(r,a); });
+  const tuned = startingState(path,{params:{spacing:1.2}});
+  session.change(tuned);
+  for (const wrong of [{id:'else'}, {nodeId:'else'}, {revision:2}, {version:1}, {spec:path},
+    {spec:{...example,walk:{...example.walk!,steps:[]}}}]) {
+    await assert.rejects(session.teach(async saved=>{
+      assert.equal(saved.revision,2);
+      assert.equal(saved.state,tuned);
+      session.change(startingState(path));
+      assert.equal(session.get().teaching,true);
+      return {...saved, revision:3, version:2, spec:example, ...wrong};
+    }),/原图/);
+    assert.equal(session.get().state,tuned);
+    assert.equal(session.get().teaching,false);
+  }
+  await session.teach(async saved=>({...saved,version:2,revision:3,spec:example}));
+  assert.deepEqual(history,['draft']);
+  assert.equal(session.get().record.spec,example);
+  assert.equal(session.get().state.params.spacing,1.2);
 });
 
 test('保存时继续调参，回执不能覆盖后来的操作，串行写入使用新修订号', async () => {

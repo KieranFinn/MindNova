@@ -1,8 +1,10 @@
 import type { DrawItem } from './device.ts';
+import type { Palette } from '../contract.ts';
+import { studio } from './appearance.ts';
 import { type Basis, type Camera, cross, unit } from './space.ts';
 
 /** 精确点选与软件绘制共用硬件版的相机和网格。只有点击时才为 GPU 场景做 CPU 投影。 */
-function project(item:DrawItem,cam:Camera,out:Float32Array,sx:number,sy:number,light?:Basis) {
+function project(item:DrawItem,cam:Camera,out:Float32Array,sx:number,sy:number,light?:Basis,marker=1.32) {
   const {x,y,z,o}=item.matrix, v=item.mesh.vertices;
   for(let i=0,j=0;i<v.length;i+=6,j+=4) {
     const a=v[i],b=v[i+1],c=v[i+2];
@@ -16,7 +18,7 @@ function project(item:DrawItem,cam:Camera,out:Float32Array,sx:number,sy:number,l
         nz=p*light.x[2]+q*light.y[2]+r*light.z[2];
       const dot=(nz<0?-1:1)*(-.45*nx+.64*ny+.64*nz)/(Math.sqrt(nx*nx+ny*ny+nz*nz)||1);
       const mark=item.material>=4 && a>.11 && Math.abs(b-.17*c-.085*a)<.035;
-      out[j+3]=mark?1.32:item.material%4===2?1.08:.5+.60*Math.max(0,dot)+.12*Math.pow(Math.max(0,dot),12);
+      out[j+3]=mark?marker:item.material%4===2?1.08:.5+.60*Math.max(0,dot)+.12*Math.pow(Math.max(0,dot),12);
     }
   }
 }
@@ -48,13 +50,19 @@ export function pickSolid(items:DrawItem[],cam:Camera,x:number,y:number) {
 
 /** GPU 暂不可用时仍保留同一套三维坐标、深度遮挡和交互。缓冲区按像素上限复用。 */
 export class Raster {
-  private buf=document.createElement('canvas');
-  private ctx=this.buf.getContext('2d')!;
+  private buf: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  constructor(page: Document) {
+    this.buf=page.createElement('canvas');
+    this.ctx=this.buf.getContext('2d')!;
+  }
   private data?:ImageData;
   private depth=new Float32Array(0);
   private screen=new Float32Array(0);
-  draw(ctx:CanvasRenderingContext2D,items:DrawItem[],cam:Camera) {
+  private coat=new Float32Array(3);
+  draw(ctx:CanvasRenderingContext2D,items:DrawItem[],cam:Camera,palette:Palette) {
     const {width,height}=cam;
+    const room=studio(palette);
     const scale=Math.min(1.4,Math.sqrt(460000/(width*height)));
     const w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale));
     if (!this.data || this.buf.width!==w || this.buf.height!==h) {
@@ -70,8 +78,16 @@ export class Raster {
       const {matrix:{x,y,z},mesh:{indices,vertices},opacity,color}=item;
       if(this.screen.length<vertices.length)this.screen=new Float32Array(vertices.length);
       const p=this.screen;
-      project(item,cam,p,w/width,h/height,{x:unit(cross(y,z)),y:unit(cross(z,x)),z:unit(cross(x,y)),o:[0,0,0]});
-      const boost=item.selection>0?1.2:item.selection<0?.73:1;
+      const gray=color[0]*.21+color[1]*.72+color[2]*.07;
+      project(item,cam,p,w/width,h/height,{x:unit(cross(y,z)),y:unit(cross(z,x)),z:unit(cross(x,y)),o:[0,0,0]},
+        gray>.58?.35:1.52);
+      // 软件路径复用同样的主题色。按物体把环境和选择色合到材质上，像素循环仍只做亮度插值。
+      const focus=Math.max(0,item.selection)*.08,dim=Math.max(0,-item.selection)*.63;
+      const coat=this.coat;
+      for (let m=0;m<3;m++) {
+        const lit=color[m]*(1+focus+(palette.dark?.06:0))+.03*room.key[m]+focus*room.focus[m];
+        coat[m]=lit*(1-dim)+(.62*gray+.38*room.muted[m])*dim;
+      }
       for(let j=0;j<indices.length;j+=3) {
         const a=4*indices[j], b=4*indices[j+1], c=4*indices[j+2];
         const ax=p[a],ay=p[a+1],bx=p[b],by=p[b+1],cx=p[c],cy=p[c+1];
@@ -91,9 +107,9 @@ export class Raster {
             const k=yy*w+xx,d=l*p[a+2]+u*p[b+2]+v*p[c+2];
             if(this.depth[k]>=d)continue;
             this.depth[k]=d;
-            const brightness=255*boost*(l*p[a+3]+u*p[b+3]+v*p[c+3]);
+            const brightness=255*(l*p[a+3]+u*p[b+3]+v*p[c+3]);
             const q=k*4,prior=(1-opacity)*px[q+3]/255,alpha=opacity+prior;
-            for(let m=0;m<3;m++)px[q+m]=(color[m]*brightness*opacity+px[q+m]*prior)/alpha;
+            for(let m=0;m<3;m++)px[q+m]=(coat[m]*brightness*opacity+px[q+m]*prior)/alpha;
             px[q+3]=255*alpha;
           }
         }

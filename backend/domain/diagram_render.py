@@ -1,6 +1,7 @@
 """应用和离线网页共用几何布局。模型不能传入路径、颜色或任何标记。"""
 
 import math
+import re
 from collections import defaultdict
 from collections.abc import Iterator
 from html import escape
@@ -182,11 +183,11 @@ def _svg(spec: dict, plan: dict) -> str:
     parts = [
         f'<svg role="img" aria-label="{escape(spec["title"])}" viewBox="0 0 {width} {height}" width="{width}" height="{height}">',
         '<defs><marker id="head" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">'
-        '<path fill="#497c72" d="M0 0L7 3.5L0 7Z"/></marker></defs>',
+        '<path class="arrow" d="M0 0L7 3.5L0 7Z"/></marker></defs>',
     ]
     marker = '' if spec["type"] == "relation" else ' marker-end="url(#head)"'
     for wire in plan["wires"]:
-        parts.append(f'<path fill="none" d="{wire["path"]}" stroke="#497c72" stroke-width="1.6"{marker}/>')
+        parts.append(f'<path class="wire" fill="none" d="{wire["path"]}" stroke-width="1.6"{marker}/>')
         if wire["label"]:
             parts.append(f'<text class="edge" x="{wire["x"]}" y="{wire["y"] + 4}">{escape(wire["label"])}</text>')
     for box in plan["boxes"]:
@@ -220,30 +221,48 @@ def _plain(spec: dict) -> str:
     return '<h2>文字版</h2><ol>' + "".join(lines) + '</ol>'
 
 
+_ROLES = ("bg", "card", "side", "ink", "accent", "on-accent", "accent-soft", "line", "line-strong")
+
+
+def _screen(palette: str | None) -> str:
+    """仅接受明暗标记和固定数量的十六进制色值。换主题不会修改图示数据，打印仍用浅色。"""
+    if palette is None:
+        return ""
+    if len(palette) != 1 + 6 * len(_ROLES) or not re.fullmatch(r"[ld][0-9a-fA-F]+", palette):
+        raise ValueError("图示配色格式不正确")
+    scheme = "dark" if palette[0] == "d" else "light"
+    colors = [palette[i:i + 6] for i in range(1, len(palette), 6)]
+    props = "".join(f"--{role}:#{value};" for role, value in zip(_ROLES, colors))
+    return "@media screen{:root{color-scheme:" + scheme + ";" + props + "}}"
+
+
 _PRINT = """
 *{box-sizing:border-box}
-body{margin:auto;padding:32px 5%;max-width:1050px;font:16px/1.7 system-ui,sans-serif;color:#17352f;overflow-wrap:anywhere}
-header{border-bottom:1px solid #d3e1dc;margin:0 0 24px}
-small{letter-spacing:.08em;color:#23695e}
+html{background:var(--bg,white);color:var(--ink,#17352f)}
+body{margin:auto;padding:32px 5%;max-width:1050px;font:16px/1.7 system-ui,sans-serif;overflow-wrap:anywhere}
+header{border-bottom:1px solid var(--line,#d3e1dc);margin:0 0 24px}
+small{letter-spacing:.08em;color:var(--accent,#23695e)}
 h1{margin:.25em 0 .65em;font-size:1.55rem;line-height:1.5}
 h2{font-size:1.12rem}
-figure{margin:0;overflow:auto}
+figure{margin:0;overflow:auto;background:var(--card,white)}
 svg{display:block;margin:auto;font-size:15px}
-text{text-anchor:middle;fill:#17352f}
-.number{font-size:12px;fill:#23695e;text-anchor:start}
-.edge{font-size:13px;fill:#23695e;stroke:white;stroke-width:8px;paint-order:stroke}
-rect{fill:#f4f9f7;stroke:#9cbbb3}
-.lead rect{fill:#12685c;stroke:#12685c}
-.lead text{fill:white}
+.wire{stroke:var(--accent,#497c72)}
+.arrow{fill:var(--accent,#497c72)}
+text{text-anchor:middle;fill:var(--ink,#17352f)}
+.number{font-size:12px;fill:var(--accent,#23695e);text-anchor:start}
+.edge{font-size:13px;fill:var(--accent,#23695e);stroke:var(--card,white);stroke-width:8px;paint-order:stroke}
+rect{fill:var(--side,#f4f9f7);stroke:var(--line-strong,#9cbbb3)}
+.lead rect{fill:var(--accent,#12685c);stroke:var(--accent,#12685c)}
+.lead text{fill:var(--on-accent,white)}
 table{width:100%;border-collapse:collapse}
-thead{background:#eaf4ef}
-th,td{min-width:8em;vertical-align:top;padding:.7em;text-align:left;border-bottom:1px solid #d3e1dc}
+thead{background:var(--accent-soft,#eaf4ef);color:var(--accent,#23695e)}
+th,td{min-width:8em;vertical-align:top;padding:.7em;text-align:left;border-bottom:1px solid var(--line,#d3e1dc)}
 @media print{body{padding:0}figure{overflow:visible}svg{width:100%;max-height:85vh;height:auto}th,td{min-width:0}tr,li{break-inside:avoid}}
 """
 
 
-def export_html(spec: dict) -> str:
-    """仅输出内置静态模板和转义后的文字。没有会话编号、原文副本或外部资源。"""
+def export_html(spec: dict, palette: str | None = None) -> str:
+    """仅输出内置无脚本模板、校验后的配色和转义文字。没有会话编号、原文副本或外部资源。"""
     title = escape(spec["title"])
     plan = layout(spec)
     drawing = _svg(spec, plan) if plan else _table(spec)
@@ -252,7 +271,7 @@ def export_html(spec: dict) -> str:
         '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">'
-        f'<title>{title}</title><style>{_PRINT}</style></head><body><main>'
+        f'<title>{title}</title><style>{_PRINT}{_screen(palette)}</style></head><body><main>'
         f'<header><small>MindNova · {TITLES[spec["type"]]}</small><h1>{title}</h1></header>'
         f'<figure>{drawing}</figure>{text}</main></body></html>'
     )

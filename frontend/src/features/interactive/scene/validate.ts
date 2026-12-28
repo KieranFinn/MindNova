@@ -3,12 +3,17 @@ import { Equations } from './math.ts';
 
 const within = (v: unknown, min = -1e10, max = 1e10): v is number =>
   typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
-const color = (s: string) => typeof s === 'string' && /^#[0-9a-f]{6}$/i.test(s);
-const label = (s: unknown, n: number) => typeof s === 'string' && s.length <= n*2 && !/[\u0000-\u001f]/.test(s);
+const color = (s: string) => typeof s === 'string' && /^(?:#[0-9a-fA-F]{6}|auto|accent|secondary|warm|muted|ink)$/.test(s);
+const label = (s: unknown, n: number) => typeof s === 'string' && s.length <= n*2 && [...s].length <= n
+  && !/(?:\w+:\/\/|javascript:|data:|<[\/!a-z][^>]*>|[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069])/i.test(s);
 const kinds = new Set(['group','sphere','box','cone','cylinder','torus','surface','tube','arrow']);
 const object = (x: unknown) => typeof x === 'object' && x !== null && !Array.isArray(x);
+const sceneKeys = new Set(['kind','title','goal','guide','duration','camera','controls','vars','programs','objects',
+  'readings','cues','lesson','walk']);
+const bodyKeys = new Set(['id','parent','name','info','type','color','opacity','material','count','pos','rot','size',
+  'scale','pivot','path','curve','surface','radius','thickness','smooth','closed','flow','dots','flowColor','marker','markerSize']);
 function valid(m: Model) {
-  if (!label(m.title,80) || !label(m.goal,160) || !label(m.guide,200) || !within(m.duration,1,180)
+  if (!Object.keys(m).every(k=>sceneKeys.has(k)) || !label(m.title,80) || !label(m.goal,160) || !label(m.guide,200) || !within(m.duration,1,180)
     || !Array.isArray(m.camera) || m.camera.length !== 2 || !m.camera.every(n => within(n,-360,360))) return false;
   if (!Array.isArray(m.controls) || !m.controls.length || m.controls.length > 6 || m.controls.some(c =>
     !label(c.key,28) || !label(c.label,32) || !within(c.min) || !within(c.max) || !within(c.step,1e-10,c.max-c.min)
@@ -20,7 +25,7 @@ function valid(m: Model) {
   const vec = (x: Triple) => Array.isArray(x) && x.length === 3 && x.every(scalar);
   if (!Object.values(m.vars).every(scalar)) return false;
   for (const obj of m.objects) {
-    if (!label(obj.id,28) || symbols.has(obj.id) || !kinds.has(obj.type) || !color(obj.color)
+    if (!Object.keys(obj).every(k=>bodyKeys.has(k)) || !label(obj.id,28) || symbols.has(obj.id) || !kinds.has(obj.type) || !color(obj.color)
       || (obj.name != null && !label(obj.name,36)) || (obj.info != null && !label(obj.info,168))
       || (obj.parent != null && !symbols.has(obj.parent)) || !scalar(obj.count) || !scalar(obj.opacity)
       || ![obj.pos,obj.rot,obj.size,obj.scale,obj.pivot].every(vec)) return false;

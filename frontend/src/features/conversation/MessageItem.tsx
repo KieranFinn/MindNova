@@ -1,13 +1,14 @@
-import { memo, useLayoutEffect, useRef, useState } from 'react';
+import { memo, startTransition, useLayoutEffect, useRef, useState } from 'react';
+import { perFrame } from '../../shared/motion';
 import { Thinking } from '../../shared/Thinking';
 import { AnswerIllustrations } from '../interactive/AnswerIllustrations';
-import type { Anchor, EvidenceSpan, Message } from '../../shared/types';
+import type { Anchor, EvidenceSpan, Message, StreamState } from '../../shared/types';
 import { FollowUps } from '../analysis/FollowUps';
-import { BranchForm } from './BranchForm';
+import { NameForm } from '../../shared/NameForm';
 import { markRange, rangeOf } from './locate';
 import { InlineAnswer } from '../interactive/InlineAnswer';
 import { HtmlContent } from '../interactive/html/HtmlContent';
-import { receiptText } from './receipt';
+import { ContextReceipt } from './ContextDetails';
 import { isPending } from './useMessageStream';
 
 export interface MessageActions {
@@ -20,7 +21,7 @@ export interface MessageActions {
 
 interface MessageItemProps extends MessageActions {
   message: Message;
-  streaming?: boolean;
+  output?: StreamState['output'];
   canBranch: boolean;
   retryRequestId: string | null;
   /** 从引用跳过来的时刻；每次跳转都不同，所以同一条点两次也会再闪一下。 */
@@ -29,9 +30,25 @@ interface MessageItemProps extends MessageActions {
   highlightedSpan?: EvidenceSpan;
 }
 
+/** 分片按帧合并，输入优先。切回生成中的节点时，直接读到最近一帧。 */
+function useAnswer(output: StreamState['output']) {
+  const [text, show] = useState('');
+  useLayoutEffect(() => {
+    show(output?.getState() ?? '');
+    if (!output) return;
+    const paint = perFrame((value: string) => startTransition(() => show(value)));
+    const stop = output.subscribe((value, previous) => previous ? paint(value) : show(value));
+    return () => { stop(); paint.cancel(); };
+  }, [output]);
+  return text;
+}
+
 export const MessageItem = memo(function MessageItem({
-  message, streaming, canBranch, retryRequestId, highlightedAt, highlightedQuote, highlightedSpan, onBranch, onAsk, onKnowledge, onRetry,
+  message, output, canBranch, retryRequestId, highlightedAt, highlightedQuote, highlightedSpan, onBranch, onAsk, onKnowledge, onRetry,
 }: MessageItemProps) {
+  const text = useAnswer(output);
+  const streaming = !!output;
+  const content = streaming ? text : message.content;
   const [branching, setBranching] = useState(false);
   const article = useRef<HTMLElement>(null);
   // 能指到具体哪一句，就只标那一句，整条消息不闪
@@ -66,13 +83,16 @@ export const MessageItem = memo(function MessageItem({
         <span>{message.role === 'user' ? '你' : 'MindNova'}</span>
         {message.seq > 0 && <span>#{message.seq}</span>}
         {message.status === 'interrupted' && <span className="status-badge">未完成</span>}
-        {message.status === 'generating' && (!streaming || message.content) &&
+        {message.status === 'generating' && (!streaming || content) &&
           <span className="waiting">{streaming ? '正在回答' : '正在生成，请稍等…'}</span>}
       </div>
-      {streaming && !message.content ? <Thinking label="正在思考…" /> : message.role === 'assistant'
-        ? <InlineAnswer text={message.content} messageId={message.id} requestId={message.requestId} complete={complete} streaming={streaming} />
+      {streaming && !content ? <Thinking label="正在思考…" /> : message.role === 'assistant'
+        ? <InlineAnswer text={content} messageId={message.id} requestId={message.requestId} complete={complete} streaming={streaming} />
         : <HtmlContent text={message.content} complete={message.status === 'completed'} authored={message.role === 'user'} />}
-      {complete && message.context && <p className="receipt">{receiptText(message.context)}</p>}
+      {complete && message.context && <ContextReceipt trace={message.context} />}
+      {!complete && message.context?.audit?.status === 'partial' && <div className="receipt">已收到部分回答，停止前的内容可能已计费。</div>}
+      {message.role === 'user' && message.context?.audit?.status === 'notSent' && <div className="receipt">未提交给模型，请核对本次来源后重试。</div>}
+      {message.role === 'user' && message.context?.audit?.status === 'unknown' && <div className="receipt">没有收到回答，无法确认服务端是否已受理。重试可能再次计费。</div>}
       {complete && (
         <AnswerIllustrations key={message.id} message={message} article={article}>
           {canBranch && (
@@ -100,9 +120,9 @@ export const MessageItem = memo(function MessageItem({
         </div>
       )}
       {canBranch && branching && (
-        <BranchForm
-          defaultTitle={`探索 ${message.seq}`}
-          onCreate={(title) => onBranch(anchor, title)}
+        <NameForm cancel className="branch-form" label="分支标题" buttonClass="button primary" submitLabel="创建分支"
+          initial={`探索 ${message.seq}`}
+          onSubmit={(title) => onBranch(anchor, title)}
           onDone={() => setBranching(false)}
         />
       )}

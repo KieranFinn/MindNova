@@ -1,0 +1,135 @@
+/* 临时聚焦只改变画布，不沿用回放、知识层级和关系网的视口。 */
+.star-map:has(> .scope-canvas) { flex-direction: column; }
+.scope-canvas { display: flex; flex: 1; min-width: 0; min-height: 0; }
+/* 只给全屏星图的绘制面分层，避免平移时重绘整张底图。 */
+.graph-full .scope-canvas .react-flow__renderer { transform: translateZ(0); }
+.map-scope {
+  display: flex;
+  flex-wrap: wrap;
+  flex: none;
+  align-items: center;
+  gap: var(--s-4);
+  min-height: 32px;
+  padding: 0 var(--s-8) 0 var(--s-12);
+  color: var(--muted);
+  font-size: var(--f-12);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.map-scope > span { margin-right: auto; }
+.map-scope button { padding: var(--s-4) var(--s-8); color: var(--accent); font-weight: 600; border-radius: var(--r-6); }
+.map-scope button:hover:not(:disabled) { background: var(--accent-soft); }
+.scope-pages { display: inline-flex; align-items: center; }
+.scope-pages button { min-width: 26px; font-size: var(--f-18); line-height: 1; }
+.graph-node-meta .folded-count { color: var(--accent); font-weight: 650; }
+@container (max-width: 434px) {
+  .map-scope { gap: 0; padding-inline: var(--s-8); }
+  .map-scope button { padding-inline: var(--s-4); }
+  .map-scope .map-zoom { margin-right: 0; }
+  .map-scope .map-zoom .react-flow__controls button { min-width: 26px; padding: var(--s-4); }
+}
+/* 资料数与下级数并列，保留两行标题空间。 */
+.graph-canvas .graph-node.has-research .graph-node-meta {
+  gap: var(--s-4);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.graph-canvas .react-flow__node.selected .graph-node .folded-count { color: inherit; }
+
+/* 全屏复用同一工具栏，按宽度换行。空自由区仍是随手可用的落点。 */
+.map-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-4) var(--s-8);
+  margin-bottom: var(--s-8);
+}
+.map-toolbar > strong { color: var(--ink); font-size: var(--f-15); }
+.map-toolbar .view-switch { flex: 1 1 260px; max-width: none; min-width: 0; margin: 0; }
+/* 工具栏已有当前视图。直接按视图分栏，避免 WebKit 在每次布局时重新查找后代按钮。 */
+.graph-section:not(.graph-full) .map-toolbar:not([data-view="explore"]) .view-switch { flex-basis: 222px; }
+.map-window, .graph-actions { display: flex; flex-wrap: wrap; }
+.map-window { margin-left: auto; }
+@media (min-width: 740px) {
+  .graph-full .map-toolbar { gap: var(--s-8) var(--s-16); margin-bottom: var(--s-12); }
+  .graph-full .map-toolbar .view-switch { flex: none; width: clamp(276px, 24vw, 408px); }
+  .graph-full .map-toolbar .small-button { min-height: 32px; font-size: var(--f-13); }
+  .graph-full .map-toolbar .graph-actions .small-button { color: var(--ink-soft); }
+  .graph-full .map-toolbar .small-button:hover { color: var(--accent); }
+}
+@media (min-width: 740px) and (max-width: 920px) {
+  .graph-full .map-toolbar { column-gap: var(--s-8); }
+  .graph-full .map-toolbar .view-switch { width: 228px; }
+  .graph-full .map-toolbar .small-button { padding-inline: var(--s-4); }
+}
+@media (min-width: 740px) {
+  .graph-full .graph-help { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  .graph-full .graph-help p { margin-top: var(--s-12); }
+}
+.graph-full .graph-place .free-shelf {
+  flex-basis: clamp(64px, 12%, 96px);
+  flex-direction: row;
+  align-items: center;
+  gap: var(--s-16);
+  padding-inline: var(--s-16);
+}
+.graph-section .graph-place .free-shelf:has(.shelf-empty) {
+  flex-basis: clamp(46px, 7%, 66px);
+  flex-direction: row;
+  align-items: center;
+  gap: var(--s-12);
+  padding-block: var(--s-4);
+}
+.graph-section .free-shelf .shelf-empty { margin: 0; padding: 0; text-align: left; }
+.graph-section .shelf-caption { flex: 0 0 auto; }
+.graph-section .shelf-strip { min-width: 0; }
+.graph-full .shelf-item { height: 48px; }
+.graph-full .map-scope { padding-top: var(--s-4); min-height: 40px; }
+.graph-full .map-scope button { min-height: 30px; font-size: var(--f-13); }
+.graph-section .map-scope button:focus-visible,
+.graph-section .react-flow__controls-button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (max-width: 680px) {
+  .graph-full .graph-place .free-shelf { gap: var(--s-8); padding-inline: var(--s-8); }
+  .graph-full .shelf-caption small { display: none; }
+}
+
+/* 用主题中的明度层次区别主问题、专题标题和具体问题。 */
+.overview-map .react-flow__node:not(.selected):not(.active-path):not(.virtual).branch-heading .graph-node {
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--line));
+  background: color-mix(in srgb, var(--accent) 10%, var(--card));
+  color: var(--ink);
+}
+.overview-map .branch-heading:not(.selected) .graph-node-meta { color: var(--ink-soft); }
+.overview-map .graph-node:not(.root) { border-radius: var(--r-10); }
+.overview-map .branch-heading .graph-node strong { font-weight: 700; }
+/* 字号依据画布的物理宽度。用户手动放大时，标题和卡片一起变大，文字不跳行。 */
+.graph-canvas.overview-map .graph-node { padding-inline: var(--s-8); gap: 0; }
+.graph-canvas.overview-map .graph-node.root { padding-left: calc(var(--s-24) + var(--s-12)); }
+.graph-canvas.overview-map .graph-node.root::before { left: 12px; }
+.graph-canvas.overview-map .graph-node:not(.long-title) strong {
+  font-size: clamp(var(--f-15), calc(var(--f-24) - .36cqw), calc(var(--f-18) + 1px));
+  line-height: 1.08;
+}
+.graph-canvas.overview-map .graph-node-meta {
+  font-size: clamp(var(--f-12), calc(var(--f-18) - .24cqw), var(--f-15));
+  line-height: 1.1;
+}
+.graph-canvas.overview-map .graph-node.long-title strong { font-size: var(--f-15); line-height: 1.18; }
+.graph-canvas.overview-map .graph-node.root.long-title strong { font-size: var(--f-12); }
+.overview-map .react-flow__edge-branch:not(.active-path):not(.virtual) .react-flow__edge-path {
+  stroke: color-mix(in srgb, var(--muted) 45%, var(--line-strong));
+  stroke-width: 1.35;
+}
+.overview-map .react-flow__minimap { width: 144px; height: 86px; }
+.overview-map .react-flow__minimap svg { width: 100%; height: 100%; }
+.graph-full .graph-canvas .react-flow__controls button { min-width: 32px; min-height: 32px; }
+.map-zoom { display: flex; align-items: center; gap: var(--s-16); margin-right: var(--s-12); }
+.map-zoom .react-flow__controls { position: static; margin: 0; box-shadow: none; background: transparent; }
+.map-zoom .react-flow__controls button { min-width: 32px; padding: var(--s-8); color: var(--ink-soft); }
+.map-zoom .react-flow__controls button:hover { color: var(--accent); }
+@media (max-height: 820px) {
+  .graph-section.graph-full { padding-bottom: var(--s-8); }
+  .graph-full .map-scope { padding-top: 0; min-height: 36px; }
+  .graph-full .map-toolbar { margin-bottom: var(--s-8); }
+  .graph-full:not(.receiving):has(.overview-map) .graph-help { display: none; }
+}

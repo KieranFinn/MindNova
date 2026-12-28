@@ -10,6 +10,7 @@ from app.main import app
 from infra.db import get_db
 from infra.llm_client import FakeLLMClient, UnconfiguredLLMClient
 from services.region_service import RegionService
+from tests.bigbang_helpers import report_body, report_consent, report_pair, saved_report
 from tests.http_helpers import ask, new_region, post_and_hang_up
 
 SECRET = "test-secret-value"
@@ -21,6 +22,9 @@ async def test_every_answer_keeps_a_receipt_of_what_the_model_saw(client):
     first = await ask(client, root, "第一问")
     used = first["context"].pop("used")
     assert 0 < used < first["context"].pop("limit")
+    audit = first["context"].pop("audit")
+    assert audit["items"] == [] and audit["chatCalls"] == 1 and audit["summaryCalls"] == 0
+    assert 0 <= audit["firstTokenMs"] <= audit["elapsedMs"]
     assert first["context"] == {
         "ownMessages": 0, "inheritedMessages": 0, "summarizedNodes": [], "knowledgeIds": [], "mergeIds": [], "shortened": [],
     }
@@ -76,16 +80,15 @@ async def test_report_answers_where_each_source_is(client):
     region = await new_region(client)
     root = region["rootNodeId"]
     url = f"/api/v1/regions/{region['id']}/analysis/bigbang"
-    for question in ("一", "二"):
-        await ask(client, root, question)
-    assert "聊满 3 轮" in (await client.post(url)).text
-    answer = await ask(client, root, "三")
-    stream = await client.post(url)
-    assert "event: report" in stream.text
-    report = (await client.get(f"/api/v1/regions/{region['id']}/analysis/bigbang")).json()
-    assert report["content"]["next_steps"][0]["source_ids"] == [answer["id"]]
+    await ask(client, root, "一")
+    assert (await client.get(url + "/opportunity")).json()["opportunity"] is None
+    assert (await client.post(url)).status_code == 422
+    ids = await report_pair(client, root)
+    report = await saved_report(client, region["id"], await report_consent(client, region["id"], ids))
+    assert report["content"]["insight"]["source_ids"] == ids
     assert report["content"]["stats"]["rounds"] == 3
-    assert sorted((item["nodeTitle"], item["seq"]) for item in report["sources"]) == [("区域", seq) for seq in range(1, 7)]
+    # 只有实际发送的两组证据可列作来源，无关的第一问不应混进来。
+    assert sorted((item["nodeTitle"], item["seq"]) for item in report["sources"]) == [("区域", seq) for seq in range(3, 7)]
     assert report["newRounds"] == 0
     await ask(client, root, "报告之后的问题")
     assert (await client.get(f"/api/v1/regions/{region['id']}/analysis/bigbang")).json()["newRounds"] == 1
@@ -99,16 +102,18 @@ async def test_region_exports_as_plain_markdown(client):
     child = (await client.post(f"/api/v1/nodes/{root}/children", json={"title": "分支", "fork_message_id": answer["id"]})).json()
     await ask(client, child["id"], "继续问")
     await ask(client, child["id"], "再问")
-    await client.post(f"/api/v1/regions/{region['id']}/analysis/bigbang")
+    body = await report_body(client, region["id"], child["id"])
+    report = await saved_report(client, region["id"], body)
 
     response = await client.get(f"/api/v1/regions/{region['id']}/export")
     assert response.headers["content-type"].startswith("text/markdown")
     assert "%E5%85%89%E5%90%88%E4%BD%9C%E7%94%A8%20%2F%20" in response.headers["content-disposition"]
     text = response.text
     assert text.startswith("# 光合作用 / 笔记\n")
-    assert "- 光合作用 / 笔记（1 轮）\n  - 分支（2 轮）" in text
+    assert "- 光合作用 / 笔记（1 轮）\n  - 分支（4 轮）" in text
     assert "*从「光合作用 / 笔记」第 2 条回答分叉*" in text
-    assert text.index("叶绿体是什么") < text.index("继续问") < text.index("## BigBang 报告")
+    assert text.index("叶绿体是什么") < text.index("继续问") < text.index("## Big Bang（")
+    assert report["content"]["insight"]["discovery"] in text
     assert "- 关键知识：" in text
     assert (await client.get("/api/v1/regions/missing/export")).status_code == 404
 

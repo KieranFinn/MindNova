@@ -3,8 +3,6 @@
 .tool-tabs { display: flex; gap: var(--s-4); }
 .tool-tabs button { padding: var(--s-8) var(--s-16); border-radius: var(--r-10); color: var(--muted); font-size: var(--f-13); }
 .tool-tabs button:hover { background: var(--soft); }
-.tool-tabs button.active { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
-.right-sidebar > .empty-panel { margin: var(--s-16); }
 .graph-section, .analysis-section, .report-section { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: var(--s-16); }
 .analysis-section, .report-section { display: block; overflow-y: auto; }
 .analysis-access { margin: var(--s-8) 0 0; overflow-wrap: anywhere; }
@@ -20,7 +18,7 @@
 .card-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--s-8); }
 .card-footer .text-button { flex: 0 0 auto; }
 
-.report-section .warning-banner, .report-section .notice-banner { margin-bottom: var(--s-8); }
+.report-section .notice-banner { margin-bottom: var(--s-8); }
 .report-content { padding-bottom: var(--s-32); font-size: var(--f-13); line-height: 1.75; overflow-wrap: anywhere; }
 .report-overview { margin: var(--s-8) 0 var(--s-16); font-size: var(--f-15); }
 .report-content h3 { margin: var(--s-24) 0 var(--s-8); color: var(--accent); font-size: var(--f-15); font-weight: 700; }
@@ -37,3 +35,28 @@
 .report-stats p { margin: 0; }
 .report-stats > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-4); }
 .report-stats > div > span { color: var(--ink-soft); }
+
+/* Big Bang 只在有一组具体对照时出现。原文展开在自身范围内，图谱保留操作空间。 */
+.insight-offer {
+  flex: 0 1 auto;
+  max-height: 36vh;
+  overflow: auto;
+  margin: var(--s-8) var(--s-12) 0;
+  padding: var(--s-8) var(--s-12);
+  border-radius: var(--r-10);
+  background: var(--accent-soft);
+  font-size: var(--f-12);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.insight-offer-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-8); }
+.insight-offer-head > .text-button { padding-left: 0; color: var(--accent); font-size: var(--f-13); font-weight: 650; }
+.insight-offer p { margin: var(--s-4) 0; }
+.insight-offer summary { width: fit-content; color: var(--accent); cursor: pointer; margin-top: var(--s-4); }
+.insight-material { padding: var(--s-8) 0; border-top: 1px solid var(--line); }
+.insight-archive { max-width: 62%; font-size: var(--f-12); }
+.insight-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(118px, 100%), 1fr)); gap: var(--s-8); }
+.insight-sides > div { display: grid; align-content: start; justify-items: start; gap: var(--s-4); border-radius: var(--r-10); background: var(--soft); padding: var(--s-8); }
+.insight-sides .citation { white-space: normal; max-width: 100%; text-align: left; }
+.insight-sides .text-button { padding-left: 0; }
+.report-content > .insight-title { margin-top: var(--s-8); color: var(--ink); font-size: var(--f-15); }

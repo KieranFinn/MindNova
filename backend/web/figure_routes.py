@@ -7,7 +7,7 @@ from app.deps import get_figure_service
 from domain.figure_specs import Spec
 from domain.figures import Action, Source
 from services.figure_service import FigureService
-from web.errors import http_error
+from web.errors import api_errors
 from web.schemas.base import ApiModel, KnownId
 
 router = APIRouter(prefix="/api/v1/nodes/{node_id}/figures")
@@ -27,6 +27,7 @@ class FigureResponse(ApiModel):
     spec: Spec
     state: Spec
     anchors: list[AnchorResponse]
+    framework: str
 
 
 class VersionResponse(ApiModel):
@@ -51,10 +52,8 @@ async def list_figures(
     node_id: str, region_id: str | None = Query(None, alias="regionId", max_length=64),
     service: FigureService = Depends(get_figure_service),
 ):
-    try:
+    with api_errors():
         return await service.list_for(node_id, region_id)
-    except ValueError as error:
-        raise http_error(error)
 
 
 @router.get("/{figure_id}/versions", response_model=list[VersionResponse])
@@ -62,10 +61,8 @@ async def list_versions(
     node_id: str, figure_id: str, region_id: str | None = Query(None, alias="regionId", max_length=64),
     service: FigureService = Depends(get_figure_service),
 ):
-    try:
+    with api_errors():
         return await service.history(node_id, figure_id, region_id)
-    except ValueError as error:
-        raise http_error(error)
 
 
 @router.put("/{figure_id}", response_model=FigureResponse)
@@ -73,9 +70,7 @@ async def edit(
     node_id: str, figure_id: str, req: EditRequest, region_id: str | None = Query(None, alias="regionId", max_length=64),
     service: FigureService = Depends(get_figure_service),
 ):
-    try:
+    with api_errors():
         return await service.change(
             node_id, figure_id, req.revision, req.request_id, req.action, req.state, req.version, region_id,
         )
-    except ValueError as error:
-        raise http_error(error)

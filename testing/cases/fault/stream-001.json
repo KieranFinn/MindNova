@@ -19,7 +19,7 @@
     { "id": "A07", "type": "chat.retry", "target": { "$ref": "node.a" }, "input": { "text": "说到一半断 ALLOW_TWO", "requestId": { "$ref": "request.q2" } } },
     { "id": "A08", "type": "test.fault", "note": "限流", "input": { "point": "model.start", "action": "error", "task": "chat", "code": "llm_rate_limited" } },
     { "id": "A09", "type": "chat.send", "target": { "$ref": "node.a" }, "input": { "text": "请求太频繁", "outcome": "interrupted" } },
-    { "id": "A10", "type": "chat.send", "note": "出过错之后照样能问；没答完的问题还带着，没有回答就不编一个", "target": { "$ref": "node.a" }, "input": { "text": "之后照样能问" } },
+    { "id": "A10", "type": "chat.send", "note": "出错后仍能提问，保留未完成消息，后续请求只带完整的历史问答", "target": { "$ref": "node.a" }, "input": { "text": "之后照样能问" } },
     { "id": "A11", "type": "test.checkpoint" }
   ]
 }

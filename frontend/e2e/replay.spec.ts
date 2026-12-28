@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { artifact, branchLast, changesThings, composer, createRegion, currentTitle, regionId, selectTreeNode, send } from './helpers';
+import { artifact, branchLast, changesThings, composer, createRegion, currentTitle, regionId, selectTreeNode, send, rootAction } from './helpers';
 
 /** 图上每个节点的标题、位置和样子。 */
 const drawn = (page: Page, where: string) => page.locator(`${where} .react-flow__node`).evaluateAll((nodes) => nodes.map((node) => ({
@@ -44,51 +44,70 @@ test('回放：每一步都能重现，删掉的分支也会再长出来，走�
   await page.getByRole('button', { name: '删除节点 跑题' }).click();
   await expect(page.getByRole('alertdialog')).toContainText('演化回放里只留下标题');
   await page.getByRole('alertdialog').getByRole('button', { name: /删除/ }).last().click();
-  await page.locator('.graph-section').getByRole('button', { name: /抽象/ }).click();
-  await page.getByRole('button', { name: '开始抽象' }).click();
-  await page.getByRole('button', { name: '采用抽象' }).click();
+  await rootAction(page, '向上归纳');
+  await page.getByRole('button', { name: '开始归纳' }).click();
+  await page.getByRole('button', { name: '采用归纳' }).click();
   await expect(currentTitle(page)).toHaveText('优化方法');
   const live = await settled(page, '.graph-section');
   expect(live).toHaveLength(5);
+  const area = await page.locator('.graph-section .graph-canvas').evaluate(el => [el.clientWidth, el.clientHeight]);
 
   const writes: string[] = [];
   page.on('request', (request) => { if (changesThings(request)) writes.push(request.url()); });
   await openReplay(page);
   await expect(steps(page)).toHaveText([
     '建立区域「梯度下降」，从这里出发',
-    /在「梯度下降」里聊了第 1 轮步长怎么选/,
+    '向「梯度下降」提问步长怎么选',
+    '在「梯度下降」里聊了第 1 轮',
     '从「梯度下降」分出「学习率」',
-    /在「学习率」里聊了第 1 轮太大会怎样/,
+    '向「学习率」提问太大会怎样',
+    '在「学习率」里聊了第 1 轮',
     '从「梯度下降」分出「跑题」',
+    '向「跑题」提问',
     '在「跑题」里聊了第 1 轮', // 正文跟着分支一起删掉了
     '删掉「跑题」',
-    '往上抽象：把「梯度下降」归到「优化方法」下面',
+    '向上归纳，把「梯度下降」归到「优化方法」下面',
   ]);
 
   const nodes = replay(page).locator('.react-flow__node');
   const detail = replay(page).getByRole('region', { name: '这一步' });
   await steps(page).nth(0).click();
   await expect(nodes).toHaveText([/梯度下降还没聊/]);
-  await steps(page).nth(5).click();
+  await steps(page).nth(8).click();
   await expect(nodes).toHaveCount(3);
   await expect(nodes.filter({ hasText: '跑题' })).toContainText('1 轮');
   await expect(detail).toContainText('这段对话后来删掉了');
   await expect(detail.getByRole('button', { name: '去这段对话' })).toHaveCount(0);
   await page.keyboard.press('ArrowLeft');
+  await expect(slider(page)).toHaveValue('7');
+  await page.keyboard.press('ArrowLeft');
   await expect(detail).toContainText('从「梯度下降」分出「跑题」');
   await expect(detail).toContainText('离线回答：步长怎么选');
-  await slider(page).fill('7');
+  await slider(page).fill('10');
   await expect(nodes.filter({ hasText: '牛顿法' })).toContainText('待探索');
+  const played = await settled(page, '.replay');
+  const identity = ({ text, virtual }: (typeof live)[number]) => ({ text, virtual });
+  expect(played.map(identity)).toEqual(live.map(identity));
+  await expect.poll(() => nodes.evaluateAll(rows => rows.every(row => {
+    const view = row.closest('.graph-canvas')!.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    return box.left >= view.left - 1 && box.top >= view.top - 1
+      && box.right <= view.right + 1 && box.bottom <= view.bottom + 1;
+  }))).toBe(true);
   await page.screenshot({ path: artifact('replay.png') });
+  // 回放画布通常比侧边栏宽。相同可用面积下还要逐点核对排版。
+  const map = replay(page).locator('.replay-map');
+  await map.evaluate((el, [w, h]) => Object.assign(el.style, { width: w + 'px', height: h + 'px' }), area);
   await expect.poll(() => drawn(page, '.replay')).toEqual(live);
+  await map.evaluate(el => el.removeAttribute('style'));
   await expect(replay(page).getByRole('button', { name: '下一步' })).toBeDisabled();
 
   // 点图上的节点，看它当时聊到哪里
-  await slider(page).fill('2');
+  await slider(page).fill('3');
   await nodes.filter({ hasText: '学习率' }).click();
   const then = replay(page).getByRole('region', { name: '当时的对话' });
   await expect(then).toContainText('这里还没有聊过');
-  await slider(page).fill('3');
+  await slider(page).fill('5');
   await nodes.filter({ hasText: '学习率' }).click();
   await expect(then).toContainText('太大会怎样');
   await then.getByRole('button', { name: '回到这一步' }).click();
@@ -109,7 +128,7 @@ test('回放：打开就自己播放，能暂停、换速度，放完停在最�
   }
   await page.getByRole('button', { name: '回放', exact: true }).click();
   await expect(slider(page)).toHaveAttribute('aria-valuetext', /第 1 步，共 4 步/);
-  await expect(slider(page)).toHaveAttribute('aria-valuetext', /第 2 步，共 4 步：添加同级起点「甲」/);
+  await expect(slider(page)).toHaveAttribute('aria-valuetext', /第 2 步，共 4 步：开启新思路「甲」/);
   await replay(page).getByRole('button', { name: '暂停' }).click();
   await page.waitForTimeout(2000);
   await expect(slider(page)).toHaveValue('1');

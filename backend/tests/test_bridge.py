@@ -82,6 +82,9 @@ def test_backup_and_restore_through_the_bridge(shell, tmp_path):
     shell.say(task="restore", path=str(wrong))
     assert "损坏" in shell.until_end()[-1]["error"]
     assert len(shell.ask("GET", "/regions")[1]["regions"]) == 2
+    shell.say(task="unknown", path=str(saved))
+    assert "不支持" in shell.until_end()[-1]["error"]
+    assert len(shell.ask("GET", "/regions")[1]["regions"]) == 2
     shell.say(task="restore", path=str(saved))
     assert "end" in shell.until_end()[-1]
     assert [item["name"] for item in shell.ask("GET", "/regions")[1]["regions"]] == ["备份前"]
@@ -95,3 +98,18 @@ def test_engine_leaves_quietly_when_the_window_is_gone(shell):
     shell.process.stdin.close()
     assert shell.process.wait(timeout=8) == 0
     assert shell.process.stderr.read() == b""
+
+
+def test_engine_reports_startup_failure_without_details(monkeypatch, capsys):
+    from app.bridge import Bridge, Engine
+
+    async def fail(self, lines):
+        raise OSError("details of a private path")
+
+    monkeypatch.setattr(Bridge, "serve", fail)
+    messages = []
+    engine = Engine(lambda line: messages.append(json.loads(line)))
+    engine.start()
+    engine.stop()
+    assert messages == [{"ready": False}]
+    assert capsys.readouterr().err == "engine failed: OSError\n"

@@ -1,8 +1,9 @@
-import { chromium, expect, test, type Page } from '@playwright/test';
+import { chromium, expect, type Page } from '@playwright/test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { composer, createRegion, openRegions, send } from './helpers';
+import { composer, createRegion, openRegions, rootAction } from './helpers';
+import { compare, openBigBang, test } from './report-session';
 
 /** 别的测试同时也在记灵感胶囊。这里只看自己的，所以当作一条都没有。 */
 test.beforeEach(({ context }) => context.route('**/api/v1/capsules', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: [] }) : route.continue())));
@@ -15,12 +16,35 @@ const shownHints = (page: Page) => page.locator('[data-hint]').evaluateAll((item
   })
   .map((item) => (item as HTMLElement).dataset.hint!).sort());
 const seen = (page: Page) => page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('mindnova_hints') ?? '{"seen":{}}').seen).sort());
+const chooseMode = async (page: Page, mode: string) => {
+  const radio = page.getByRole('radio', { name: mode, exact: true });
+  await page.locator('label').filter({ has: radio }).click();
+  await expect(radio).toBeChecked();
+};
 const pick = async (page: Page, mode: '永不' | '仅初次显示' | '一直') => {
   await openRegions(page);
   await page.getByRole('button', { name: /^设置/ }).first().click();
-  await page.getByRole('radio', { name: mode, exact: true }).check({ force: true });
+  await chooseMode(page, mode);
   await page.getByRole('button', { name: '关闭设置' }).click();
 };
+
+test('说明文字只按实际可见的时间记已读，回到窗口后继续判断', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await createRegion(page, '窗口可见性');
+  await expect(page.locator('[data-hint="talk.first"]')).toBeVisible();
+  await page.waitForTimeout(900);
+  expect(await seen(page)).not.toContain('talk.first');
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, 'hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect.poll(() => seen(page)).toContain('talk.first');
+  await expect(page.locator('[data-hint="talk.first"]')).toBeVisible();
+});
 
 test('说明文字：默认只在第一次出现，正看着时一直都在，下次进来就安静了', async ({ page }) => {
   await page.goto('/');
@@ -38,7 +62,7 @@ test('说明文字：默认只在第一次出现，正看着时一直都在，�
   await expect(composer(page)).toHaveAttribute('placeholder', '输入一个问题');
   await expect(page.getByText('现在是离线演示，回答只是占位内容。')).toBeVisible();
   await expect(page.getByRole('heading', { name: '从一个新问题开始' })).toBeVisible();
-  await expect(page.getByRole('button', { name: '抽象', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: '向上归纳', exact: true }).first()).toBeVisible();
 
   await page.getByRole('button', { name: /^设置/ }).first().click();
   await page.getByRole('button', { name: '重新显示初次说明' }).click();
@@ -47,19 +71,20 @@ test('说明文字：默认只在第一次出现，正看着时一直都在，�
   await expect(page.locator('[data-hint="graph.moves"]')).toBeVisible();
 });
 
-test('说明文字：永不就一句都没有，一直就每次都有；要花钱、会删掉的照样说清楚', async ({ page }) => {
+test('说明文字：永不就一句都没有，一直就每次都有；要花钱、会删掉的照样说清楚', async ({ page, reports }) => {
   await page.goto('/');
   await createRegion(page, '三档');
   await pick(page, '永不');
   await expect.poll(() => shownHints(page)).toEqual([]);
-  await send(page, '随便聊一句');
-  for (const name of ['知识', '报告', '图谱']) {
-    await page.getByRole('button', { name, exact: true }).click();
+  await compare(page, reports.examples[0]);
+  for (const name of ['知识', 'Big Bang', '图谱']) {
+    if (name === 'Big Bang') await openBigBang(page, reports);
+    else await page.getByRole('button', { name, exact: true }).click();
     expect(await shownHints(page), name).toEqual([]);
   }
   await expect(page.locator('.graph-actions button').first()).not.toHaveAttribute('title', /从头/);
-  await page.locator('.graph-section').getByRole('button', { name: '抽象', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '抽象父主题' })).toContainText('采用前图谱保持原样'); // 发什么、会不会动，不归说明管
+  await rootAction(page, '向上归纳');
+  await expect(page.getByRole('dialog', { name: '向上归纳' })).toContainText('采用前图谱保持原样'); // 发什么、会不会动，不归说明管
   expect(await shownHints(page)).toEqual([]);
   await page.getByRole('button', { name: '取消', exact: true }).click();
   await page.getByRole('button', { name: /^删除区域/ }).click();
@@ -147,7 +172,7 @@ test('P02 完全退出浏览器再启动，保留已读状态和显示档位，�
       await expect(composer(page)).toBeVisible();
       await page.getByRole('button', { name: /^设置/ }).first().click();
       await expect(page.getByRole('radio', { name: '永不' })).toBeChecked();
-      await page.getByRole('radio', { name: '仅初次显示' }).check({ force: true });
+      await chooseMode(page, '仅初次显示');
       await page.getByRole('button', { name: '重新显示初次说明' }).click();
       await page.getByRole('button', { name: '关闭设置' }).click();
       await expect(page.locator('[data-hint="talk.first"]')).toBeVisible();

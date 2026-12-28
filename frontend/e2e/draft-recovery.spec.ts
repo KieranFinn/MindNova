@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addRoot, answers, artifact, composer, createRegion, currentTitle, regionId, selectTreeNode } from './helpers';
+import { addRoot, answers, artifact, composer, createRegion, currentTitle, regionId, selectTreeNode, rootAction } from './helpers';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const shelf = (page: Page) => page.getByRole('button', { name: /^未发送的草稿/ });
@@ -81,9 +81,9 @@ test('抽象写入被拒绝，父主题和虚节点里的两份改写分开保�
   });
   try {
     const graph = page.locator('.graph-section');
-    await graph.getByRole('button', { name: '抽象', exact: true }).click();
-    await button(page, '开始抽象').click();
-    await button(page, '采用抽象').click();
+    await rootAction(page, '向上归纳');
+    await button(page, '开始归纳').click();
+    await button(page, '采用归纳').click();
     await expect(currentTitle(page)).toHaveText('优化方法');
     await composer(page).fill(notes[0]);
     await graph.locator('.react-flow__node').filter({ hasText: '牛顿法' }).click();

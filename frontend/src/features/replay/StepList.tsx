@@ -1,5 +1,5 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useEvent } from '../../shared/useEvent';
+import { memo, useLayoutEffect, useRef } from 'react';
+import { WindowRows, revealRow } from '../../shared/WindowRows';
 import { toneOf, type Frame } from './frames';
 
 interface ListProps {
@@ -9,73 +9,64 @@ interface ListProps {
 }
 
 const ROW = 58;
-const EXTRA = 10;
-const LONG = 320;
 
-/** 长记录只绘制窗口前后的步骤。保留滚动条总长度，时间轴跳步时在同一帧跟到新位置。 */
 export const StepList = memo(function StepList({ frames, index, onSeek }: ListProps) {
   const list = useRef<HTMLOListElement>(null);
-  const long = frames.length > LONG;
-  const [range, setRange] = useState({ start: 0, end: 40 });
-  const start = long ? range.start : 0;
-  const end = long ? Math.min(frames.length, range.end) : frames.length;
-
-  const measure = useEvent(() => {
-    const element = list.current;
-    if (!element || !element.clientHeight) return;
-    const first = Math.max(0, Math.floor(element.scrollTop / ROW) - EXTRA);
-    const last = Math.ceil((element.scrollTop + element.clientHeight) / ROW) + EXTRA;
-    setRange((prev) => prev.start === first && prev.end === last ? prev : { start: first, end: last });
-  });
-  const reveal = useEvent(() => {
-    const element = list.current;
-    if (!element || !element.clientHeight) return;
-    const top = index * ROW + parseFloat(getComputedStyle(element).paddingTop);
-    const bottom = top + ROW;
-    if (top < element.scrollTop) element.scrollTop = top;
-    else if (bottom > element.scrollTop + element.clientHeight) element.scrollTop = bottom - element.clientHeight;
-    measure();
-  });
-
+  const selecting = useRef(false);
+  const follow = () => {
+    const box = list.current;
+    const button = box?.querySelector<HTMLButtonElement>('[aria-current="step"]');
+    if (!box || !button?.parentElement || !box.clientHeight) return;
+    if (selecting.current) button.focus({ preventScroll: true });
+    selecting.current = false;
+    revealRow(box, button.parentElement);
+  };
+  useLayoutEffect(follow, [index, frames]);
   useLayoutEffect(() => {
-    const element = list.current;
-    if (!element || !long) return;
-    const observer = new ResizeObserver(reveal);
-    observer.observe(element);
-    element.addEventListener('scroll', measure, { passive: true });
-    return () => {
-      observer.disconnect();
-      element.removeEventListener('scroll', measure);
-    };
-  }, [long, measure, reveal]);
-  useLayoutEffect(() => { if (long) reveal(); }, [index, long, reveal]);
+    const size = new ResizeObserver(follow);
+    size.observe(list.current!);
+    return () => size.disconnect();
+  }, []);
 
   return (
-    <ol ref={list} className={long ? 'replay-steps long' : 'replay-steps'} aria-label="全部步骤">
-      {start > 0 && <li aria-hidden="true" style={{ height: start * ROW }} />}
-      {frames.slice(start, end).map((frame, offset) => (
-        <StepRow key={frame.step.seq} frame={frame} position={start + offset} current={start + offset === index}
-          total={long ? frames.length : undefined} onSeek={onSeek} />
-      ))}
-      {end < frames.length && <li aria-hidden="true" style={{ height: (frames.length - end) * ROW }} />}
+    <ol ref={list} className="replay-steps" aria-label="全部步骤" onKeyDown={e => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      const page = Math.max(1, Math.floor(e.currentTarget.clientHeight / ROW));
+      const keys: Record<string, number> = { Home: 0, End: frames.length - 1,
+        ArrowUp: index - 1, ArrowDown: index + 1, ArrowLeft: index - 1, ArrowRight: index + 1,
+        PageUp: index - page, PageDown: index + page };
+      const next = keys[e.key];
+      if (typeof next !== 'number') return;
+      e.preventDefault();
+      selecting.current = Math.max(0, Math.min(next, frames.length - 1)) !== index;
+      onSeek(next);
+    }}>
+      <WindowRows list={list} rows={frames} pitch={ROW} keep={[index]} spacer="li">
+        {(frame, position, total) => (
+          <StepRow key={frame.step.seq} frame={frame} previous={frames[position - 1]} position={position}
+            current={position === index} total={total} onSeek={onSeek} />
+        )}
+      </WindowRows>
     </ol>
   );
 });
 
-const StepRow = memo(function StepRow({ frame, position, current, total, onSeek }: {
-  frame: Frame; position: number; current: boolean; total?: number; onSeek: ListProps['onSeek'];
+const StepRow = memo(function StepRow({ frame, previous, position, current, total, onSeek }: {
+  frame: Frame; previous?: Frame; position: number; current: boolean; total?: number; onSeek: ListProps['onSeek'];
 }) {
-  const row = useRef<HTMLLIElement>(null);
-  useEffect(() => {
-    if (!total && current) row.current?.scrollIntoView({ block: 'nearest' });
-  }, [current, total]);
-  const question = frame.step.kind === 'ask' && frame.step.texts[0];
+  const { step, headline } = frame;
+  const sent = previous?.step;
+  // 发问和答复是两个真实时点。紧挨着的同一问只列一次题干。
+  const paired = sent?.kind === 'sent' && step.kind === 'ask' && sent.nodeId === step.nodeId
+    && sent.data.question === step.data.question && sent.texts[0] === step.texts[0];
+  const question = step.kind === 'study' ? step.data.hint :
+    (step.kind === 'ask' || step.kind === 'sent') && step.texts[0];
   return (
-    <li ref={row} aria-setsize={total} aria-posinset={total ? position + 1 : undefined} style={total ? { height: ROW } : undefined}>
-      <button className={`tone-${toneOf(frame.step)}`} aria-current={current ? 'step' : undefined}
-        title={total ? frame.headline : undefined} onClick={() => onSeek(position)}>
-        <span>{frame.headline}</span>
-        {question && <small>{question}</small>}
+    <li aria-setsize={total} aria-posinset={total ? position + 1 : undefined} style={total ? { height: ROW } : undefined}>
+      <button className={'tone-' + toneOf(step)} aria-current={current ? 'step' : undefined} tabIndex={current ? 0 : -1}
+        title={paired && question ? question : total ? headline : undefined} onClick={() => onSeek(position)}>
+        <span>{headline}</span>
+        {question && !paired && <small>{question}</small>}
       </button>
     </li>
   );

@@ -74,6 +74,14 @@ class Operations:
         self.unit_of_work = unit_of_work
         self.live = live
 
+    async def _existing(self, mine: Operation) -> Operation | None:
+        known = await self.repo.get(mine.request_id)
+        if known and known.action == "prevent_start":
+            raise ConflictError(*_STOPPED)
+        if known and (known.action, known.region_id, known.fingerprint) != (mine.action, mine.region_id, mine.fingerprint):
+            raise ConflictError("同一个请求编号对应了不同的内容", "request_reused")
+        return known
+
     async def local(
         self,
         request_id: str,
@@ -86,31 +94,26 @@ class Operations:
         """不外发的操作：登记、写入、记录结果只用一次提交。失败时连登记一起撤回。"""
         mine = Operation(request_id, region_id, action, fingerprint_of(inputs), "running", utc_now())
 
-        async def repeat(known: Operation) -> T:
-            if known.action == "prevent_start":
-                raise ConflictError(*_STOPPED)
-            if (known.action, known.region_id, known.fingerprint) != (mine.action, mine.region_id, mine.fingerprint):
-                raise ConflictError("同一个请求编号对应了不同的内容", "request_reused")
+        known = await self._existing(mine)
+        if not known:
+            try:
+                await self.repo.start(mine)
+            except RepositoryIntegrityError as error:
+                # 两个窗口同时登记，放开写锁后复核另一窗口提交的内容。
+                await self.unit_of_work.rollback()
+                known = await self._existing(mine)
+                if not known:
+                    raise ConflictError("请求编号冲突，请重新操作", "request_reused") from error
+        if known:
             if known.state != "committed":
                 raise ConflictError("这一次还没有保存，请稍后再试", "operation_running")
             return await recall(known.result_id)
-
-        if known := await self.repo.get(request_id):
-            return await repeat(known)
         result_id = None
 
         async def settle(value: str | None) -> None:
             nonlocal result_id
             result_id = value
 
-        try:
-            await self.repo.start(mine)
-        except RepositoryIntegrityError as error:
-            # 两个窗口同时使用了一个编号。等写锁放开以后，取回已经提交的那一份。
-            await self.unit_of_work.rollback()
-            if known := await self.repo.get(request_id):
-                return await repeat(known)
-            raise ConflictError("请求编号冲突，请重新操作", "request_reused") from error
         try:
             result = await work(settle)
             await self.repo.finish(request_id, "committed", result_id=result_id)
@@ -132,11 +135,7 @@ class Operations:
     ) -> T:
         """work 去做，recall 按结果编号把已经做成的取回来。界面没给编号，就在这里起一个。"""
         mine = Operation(request_id or str(uuid.uuid4()), region_id, action, fingerprint_of(inputs), "running", utc_now())
-        known = await self.repo.get(mine.request_id) if request_id else None
-        if known and known.action == "prevent_start":
-            raise ConflictError(*_STOPPED)
-        if known and (known.action, known.region_id, known.fingerprint) != (mine.action, mine.region_id, mine.fingerprint):
-            raise ConflictError("同一个请求编号对应了不同的内容", "request_reused")
+        known = await self._existing(mine) if request_id else None
         if known and known.state == "committed":
             return await recall(known.result_id)
         if known and known.state in _REFUSED:

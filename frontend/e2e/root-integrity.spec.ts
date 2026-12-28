@@ -1,10 +1,10 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { addRoot, composer, createRegion, currentTitle, regionId, selectTreeNode, send } from './helpers';
+import { addRoot, composer, createRegion, currentTitle, regionId, selectTreeNode, send, rootAction } from './helpers';
 
 const graph = (page: Page) => page.locator('.graph-section');
 const node = (page: Page, title: string) => graph(page).locator('.react-flow__node').filter({ hasText: title });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const open = (page: Page) => graph(page).getByRole('button', { name: '抽象', exact: true }).click();
+const open = (page: Page) => rootAction(page, '向上归纳');
 const title = '梯度下降';
 
 async function enter(page: Page) {
@@ -15,8 +15,8 @@ async function enter(page: Page) {
 
 async function adopt(page: Page) {
   await open(page);
-  await button(page, '开始抽象').click();
-  await button(page, '采用抽象').click();
+  await button(page, '开始归纳').click();
+  await button(page, '采用归纳').click();
   await expect(node(page, '优化方法')).toBeVisible();
 }
 
@@ -43,22 +43,22 @@ test('旧窗口不能把未展示的新起点发给模型，刷新清单再由�
   const added = await page.request.post(url + '/roots', { data: { title: '牛顿法' } });
   expect(added.ok()).toBeTruthy();
   const refused = page.waitForResponse(r => r.url().endsWith('/abstract'));
-  await button(page, '开始抽象').click();
+  await button(page, '开始归纳').click();
   const first = await refused;
   expect(first.request().postDataJSON().expectedRoots).toEqual([{ id: expect.any(String), title, rounds: 0 }]);
   expect(first.status()).toBe(409);
   expect((await first.json()).detail.code).toBe('roots_changed');
   await expect(page.locator('[data-root]')).toHaveText([title, '牛顿法']);
-  await expect(button(page, '采用抽象')).toHaveCount(0);
+  await expect(button(page, '采用归纳')).toHaveCount(0);
   const ready = page.waitForRequest(r => r.url().endsWith('/abstract'));
-  await button(page, '开始抽象').click();
+  await button(page, '开始归纳').click();
   expect((await ready).postDataJSON().expectedRoots).toHaveLength(2);
-  await button(page, '采用抽象').click();
+  await button(page, '采用归纳').click();
   await expect(node(page, '优化方法')).toBeVisible();
   await expect(graph(page).locator('.virtual')).toHaveCount(0);
 });
 
-for (const stop of ['停止抽象', 'Esc']) {
+for (const stop of ['停止归纳', 'Esc']) {
   test(`模型还在生成，用 ${stop} 停止，只撤销本次抽象且图谱不变`, async ({ page }) => {
     await enter(page);
     const release = Promise.withResolvers<void>();
@@ -75,7 +75,7 @@ for (const stop of ['停止抽象', 'Esc']) {
     });
     try {
       await open(page);
-      await button(page, '开始抽象').click();
+      await button(page, '开始归纳').click();
       await expect.poll(() => starts).toHaveLength(1);
       if (stop === 'Esc') await page.keyboard.press('Escape');
       else await button(page, stop).click();
@@ -85,7 +85,7 @@ for (const stop of ['停止抽象', 'Esc']) {
       release.resolve();
     }
     await open(page);
-    await expect(button(page, '开始抽象')).toBeEnabled();
+    await expect(button(page, '开始归纳')).toBeEnabled();
     await button(page, '取消').click();
     await expect(graph(page).locator('.react-flow__node')).toHaveCount(1);
     expect(starts).toHaveLength(1);
@@ -93,7 +93,7 @@ for (const stop of ['停止抽象', 'Esc']) {
   });
 }
 
-test('采用抽象和确认关联都已写入却丢回复，只读回事实，保留改写且只各存一次', async ({ page }) => {
+test('采用归纳和确认关联都已写入却丢回复，只读回事实，保留改写且只各存一次', async ({ page }) => {
   const url = await enter(page);
   let adopts = 0, confirms = 0;
   await page.route('**/abstract/apply', route => { adopts++; return loseReply(route); });
@@ -204,8 +204,8 @@ test('从灵感胶囊抽象没存成，回到原胶囊和未发草稿，重启�
   await composer(page).fill('记住我');
   await page.route('**/abstract/apply', route => route.fulfill({ status: 500, json: { detail: '抽象没有写进去' } }));
   await open(page);
-  await button(page, '开始抽象').click();
-  await button(page, '采用抽象').click();
+  await button(page, '开始归纳').click();
+  await button(page, '采用归纳').click();
   await expect(page.getByRole('alert')).toContainText('抽象没有写进去');
   await expect(currentTitle(page)).toHaveText(note);
   await expect(composer(page)).toHaveValue('记住我');
@@ -225,11 +225,11 @@ test('对话离线、抽象走远程时，先展示真正的接收方、范围�
   await page.route('**/abstract', route => { requests.push('abstract'); return route.abort(); });
   await enter(page);
   await open(page);
-  const dialog = page.getByRole('dialog', { name: '抽象父主题' });
+  const dialog = page.getByRole('dialog', { name: '向上归纳' });
   await expect(dialog).toContainText('远程模型 topic-demo（https://example.invalid）');
   await expect(dialog).toContainText('1 个起点的标题和首尾问答摘录');
   await expect(dialog).toContainText('最多调用 1 次，可能收费');
-  await expect(dialog).toContainText('停止抽象');
+  await expect(dialog).toContainText('停止归纳');
   await button(page, '取消').click();
   expect(requests).toEqual([]);
 });
@@ -351,9 +351,9 @@ test('同级写入确实失败，返回原位置，不把同名的其他节点�
     refusedId = route.request().postDataJSON().id;
     await route.fulfill({ status: 503, json: { detail: '同级没有写入' } });
   });
-  await graph(page).getByRole('button', { name: '添加同级起点' }).click();
-  await page.getByRole('textbox', { name: '同级主题' }).fill('同名的其他起点');
-  await button(page, '创建起点').click();
+  await rootAction(page, '新思路');
+  await page.getByRole('textbox', { name: '思路名称' }).fill('同名的其他起点');
+  await button(page, '开始对话').click();
   await expect(page.locator('.global-error')).toContainText('同级没有写入');
   await expect(currentTitle(page)).toHaveText(title);
   await expect(node(page, '同名的其他起点')).toHaveCount(0);

@@ -1,3 +1,4 @@
+import { readEffect, useRead } from '../../shared/useRead';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, errorText, generateDiagram, listDiagrams, previewDiagrams } from '../../shared/api';
 import { Hint } from '../../shared/Hint';
@@ -28,8 +29,6 @@ type Screen =
 export function DiagramDialog({ nodeId, messages, readOnly, selection, onClose, onNavigate }: Props) {
   const [screen, setScreen] = useState<Screen>({ page: readOnly ? 'saved' : 'candidates' });
   const [scope, setScope] = useState<DiagramScope>(selection ? { selection } : {});
-  const [preview, setPreview] = useState<DiagramPreview>();
-  const [issue, setIssue] = useState('');
   const [saved, setSaved] = useState<Diagram[]>();
   const [readError, setReadError] = useState('');
   const [refresh, setRefresh] = useState(0);
@@ -37,38 +36,23 @@ export function DiagramDialog({ nodeId, messages, readOnly, selection, onClose, 
   const [busy, setBusy] = useState(false);
   const running = useRef<AbortController>();
 
-  useEffect(() => {
-    if (readOnly) return;
-    const request = new AbortController();
-    setPreview(undefined);
-    setIssue('');
-    if ('selection' in scope && Array.from(scope.selection.text).length > 4800) {
-      setIssue('选中的原文超过 4800 字，请缩短选择范围。');
-      return;
-    }
-    void previewDiagrams(nodeId, scope, request.signal).then((value) => {
-      if (!request.signal.aborted) setPreview(value);
-    }, (cause: unknown) => {
-      if (!request.signal.aborted) setIssue(errorText(cause, '没能读取候选，请重新查找'));
-    });
-    return () => request.abort();
-  }, [nodeId, scope, readOnly]);
+  const over = 'selection' in scope && Array.from(scope.selection.text).length > 4800;
+  const { data: preview, error: problem, retry } = useRead([nodeId, scope, readOnly],
+    signal => previewDiagrams(nodeId, scope, signal), '没能读取候选，请重新查找', readOnly || over);
+  const issue = over ? '选中的原文超过 4800 字，请缩短选择范围。' : problem;
 
   useEffect(() => {
-    const request = new AbortController();
     setReadError('');
-    void listDiagrams(nodeId, request.signal).then((items) => {
-      if (!request.signal.aborted) {
-        // 本地绘制可能早于读取完成。保留此次生成的结果，按编号去重。
-        setSaved((recent) => Array.from(new Map([...(recent ?? []), ...items].map((item) => [item.id, item])).values()));
-      }
-    }, (cause: unknown) => {
-      if (!request.signal.aborted) setReadError(errorText(cause, '没能读取已保存的图示'));
-    });
-    return () => request.abort();
+    return readEffect(signal => listDiagrams(nodeId, signal), items => {
+      // 本地绘制可能早于读取完成。保留此次生成的结果，按编号去重。
+      setSaved(recent => Array.from(new Map([...(recent ?? []), ...items].map(item => [item.id, item])).values()));
+    }, cause => setReadError(errorText(cause, '没能读取已保存的图示')));
   }, [nodeId, refresh]);
 
-  useEffect(() => () => running.current?.abort(), []);
+  useEffect(() => () => {
+    running.current?.abort();
+    running.current = undefined;
+  }, []);
 
   const back = () => setScreen({ page: 'candidates' });
   const update = (range: DiagramScope) => {
@@ -80,43 +64,43 @@ export function DiagramDialog({ nodeId, messages, readOnly, selection, onClose, 
     setError('');
     setScreen({ page: 'confirm', item, type, draft: preview });
   };
-  const reopen = async (original: Diagram) => {
+  // 核对出处和生成共用互斥与取消。切页或卸载后忽略迟到的结果。
+  const run = async (work:(signal:AbortSignal)=>Promise<void>, fallback:string) => {
     if (running.current || readOnly) return;
-    const task = new AbortController();
-    running.current = task;
+    const task=new AbortController();
+    running.current=task;
     setBusy(true);
     setError('');
-    try {
-      const draft = await previewDiagrams(nodeId, { diagramId: original.id }, task.signal);
-      if (!draft.items.length) throw new Error('原来的内容不够作图，请重新选择消息。');
-      setScreen({ page: 'confirm', item: draft.items[0], type: original.spec.type, draft, original });
-    } catch (cause) {
-      if (!task.signal.aborted) setError(errorText(cause, '没能读取原图出处'));
+    try { await work(task.signal); }
+    catch (cause) {
+      if (running.current!==task) return;
+      // 停止只是请求。已有回执的任务以引擎核对结果为准，读预览才直接看中断信号。
+      const stopped = cause instanceof ApiError ? cause.code==='operation_cancelled'
+        : task.signal.aborted && cause instanceof DOMException && cause.name==='AbortError';
+      setError(stopped ? '已停止绘制' : errorText(cause,fallback));
     } finally {
-      running.current = undefined;
-      setBusy(false);
+      if (running.current===task) {
+        running.current=undefined;
+        setBusy(false);
+      }
     }
   };
-  const generate = async (type: DiagramKind, mode: DiagramMode) => {
-    if (screen.page !== 'confirm' || readOnly || running.current) return;
-    const { item, draft, original } = screen;
-    const task = new AbortController();
-    running.current = task;
-    setError('');
-    setBusy(true);
-    try {
-      const diagram = await generateDiagram(nodeId, {
-        draftId: draft.draftId, candidateId: item.id, type, mode,
-      }, task.signal);
-      setSaved((items) => [diagram, ...(items ?? []).filter((row) => row.id !== diagram.id)]);
-      setScreen({ page: 'read', diagram, item: original ? undefined : item });
-    } catch (cause) {
-      setError(cause instanceof ApiError && cause.code === 'operation_cancelled'
-        ? '已停止绘制' : errorText(cause, '没能生成图示，请稍后再试'));
-    } finally {
-      running.current = undefined;
-      setBusy(false);
-    }
+  const reopen = (original: Diagram) => run(async signal=>{
+    const draft=await previewDiagrams(nodeId,{diagramId:original.id},signal);
+    signal.throwIfAborted();
+    if (!draft.items.length) throw new Error('原来的内容不够作图，请重新选择消息。');
+    setScreen({page:'confirm',item:draft.items[0],type:original.spec.type,draft,original});
+  },'没能读取原图出处');
+  const generate = (type:DiagramKind,mode:DiagramMode) => {
+    if (screen.page!=='confirm') return;
+    const {item,draft,original}=screen;
+    return run(async signal=>{
+      const diagram=await generateDiagram(nodeId,{draftId:draft.draftId,candidateId:item.id,type,mode},signal);
+      // 停止时若已经保存，generateDiagram 会按回执只读找回。只有离开窗口才丢弃返回值。
+      if (running.current?.signal!==signal) return;
+      setSaved(items=>[diagram,...(items??[]).filter(row=>row.id!==diagram.id)]);
+      setScreen({page:'read',diagram,item:original?undefined:item});
+    },'没能生成图示，请稍后再试');
   };
   const collection = () => { setError(''); setScreen({ page: 'saved' }); };
   const { page } = screen;
@@ -152,7 +136,7 @@ export function DiagramDialog({ nodeId, messages, readOnly, selection, onClose, 
             {issue ? (
               <div className="inline-error" role="alert">
                 <span>{issue}</span>
-                <button type="button" onClick={() => update({ ...scope })}>重新查找</button>
+                {!over && <button type="button" onClick={retry}>重新查找</button>}
               </div>
             ) : !preview ? <Thinking late label="正在查找…" /> : preview.items.length ? (
               <div className="diagram-list" aria-label="候选图示">
@@ -165,7 +149,7 @@ export function DiagramDialog({ nodeId, messages, readOnly, selection, onClose, 
                 ))}
               </div>
             ) : <p className="empty-panel">材料还不够。请选择一段包含步骤、对照或联系的完整回答。</p>}
-            {preview && <button type="button" className="text-button diagram-refresh" onClick={() => update({ ...scope })}>重新查找</button>}
+            {preview && <button type="button" className="text-button diagram-refresh" onClick={retry}>重新查找</button>}
           </>
         )}
         {page === 'saved' && (

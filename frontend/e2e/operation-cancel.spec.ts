@@ -1,7 +1,22 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { answers, artifact, createRegion, currentTitle, send } from './helpers';
+import { answers, artifact, createRegion, currentTitle, selectText, send } from './helpers';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+
+/** 走完整的选文、取材与确认流程。这里要验证的是本地图示保存与找回。 */
+async function confirmDiagram(page: Page, expected: string) {
+  await selectText(page, answers(page).last().locator('.markdown p').last(), 74);
+  await button(page, '画图').click();
+  const dialog = page.getByRole('dialog', { name: '图示' });
+  await expect(dialog).toContainText('仅查找所选文字');
+  await dialog.getByRole('button', { name: '查看全部候选' }).click();
+  await expect(dialog).not.toContainText('仅查找所选文字');
+  await dialog.locator('.diagram-option').first().click();
+  await expect(dialog.getByRole('region', { name: '确认范围' })).toContainText(expected);
+  await expect(dialog.getByLabel('绘制方式')).toHaveValue('local');
+  await expect(dialog).toContainText('不调用模型');
+  await button(page, '确认生成').click();
+}
 
 /** 在引擎登记前按住第一份请求，浏览器停止后才放行。记录、取消和找回都走本机测试引擎。 */
 async function holdFirst(page: Page, region: string) {
@@ -71,6 +86,28 @@ test('明确停止后按重试换新编号，旧请求更晚到达也不会取�
   await expect(list.locator(':scope > button').first()).toBeVisible();
 });
 
+test('绘制请求尚未登记时确认停止，迟到的原请求不能保存图示', async ({ page }) => {
+  await page.goto('/');
+  await createRegion(page, '停止未登记的图示');
+  await send(page, '1. 找出差异\n2. 核实出处');
+  const first = Promise.withResolvers<Route>();
+  const writes: string[] = [];
+  await page.route('**/diagrams', route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    writes.push(route.request().postDataJSON().requestId);
+    first.resolve(route);
+  });
+  await confirmDiagram(page, '核实出处');
+  const held = await first.promise;
+  await button(page, '停止绘制').click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('已停止绘制');
+  const late = await held.fetch();
+  expect(late.status()).toBe(409);
+  expect((await late.json()).detail.code).toBe('operation_cancelled');
+  expect(await (await page.request.get(held.request().url())).json()).toEqual([]);
+  expect(writes).toHaveLength(1);
+});
+
 test('停止图示时已经提交，按结果编号只读找回，无第二次生成请求', async ({ page }) => {
   await page.goto('/');
   await createRegion(page, '图示提交优先');
@@ -84,9 +121,7 @@ test('停止图示时已经提交，按结果编号只读找回，无第二次�
     expect(response.ok()).toBe(true);
     saved = (await response.json()).id;
   });
-  await button(page, '图示').click();
-  await page.locator('.diagram-option').first().click();
-  await button(page, '确认生成').click();
+  await confirmDiagram(page, '确认绘制');
   await expect.poll(() => saved).toBeTruthy();
   const read = page.waitForResponse(res => res.url().endsWith('/diagrams/' + saved));
   await button(page, '停止绘制').click();
@@ -107,9 +142,7 @@ test('停止回执尚在运行、核对结果未知，图示不给已停提示�
   });
   await page.route('**/operations/**', route =>
     route.fulfill({ json: { state: route.request().method() === 'POST' ? 'running' : 'unknown' } }));
-  await button(page, '图示').click();
-  await page.locator('.diagram-option').first().click();
-  await button(page, '确认生成').click();
+  await confirmDiagram(page, '汇总');
   await expect.poll(() => calls).toBe(1);
   await button(page, '停止绘制').click();
   await expect(page.getByRole('dialog').getByRole('alert')).toContainText('无法确认停止结果');
@@ -182,9 +215,7 @@ test('Mac 本机引擎失联，图示已提交就按原编号读回，普通服�
   page.on('request', req => {
     if (id && req.url().endsWith('/diagrams/' + id)) reads.push(req.method());
   });
-  await button(page, '图示').click();
-  await page.locator('.diagram-option').first().click();
-  await button(page, '确认生成').click();
+  await confirmDiagram(page, '核对分组');
   await expect(page.getByText('暂不支持这次绘制')).toBeVisible({ timeout: 3000 });
   expect(lookups).toEqual([]);
   expect(writes).toHaveLength(1);

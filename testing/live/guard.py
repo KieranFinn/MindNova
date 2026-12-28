@@ -5,7 +5,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-import httpx
+import httpx2 as httpx
 
 from testing.recording.cassette import Recording
 
@@ -110,7 +110,7 @@ class _Measure(httpx.AsyncByteStream):
                     except (ValueError, AttributeError):
                         pass
                 if line.strip() in (b"data: [DONE]", b"data:[DONE]"):
-                    # SDK 见到 [DONE] 会立即关流，未必还会向我们索取下一块。
+                    # 模型客户端 见到 [DONE] 会立即关流，未必还会向我们索取下一块。
                     if self.recording:
                         self.recording.done = True
                     self.measure(usage)

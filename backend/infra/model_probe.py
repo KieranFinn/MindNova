@@ -4,7 +4,7 @@ import json
 import math
 from contextlib import aclosing
 
-import httpx
+import httpx2 as httpx
 
 from app.config import settings
 from domain.model_profiles import Capability

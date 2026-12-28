@@ -119,16 +119,18 @@ jobs:
         id: wheels
         with:
           path: build/android/wheels
-          key: wheels-${{ hashFiles('android/wheels.sh', 'backend/requirements-lock.txt') }}
+          key: wheels-${{ hashFiles('android/wheels.sh', 'android/trim_wheel.py', 'backend/requirements-lock.txt') }}
       - if: steps.wheels.outputs.cache-hit != 'true'
-        run: bash android/wheels.sh
+        run: |
+          rustup target add aarch64-linux-android x86_64-linux-android
+          bash android/wheels.sh
       # 编译要好几分钟，编完马上存起来，后面的步骤没过也不用重编
       - if: steps.wheels.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: build/android/wheels
           key: ${{ steps.wheels.outputs.cache-primary-key }}
-      - run: npm ci && npm run build
+      - run: npm ci && npm run build -- --mode android
         working-directory: frontend
       - run: python scripts/package_common.py build/android --android
       - run: gradle --no-daemon assembleDebug assembleRelease

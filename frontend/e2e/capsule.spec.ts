@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { answers, artifact, composer, createRegion, currentTitle, openRegions, regionId, selectTreeNode, send } from './helpers';
+import { answers, artifact, composer, createRegion, currentTitle, openRegions, regionId, selectTreeNode, send, rootAction, nodeMenu } from './helpers';
+import { compare, openBigBang, test as reportTest } from './report-session';
 
 // 灵感胶囊是全局的，同时跑会拿错别人的，所以这个文件里一条一条来
 test.describe.configure({ mode: 'default' });
@@ -60,7 +61,7 @@ test('灵感胶囊：直接问，拖到图谱上变成独立的起点，对话�
   const drop = { x: canvas.x + canvas.width / 2, y: canvas.y + canvas.height * 0.65 };
   await page.mouse.move(drop.x, drop.y, { steps: 12 });
   await expect(page.locator('.capsule-ghost.as-node')).toBeVisible();
-  await expect(page.locator('.graph-help')).toContainText('松手');
+  await expect(page.locator('.graph-help')).toContainText('拖进星图开启新思路，或放进自由区暂存');
   await page.screenshot({ path: artifact('capsule-drag.png') });
   await page.mouse.up();
 
@@ -87,6 +88,10 @@ test('灵感胶囊：拖到别的区域上就进那个区域，放错地方或�
 
   await pickUp(page, own('云为什么不掉下来'));
   await page.mouse.move(700, 400, { steps: 6 });
+  const at = await page.locator('.capsule-ghost.held').boundingBox();
+  expect(at).not.toBeNull();
+  expect(Math.abs(at!.x + at!.width / 2 - 700)).toBeLessThan(1);
+  expect(Math.abs(at!.y + at!.height / 2 - 400)).toBeLessThan(1);
   await page.mouse.up();
   await expect(page.locator('.capsule-ghost')).toHaveCount(0);
   await expect(pill(page, own('云为什么不掉下来')).locator('.capsule-title')).toBeVisible();
@@ -219,22 +224,22 @@ test('回答在拖动中完成，清单未返回也能按最新轮次立即抽�
     await page.mouse.up();
     const graph = page.locator('.graph-section');
     await expect(graph.locator('.react-flow__node')).toHaveCount(2);
-    await graph.getByRole('button', { name: '抽象' }).click();
+    await rootAction(page, '向上归纳');
     const response = page.waitForResponse('**/abstract');
-    await page.getByRole('button', { name: '开始抽象' }).click();
+    await page.getByRole('button', { name: '开始归纳' }).click();
     const sent = await response;
     expect(sent.request().postDataJSON().expectedRoots).toEqual([
       expect.objectContaining({ title: own('梯度下降'), rounds: 1 }),
       expect.objectContaining({ title, rounds: 1 }),
     ]);
     expect(sent.status()).toBe(200);
-    await expect(page.getByRole('button', { name: '采用抽象' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '采用归纳' })).toBeVisible();
     await expect(graph.locator('.react-flow__node').filter({ hasText: title })).toContainText('1 轮');
     // 收纳回执已有真实的版本号。预览未采用，仍能直接撤回，对话原样保留。
     await page.getByRole('button', { name: '取消', exact: true }).click();
-    await page.getByRole('button', { name: '撤回收纳' }).click();
+    const menu = await nodeMenu(page, title);
     const returned = page.waitForResponse('**/return-to-capsules');
-    await page.getByRole('button', { name: '确认撤回' }).click();
+    await menu.getByRole('button', { name: '退回灵感胶囊' }).click();
     expect((await (await returned).json()).rounds).toBe(1);
     await expect(pill(page, title)).toBeVisible();
     await expect(graph.locator('.react-flow__node')).toHaveCount(1);
@@ -246,7 +251,7 @@ test('回答在拖动中完成，清单未返回也能按最新轮次立即抽�
   }
 });
 
-test('系统关掉动画的人：拖动、弹窗、抽象、报告照样都能用', async ({ page }) => {
+reportTest('系统关掉动画的人：拖动、弹窗、抽象、报告照样都能用', async ({ page, reports }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   await createRegion(page, own('梯度下降'));
@@ -257,14 +262,15 @@ test('系统关掉动画的人：拖动、弹窗、抽象、报告照样都能�
   await page.mouse.move(canvas.x + 200, canvas.y + 500, { steps: 5 });
   await page.mouse.up();
   await expect(page.locator('.graph-section .react-flow__node')).toHaveCount(2);
-  await page.locator('.graph-section').getByRole('button', { name: '抽象' }).click();
-  await page.getByRole('button', { name: '开始抽象' }).click();
-  await page.getByRole('button', { name: '采用抽象' }).click();
+  await rootAction(page, '向上归纳');
+  await page.getByRole('button', { name: '开始归纳' }).click();
+  await page.getByRole('button', { name: '采用归纳' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('.graph-section .react-flow__node')).toHaveCount(3);
-  await page.getByRole('button', { name: '报告', exact: true }).click();
-  await page.getByRole('button', { name: '生成区域报告' }).click();
-  await expect(page.getByTestId('bigbang-report')).toContainText('走过的路');
+  await compare(page, reports.examples[0]);
+  await openBigBang(page, reports);
+  await expect(page.getByTestId('bigbang-report')).toContainText('下一次验证');
+  await expect(page.getByTestId('bigbang-report')).not.toHaveClass(/arriving/);
 });
 
 test('拖进区域的动画不等后台，存好才说收下了，丢回信仅核对一次', async ({ page }) => {

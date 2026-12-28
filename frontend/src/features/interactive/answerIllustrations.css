@@ -19,6 +19,8 @@
 .illustration-trigger:hover + .illustration-cost,
 .illustration-trigger:focus-visible + .illustration-cost { visibility: visible; }
 @media (hover: none), (pointer: coarse) {
+  /* 触屏直接显示提示，两个操作有相同前置条件时只显示一次。 */
+  .illustration-cost[data-repeated="true"] { display: none; }
   .illustration-cost {
     position: static;
     order: 1;
@@ -34,13 +36,12 @@
 .answer-scene-progress, .answer-scene-error {
   font-size: var(--f-13); color: var(--ink-soft); margin-block: var(--s-12); line-height: 1.6;
 }
-.answer-scene-progress::before {
-  content: ""; margin-right: var(--s-8); display: inline-block; width: .75em; height: .75em;
-  border: 1.5px solid var(--line); border-top-color: var(--accent); border-radius: 50%;
-  animation: scene-turn 1s linear infinite;
+@media (prefers-reduced-motion: no-preference) {
+  .answer-scene-error, .answer-scene-progress { animation: fade-in var(--t-quick) var(--ease); }
+  .illustration-cost { opacity: 0; transition: opacity var(--t-quick) var(--ease); }
+  .illustration-trigger:is(:hover,:focus-visible) + .illustration-cost { opacity: 1; }
 }
-@keyframes scene-turn { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .answer-scene-progress::before { animation: none; } }
+@media (hover: none), (pointer: coarse) { .illustration-cost { opacity: 1; } }
 .illustration-time { color: var(--muted); padding-inline-start: var(--s-8); font-variant-numeric: tabular-nums; }
 .answer-scene-error[role="alert"] { color: var(--danger); }
 .answer-illustrations .figure-heading { align-items: baseline; }

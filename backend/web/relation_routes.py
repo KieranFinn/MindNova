@@ -11,7 +11,7 @@ from services.discovery_service import DiscoveryService
 from services.operations import Operations, Settle
 from services.relation_service import Proposal, RelationService
 from services.semantic_service import SemanticService, Shown
-from web.errors import http_error
+from web.errors import api_errors, http_error
 from web.relation_judgments import router as judgments
 from web.schemas.base import UUID_TEXT
 from web.schemas.relations import (
@@ -79,10 +79,8 @@ async def _until_hung_up(request: Request, stopped: threading.Event) -> None:
 
 
 async def _result(work: Awaitable[T]) -> T:
-    try:
+    with api_errors():
         return await work
-    except ValueError as error:
-        raise http_error(error) from error
 
 
 @router.get(_RELATIONS + "/dismissals", response_model=list[EvidencePair])

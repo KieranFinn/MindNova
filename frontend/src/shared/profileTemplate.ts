@@ -6,7 +6,7 @@ export const CAPABILITIES: Record<Capability, string> = {
 };
 export const TASKS: Record<ModelTask, string> = {
   chat: '对话', summary: '早期对话摘要', merge: '融合', diagram: '静态图示', relation: '关系判断', embedding: '向量',
-  abstract: '抽象', followUps: '追问', knowledge: '知识卡', report: '区域报告',
+  abstract: '向上归纳', followUps: '追问', knowledge: '知识卡', report: '区域报告',
 };
 
 export function profileFor(state: ModelProfiles, task: ModelTask) {

@@ -2,10 +2,12 @@
 
 import json
 import re
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 import pytest
 
+from domain.analysis import BigBangReport
 from domain.message import Message
 from domain.model_json import read_object
 from domain.node import Node
@@ -18,6 +20,7 @@ from infra.repositories import (
     NodeSummaryRepository,
     ReportRepository,
 )
+from infra.repositories.study import StudyRepository
 from infra.unit_of_work import SQLAlchemyUnitOfWork
 from services.analysis_service import AnalysisService
 from services.context_manager import ContextManager
@@ -164,13 +167,17 @@ def test_cut_off_json_is_not_guessed(text):
     assert read_object(text) is None
 
 
-async def test_report_needs_three_rounds_and_does_not_call_the_model_before(db):
+async def test_report_needs_comparable_evidence_even_after_five_rounds(db):
     await seed(db)
-    for item in ("root-a2", "root-a3", "left-a1"):
-        await MessageRepository(db).delete(item)
     llm = ScriptedLLM(json.dumps(report()))
-    with pytest.raises(ConflictError, match="聊满 3 轮"):
-        await service(db, llm).generate_bigbang("r")
+    analysis = service(db, llm)
+    # 五轮占位问题不能提供对照。删除至两轮也不会触发调用。
+    for remove in ((), ("root-a2", "root-a3", "left-a1")):
+        for item in remove:
+            await MessageRepository(db).delete(item)
+        assert (await analysis.bigbang.inspect("r"))["opportunity"] is None
+        with pytest.raises(ConflictError, match="本次没有发送"):
+            await analysis.generate_bigbang("r")
     assert llm.calls == []
 
 
@@ -207,7 +214,8 @@ def service(db, llm):
     nodes, messages = NodeRepository(db), MessageRepository(db)
     context = ContextManager(messages, NodeSummaryRepository(db), MessageSummarizer(llm), unit_of_work, nodes)
     return AnalysisService(
-        nodes, messages, KnowledgeRepository(db), ReportRepository(db), llm, context, history_for(db), unit_of_work
+        nodes, messages, KnowledgeRepository(db), ReportRepository(db), llm, context, history_for(db), unit_of_work,
+        study=StudyRepository(db),
     )
 
 
@@ -224,36 +232,78 @@ async def seed(db):
     await db.commit()
 
 
+async def comparison(db):
+    # 模拟两处真实提交的问答。缺少完成步骤的旧题仍可阅读，不足以单独触发综合。
+    for owner, index, minute, text, reply in (
+        ("root", 4, 80, "固定电压时，为什么串联电阻增加会使电流下降？", "串联后的总电阻变大。"),
+        ("left", 2, 90, "验证电压固定时，并联支路数量加倍会怎样影响电流？", "并联支路能同时导电。"),
+    ):
+        q, a = turn(owner, index, minute)
+        await MessageRepository(db).save(replace(q, content=text))
+        await MessageRepository(db).save(replace(a, content=reply))
+        await history_for(db).record("r", "ask", owner, question=q.id, answer=a.id, status="completed")
+    await db.commit()
+
+
+def insight(*refs):
+    return report(insight={
+        "discovery": "连接方式改变等效电阻。",
+        "known": "电源电压保持不变。",
+        "added": "并联增加通路与串联增加阻力对总电流的影响相反。",
+        "limit": "电源内阻可以忽略。",
+        "verify": "比较两个相同电阻串联和并联时的总电流。",
+        "source_ids": list(refs),
+    })
+
+
 async def test_report_is_saved_with_real_sources_and_counts_later_rounds(db):
     await seed(db)
-    llm = ScriptedLLM("好的，这是报告：\n```json\n" + json.dumps(report(), ensure_ascii=False) + "\n```")
+    await comparison(db)
+    llm = ScriptedLLM("好的，这是报告：\n```json\n" + json.dumps(insight("m2", "m4"), ensure_ascii=False) + "\n```")
     analysis = service(db, llm)
-    created = await analysis.generate_bigbang("r")
-    assert "从 m2 这条回答分叉" in llm.calls[0][1]["content"]
-
+    plan = (await analysis.bigbang.inspect("r"))["opportunity"]
+    assert plan["fits"] and not plan["hasStudy"] and len(plan["evidence"]) == 2
+    for stale in (None, "stale"):
+        with pytest.raises(ConflictError):
+            await analysis.generate_bigbang("r", token=stale)
+    assert llm.calls == []
+    created = await analysis.generate_bigbang("r", token=plan["token"])
+    assert len(llm.calls) == 1 and json.loads(llm.calls[0][1]["content"]) == plan["data"]
+    assert created.content["insight"]["source_ids"] == ["root-a4", "left-a2"]
+    assert not (await analysis.bigbang.inspect("r"))["opportunity"]
     view = await analysis.describe_report(await analysis.latest_bigbang("r"))
     assert view.report.content == created.content
-    assert [(item.node_title, item.seq, item.role) for item in view.sources] == [
-        ("标题root", 1, "user"), ("标题root", 2, "assistant"),
-    ]
+    assert {(item.node_title, item.seq, item.role) for item in view.sources} == {
+        ("标题root", 7, "user"), ("标题root", 8, "assistant"),
+        ("标题left", 3, "user"), ("标题left", 4, "assistant"),
+    }
     assert view.new_rounds == 0
 
     later = created.created_at + timedelta(minutes=1)
     await MessageRepository(db).save(Message("new-q", "right", "user", "新问题", later, seq=1))
     await MessageRepository(db).save(Message("new-a", "right", "assistant", "新回答", later, seq=2))
-    await MessageRepository(db).delete("root-q1")
     view = await analysis.describe_report(await analysis.latest_bigbang("r"))
     assert view.new_rounds == 1
-    assert [item.message_id for item in view.sources] == ["root-a1"], "已删除的来源不再给出跳转"
+    await MessageRepository(db).delete("root-q4")
+    withdrawn = await analysis.describe_report(await analysis.latest_bigbang("r"))
+    assert withdrawn.report.stale and withdrawn.report.content["unavailable"]
+    assert withdrawn.sources == [] and "insight" not in withdrawn.report.content
 
 
-@pytest.mark.parametrize("answer", ['{"overview":"半截', "我不能回答", "[1, 2]"])
-async def test_unreadable_model_output_does_not_replace_the_last_report(db, answer):
+@pytest.mark.parametrize("answer", ['{"overview":"半截', "我不能回答", "[1, 2]", json.dumps(insight("m1", "m2"))])
+async def test_unreadable_or_one_sided_output_preserves_the_legacy_report(db, answer):
     await seed(db)
-    good = await service(db, ScriptedLLM(json.dumps(report()))).generate_bigbang("r")
+    old = clean_report(report(), {"m1": "root-q1", "m2": "root-a1"})
+    good = BigBangReport("old", "r", old, False, START)
+    await ReportRepository(db).save(good)
+    await comparison(db)
+    llm = ScriptedLLM(answer)
+    analysis = service(db, llm)
+    plan = (await analysis.bigbang.inspect("r"))["opportunity"]
     with pytest.raises(AnalysisValidationError):
-        await service(db, ScriptedLLM(answer)).generate_bigbang("r")
-    assert (await ReportRepository(db).latest("r")).id == good.id
+        await analysis.generate_bigbang("r", token=plan["token"])
+    assert len(llm.calls) == 1
+    assert await ReportRepository(db).list_by_region("r") == [good]
 
 
 async def test_follow_ups_and_knowledge_know_the_question_and_the_path(db):
@@ -273,15 +323,26 @@ async def test_follow_ups_and_knowledge_know_the_question_and_the_path(db):
 async def test_same_knowledge_is_not_repeated_along_one_path_but_siblings_stay_separate(db):
     await seed(db)
     analysis = service(db, ScriptedLLM('{"cards": [{"content": "同一条知识"}]}'))
-    await analysis.extract_knowledge("root", "root-a1")
-    assert len(await analysis.extract_knowledge("root", "root-a2")) == 1
-    assert len(await analysis.extract_knowledge("deep", "deep-a1")) == 1, "祖先已有，分支里不再重复"
-
-    # 根节点第三轮在分叉点之后，两个分支都看不到它，所以分支可以有自己的一条
-    await analysis.knowledge_repo.delete((await analysis.list_knowledge("root"))[0].id)
-    await analysis.extract_knowledge("root", "root-a3")
+    first, = await analysis.extract_knowledge("root", "root-a1")
+    assert [c.id for c in await analysis.extract_knowledge("root", "root-a2")] == [first.id]
+    # 旧分支没有可核对的分叉时间。新卡不能沿同一原回答倒灌回去。
     assert await analysis.list_knowledge("deep") == []
-    assert len(await analysis.extract_knowledge("deep", "deep-a1")) == 1
+    root = await NodeRepository(db).get_by_id("root")
+    child = node("later", root, "root-a1", 80)
+    await history_for(db).record("r", "branch", child.id, parent=root.id)
+    await NodeRepository(db).save(child)
+    for message in turn("later", 1, 81):
+        await MessageRepository(db).save(message)
+    await db.commit()
+    assert [c.id for c in await analysis.extract_knowledge("later", "later-a1")] == [first.id]
+
+    # 新分支可沿用分叉时已存在的祖先卡。删除原卡后，两侧各自新增的同文卡互不可见。
+    await analysis.knowledge_repo.delete(first.id)
+    replacement, = await analysis.extract_knowledge("root", "root-a3")
+    assert await analysis.list_knowledge("deep") == await analysis.list_knowledge("later") == []
+    deep, = await analysis.extract_knowledge("deep", "deep-a1")
+    later, = await analysis.extract_knowledge("later", "later-a1")
+    assert len({replacement.id, deep.id, later.id}) == 3
 
 
 async def test_wrong_knowledge_can_be_deleted_only_from_where_it_is_visible(db):

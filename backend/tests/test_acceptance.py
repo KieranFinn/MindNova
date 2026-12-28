@@ -1,4 +1,5 @@
 import asyncio
+import json
 import uuid
 
 import pytest
@@ -23,6 +24,7 @@ from services.analysis_service import AnalysisService
 from services.context_manager import ContextManager, ContextWindowConfig
 from services.conversation_service import ConversationService
 from services.errors import (
+    AnalysisValidationError,
     ConflictError,
     ContextBudgetExceeded,
     InvalidReferenceError,
@@ -30,6 +32,7 @@ from services.errors import (
 from services.node_service import NodeService
 from services.node_summaries import MessageSummarizer
 from infra.db import DBNode
+from tests.bigbang_helpers import ReportModel, recorded_pair
 from tests.conftest import history_for
 
 
@@ -86,6 +89,31 @@ async def roundtrip(repo: MessageRepository, node_id: str, user: str, assistant:
     answer = await repo.save(Message(str(uuid.uuid4()), node_id, "assistant", assistant, utc_now()))
     await repo.db.commit()
     return answer
+
+
+@pytest.mark.asyncio
+async def test_answer_uses_only_its_immediately_preceding_message(region_service, message_repo, db, monkeypatch):
+    first = (await region_service.create_region("本节点")).root_node_id
+    other = (await region_service.create_region("隔离")).root_node_id
+    reply = await roundtrip(message_repo, first, "相邻问题", "原回答")
+    await roundtrip(message_repo, other, "不能带走", "无关回答")
+    orphan = await message_repo.save(Message(str(uuid.uuid4()), first, "assistant", "无提问", utc_now()))
+    await roundtrip(message_repo, first, "未来问题", "另一个回答")
+    assert await message_repo.question_of(orphan) is None
+    assert await message_repo.question_of(reply) == "相邻问题"
+    model = ReportModel()
+
+    def unexpected(*_):
+        pytest.fail("追问建议和取卡不应读取整段历史")
+
+    for method in ("get_by_node", "get_by_nodes", "completed_in"):
+        monkeypatch.setattr(message_repo, method, unexpected)
+    service = analysis(db, message_repo, model)
+    await service.follow_ups(first, reply.id)
+    assert len(model.seen) == 1 and "相邻问题" in model.seen[0]
+    assert (await service.extract_knowledge(first, reply.id))[0].source_message_id == reply.id
+    assert len(model.seen) == 2 and "相邻问题" in model.seen[1]
+    assert not any(value in sent for sent in model.seen for value in ("不能带走", "未来问题", "无提问"))
 
 
 @pytest.mark.asyncio
@@ -282,21 +310,28 @@ async def test_t7_analysis_dedup_report_recovery_and_isolation(region_service, m
     first = await service.extract_knowledge(region.root_node_id, source.id)
     second = await service.extract_knowledge(region.root_node_id, source.id)
     assert len(first) == len(second) == 1
-    for index in (2, 3):
-        await roundtrip(message_repo, region.root_node_id, f"问题{index}", f"回答{index}")
-    report = await service.generate_bigbang(region.id)
-    assert report.content["source_ids"]
+    ids = await recorded_pair(message_repo, region.id, region.root_node_id)
+    service = analysis(db, message_repo, ReportModel())
+    offer = (await service.bigbang.inspect(region.id))["opportunity"]
+    report = await service.generate_bigbang(region.id, token=offer["token"])
+    assert report.content["insight"]["source_ids"] == ids
 
     other = await region_service.create_region("OTHER")
     assert await service.list_knowledge(other.root_node_id) == []
 
-    class InvalidCitationLLM:
-        async def chat_stream(self, messages, json_output=False):
-            yield '{"overview":"bad","themes":[],"relations":[],"unresolved_questions":[],"source_ids":["invented"]}'
+    await recorded_pair(message_repo, region.id, region.root_node_id, second=True)
+    current = (await service.bigbang.inspect(region.id))["opportunity"]["token"]
+    assert current != offer["token"]
+
+    class InvalidCitationLLM(ReportModel):
+        def _answer(self, system, prompt):
+            result = json.loads(super()._answer(system, prompt))
+            result["insight"]["source_ids"] = ["invented"]
+            return json.dumps(result)
 
     invalid = analysis(db, message_repo, InvalidCitationLLM())
-    with pytest.raises(Exception, match="没有引用任何来源"):
-        await invalid.generate_bigbang(region.id)
+    with pytest.raises(AnalysisValidationError, match="缺少对照两侧可核对的来源"):
+        await invalid.generate_bigbang(region.id, token=current)
     latest = await service.latest_bigbang(region.id)
     assert latest and latest.id == report.id
 
@@ -307,7 +342,7 @@ async def test_t7_analysis_dedup_report_recovery_and_isolation(region_service, m
 
     interrupted = analysis(db, message_repo, InterruptedAnalysisLLM())
     with pytest.raises(RuntimeError, match="analysis stream interrupted"):
-        await interrupted.generate_bigbang(region.id)
+        await interrupted.generate_bigbang(region.id, token=current)
     latest = await service.latest_bigbang(region.id)
     assert latest and latest.id == report.id
     async for _ in conversation(db, FakeLLMClient(response="聊天仍可用", chunk_delay=0)).send_message(region.root_node_id, "继续"):

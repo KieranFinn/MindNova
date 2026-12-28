@@ -1,0 +1,56 @@
+/* 局部灵感与真实胶囊分开。只显示一行，不加载任何远端素材。 */
+.idea-chip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-width: 0;
+  min-height: 32px;
+  margin-top: var(--s-8);
+  border: 1px dashed color-mix(in srgb, var(--accent) 55%, var(--line));
+  border-radius: var(--r-full);
+  color: var(--ink-soft);
+  font-size: var(--f-13);
+}
+.idea-chip[hidden] { display: flex; visibility: hidden; }
+.idea-chip:focus-within, .idea-chip:hover { border-color: var(--accent); background: var(--accent-soft); }
+.idea-chip button { min-height: 30px; border-radius: var(--r-full); }
+.idea-chip button:focus-visible { outline-offset: -1px; }
+.idea-open { display: flex; flex: 1; align-items: center; gap: var(--s-8); min-width: 0; padding-left: var(--s-12); }
+.idea-open .capsule-mark { color: var(--accent); }
+.idea-open .capsule-mark path { opacity: .45; }
+.idea-open span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.idea-dismiss { flex: none; width: 30px; color: var(--muted); }
+.idea-dismiss:hover { color: var(--ink); }
+
+.idea-note { display: flex; align-items: flex-start; gap: var(--s-8); margin-bottom: var(--s-4); font-size: var(--f-12); }
+.idea-note details { flex: 1; min-width: 0; }
+.idea-note summary { width: fit-content; padding: var(--s-4); border-radius: var(--r-6); cursor: pointer; color: var(--accent); }
+.idea-note summary:hover { background: var(--accent-soft); }
+.idea-explanation {
+  max-height: min(26dvh, 15em);
+  padding: var(--s-8) var(--s-12);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-left: 2px solid var(--accent);
+  border-radius: 0 var(--r-6) var(--r-6) 0;
+  background: var(--side);
+  color: var(--ink-soft);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.idea-explanation p { margin-top: var(--s-4); }
+.idea-feedback { display: flex; flex-wrap: wrap; justify-content: flex-end; margin-top: var(--s-4); }
+@media (hover: none) {
+  .idea-chip button { min-height: var(--touch); }
+  .idea-dismiss { width: var(--touch); }
+}
+
+
+.idea-explanation .citation { white-space: normal; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion:no-preference) {
+  .idea-chip:not([hidden]), .idea-note {
+    animation: idea-appear var(--t-quick) var(--ease);
+  }
+  .idea-chip { transition: background-color var(--t-quick), border-color var(--t-quick); }
+  @keyframes idea-appear { from { opacity: .72; transform: translateY(var(--s-2)); } }
+}

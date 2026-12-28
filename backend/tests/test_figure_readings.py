@@ -1,20 +1,29 @@
-"""模型旧参数干扰、确定值核算、局部流式检查及授权范围。"""
+"""当前图的读数由已校验的公式算出。只给用户本轮选中的图，不跨轮转发现场。"""
+import json
 import math
 
 import pytest
 
 from app.deps import get_llm_client
 from app.main import app
-from domain.figure_facts import gradient, period_days, reading
-from domain.figures import Figure, Instruction
+from domain.experiment import parameters, readings
+from domain.figure_review import initial
+from domain.figures import Figure
 from infra.llm_client import normalize_messages
-from services.figure_explanations import checked, ground
+from services.figure_prompt import for_focus
+from tests.graphics_examples import quantitative
 from tests.http_helpers import new_region
-from tests.test_inline_figures import VIEW, change, chat, figures, route
+from tests.test_inline_figures import VIEW, change, chat, fence, figures, illustrate, route
 
 
 def sample(kind="gradient", **params):
-    return Figure("private", "scope", 1, 1, {"kind": kind, "title": "私有图签"}, {"params": params, "step": 2}, ())
+    model = initial(quantitative(kind), "").spec
+    return Figure("private", "scope", 1, 1, model, {"params": params, "step": 60, "time": 2}, ())
+
+
+def outputs(figure):
+    values = parameters(figure.spec, figure.state)
+    return {row["label"]: row["value"] for row in readings(figure.spec, figure.state, values)}
 
 
 @pytest.mark.parametrize("rate,x0,regime", [
@@ -22,46 +31,87 @@ def sample(kind="gradient", **params):
     (1, 4, "等幅振荡"), (1.5, 4, "振荡发散"), (2, 0, "已在最低点"),
 ])
 def test_convergence(rate, x0, regime):
-    text = gradient(dict(rate=rate, x0=x0, curvature=2), 2)
-    assert regime in text and f"x={x0*(1-rate*2)**2:g}。" in text
+    fig = sample(rate=rate, x0=x0, curvature=2)
+    data = outputs(fig)
+    assert data["每一步的倍率"] == 1-2*rate
+    x2 = data["横坐标"]
+    assert x2 == x0*(1-2*rate)**2
+    fig.state.update(time=1)
+    x1 = outputs(fig)["横坐标"]
+    if x0 == 0:
+        assert x1 == x2 == 0 and regime == "已在最低点"
+    elif x1 == 0:
+        assert x2 == 0 and regime == "一步到达"
+    elif x1*x0 > 0:
+        assert abs(x2) < abs(x1) < abs(x0) and regime == "单调收敛"
+    else:
+        assert x1*x2 < 0
+        assert regime == ("振荡收敛" if abs(x2) < abs(x1) else "等幅振荡" if abs(x2) == abs(x1) else "振荡发散")
 
 
-def test_quantities_match_analytical_reference():
-    assert math.isclose(period_days(1, 1), 365.257, abs_tol=.005)
-    for factor in (.5, 1, 1.1, 1.35):
-        assert 100 < period_days(100, factor) < period_days(10, factor) < period_days(1, factor) < 1e5
-    text = reading(sample("solar", earthMass=10, velocity=1.1))
-    assert "0.00270%" in text and "3.0015e-05" in text
-    assert f"{period_days(10, 1.1):.4f}" in text and f"{period_days(1, 1.1):.4f}" in text
-    assert "第 13 次" in reading(sample("fourier", terms=7))
-    assert "7.5 Hz" in reading(sample("fourier", terms=3, frequency=1.5))
-    assert "[0, 0.25, 0]" in reading(sample("neural", input=0, bias=-1))
-    assert not reading(sample("custom", a=3))
+@pytest.mark.parametrize("factor", [.5, 1, 1.1, 1.35])
+def test_quantities_match_analytical_reference(factor):
+    periods = []
+    for mass in (100, 10, 1):
+        data = outputs(sample("solar", earthMass=mass, velocity=factor))
+        ratio = 5.97 / 1989000
+        mu = 887.128 * (1 + mass * ratio)
+        start = .98331
+        v = factor * math.sqrt(887.128 * (1 + ratio) * (2/start-1))
+        energy = v*v/2 - mu/start
+        axis = -mu/(2*energy)
+        assert data["周期"] == pytest.approx(365.257 * axis**1.5 * math.sqrt((1+ratio)/(1+mass*ratio)))
+        if mass == 10:
+            assert data["总质量变化"] == pytest.approx(.00270, abs=.000005)
+            assert data["相对质量"] == pytest.approx(3.0015e-5, rel=.00005)
+        periods.append(data["周期"])
+    assert 100 < periods[0] < periods[1] < periods[2] < 1e5
+    if factor == 1:
+        assert periods[2] == pytest.approx(365.257, abs=.005)
+
+
+def test_formula_readings_match_parameters_and_current_time():
+    assert outputs(sample("fourier", terms=7))["谐波次数"] == 13
+    assert outputs(sample("fourier", terms=3, frequency=1.5))["谐波频率"] == 7.5
+    activation = outputs(sample("neural", input=0, bias=-1))
+    assert [activation["激活" + part] for part in "一二三"] == [0, .25, 0]
+    assert outputs(sample("network")) == {}
     fig = sample(rate=1.5, curvature=2)
-    fig.state.update(step=999999, time=1)
-    assert "第 2 步 x=16" in reading(fig)
+    fig.state.update(step=999999, time=2)
+    assert outputs(fig)["横坐标"] == 16
+    fig.state.update(time=1)
+    assert outputs(fig)["横坐标"] == -8
 
 
-@pytest.mark.parametrize("kind,prompt,params,question,wrong,expected", [
-    ("gradient", "请演示梯度下降", dict(rate=1.5, curvature=2, x0=4), "为什么现在出现了震荡？",
-     "当前 rate=0.2、curvature=1.5，倍率 1−0.2×1.5=0.7。|0.7|<1，轨迹单调衰减收敛，不会振荡。", "1−1.5×2=-2"),
-    ("solar", "三维太阳系", dict(earthMass=10, velocity=1.1), "为什么这次质量改变对公转周期影响小？",
-     "地球质量仅太阳的约三百万分之一，增至十倍后总质量仍几乎不变，故周期变化极小。", "+0.00270%"),
+def test_missing_or_undefined_readings_are_not_invented():
+    plan = quantitative("function")
+    plan["readings"].append(dict(label="不可计算", value="1/(t-2)"))
+    fig = Figure("id", "node", 1, 1, initial(plan, "").spec, {"time": 2}, ())
+    data = json.loads(for_focus("解释位置变化", fig).text.splitlines()[1])
+    assert data["outputs"] == [{"label": "横坐标", "value": math.sin(2), "unit": ""}]
+    plan["readings"].clear()
+    fig = Figure("id", "node", 1, 1, initial(plan, "").spec, {"time": 2}, ())
+    assert "outputs" not in json.loads(for_focus("解释位置变化", fig).text.splitlines()[1])
+
+
+@pytest.mark.parametrize("kind,params,question,reply", [
+    ("gradient", dict(rate=1.5, curvature=2, x0=4), "为什么现在出现了震荡？", "倍率是 −2，位置为 16，振荡发散。"),
+    ("solar", dict(earthMass=10, velocity=1.1), "为什么这次质量改变对公转周期影响小？", "总质量仅增加约 0.00270%。"),
 ])
-async def test_check_first_and_store_only_visible_answer(client, kind, prompt, params, question, wrong, expected):
-    node = (await new_region(client))["rootNodeId"]
-    await chat(client, node, prompt)
-    original, = await figures(client, node)
-    assert original["spec"]["kind"] == kind
+async def test_prompt_current_measurements_and_saved_visible_answer(client, kind, params, question, reply):
+    region = await new_region(client)
+    node = region["rootNodeId"]
+    original = await illustrate(client, region, kind)
     target = {"id": original["id"], "revision": 2}
-    state = dict(params=params, step=2, view={**VIEW, "x": .34112459})
+    tour = dict(mode="guide", path=[0, 1, 2], index=1, elapsed=.5, scripted=True, manual=False, compare=0)
+    state = dict(params=params, step=60, time=2, view={**VIEW, "x": .34112459, "selected": 1.0}, tour=tour)
     edited = (await change(client, route(node) + "/figures/" + target["id"], 1, "save", state=state)).json()
     requests = []
 
     class Provider:
         async def chat_stream(self, messages):
             requests.append(normalize_messages(messages))
-            for char in wrong if len(requests) == 1 else "换个话题。":
+            for char in reply if len(requests) == 1 else "换个话题。":
                 yield char
 
     app.dependency_overrides[get_llm_client] = Provider
@@ -69,48 +119,60 @@ async def test_check_first_and_store_only_visible_answer(client, kind, prompt, p
         "question": question, "figure": target, "figures": "auto",
     })).json()
     answer = await chat(client, node, question, figure=target)
-    assert "event: done" in answer.text and "按本机核算" in answer.text and expected in answer.text
-    assert len(requests) == 1
-    latest = requests[0][-1]["content"]
-    assert expected in latest and latest.endswith("\n\n" + question)
+    assert "event: done" in answer.text and len(requests) == 1
+    events = [json.loads(line[6:]) for line in answer.text.splitlines() if line.startswith("data: ")]
+    assert "".join(event.get("text", "") for event in events) == reply
+    assert requests[0][-1]["content"] == question
+    payload, = [json.loads(line) for line in requests[0][0]["content"].splitlines() if '"outputs":' in line]
+    assert {key: payload["current"][key] for key in params} == params
+    assert {x["label"]: x["value"] for x in payload["outputs"]} == outputs(sample(kind, **params))
+    assert payload["selected"] == {"id": "marker", "name": "标记点"}
+    assert payload["visited"] == ["参考点", "第一次采样"] and payload["next"] == "再次采样"
+    assert payload["compared"] == payload["currentLesson"]["reject"][0]
     assert ".34112459" not in str(requests) and target["id"] not in str(requests)
+    assert "programs" not in payload and "objects" not in payload
     user, saved = (await client.get(route(node) + "/messages")).json()[-2:]
     assert user["content"] == question and saved["context"]["used"] == estimate["used"]
-    assert expected in saved["content"] and wrong not in saved["content"]
-    assert await figures(client, node) == [edited]
+    assert saved["content"] == reply and await figures(client, node) == [edited]
     await chat(client, node, "换个话题", figures="off")
-    assert "【本机按" not in str(requests[1])
+    assert len(requests) == 2 and '"outputs":' not in str(requests[1]) and '"compared":' not in str(requests[1])
 
 
-@pytest.mark.parametrize("kind,question,reply,corrected", [
-    ("solar", "质量对周期的影响", "地球约是太阳的三十三万分之一，调至十倍后约为三万分之一。", False),
-    ("solar", "质量对周期的影响", "地球约为太阳的 1/3000000。", True),
-    ("solar", "质量对周期的影响", "地球约为太阳的 1/3.3万。", False),
-    ("gradient", "解释震荡", "当前学习率是1.5，曲率是2，倍率 1 − 1.5×2 = −2，故振荡发散。", False),
-    ("gradient", "解释震荡", "当前倍率是 0.7。", True),
-    ("gradient", "解释震荡", "学习率为 1.5，倍率是 -2。", False),
-    ("gradient", "如果改成0.2，是否收敛？", "此时学习率为 0.2，倍率为 0.6。", False),
+@pytest.mark.parametrize("kind,question,reply", [
+    ("solar", "质量对周期的影响", "地球约是太阳的三十三万分之一，调至十倍后约为三万分之一。"),
+    ("solar", "质量对周期的影响", "地球约为太阳的 1/3000000。"),
+    ("solar", "质量对周期的影响", "地球约为太阳的 1/3.3万。"),
+    ("gradient", "解释震荡", "当前学习率是1.5，曲率是2，倍率 1 − 1.5×2 = −2，故振荡发散。"),
+    ("gradient", "解释震荡", "当前倍率是 0.7。"),
+    ("gradient", "解释震荡", "学习率为 1.5，倍率是 -2。"),
+    ("gradient", "如果改成0.2，是否收敛？", "此时学习率为 0.2，倍率为 0.6。"),
 ])
-async def test_conservative_check(kind, question, reply, corrected):
-    focus = sample(rate=1.5, curvature=2) if kind == "gradient" else sample("solar", earthMass=10)
-    ins = ground(Instruction("test", "test", focus))
+async def test_model_claim_never_changes_calculated_outputs(client, kind, question, reply):
+    region = await new_region(client)
+    node = region["rootNodeId"]
+    record = await illustrate(client, region, kind)
+    params = dict(rate=1.5, curvature=2) if kind == "gradient" else dict(earthMass=10)
+    state = {"time": 2, "params": params}
+    path = route(node) + "/figures/" + record["id"]
+    edited = (await change(client, path, 1, "save", state=state)).json()
+    requests = []
 
-    async def chunks():
-        yield reply[:5]
-        yield reply[5:]
+    class Chunks:
+        async def chat_stream(self, messages):
+            requests.append(normalize_messages(messages))
+            yield reply[:5]
+            yield reply[5:]
+            yield fence("patch", params={"rate": .2} if kind == "gradient" else {"earthMass": 1})
 
-    result = "".join([c async for c in checked(chunks(), ins, question)])
-    assert ("按本机核算" in result) == corrected
-    if not corrected:
-        assert result == reply
-
-
-async def test_ordinary_stream_and_patch_unchanged():
-    async def chunks():
-        yield "第一段"
-        yield "后续内容"
-
-    patch = Instruction("原始提示", "图示参数", sample(), allow_patch=True)
-    assert ground(patch) == patch
-    for item in (None, patch, ground(Instruction("原始提示", "图示参数", sample()))):
-        assert [c async for c in checked(chunks(), item, "这张图的含义")] == ["第一段", "后续内容"]
+    app.dependency_overrides[get_llm_client] = Chunks
+    result = await chat(client, node, question, figure={"id": record["id"], "revision": 2})
+    assert "event: done" in result.text and await figures(client, node) == [edited]
+    system = requests[0][0]["content"]
+    assert "可改键为" not in system
+    payload, = [json.loads(line) for line in system.splitlines() if '"outputs":' in line]
+    source = {row["label"]: row["value"] for row in payload["outputs"]}
+    if kind == "gradient":
+        assert source["每一步的倍率"] == -2 and source["横坐标"] == 16
+    else:
+        assert source["相对质量"] == pytest.approx(3.0015e-5, rel=.00005)
+    assert (await client.get(route(node) + "/messages")).json()[-1]["content"].startswith(reply)

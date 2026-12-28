@@ -2,6 +2,7 @@
 
 from itertools import islice
 
+from domain.experiment import parameters
 from domain.figure_blocks import MAX_FIGURES, blocks
 from domain.figure_specs import Spec, parse_patch
 from domain.figures import Action, Choice, Figure, FigureStore, Instruction, Version, valid_state
@@ -131,12 +132,16 @@ class FigureService:
     async def capture(self, answer: Message, instruction: Instruction) -> None:
         """只接受本次明确授权的局部参数变更，普通回答无法新建图示。"""
         focus = instruction.focus
-        if not focus or not instruction.allow_patch:
+        if not focus or not instruction.allow_patch or not instruction.fields:
             return
+        values = parameters(focus.spec, focus.state)
         try:
             for block in islice(blocks(answer.content), MAX_FIGURES):
                 changes = parse_patch(block.body, focus.spec)
-                if not changes or instruction.fields is not None and not changes.keys() <= instruction.fields:
+                if not changes:
+                    continue
+                changes = {k: v for k, v in changes.items() if values[k] != v}
+                if not changes or not changes.keys() <= instruction.fields:
                     continue
                 current = await self._version(focus, focus.version)
                 updated, versions = focus.edit("patch", changes, current, (answer.id, block.slot))

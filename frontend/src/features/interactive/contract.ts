@@ -4,12 +4,14 @@ export type Params = Record<string, number>;
 export type Scalar = number | string;
 export type Triple = [Scalar, Scalar, Scalar];
 export type Form = 'sphere' | 'box' | 'cone' | 'cylinder' | 'torus' | 'tube' | 'arrow' | 'surface' | 'group';
+/** 实物颜色明确给出十六进制，其他部件由当前主题着色。 */
+export type SceneColor = 'auto' | 'accent' | 'secondary' | 'warm' | 'muted' | 'ink' | `#${string}`;
 export interface Body {
   id: string; type: Form; parent?: string; name?: string; info?: string;
-  color: string; material?: 'metal' | 'matte' | 'glass' | 'glow'; opacity: Scalar;
+  color: SceneColor; material?: 'metal' | 'matte' | 'glass' | 'glow'; opacity: Scalar;
   pos: Triple; size: Triple; rot: Triple; pivot: Triple; scale: Triple; count: Scalar;
   path?: Triple[]; curve?: Triple; radius?: Scalar; thickness?: number; closed?: boolean; smooth?: boolean;
-  flow?: Scalar; dots?: number; flowColor?: string; surface?: Triple;
+  flow?: Scalar; dots?: number; flowColor?: SceneColor; surface?: Triple;
   marker?: 'sphere' | 'box' | 'cylinder' | 'cone'; markerSize?: Triple;
 }
 /** 讲解只有文本、引用、时点和镜头参数。图的目标是节点号，场景与图表的目标是幕号。 */
@@ -155,7 +157,13 @@ export interface Direction {
   options: LessonChoice[];
   raw: boolean;
 }
+export type CameraTransition = { from:View; amount:number; focus:boolean };
 export interface Frame {
+  /** 仅用于绘制的镜头过渡，不参与保存、案例进度和方程计算。 */
+  transition?: CameraTransition;
+  /** 练习案例在相同坐标系里沿不同路径演示，上一案例仅留很淡的参照。 */
+  reuse?: boolean;
+  previousRoute?: number[];
   width: number;
   height: number;
   dpr: number;
@@ -189,13 +197,14 @@ export interface Readout {
   pending?: boolean;
 }
 export interface Scene {
+  caseChanged?(): void;
   draw(frame: Frame): Readout;
   /** 第一次手动接管时，从当前自动取景开始，保持画面连续。 */
   appliedView?(): View | undefined;
   /** 输入均是画布内的 CSS 像素坐标。 */
   pick?(x: number, y: number): number;
-  /** 按钮和键盘缩放时保持该点位置不变。x、y 为当前画布宽高比例。 */
-  zoomAnchor?(): { x: number; y: number } | undefined;
+  /** 按画布比例返回目标镜头中的锚点。只有显式定位部件才允许取画面外的位置。 */
+  zoomAnchor?(view?: View, outside?: boolean): { x: number; y: number } | undefined;
   dispose?(): void;
 }
 export type CreateScene = (surface: Surface, spec: FigureSpec) => Scene;

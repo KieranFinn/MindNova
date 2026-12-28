@@ -95,6 +95,20 @@ const channel = findChannel();
 
 /** 在哪种外壳里。Mac 由窗口自己标记，因为它还分全屏和不全屏。 */
 export const nativeShell = channel && ((window as unknown as NativeWindow).dmqBridge ? 'android' : 'windows');
+export const androidDocument = nativeShell === 'android' && window === window.top &&
+  window.location.origin === 'https://appassets.androidplatform.net';
+
+/** 静态文件由应用包提供。原生消息通道只传业务请求。 */
+export function readBundledAsset(url: string, signal: AbortSignal) {
+  if (androidDocument) {
+    const asset = new URL(url, window.location.href);
+    if (asset.origin !== window.location.origin || !asset.pathname.startsWith('/assets/')) {
+      throw new Error('无法读取应用内资源。');
+    }
+    return fetch(asset, { signal, redirect: 'error', credentials: 'omit', mode: 'same-origin' });
+  }
+  return send(url, { signal, redirect: 'error' });
+}
 
 /** 外壳要自己处理的事走同一条通道，例如保存文件。 */
 export const tellNative = channel && ((message: unknown) => channel.post(JSON.stringify({ shell: message })));

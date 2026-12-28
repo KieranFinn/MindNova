@@ -5,10 +5,7 @@ import re
 from typing import AsyncIterator
 from urllib.parse import urlsplit
 
-import httpx
-from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI, BadRequestError, Timeout
-from openai.types.chat import ChatCompletion
-from openai.types.chat import ChatCompletionChunk
+from httpx2 import AsyncClient, EventSource, RequestError, Response, Timeout, TimeoutException
 
 from app.config import settings
 from domain.abstraction import title_key
@@ -23,7 +20,7 @@ _INTERRUPTED = "和模型的连接中途断了，回答不完整，请重试"
 _JSON_MODE = {"https://api.deepseek.com", "https://api.openai.com"}
 _JSON_TASKS = ("ABSTRACTION_JSON", "FOLLOW_UPS_JSON", "KNOWLEDGE_JSON", "BIGBANG_JSON", "MERGE_POINTS_JSON", "MERGE_JSON")
 _SINGLE_CALL = tuple(task + "\n" for task in (*_JSON_TASKS, "RELATION_JUDGE_JSON", "GROUP_JSON", "DIAGRAM_JSON",
-                                              "DIAGRAM_REVIEW_JSON", "DIAGRAM_CASE_JSON"))
+                                              "DIAGRAM_REVIEW_JSON", "DIAGRAM_CASE_JSON", "PRACTICE_JSON", "PRACTICE_PATHS_JSON"))
 
 
 class FakeLLMClient:
@@ -164,47 +161,53 @@ class OpenAILLMClient:
         self.probe = probe
 
     async def chat_stream(self, messages: list[LLMMessage], json_output: bool = False) -> AsyncIterator[str]:
-        timeout = Timeout(settings.llm_read_timeout, connect=10.0)
+        payload = {"model": self.model, "messages": normalize_messages(messages), "stream": self.use_stream}
+        if self.output_limit is not None:
+            payload["max_tokens"] = self.output_limit
+        strict = json_output and origin_of(self.base_url) in _JSON_MODE
+        if strict:
+            payload["response_format"] = {"type": "json_object"}
+        one_call = self.probe or any(m["role"] == "system" and m["content"].startswith(_SINGLE_CALL) for m in messages)
         local = urlsplit(self.base_url).hostname in {"127.0.0.1", "localhost", "::1"}
+        url = self.base_url.rstrip("/") + "/chat/completions"
+        headers = {"Authorization": "Bearer " + self.api_key,
+                   "Accept": "text/event-stream" if self.use_stream else "application/json"}
         try:
-            # 不自动重试：超时的那次可能已经计费，要不要再来一次由人决定
-            # 不跟着重定向把正文带到另一台机器，本机模型不走代理。
-            async with AsyncOpenAI(
-                api_key=self.api_key, base_url=self.base_url, timeout=timeout, max_retries=0,
-                http_client=httpx.AsyncClient(follow_redirects=False, trust_env=not local, timeout=timeout),
-            ) as client:
-                request = {"model": self.model, "messages": normalize_messages(messages), "stream": self.use_stream}
-                if self.output_limit is not None:
-                    request["max_tokens"] = self.output_limit
-                strict = json_output and origin_of(self.base_url) in _JSON_MODE
-                try:
-                    extra = {"response_format": {"type": "json_object"}} if strict else {}
-                    stream = await client.chat.completions.create(**request, **extra)
-                except BadRequestError:
-                    # 这些任务的确认框承诺最多发一次，即便服务端拒绝了输出格式也不再发。
-                    one_call = any(m["role"] == "system" and m["content"].startswith(_SINGLE_CALL)
-                                   for m in messages)
-                    if not strict or self.probe or one_call:
-                        raise
-                    # 这个型号不认这个参数。请求被拒绝，没有生成也不计费，去掉参数再发一次
-                    stream = await client.chat.completions.create(**request)
-                if self.use_stream:
-                    async for text in _read(stream, whole=json_output):
-                        yield text
-                else:
-                    yield _complete(stream)
-        except (APIConnectionError, APIStatusError) as error:
-            raise _readable(error, self.model) from None
+            # 不自动重试，不跟着重定向发送正文和密钥，本机模型不走代理。
+            timeout = Timeout(settings.llm_read_timeout, connect=10.0)
+            async with AsyncClient(follow_redirects=False, trust_env=not local, timeout=timeout) as client:
+                attempts = 2 if strict and not one_call else 1
+                for attempt in range(1, attempts + 1):
+                    async with client.stream("POST", url, headers=headers, json=payload) as response:
+                        # 仅当格式不受支持、且未承诺只发一次时，允许去掉格式再发一次。
+                        if response.status_code == 400 and attempt < attempts:
+                            del payload["response_format"]
+                            continue
+                        if not response.is_success:
+                            raise _readable(response.status_code, self.model)
+                        if self.use_stream:
+                            async for text in _read(response, whole=json_output):
+                                yield text
+                        else:
+                            await response.aread()
+                            yield _complete(response.json())
+                        return
+        except TimeoutException:
+            raise LLMError("llm_timeout", "模型太久没有回应，请稍后重试") from None
+        except RequestError as error:
+            logger.warning("Cannot reach model: %s", type(error).__name__)
+            raise LLMError("llm_unreachable", "连不上模型服务，请检查网络和「设置」里的接口地址") from None
         except LLMError:
             raise
         except Exception:
             raise LLMError("llm_invalid", "模型服务没有返回可识别的回答") from None
 
 
-def _complete(response: ChatCompletion) -> str:
-    if not response.choices or response.choices[0].finish_reason != "stop":
+def _complete(response: dict) -> str:
+    choices = response.get("choices")
+    if response.get("error") or not choices or choices[0].get("finish_reason") != "stop":
         raise LLMError("llm_interrupted", _INTERRUPTED)
-    content = response.choices[0].message.content
+    content = choices[0]["message"].get("content")
     thinking = ThinkingFilter()
     answer = thinking.feed(content or "") + thinking.flush()
     if not answer.strip():
@@ -252,27 +255,37 @@ def normalize_messages(messages: list[LLMMessage]) -> list[LLMMessage]:
     return result
 
 
-async def _read(stream: AsyncIterator[ChatCompletionChunk], whole: bool = False) -> AsyncIterator[str]:
+async def _read(response: Response, whole: bool = False) -> AsyncIterator[str]:
     """逐段读出正文。没等到结束标志就断开的算中断，不能当成完整回答存下来。"""
     finished = ""
     spoken = False
     thinking = ThinkingFilter()
     try:
-        async for chunk in stream:
-            for choice in chunk.choices[:1]:
-                if choice.delta and choice.delta.content:
-                    if text := thinking.feed(choice.delta.content):
-                        spoken |= bool(text.strip())
-                        yield text
-                finished = finished or choice.finish_reason or ""
-    except APITimeoutError as error:
+        async for event in EventSource(response):
+            if event.event == "error":
+                raise ValueError("error event")
+            data = event.data.strip()
+            if not data or event.event == "ping":
+                continue
+            if data == "[DONE]":
+                break
+            chunk = event.json()
+            if chunk.get("error"):
+                raise ValueError("error response")
+            if "usage" in chunk and not chunk.get("choices"):
+                continue
+            for choice in chunk["choices"][:1]:
+                content = (choice.get("delta") or {}).get("content")
+                if content and (text := thinking.feed(content)):
+                    spoken |= bool(text.strip())
+                    yield text
+                finished = finished or choice.get("finish_reason") or ""
+    except TimeoutException:
         if not spoken:
             raise
-        raise LLMError("llm_interrupted", _INTERRUPTED) from error
-    except APIStatusError:
-        raise
-    except Exception as error:
-        raise LLMError("llm_interrupted", _INTERRUPTED) from error
+        raise LLMError("llm_interrupted", _INTERRUPTED) from None
+    except Exception:
+        raise LLMError("llm_interrupted", _INTERRUPTED) from None
     if finished == "length":
         advice = "请缩小范围重试" if whole else "可以要求模型简短回答或调高输出上限"
         raise LLMError("llm_interrupted", f"回答达到长度上限，内容不完整，{advice}")
@@ -285,15 +298,8 @@ async def _read(stream: AsyncIterator[ChatCompletionChunk], whole: bool = False)
         raise LLMError("llm_empty", "模型没有返回内容")
 
 
-def _readable(error: APIConnectionError | APIStatusError, model: str) -> LLMError:
-    # 只按状态码给固定说法，不转述供应商原文，避免把密钥片段或对话内容带到界面和日志里
-    if isinstance(error, APITimeoutError):
-        return LLMError("llm_timeout", "模型太久没有回应，请稍后重试")
-    if isinstance(error, APIConnectionError):
-        # 是断网、网址不对还是证书有问题，日志里要看得出来
-        logger.warning("Cannot reach model: %s", type(error.__cause__).__name__)
-        return LLMError("llm_unreachable", "连不上模型服务，请检查网络和「设置」里的接口地址")
-    status = error.status_code
+def _readable(status: int, model: str) -> LLMError:
+    # 不转述供应商原文，避免把密钥片段或对话内容带到界面和日志里。
     if status in (401, 403):
         return LLMError("llm_auth_failed", "API 密钥无效或没有权限，请到「设置」里检查")
     if status == 402:

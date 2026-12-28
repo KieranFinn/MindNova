@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { motion, studyEvents } from '../graphics.ts';
 import { PendingDrafts } from '../../src/features/interactive/pendingDrafts.ts';
 import { FigureSession } from '../../src/features/interactive/session.ts';
 import { startingState, type FigureRecord } from '../../src/features/interactive/state.ts';
 
-const row: FigureRecord = { id: 'one', nodeId: 'node', version: 1, revision: 1, spec: { kind: 'gradient' },
+studyEvents();
+const row: FigureRecord = { id: 'one', nodeId: 'node', version: 1, revision: 1, spec: motion,
   state: {}, anchors: [{ messageId: 'message', slot: 0, version: 1 }] };
 const known = new Map([['message', 'request']]);
 const state = startingState(row.spec, { params: { rate: 1.2 } });
@@ -21,7 +23,7 @@ test('仅保留未落盘操作，以节点、区域、原始回答、槽位和�
   assert.equal(cache.take(row, 'other', known), undefined);
   assert.equal(cache.take(row, 'area', new Map()), undefined);
   for (const wrong of [
-    { ...row, nodeId: 'other' }, { ...row, id: 'two' }, { ...row, spec: { kind: 'solar' } as const },
+    { ...row, nodeId: 'other' }, { ...row, id: 'two' }, { ...row, spec: { ...motion, duration: 6 } },
     { ...row, anchors: [] }, { ...row, anchors: [{ ...row.anchors[0], slot: 3 }] },
   ]) assert.equal(cache.take(wrong, 'area', known), undefined);
   assert.equal(cache.take(row, 'area', known), session);

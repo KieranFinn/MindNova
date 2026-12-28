@@ -11,6 +11,13 @@ async function toGraph({ page }) {
   if (await tab.isVisible()) await tab.click();
 }
 
+/** 宽屏入口在左栏，全屏或抽屉打开时用星图里的同名按钮。 */
+export async function rootDialog({ page }, name) {
+  const inGraph = button(graphOf(page), name);
+  await (await inGraph.isVisible() ? inGraph : button(page.locator('.tree-section'), name)).click();
+  return page.getByRole('dialog', { name, exact: true });
+}
+
 /** 找到图上的一个节点，量出它的中间。有一半在画布外面时，和人一样，先点“适应画面”再说。 */
 export async function spot(ui, id) {
   await toGraph(ui);
@@ -59,32 +66,50 @@ async function meet(ui, from, to, zone) {
 
 export const graph = {
   async 'abstract.preview'(ui) {
-    await toGraph(ui);
-    await button(graphOf(ui.page), '抽象').click();
-    const { body } = await ui.saved('POST', /\/abstract$/, () => button(ui.page, '开始抽象').click());
-    await ui.page.locator('.abstraction-result').waitFor();
+    const dialog = await rootDialog(ui, '向上归纳');
+    const { body } = await ui.saved('POST', /\/abstract$/, () => button(dialog, '开始归纳').click());
+    await dialog.locator('.abstraction-result').waitFor();
     return body;
   },
   async 'abstract.cancel'(ui) {
-    const dialog = ui.page.getByRole('dialog', { name: '抽象父主题' });
+    const dialog = ui.page.getByRole('dialog', { name: '向上归纳', exact: true });
     await dialog.getByRole('button', { name: /^(取消|关闭)$/ }).last().click();
     await dialog.waitFor({ state: 'detached' });
   },
   async 'abstract.apply'(ui) {
-    const { body } = await ui.saved('POST', /\/abstract\/apply$/, () => button(ui.page, '采用抽象').click());
+    const dialog = ui.page.getByRole('dialog', { name: '向上归纳', exact: true });
+    const { body } = await ui.saved('POST', /\/abstract\/apply$/, () => button(dialog, '采用归纳').click());
     return { parentId: body.id };
   },
-  async 'graph.move'(ui, { dx, dy }, id) {
+  async 'graph.move'(ui, { dx, dy, region }, id) {
     const from = await spot(ui, id);
-    const { sent } = await ui.saved('PUT', /\/layout$/, async () => {
+    const { sent, response } = await ui.saved('PUT', /^\/nodes\/[^/]+\/space$/, async () => {
       await drag(ui.page, from, [from[0] + dx, from[1] + dy]);
       await ui.page.mouse.up();
     });
-    return { positions: sent.positions };
+    const nodeId = new URL(response.url()).pathname.split('/').at(-2);
+    if (nodeId !== id || sent.regionId !== region) throw new Error('拖动保存到了其他节点或区域');
+    const { before, after } = sent;
+    if (before.parent !== after.parent || before.placement !== after.placement) throw new Error('拖动改变了节点的归属');
+    if (!Number.isFinite(after.point?.x) || !Number.isFinite(after.point?.y)) throw new Error('拖动没有保存有效坐标');
+    return { positions: [{ nodeId, x: after.point.x, y: after.point.y }] };
   },
-  async 'graph.place'(ui, { to }) {
+  async 'graph.place'(ui, { to }, id) {
     await toGraph(ui);
-    await ui.saved('PUT', /\/placement$/, () => button(graphOf(ui.page), to === 'main' ? '放回图谱' : '放到独立区').click());
+    const { page } = ui;
+    await page.getByTestId('tree-node-' + id).locator('.tree-select').click({ button: 'right' });
+    const menu = page.getByRole('group', { name: '整理思路' });
+    const { sent, response } = await ui.saved('PUT', /^\/nodes\/[^/]+\/space$/, () =>
+      button(menu, to === 'main' ? '移回思维星图' : '暂存到自由区').click());
+    const { before, after } = sent;
+    if (new URL(response.url()).pathname !== '/api/v1/nodes/' + id + '/space'
+        || before.placement === to || after.placement !== to || before.parent !== after.parent
+        || before.point?.x !== after.point?.x || before.point?.y !== after.point?.y) {
+      throw new Error('切换自由区时改错了节点、位置或归属');
+    }
+    const parked = graphOf(page).locator('.shelf-item[data-space-node="' + id + '"]');
+    await parked.waitFor({ state: to === 'main' ? 'detached' : 'visible' });
+    await nodeOf(page, id).waitFor({ state: to === 'main' ? 'visible' : 'detached' });
   },
   async 'graph.zoom'(ui, { direction = 'in' }) {
     await toGraph(ui);

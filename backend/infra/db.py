@@ -13,13 +13,14 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
-from sqlalchemy.orm import declarative_base, sessionmaker
+from sqlalchemy.orm import sessionmaker
 
 from app.config import settings
+from infra.schema import Base
+from infra.study_upgrade import ensure_study
 from infra.sqlite_session import SQLiteSession
-from infra.upgrade import ensure_figures, ensure_links, ensure_merges, upgrade_existing_tables
+from infra.upgrade import ensure_figures, ensure_links, ensure_practices, ensure_merges, upgrade_existing_tables
 
-Base = declarative_base()
 # hide_parameters：数据库报错时，日志里不带出对话内容
 engine = create_async_engine(settings.database_url, hide_parameters=True)
 AsyncSessionLocal = sessionmaker(bind=engine, class_=SQLiteSession, expire_on_commit=False)
@@ -350,6 +351,8 @@ async def init_db(engine_to_init: AsyncEngine | None = None) -> None:
         await conn.run_sync(ensure_links)
         await conn.run_sync(ensure_merges)
         await conn.run_sync(ensure_figures)
+        await conn.run_sync(ensure_practices)
+        await conn.run_sync(ensure_study)
         for statement in (
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_messages_node_seq ON messages (node_id, seq)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_messages_node_request_role ON messages (node_id, request_id, role)",

@@ -1,6 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { calm } from '../../shared/motion';
 import { useEvent } from '../../shared/useEvent';
 import { Timeline, Parameters } from './Controls';
+import { canvasHelp, canvasKeys } from './gesture';
 import type { FigureSpec } from './contract';
 import type { FigureSession } from './library';
 import { Player, type Playback } from './player';
@@ -8,12 +10,15 @@ import { loadScene } from './renderers';
 import { definition, type FigureState } from './state';
 import { useVisible } from './visibility';
 import { Viewport } from './Viewport';
-import { useConnection } from './conversation';
+import { FigureContext } from './conversation';
 import { bindLesson } from './lessonPanel';
 import { DockToggle, type Placement } from './Dock';
 
 export interface BoardProps {
   spec: FigureSpec;
+  framework?: FigureSpec;
+  reuse?: boolean;
+  example?: { serial: number; play: boolean };
   placement?: Placement;
   state: FigureState;
   session?: FigureSession;
@@ -39,7 +44,7 @@ export function Board(props: BoardProps) {
   const label = props.spec.title ?? definition(props.spec).title;
   if (props.compare) return <Experiment {...props} full={false} expand={() => {}} />;
   return <Viewport label={label}>
-    {(full, expand) => <Experiment key={renderKey(props.spec)} {...props} full={full} expand={expand} />}
+    {(full, expand) => <Experiment key={renderKey(props.framework ?? props.spec)} {...props} full={full} expand={expand} />}
   </Viewport>;
 }
 
@@ -47,8 +52,9 @@ type Timing = {
   renderer: string; mount: number; loaded: number; submitted: number;
   ready: number; first: number;
 };
-function Experiment({ spec, state, validAt, session, frozen, compare, onChange, badge, notice, actions, full, expand, prepaint, placement }:
+function Experiment({ spec, framework, reuse, example, state, validAt, session, frozen, compare, onChange, badge, notice, actions, full, expand, prepaint, placement }:
   BoardProps & { full: boolean; expand: () => void }) {
+  const structure = framework ?? spec;
   const canvas = useRef<HTMLCanvasElement>(null);
   const gpu = useRef<HTMLCanvasElement>(null);
   const target = useRef<HTMLDivElement>(null);
@@ -57,20 +63,26 @@ function Experiment({ spec, state, validAt, session, frozen, compare, onChange, 
   const notes = useRef<HTMLDivElement>(null);
   const panel = useRef<ReturnType<typeof bindLesson>>();
   const presentedOnce = useRef(false);
-  const { book } = useConnection();
+  // 回放只创建隔离播放器，既没有写入会话也不会调动对话中的播放器。
+  const book = useContext(FigureContext)?.book;
+  const localScope = useRef({});
   const { visible, alive } = useVisible(target, body, spec.kind, validAt !== undefined);
   const [player, setPlayer] = useState<Player>();
   const firstPlay = useRef(validAt !== undefined && spec.kind === 'scene' && !compare && !frozen
     && state.time === 0 && session?.get().record.revision === 1);
   const [attempt, retry] = useState(0);
-  const [value, setValue] = useState<Playback>({ state, playing: false, info: { text: '' } });
+  const [sampled, setSample] = useState<{ spec:FigureSpec; value:Playback }>();
+  const played = useRef(0);
+  // React 先渲染再换播放器脚本，不允许用上一个案例的下标读取本轮章节。
+  const value:Playback = sampled?.spec===spec ? sampled.value : { state, playing:false, info:{ text:'' } };
   const [timing, setTiming] = useState<Timing>();
   const onControls = useRef<(p: Player) => void>();
   const def = definition(spec);
   // 长对话仅给即将进入窗口的几幅图抢先画静态帧，动画仍以实际视区为准。
   const enabled = alive || full || !!prepaint || !!placement?.pinned || !!placement?.moving;
   const shown = full || (placement?.pinned ? placement.visible : visible);
-  const current = useEvent(() => state);
+  const current = useEvent(() => ({ state,spec,reuse }));
+  const getPlayer = useEvent(() => player);
   const change = useEvent((next: FigureState) => {
     if (!frozen && !compare) onChange?.(next);
   });
@@ -89,7 +101,7 @@ function Experiment({ spec, state, validAt, session, frozen, compare, onChange, 
     let mounted: Player | undefined;
     let unwatch: (() => void) | undefined;
     setTiming(undefined);
-    loadScene(spec.kind).then(create => {
+    loadScene(structure.kind).then(create => {
       if (cancelled) return;
       const loaded = performance.now();
       let controls = 0;
@@ -105,12 +117,14 @@ function Experiment({ spec, state, validAt, session, frozen, compare, onChange, 
         controls = performance.now();
         finish();
       };
-      const p = new Player(spec, current(), front, back, create, {
-        cacheScope: book.cacheScope,
-        display: next => {
+      const latest = current();
+      const p = new Player(latest.spec, latest.state, front, back, create, {
+        reuse:latest.reuse,
+        cacheScope: book?.cacheScope ?? localScope.current,
+        display: (next,source) => {
           if (cancelled) return;
-          if (session && next.playing && mounted) book.pause(session, mounted.pause);
-          setValue(next);
+          if (session && next.playing && mounted) book?.pause(session, mounted.pause);
+          setSample({spec:source,value:next});
         },
         change,
         presented(renderer, submitted, paint) {
@@ -123,10 +137,11 @@ function Experiment({ spec, state, validAt, session, frozen, compare, onChange, 
       }, unlocked(), active());
       mounted = p;
       p.show(active());
-      if (session) unwatch = book.watch(session, p.pause);
+      if (session && book) unwatch = book.watch(session, p.pause);
       setPlayer(p);
     }).catch(() => {
-      if (!cancelled) setValue({ state: current(), info: { text: '' }, playing: false, error: '加载图示失败，请重试。' });
+      const latest = current();
+      if (!cancelled) setSample({spec:latest.spec,value:{ state: latest.state, info: { text: '' }, playing: false, error: '加载图示失败，请重试。' }});
     });
     return () => {
       cancelled = true;
@@ -135,12 +150,11 @@ function Experiment({ spec, state, validAt, session, frozen, compare, onChange, 
       mounted?.dispose();
       setPlayer(undefined);
     };
-  }, [spec, enabled, session, book, current, change, active, attempt, unlocked, validAt]);
+  }, [structure, enabled, session, book, current, change, active, attempt, unlocked, validAt]);
 
   useLayoutEffect(() => {
-    if (player) player.sync(state);
-    else setValue(prev => prev.state === state ? prev : { ...prev, state });
-  }, [player, state]);
+    player?.useCase(spec,state,!!reuse);
+  }, [player,state,spec,reuse]);
   useLayoutEffect(() => {
     if (player) {
       player.interactive(!readOnly);
@@ -149,31 +163,30 @@ function Experiment({ spec, state, validAt, session, frozen, compare, onChange, 
   }, [player, readOnly]);
   useEffect(() => {
     player?.show(shown);
-    if (player && firstPlay.current && shown && !readOnly) {
-      firstPlay.current = false;
-      if (!document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches && player.current().time === 0) {
-        player.toggle();
-      }
-    }
-  }, [player, shown, readOnly]);
+    if (example) firstPlay.current = false;
+    if (!player || !shown || readOnly) return;
+    const auto = example ? example.play && played.current!==example.serial : firstPlay.current && player.current().time===0;
+    if (example) played.current=example.serial;
+    firstPlay.current = false;
+    if (auto && body.current && !body.current.ownerDocument.hidden && !calm()) player.toggle();
+  }, [player,shown,readOnly,example]);
 
   const title = spec.title || def.title;
   const disabled = readOnly || !player || !!value.error;
   useLayoutEffect(()=>{
     if (!head.current || !notes.current || compare) return;
-    panel.current = bindLesson(head.current,notes.current,spec,()=>player);
+    panel.current = bindLesson(head.current,notes.current,spec,getPlayer);
     return ()=>{ panel.current=undefined; };
-  },[spec,compare,player]);
+  },[spec,compare,getPlayer]);
   useLayoutEffect(()=>{
     panel.current?.(value.state,disabled);
   },[spec,compare,player,value.state,disabled]);
-  const instructions = def.rotate ? '拖动旋转，按住 Shift 拖动平移'
-    : spec.nodes && spec.walk ? '点选节点查看案例步骤或对照理由，拖动平移'
-    : spec.nodes ? '点选节点切换讲解路径，拖动平移' : '拖动平移，点选查看数值';
+  const details=useId();
+  const {description,instructions}=useMemo(()=>canvasHelp(spec),[spec]);
   const tour = value.state.tour;
   const depth = spec.nodes && spec.nodes.length >= 9 ? spec.nodes.length > 16 ? 'long' : 'medium' : undefined;
   return <div ref={body} className={'figure-body' + (compare ? ' comparing' : '') + (full ? ' expanded' : '')}
-    data-kind={spec.kind} data-walk={!!spec.walk} data-mode={tour.mode} data-depth={depth} data-layer={def.layer} data-ready={!!timing && enabled}
+    data-reuse={!!reuse && !!spec.nodes || undefined} data-kind={spec.kind} data-walk={!!spec.walk} data-mode={tour.mode} data-depth={depth} data-layer={def.layer} data-ready={!!timing && enabled}
     data-renderer={value.info.renderer ?? timing?.renderer} data-first-renderer={timing?.renderer}
     data-ready-ms={timing?.ready.toFixed(2)} data-first-ms={timing?.first.toFixed(2)}
     data-mount-ms={timing?.mount.toFixed(2)} data-loaded-ms={timing?.loaded.toFixed(2)} data-submitted-ms={timing?.submitted.toFixed(2)}
@@ -188,42 +201,23 @@ function Experiment({ spec, state, validAt, session, frozen, compare, onChange, 
       {enabled && <>
         <canvas ref={gpu} width={1} height={1} aria-hidden="true" hidden={!def.rotate} />
         <canvas ref={canvas} width={1} height={1} role="img" tabIndex={readOnly ? -1 : 0} aria-label={title}
-          onKeyDown={event => {
-            if (!player || disabled || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
-            if (event.key === ' ') { if (!event.repeat) player.toggle(); }
-            else if (event.key === 'PageUp') player.step(-1);
-            else if (event.key === 'PageDown') player.step();
-            else return;
-            event.preventDefault();
-          }}
-          title={instructions + '，按住 ⌘ 或 Ctrl 滚动缩放。方向键移动，+ / − 缩放，Home 复位。'} />
+          aria-describedby={details} aria-keyshortcuts={readOnly ? undefined : canvasKeys}
+          title={readOnly ? title : instructions} />
+        <span id={details} hidden>{description}。{readOnly ? def.caption : instructions}</span>
       </>}
       {value.error && <span role="alert">{value.error}
         <button type="button" className="text-button" onClick={() => retry(v => v + 1)}>重试</button>
       </span>}
     </div>
     {!compare && !spec.walk && <div ref={notes} className="lesson-notes" />}
-    {!compare && <Timeline spec={spec} value={value} player={player} def={def} expand={expand} full={full} disabled={disabled} />}
+    {!compare && <Timeline spec={spec} value={value} player={player} expand={expand} full={full} disabled={disabled} />}
     {!compare && spec.walk && <div ref={notes} className="lesson-notes" />}
-    {(compare || !spec.nodes || tour.mode === 'all') && (value.info.text || value.info.detail) && <div className="figure-reading">
+    {(compare || !spec.nodes || tour.mode === 'all') && (value.info.text || value.info.detail) && <div className="figure-reading"
+      aria-atomic="true" aria-live={compare || value.playing ? 'off' : 'polite'}>
       <span>{value.info.text}</span>{value.info.detail && <span>{value.info.detail}</span>}
     </div>}
     {!compare && <>
-      {spec.kind === 'scene' && <div className="scene-tools">
-        <select aria-label="选择部件" value={value.state.view.selected} disabled={disabled}
-          onChange={e => player?.inspect(Number(e.target.value))}>
-          <option value="-1">全部部件</option>
-          {spec.objects.map((item,i) => (item.name || value.state.view.selected === i) &&
-            <option key={item.id} value={i}>{item.name ?? item.id}</option>)}
-        </select>
-        {value.state.view.selected >= 0 && <button type="button" onClick={() => player?.center()} disabled={disabled}>定位部件</button>}
-        <button type="button" disabled={disabled} onClick={() => player?.labels()}>
-          {value.state.view.labels === 0 ? '显示标注' : '隐藏标注'}
-        </button>
-        <span className="scene-hint">拖动旋转 · ⇧ 拖动平移 · 双指缩放</span>
-        <button type="button" className="scene-reset" onClick={() => player?.reset()} disabled={disabled}>重置</button>
-      </div>}
-      <Parameters spec={spec} player={player} params={value.state.params} disabled={disabled} />
+      <Parameters spec={spec} player={player} params={value.state.params} view={value.state.view} disabled={disabled} />
       {spec.kind !== 'scene' && <button type="button" className="text-button" onClick={() => player?.reset()} disabled={disabled}>重置</button>}
       {tour.mode === 'all' && <div className="figure-caption">{def.caption}</div>}
       {actions && <div onClickCapture={event => {

@@ -1,5 +1,5 @@
 // 区域、对话、分支、知识和报告：在界面上怎么做。找东西靠编号和看得见的名字，不靠第几个。
-import { spot } from './ui_graph.mjs';
+import { rootDialog, spot } from './ui_graph.mjs';
 
 const row = (page, id) => page.locator(`[data-testid="tree-node-${id}"]`);
 const region = (page, id) => page.locator(`[data-testid="region-${id}"]`);
@@ -93,9 +93,9 @@ export const talk = {
     return undefined;
   },
   async 'region.addRoot'(ui, { title }) {
-    await button(ui.page.locator('.graph-section'), '添加同级起点').click();
-    await ui.page.getByRole('textbox', { name: '同级主题' }).fill(title);
-    const { body } = await ui.saved('POST', /\/roots$/, () => button(ui.page, '创建起点').click());
+    const dialog = await rootDialog(ui, '新思路');
+    await dialog.getByRole('textbox', { name: '思路名称' }).fill(title);
+    const { body } = await ui.saved('POST', /\/roots$/, () => button(dialog, '开始对话').click());
     return { nodeId: body.id };
   },
   async 'node.select'(ui, { from = 'tree' }, id) {
@@ -172,21 +172,47 @@ export const talk = {
     const { body } = await ui.saved('POST', /\/knowledge$/, () => button(ui.page, '从所选回答提取 / 刷新').click());
     return { cards: body.map((card) => card.id) };
   },
-  async 'knowledge.delete'(ui, { text }) {
-    const card = ui.page.locator('.knowledge-card:not(.leaving)').filter({ hasText: text });
+  async 'knowledge.delete'(ui, { text, card: cardId }, nodeId) {
+    const card = ui.page.locator('.knowledge-card[data-flip="' + cardId + '"]:not(.leaving)').filter({ hasText: text });
+    await button(card, '管理').click();
     await button(card, '删除').click();
-    await ui.saved('DELETE', /\/knowledge\/[^/]+$/, () => button(card, '确定删除？').click());
+    const { response } = await ui.saved('DELETE', /\/knowledge\/[^/]+$/, () => button(card, '确定删除').click());
+    const url = new URL(response.url());
+    if (url.pathname !== '/api/v1/nodes/' + nodeId + '/knowledge/' + cardId || !url.searchParams.get('version')) {
+      throw new Error('没有按来源节点、知识卡和版本删除');
+    }
   },
-  async 'report.generate'(ui) {
-    await openLeft(ui);
-    await ui.page.locator('.report-link').click();
-    const { response } = await ui.saved('POST', /\/analysis\/bigbang$/, () => button(ui.page, '生成区域报告').click());
-    await response.finished();
-    await ui.page.getByTestId('bigbang-report').waitFor();
+  async 'report.generate'(ui, consent, id) {
+    // 与前端 report-session 一样，只替换隔离页的一次报告模型标签。引擎设置始终是 fake。
+    const { page } = ui;
+    const settings = new URL('/api/v1/settings/model?includeVersion=true', page.url());
+    if (settings.hostname !== '127.0.0.1') throw new Error('合成报告只允许使用本机测试引擎');
+    await page.route(settings.href, async (route) => {
+      const response = await route.fetch({ maxRedirects: 0 });
+      const model = await response.json();
+      if (model.provider !== 'fake' || (model.taskModels?.report ?? model).provider !== 'fake') return route.abort();
+      const report = { provider: 'openai', profileName: '离线测试', model: 'report', baseUrl: 'http://127.0.0.1:1/v1' };
+      return route.fulfill({ response, json: { ...model, taskModels: { ...model.taskModels, report } } });
+    }, { times: 1 });
+    await page.reload();
+    await region(page, id).waitFor();
+    if (!(await region(page, id).getAttribute('class')).includes('active')) await talk['region.select'](ui, {}, id);
+    await button(page.locator('.tool-tabs'), '图谱').click();
+    const { response, sent } = await ui.saved('POST', /\/analysis\/bigbang$/, () => button(page, '✦ 生成 Big Bang').click());
+    if (new URL(response.url()).pathname !== '/api/v1/regions/' + id + '/analysis/bigbang'
+        || !sent.requestId || Object.entries(consent).some(([key, value]) => sent[key] !== value)) {
+      throw new Error('生成请求与本次区域、模型或预览不一致');
+    }
+    const frame = /event: report\r?\ndata: ([^\n]+)/.exec(await response.text());
+    if (!frame) throw new Error('报告流没有返回报告');
+    const shown = page.getByTestId('bigbang-report');
+    await shown.waitFor();
+    await ui.until('两侧引用', async () => (await shown.locator('.insight-sides .citation').count()) === 2);
+    return { requestId: sent.requestId, reportId: JSON.parse(frame[1]).id };
   },
-  async 'report.jump'(ui) {
-    await ui.page.getByTestId('bigbang-report').locator('.citation').first().click();
-    await ui.page.locator('.message.highlighted').waitFor();
+  async 'report.jump'(ui, { source }) {
+    await ui.page.getByTestId('bigbang-report').locator('.insight-sides .citation').first().click();
+    await ui.page.locator('.message.highlighted[data-message-id="' + source + '"]').waitFor();
     return { messageId: (await ui.look()).highlighted };
   },
   async 'test.loseReply'(ui, { path }) {

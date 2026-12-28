@@ -1,9 +1,10 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
+import { Rail } from '../../shared/Rail';
 import { Hint } from '../../shared/Hint';
 import { Modal } from '../../shared/Modal';
 import { Thinking } from '../../shared/Thinking';
 import type { ConversationNode, Evidence, MergeOption, MergePreview } from '../../shared/types';
-import { SourceTalk, type Spot } from './SourceTalk';
+import { SourceTalk } from './SourceTalk';
 
 /** 正在挑的这一次。没生成之前只在界面里，关掉就没了。 */
 export interface MergeSession {
@@ -37,7 +38,7 @@ interface MergeDialogProps {
 export function MergeDialog({ session, onPick, onQuestion, onLoad, onGenerate, onClose }: MergeDialogProps) {
   const { sources, recipient, options, turns, distilled, loading, error, picked, question } = session;
   const [tab, setTab] = useState(DRAFT);
-  const [spot, setSpot] = useState<Spot | null>(null);
+  const [spot, setSpot] = useState<Evidence | null>(null);
   const [counts, setCounts] = useState<Record<string, string>>({});
   const prefix = useId();
   const tabs = useRef<HTMLDivElement>(null);
@@ -51,7 +52,7 @@ export function MergeDialog({ session, onPick, onQuestion, onLoad, onGenerate, o
   const missing = sides.filter(({ own }) => !own.some((option) => picked.includes(option.id)));
 
   const switchTab = (index: number, quote?: Evidence) => {
-    setSpot(quote ? { ...quote, at: Date.now() } : null);
+    setSpot(quote ?? null);
     setTab(ids[index]);
     tabs.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[index]?.focus({ preventScroll: true });
   };
@@ -65,14 +66,14 @@ export function MergeDialog({ session, onPick, onQuestion, onLoad, onGenerate, o
 
   return (
     <Modal title="融合" wide onClose={onClose}>
-      <div ref={tabs} className="merge-tabs" role="tablist" aria-label="来源和草稿" onKeyDown={move}>
+      <Rail ref={tabs} className="merge-tabs" role="tablist" aria-label="来源和草稿" onKeyDown={move}>
         {ids.map((key, i) => (
           <button key={key} id={prefix + i} role="tab" aria-selected={tab === key} aria-controls={prefix + 'body'}
             tabIndex={tab === key ? 0 : -1} onClick={() => switchTab(i)}>
             <span>{sources[i]?.title ?? '融合草稿'}</span>{key !== DRAFT && <small>只读</small>}
           </button>
         ))}
-      </div>
+      </Rail>
       <div className="merge-body" role="tabpanel" id={prefix + 'body'} aria-labelledby={prefix + ids.indexOf(tab)} tabIndex={0}>
         {tab !== DRAFT ? <SourceTalk key={tab} nodeId={tab} regionId={sources[0].regionId} spot={spot} /> : (
           <>
@@ -110,7 +111,7 @@ export function MergeDialog({ session, onPick, onQuestion, onLoad, onGenerate, o
                       <span>{KINDS[option.kind] && <em>{KINDS[option.kind]}</em>}{option.text}</span>
                     </label>
                     <div className="merge-quotes">
-                      {option.quotes.map((quote, i) => <button className="text-button" key={i}
+                      {option.quotes.filter(quote => quote.nodeId === node.id && quote.revision).map((quote, i) => <button className="text-button" key={i}
                         onClick={() => switchTab(ids.indexOf(node.id), quote)}>看第 {quote.seq} 条</button>)}
                     </div>
                   </div>

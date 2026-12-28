@@ -15,7 +15,7 @@
 .region-list { flex: 0 1 auto; min-height: 40px; overflow-y: auto; margin: 0 calc(-1 * var(--s-8)); }
 .create-region-form { display: grid; gap: var(--s-8); margin: var(--s-2) 0 var(--s-12); padding: var(--s-12); border: 1px solid var(--line-strong); border-radius: var(--r-10); background: var(--card); }
 .search-input { width: 100%; margin: 0 0 var(--s-8); }
-.region-row { position: relative; margin: 0 0 var(--s-2); border-radius: var(--r-10); }
+.region-row { margin: 0 0 var(--s-2); border-radius: var(--r-10); }
 .region-row.active { background: var(--accent-soft); }
 .region-row:not(.active):hover { background: var(--soft); }
 .region-select { display: flex; align-items: center; gap: var(--s-8); width: 100%; min-width: 0; padding: var(--s-8); font-size: var(--f-13); text-align: left; }
@@ -27,14 +27,12 @@
 .region-row.active .row-actions, .region-row:focus-within .row-actions { display: flex; }
 .row-actions > * { padding: var(--s-2) var(--s-8); border-radius: var(--r-6); color: var(--muted); font-size: var(--f-12); text-decoration: none; }
 .row-actions > *:hover { background: var(--card); color: var(--accent); }
-.report-link { flex: 0 0 auto; width: 100%; margin-top: var(--s-12); padding: var(--s-8) var(--s-12); border: 1px solid var(--line-strong); border-radius: var(--r-10); background: var(--card); color: var(--accent); font-size: var(--f-13); text-align: left; }
-.report-link:hover { background: var(--accent-soft); }
 .inline-form { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: var(--s-4); min-width: 0; padding: var(--s-4); }
 .inline-form input { flex: 1; min-width: 60px; padding: var(--s-4) var(--s-8); }
 
-.tree-section { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: var(--s-16) var(--s-8) var(--s-8); border-top: 1px solid var(--line); }
+.tree-section { display: flex; flex: 1; flex-direction: column; padding: var(--s-16) var(--s-8) var(--s-8); border-top: 1px solid var(--line); }
 .tree-section .section-heading { padding: 0 var(--s-8); }
-.node-tree { flex: 1; overflow-y: auto; overflow-anchor: none; }
+.node-tree { position: relative; flex: 1; overflow-y: auto; overflow-anchor: none; }
 .tree-row { display: flex; align-items: center; gap: var(--s-2); min-height: 32px; margin: 0 0 var(--s-2); padding-right: var(--s-4); border-radius: var(--r-10); }
 .tree-row.active { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
 .tree-row.virtual { outline: 1px dashed var(--line-strong); outline-offset: -2px; }
@@ -45,6 +43,7 @@
 .tree-select:focus-visible { outline-offset: -2px; border-radius: var(--r-6); }
 .tree-count { flex: 0 0 auto; min-width: 18px; padding: 0 var(--s-4); color: var(--muted); font-size: var(--f-12); font-weight: 400; text-align: center; }
 .tree-action { width: 0; overflow: hidden; padding: var(--s-4) 0; border-radius: var(--r-6); color: var(--muted); font-size: var(--f-13); opacity: 0; }
+.tree-material { padding: 0 var(--s-4); border-radius: var(--r-10); color: var(--accent); background: var(--soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tree-row:hover .tree-action, .tree-row.active .tree-action, .tree-action:focus-visible { width: 22px; opacity: 1; }
 .tree-action:hover { background: var(--card); color: var(--accent); }
 .tree-action.delete:hover { color: var(--danger); }
@@ -73,15 +72,20 @@
 /* 中等宽度：右栏收成抽屉 */
 @media (max-width: 1099px) {
   .app-shell { grid-template-columns: 250px minmax(0, 1fr); }
-  .right-sidebar { position: fixed; z-index: var(--z-drawer); inset: 0 0 0 auto; width: min(400px, 94vw); visibility: hidden; transform: translateX(105%); transition: transform .2s ease, visibility 0s .2s; }
-  .right-sidebar.drawer-open { visibility: visible; transform: none; box-shadow: 0 0 45px var(--shadow); transition: transform .2s ease; }
+  :where(.left-sidebar, .right-sidebar) { transition: none; }
+  .right-sidebar { position: fixed; z-index: var(--z-drawer); inset: 0 0 0 auto; width: min(400px, 94vw); visibility: hidden; transform: translateX(105%); }
+  .drawer-closing { transition: transform var(--t-quick) var(--ease-exit), visibility 0s var(--t-quick); }
+  :is(.left-sidebar, .right-sidebar).drawer-open {
+    visibility: visible; transform: none; box-shadow: 0 0 45px var(--shadow);
+    transition: transform var(--t-move) var(--ease);
+  }
   /* Android WebView 的窗口合成会把滚动区旧画面覆盖在图谱工具上。单独合成抽屉内容，
      不给整栏加 transform，避免全屏图谱被限制在抽屉宽度内。 */
   .right-sidebar.drawer-open > .tool-body,
   .right-sidebar.drawer-open .graph-place,
   .right-sidebar.drawer-open .graph-full { will-change: opacity; }
-  .right-sidebar .drawer-close { display: inline-block; font-size: var(--f-18); line-height: 1; }
-  .tools-button { display: inline-block; }
+  .drawer-close { font-size: var(--f-18); line-height: 1; }
+  .right-sidebar .drawer-close, .tools-button { display: inline-block; }
 }
 @media (min-width: 1100px) { .drawer-scrim { display: none; } }
 
@@ -89,16 +93,15 @@
 @media (max-width: 699px) {
   .app-shell { display: block; }
   .conversation-panel, .welcome-panel { height: 100dvh; }
-  .left-sidebar { position: fixed; z-index: var(--z-drawer); inset: 0 auto 0 0; width: min(330px, 90vw); visibility: hidden; transform: translateX(-105%); transition: transform .2s ease, visibility 0s .2s; }
-  .left-sidebar.drawer-open { visibility: visible; transform: none; box-shadow: 0 0 45px var(--shadow); transition: transform .2s ease; }
-  .left-sidebar .drawer-close { display: inline-block; font-size: var(--f-18); line-height: 1; }
-  .regions-button { display: inline-block; }
+  .left-sidebar { position: fixed; z-index: var(--z-drawer); inset: 0 auto 0 0; width: min(330px, 90vw); visibility: hidden; transform: translateX(-105%); }
+  .left-sidebar .drawer-close, .regions-button { display: inline-block; }
   .global-error { right: 12px; bottom: 100px; left: 12px; }
   .welcome-content { padding: var(--s-32); }
 }
 
 /* 触摸屏没有悬停，操作按钮常驻 */
 @media (hover: none) {
+  .node-tree { --row-step: 46px; }
   .tree-row .tree-action, .capsule-row .tree-action { width: 32px; opacity: 1; }
   .tree-row, .capsule, .tree-select, .tree-action, .collapse-button, .region-select, .tool-tabs button,
   .button, .small-button, .icon-button, .text-button, .row-actions > * { min-height: var(--touch); }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode, type SyntheticEvent } from 'react';
 import { useLeaving } from './Linger';
 
 interface ModalProps {
@@ -11,13 +11,12 @@ interface ModalProps {
   children: ReactNode;
 }
 
-/** 用浏览器自带的 dialog：焦点不会跑到背后、Esc 关闭、背后点不到，都不用自己写。 */
-export function Modal({ title, role = 'dialog', busy = false, wide = false, onClose, children }: ModalProps) {
+/** 全屏回放与普通弹窗共用原生模态层。关掉里面的全屏图示时，不把外层也关掉。 */
+export function useModalLayer(onClose: () => void, busy = false) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const pressedOutside = useRef(false);
   const leaving = useLeaving();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();
     // 对话框打开前浏览器会忽略输入框的 autoFocus。
@@ -25,23 +24,39 @@ export function Modal({ title, role = 'dialog', busy = false, wide = false, onCl
     return () => element?.close();
   }, []);
   // 退场的那一小会儿已经不算对话框了：背后马上能点，画面还在淡出
-  useEffect(() => { if (leaving) dialog.current?.close(); }, [leaving]);
+  useLayoutEffect(() => {
+    if (!dialog.current) return;
+    dialog.current.inert = leaving;
+    if (leaving) dialog.current.close();
+  }, [leaving]);
+  const props = {
+    ref: dialog,
+    'aria-hidden': leaving || undefined,
+    onCancel: (event: SyntheticEvent) => {
+      if (event.target !== event.currentTarget) return;
+      event.preventDefault();
+      if (!busy) onClose();
+    },
+    onClose: (event: SyntheticEvent) => {
+      if (event.target === event.currentTarget && !leaving && !dialog.current?.open) onClose();
+    },
+  };
+  return { props, leaving };
+}
+
+export function Modal({ title, role = 'dialog', busy = false, wide = false, onClose, children }: ModalProps) {
+  const pressedOutside = useRef(false);
+  const { props, leaving } = useModalLayer(onClose, busy);
 
   return (
     <dialog
-      ref={dialog}
+      {...props}
       className={['modal', wide && 'wide', leaving && 'leaving'].filter(Boolean).join(' ')}
-      aria-hidden={leaving || undefined}
       role={role}
       aria-label={title}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!busy) onClose();
-      }}
-      onClose={() => { if (!leaving && !dialog.current?.open) onClose(); }}
       // 按下和松开都在外面才算“点了外面”；在输入框里拖选文字、松手时滑出去，不能把填到一半的内容关掉
-      onMouseDown={(event) => { pressedOutside.current = event.target === dialog.current; }}
-      onClick={(event) => { if (event.target === dialog.current && pressedOutside.current && !busy) onClose(); }}
+      onMouseDown={(event) => { pressedOutside.current = event.target === event.currentTarget; }}
+      onClick={(event) => { if (event.target === event.currentTarget && pressedOutside.current && !busy) onClose(); }}
     >
       <div className="modal-body">
         <div className="modal-title">

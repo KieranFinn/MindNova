@@ -1,6 +1,9 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
-import { answers, artifact, composer, createRegion, regionId, send } from './helpers';
+import { test, draw, forward } from './graphics';
+import { motion } from '../tests/graphics';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { answers, artifact, composer, createRegion, send } from './helpers';
 
+test.use({ reducedMotion:'reduce' });
 const button = (target: Page | Locator, name: string) => target.getByRole('button', { name, exact: true });
 const chart = (page: Page) => page.locator('figure[data-figure-id]');
 const plot = '请演示梯度下降与学习率变化';
@@ -9,15 +12,15 @@ const input = (figure: Locator) => figure.getByLabel('学习率 η数值');
 test('手动保存已入库但两次回执均断线，点重试沿用同一编号且只生成一个版本', async ({ page }) => {
   await page.goto('/');
   await createRegion(page, '保存回执丢失');
-  await send(page, plot);
+  await draw(page, plot);
   const figure = chart(page);
   const requests: { requestId: string; action: string }[] = [];
   await page.route('**/api/v1/nodes/*/figures/*', async route => {
     const request = route.request();
-    if (request.method() !== 'PUT') return route.continue();
+    if (request.method() !== 'PUT') return route.fallback();
     requests.push(request.postDataJSON());
-    if (requests.length > 2) return route.continue();
-    expect((await route.fetch()).ok()).toBe(true);
+    if (requests.length > 2) return route.fallback();
+    expect((await forward(route)).ok()).toBe(true);
     await route.abort();
   });
   await button(figure, '保存版本').click();
@@ -32,20 +35,20 @@ test('手动保存已入库但两次回执均断线，点重试沿用同一编�
   await page.reload();
   await expect(chart(page)).toHaveAttribute('data-version', '2');
   await button(chart(page), '版本对比').click();
-  await expect(chart(page).locator('option')).toHaveCount(2);
+  await expect(chart(page).getByLabel('选择历史版本').locator('option')).toHaveCount(2);
   await page.screenshot({ path: artifact('重试-02-未重复入库.png') });
 });
 
 test('恢复期间锁定同一图示的旧回答和追问副本，另一张图仍可调节', async ({ page }) => {
   await page.goto('/');
   await createRegion(page, '恢复与同图并发');
-  await send(page, plot);
+  await draw(page, plot);
   const first = chart(page).first();
   const initial = await input(first).inputValue();
   await button(first, '问这张图').click();
   await send(page, '把学习率调大十倍');
   await expect(chart(page)).toHaveCount(2);
-  await send(page, plot);
+  await draw(page, plot);
   await expect(chart(page)).toHaveCount(3);
   const second = chart(page).nth(1), other = chart(page).nth(2);
   const id = await first.getAttribute('data-figure-id');
@@ -59,7 +62,7 @@ test('恢复期间锁定同一图示的旧回答和追问副本，另一张图�
       calls++;
       await wait;
     }
-    await route.continue();
+    await route.fallback();
   });
   await button(second, '版本对比').click();
   await second.getByLabel('选择历史版本').selectOption('1');
@@ -105,13 +108,14 @@ test('胶囊附带图示和知识卡，中断并刷新后再次授权时仍指�
   await button(answers(page).last(), '知识卡').click();
   await button(page, '从所选回答提取 / 刷新').click();
   await expect(page.locator('.knowledge-card')).toHaveCount(1);
-  const id = await regionId(page, source);
+  const selected = page.locator('.region-row.active').filter({hasText:source});
+  const id = (await selected.getAttribute('data-testid'))!.replace('region-', '');
   const fresh = page.getByRole('textbox', { name: '新的灵感' });
   const name = '继续研究步长变化';
   await fresh.fill(name);
   await fresh.press('Enter');
   await expect(answers(page)).toHaveCount(1);
-  await send(page, plot);
+  await draw(page, plot);
   await expect(chart(page)).toHaveCount(1);
   const figureId = await chart(page).getAttribute('data-figure-id');
   const choose = async (retry = false) => {
@@ -165,7 +169,7 @@ test('胶囊附带图示和知识卡，中断并刷新后再次授权时仍指�
 test('恢复已入库但回执中断，保留版本选择并重试，恢复成功后历史不重复', async ({ page }) => {
   await page.goto('/');
   await createRegion(page, '恢复回执丢失');
-  await send(page, plot);
+  await draw(page, plot);
   const figure = chart(page);
   const field = input(figure);
   const initial = await field.inputValue();
@@ -176,10 +180,10 @@ test('恢复已入库但回执中断，保留版本选择并重试，恢复成�
   await expect(figure).toHaveAttribute('data-version', '2');
   const sent: { requestId: string; action: string; version: number }[] = [];
   await page.route('**/api/v1/nodes/*/figures/*', async route => {
-    if (route.request().method() !== 'PUT') return route.continue();
+    if (route.request().method() !== 'PUT') return route.fallback();
     sent.push(route.request().postDataJSON());
-    if (sent.length > 2) return route.continue();
-    expect((await route.fetch()).ok()).toBe(true);
+    if (sent.length > 2) return route.fallback();
+    expect((await forward(route)).ok()).toBe(true);
     await route.abort();
   });
   await button(figure, '版本对比').click();
@@ -199,47 +203,56 @@ test('恢复已入库但回执中断，保留版本选择并重试，恢复成�
   await expect(field).toHaveValue(initial);
   await expect(figure).toHaveAttribute('data-version', '3');
   await button(figure, '版本对比').click();
-  await expect(figure.locator('option')).toHaveCount(3);
+  await expect(figure.getByLabel('选择历史版本').locator('option')).toHaveCount(3);
   await page.screenshot({ path: artifact('重试-08-恢复未重复入库.png') });
 });
 
-test('仅文字与指定图示追问时，即使流中临时出现新图也不预览或加载三维模块', async ({ page }) => {
-  await page.goto('/');
-  await createRegion(page, '核对流中配图权限');
-  await send(page, plot);
-  const original = chart(page);
-  await expect(original).toHaveAttribute('data-version', '1');
-  const loading: string[] = [];
-  page.on('request', req => {
-    if (req.url().includes('/interactive/solar/index.')) loading.push(req.url());
-  });
-  for (const mode of ['off', 'focus']) {
-    let resume!: () => void;
-    const wait = new Promise<void>(resolve => { resume = resolve; });
-    if (mode === 'off') await page.getByLabel('回答中的交互图示').selectOption('off');
-    else await button(original, '问这张图').click();
-    await page.route('**/api/v1/nodes/*/messages', async route => {
-      await wait;
-      await route.continue();
-    }, { times: 1 });
-    await page.route('**/messages?stream=v2', async route => {
-      const originalReply = await route.fetch();
-      expect(originalReply.ok()).toBe(true);
-      const text = '流中临时插入的片段\n\n```mindnova\n{"kind":"solar"}\n```\n\n尾段';
-      await route.fulfill({ contentType: 'text/event-stream',
-        body: 'event: delta\ndata: ' + JSON.stringify({ text }) + '\n\nevent: done\ndata: {}\n\n' });
-    }, { times: 1 });
-    try {
-      await composer(page).fill('用一句话解释当前现象');
-      await button(page, '发送').click();
-      await expect(page.locator('.streaming')).toContainText('尾段');
-      await page.screenshot({ path: artifact('重试-权限-' + mode + '.png') });
-      await expect(page.locator('figure[data-preview]')).toHaveCount(0);
-      expect(loading).toEqual([]);
-    } finally { resume(); }
-    await expect(page.locator('.streaming')).toHaveCount(0);
+test.describe('流式图解权限', () => {
+  test.use({ example:'network' });
+
+  test('仅文字与指定图示追问时，即使流中临时出现新图也不预览或加载三维模块', async ({ page }) => {
+    // 有意点击图解时会预热。重开同一窗口里的已存二维图，核对两次聊天期间没有加载三维模块。
+    await page.goto('/');
+    await createRegion(page, '核对流中配图权限');
+    await draw(page, '给我一张知识关系网络');
+    const loading: string[] = [];
+    page.on('request', req => {
+      if (req.url().includes('/interactive/scene/index.')) loading.push(req.url());
+    });
+    await page.reload();
+    const original = chart(page);
     await expect(original).toHaveAttribute('data-version', '1');
-  }
+    await expect(original.locator('.figure-body')).toHaveAttribute('data-kind', 'network');
+    await expect(original.locator('.figure-body')).toHaveAttribute('data-ready', 'true');
+    expect(loading).toEqual([]);
+    for (const mode of ['off', 'focus']) {
+      let resume!: () => void;
+      const wait = new Promise<void>(resolve => { resume = resolve; });
+      if (mode === 'focus') await button(original, '问这张图').click();
+      await page.route('**/api/v1/nodes/*/messages', async route => {
+        await wait;
+        await route.fallback();
+      }, { times: 1 });
+      await page.route('**/messages?stream=v2', async route => {
+        const originalReply = await forward(route);
+        expect(originalReply.ok()).toBe(true);
+        const text = '流中临时插入的片段\n\n```mindnova\n' + JSON.stringify(motion) + '\n```\n\n尾段';
+        await route.fulfill({ contentType: 'text/event-stream',
+          body: 'event: delta\ndata: ' + JSON.stringify({ text,readyFigures:[0] }) + '\n\nevent: done\ndata: {}\n\n' });
+      }, { times: 1 });
+      try {
+        await composer(page).fill('用一句话解释当前现象');
+        await button(page, '发送').click();
+        await expect(page.locator('.streaming')).toContainText('尾段');
+        await page.screenshot({ path: artifact('重试-权限-' + mode + '.png') });
+        await expect(page.locator('figure[data-preview],.figure-body[data-kind="scene"]')).toHaveCount(0);
+        await expect(chart(page)).toHaveCount(1);
+        expect(loading).toEqual([]);
+      } finally { resume(); }
+      await expect(page.locator('.streaming')).toHaveCount(0);
+      await expect(original).toHaveAttribute('data-version', '1');
+    }
+  });
 });
 
 test.describe('窄屏触控', () => {
@@ -248,7 +261,7 @@ test.describe('窄屏触控', () => {
   test('引擎忙时可以暂不恢复，保留当前值并继续编辑', async ({ page }) => {
     await page.goto('/');
     await createRegion(page, '暂不恢复');
-    await send(page, plot);
+    await draw(page, plot);
     const figure = chart(page);
     const field = input(figure);
     await figure.locator('.figure-stage').scrollIntoViewIfNeeded();
@@ -259,10 +272,10 @@ test.describe('窄屏触控', () => {
     await expect(figure).toHaveAttribute('data-version', '2');
     const actions: string[] = [];
     await page.route('**/api/v1/nodes/*/figures/*', async route => {
-      if (route.request().method() !== 'PUT') return route.continue();
+      if (route.request().method() !== 'PUT') return route.fallback();
       const { action } = route.request().postDataJSON();
       actions.push(action);
-      if (action !== 'restore') return route.continue();
+      if (action !== 'restore') return route.fallback();
       await route.fulfill({ status: 409, json: { detail: { code: 'figure_busy', message: '图示正忙，请稍后重试' } } });
     });
     await button(figure, '版本对比').tap();

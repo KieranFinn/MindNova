@@ -1,46 +1,52 @@
+import { calm } from '../../../shared/motion.ts';
 import type { Direction, Frame } from '../contract.ts';
+import { smoothStep } from '../scalar.ts';
 import {
-  arrow, clamp, disc, fill, fit, font, label, mix, path, project, rect, visibleAnchor,
+  arrow, clamp, disc, fill, label, mix, path, project, rect, visibleAnchor,
   type Hit, type Pen, type Point,
 } from './paint.ts';
 
 type Box = Point & { id: number; w: number; h: number; role: 'past' | 'now' | 'next'; name: string; condition?: string; active: boolean };
 
-function lineBreak(c: Pen, value: string, max: number): string[] {
-  if (c.measureText(value).width <= max) return [value];
-  const chars = Array.from(value);
-  const room = Math.max(1,Array.from(fit(c,value,max)).length-1);
-  let n = Math.min(Math.ceil(chars.length/2),room);
-  const space = chars.slice(0,room+1).lastIndexOf(' ');
-  if (space > 0 && space >= n - 5) n = space;
-  return [chars.slice(0,n).join('').trim(),chars.slice(n).join('').trim()];
+type Pose = { main:Box; past?:Box; choices:Box[]; width:number; height:number; zoom:number; x:number; y:number };
+function slide(from:Box,to:Box,amount:number) {
+  for (const k of ['x','y','w','h'] as const) to[k]=mix(from[k],to[k],amount);
 }
 
-type Pose = { id:number; main:Box; choices:Box[]; width:number; height:number; zoom:number; x:number; y:number };
 export class GuideMotion {
   private last?: Pose;
-  private source?: Pose;
-  private reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private source?: {pose:Pose; button:boolean};
 
   place(f:Frame,d:Direction,main:Box,past:Box|undefined,choices:Box[]) {
-    const {x,y,zoom} = f.view;
-    const prior = this.last;
-    if (!prior || this.reduced || prior.width!==f.width || prior.height!==f.height
-      || prior.zoom!==zoom || prior.x!==x || prior.y!==y || !past) this.source=undefined;
-    else if (prior.id!==main.id) {
-      this.source = f.playing && prior.id===past.id ? prior : undefined;
+    const {x,y,zoom} = f.view, prior = this.last;
+    if (!prior || calm() || prior.width!==f.width || prior.height!==f.height
+      || prior.zoom!==zoom || prior.x!==x || prior.y!==y) this.source=undefined;
+    else if (prior.main.id!==main.id) {
+      const button=!!f.transition?.focus;
+      this.source = button || f.playing ? {pose:prior,button} : undefined;
     }
-    this.last = { id:main.id, main:{...main}, choices, width:f.width,height:f.height,zoom,x,y };
-    if (!this.source || !past) return 1;
-    const t=clamp(d.tour.elapsed/Math.min(.46,d.chapter.seconds*.32),0,1);
-    if (t===1) { this.source=undefined; return 1; }
-    const toMain = this.source.choices.find(item=>item.id===main.id);
-    if (!toMain) { this.source=undefined; return 1; }
-    const smooth=t*t*(3-2*t);
-    for (const [from,to] of [[this.source.main,past],[toMain,main]]) {
-      for (const k of ['x','y','w','h'] as const) to[k]=mix(from[k],to[k],smooth);
+    // 记录画出来的中间位置，连按下一步再返回时仍从眼前位置接上。
+    this.last = {main,past,choices,width:f.width,height:f.height,zoom,x,y};
+    if (!this.source) return 1;
+    const {pose,button}=this.source;
+    const amount=button ? f.transition?.focus ? f.transition.amount : 1
+      : smoothStep(d.tour.elapsed/Math.min(.46,d.chapter.seconds*.32));
+    if (amount<1) {
+      const current=pose.choices.find(item=>item.id===main.id);
+      if (current && past && past.id===pose.main.id) {
+        slide(pose.main,past,amount);
+        slide(current,main,amount);
+        return clamp((amount-.55)/.45,0,1);
+      }
+      const previous=choices.find(item=>item.id===pose.main.id);
+      if (previous && pose.past?.id===main.id) {
+        slide(pose.past,main,amount);
+        slide(pose.main,previous,amount);
+        return 1;
+      }
     }
-    return clamp((smooth-.55)/.45,0,1);
+    this.source=undefined;
+    return 1;
   }
 
   clear() { this.last=undefined; this.source=undefined; }
@@ -60,18 +66,15 @@ function node(c: Pen, f: Frame, b: Box, hits: Hit[]) {
   }
   rect(c,left,top,w,h,primary ? 12 : 9);
   fill(c,p.bg);
-  fill(c,tone,primary ? .13 : active ? .08 : .035);
+  fill(c,tone,primary ? .11 : active ? .07 : .035);
   path(c,tone,primary ? 1.8 : 1.2,primary || active ? .98 : .95);
   const span = w - 15;
   if (span > 12 && h > 13) {
     const sub = b.condition && b.condition !== name && h >= 42 ? b.condition : undefined;
     const baseline = y + (sub ? 9 : 0);
     if (sub) label(c,sub,x,y-11,active?p.accent:p.muted,11,'center',true,span);
-    font(c,size,primary);
-    const lines = !sub && h > size * 2.4 ? lineBreak(c,name,span) : [name];
-    const leading = size+3;
-    lines.forEach((s,i)=>label(c,s,x,baseline+leading*(i-(lines.length-1)/2),
-      primary?p.secondary:past?p.muted:p.ink,size,'center',primary,span));
+    const wrap = !sub && h > size * 2.4 ? 'guide' : undefined;
+    label(c,name,x,baseline,past?p.muted:p.ink,size,'center',primary,span,wrap);
   }
   hits.push({i:id,x,y,rx:w/2,ry:Math.max(h/2,18)});
 }
@@ -90,9 +93,10 @@ function link(c: Pen, f: Frame, a: Box, b: Box, direct: boolean, lit: boolean, p
   // 只有走向确定的连线才显示移动标记。
   if (lit && phase > 0 && phase < 1) {
     const t=phase, s=1-t;
-    const x=mix(a.x,b.x,t*t*(3-2*t)), y=y0*s*s*s + 3*t*s*mid + y1*t*t*t;
-    disc(c,x,y,6,p.accent,.16);
-    disc(c,x,y,3.1,p.accent);
+    const x=mix(a.x,b.x,smoothStep(t)), y=y0*s*s*s + 3*t*s*mid + y1*t*t*t;
+    disc(c,x,y,6,p.accent,.18);
+    disc(c,x,y,4.5,p.bg);
+    disc(c,x,y,3.1,p.secondary);
   }
 }
 

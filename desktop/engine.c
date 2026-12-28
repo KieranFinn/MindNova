@@ -41,6 +41,7 @@ int main(int argc, char **argv) {
 
     PyConfig config;
     PyConfig_InitIsolatedConfig(&config); /* 不看用户的 PYTHONPATH 之类 */
+    config.site_import = 0;               /* site 会把构建机上的全局 site-packages 加回来 */
     config.write_bytecode = 0;            /* 应用包是签过名的，运行时不能往里写 */
     config.module_search_paths_set = 1;
     static const char *const folders[] = {

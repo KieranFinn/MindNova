@@ -9,9 +9,12 @@ from sqlalchemy import text
 
 from app.deps import get_llm_client
 from app.main import app
+from domain.evidence import content_revision
 from infra.db import get_db
 from infra.llm_client import FakeLLMClient
+from infra.repositories.study import StudyRepository
 from services import history_service
+from tests.bigbang_helpers import report_body, watch_report
 from tests.http_helpers import ask, new_region, post_and_hang_up
 
 
@@ -64,7 +67,10 @@ async def test_every_action_becomes_one_step_in_order(client):
     await client.delete(f"{url}/layout")
     await client.delete(f"{url}/layout")
     await ask(client, child["id"], "怎么衰减")
-    await client.post(f"{url}/analysis/bigbang")
+    consent = await report_body(client, region["id"], root)
+    model = watch_report()
+    report = await client.post(f"{url}/analysis/bigbang", json=consent)
+    assert "event: report" in report.text and len(model.seen) == 1
     await client.patch(url, json={"name": "优化"})
     await client.patch(url, json={"description": "只改描述不算演化"})
     await client.delete(f"/api/v1/nodes/{child['id']}")
@@ -72,13 +78,19 @@ async def test_every_action_becomes_one_step_in_order(client):
     steps = await steps_of(client, region["id"])
 
     assert kinds(steps) == [
-        "start", "ask", "branch", "rename", "knowledge", "forget", "abstract", "ask", "confirm", "root",
-        "move", "tidy", "ask", "report", "rename_region", "delete",
+        "start", "sent", "ask", "branch", "rename", "knowledge", "forget", "abstract", "sent", "ask",
+        "confirm", "root", "move", "tidy", "sent", "ask", "sent", "ask", "sent", "ask",
+        "report", "rename_region", "delete",
     ]
     assert not any(step["inferred"] for step in steps)
     by_kind = {step["kind"]: step for step in steps}
     assert by_kind["start"]["data"] == {"title": "梯度下降", "name": "梯度下降"}
-    assert steps[1]["texts"] == ["步长怎么选"] and steps[1]["data"]["answer"] == answer["id"]
+    assert steps[1]["texts"] == steps[2]["texts"] == ["步长怎么选"]
+    assert steps[2]["data"]["answer"] == answer["id"]
+    for sent, done in zip(steps, steps[1:]):
+        if sent["kind"] == "sent":
+            assert done["kind"] == "ask" and sent["nodeId"] == done["nodeId"]
+            assert sent["data"] == {"question": done["data"]["question"]}
     assert by_kind["branch"]["data"] == {"title": "学习率", "parent": root, "fork": answer["id"]}
     assert by_kind["rename"]["data"] == {"before": "学习率", "title": "学习率衰减"}
     assert by_kind["knowledge"]["data"]["cards"] == [card["id"]] and by_kind["knowledge"]["texts"] == []
@@ -88,7 +100,8 @@ async def test_every_action_becomes_one_step_in_order(client):
     assert {item["nodeId"] for item in by_kind["move"]["data"]["positions"]} == {root, second["id"]}
     assert "离线演示" in by_kind["report"]["texts"][0]
     # 删掉的分支里问过什么，不再显示
-    assert steps[12]["nodeId"] == child["id"] and steps[12]["texts"] == []
+    removed = [s for s in steps if s["nodeId"] == child["id"] and s["kind"] in ("sent", "ask")]
+    assert kinds(removed) == ["sent", "ask"] and all(not s["texts"] for s in removed)
     assert by_kind["delete"]["data"] == {"title": "学习率衰减", "nodes": [child["id"]]}
 
 
@@ -107,13 +120,14 @@ async def test_stopped_answer_is_recorded_once_and_again_when_it_completes(clien
     url = f"/api/v1/nodes/{region['rootNodeId']}/messages?stream=v2"
     await stop_midway(client, region["rootNodeId"], "问题", "r1")
     stopped = await steps_of(client, region["id"])
-    assert kinds(stopped) == ["start", "ask"] and stopped[1]["data"]["status"] == "interrupted"
-    assert not stopped[1]["inferred"]
+    assert kinds(stopped) == ["start", "sent", "ask"] and stopped[2]["data"]["status"] == "interrupted"
+    assert not any(s["inferred"] for s in stopped)
 
     await client.post(url, json={"content": "问题", "request_id": "r1"})
     steps = await steps_of(client, region["id"])
-    assert [step["data"]["status"] for step in steps[1:]] == ["interrupted", "completed"]
-    assert steps[1]["data"]["question"] == steps[2]["data"]["question"]
+    assert kinds(steps) == ["start", "sent", "ask", "ask"]
+    assert [step["data"]["status"] for step in steps[2:]] == ["interrupted", "completed"]
+    assert {s["data"]["question"] for s in steps[1:]} == {stopped[1]["data"]["question"]}
 
 
 async def test_watching_or_deleting_while_it_is_answering(client):
@@ -126,10 +140,12 @@ async def test_watching_or_deleting_while_it_is_answering(client):
     )
     while len((await client.get(f"/api/v1/nodes/{child['id']}/messages")).json()) < 2:
         await asyncio.sleep(0.005)
-    assert kinds(await steps_of(client, region["id"])) == ["start", "branch"]
+    during = await steps_of(client, region["id"])
+    assert kinds(during) == ["start", "branch", "sent"] and during[-1]["texts"] == ["问题"]
     await client.delete(f"/api/v1/nodes/{child['id']}")
     await answering
-    assert kinds(await steps_of(client, region["id"])) == ["start", "branch", "delete"]
+    after = await steps_of(client, region["id"])
+    assert kinds(after) == ["start", "branch", "sent", "delete"] and after[2]["texts"] == []
 
 
 async def test_answers_finishing_together_in_an_old_region_fill_the_gap_only_once(client):
@@ -140,8 +156,44 @@ async def test_answers_finishing_together_in_an_old_region_fill_the_gap_only_onc
     await run_sql("DELETE FROM region_steps")
     await asyncio.gather(*(ask(client, node["id"], "同时问") for node in nodes))
     steps = await steps_of(client, region["id"])
-    assert sorted(kinds(steps)) == sorted(["start", "ask", *["branch"] * 4, *["ask"] * 4])
-    assert [step["inferred"] for step in steps] == [True] * 6 + [False] * 4
+    assert sorted(kinds(steps)) == sorted(["start", "ask", *["branch"] * 4, *["sent", "ask"] * 4])
+    assert [step["inferred"] for step in steps] == [True] * 6 + [False] * 8
+    for node in nodes:
+        sent, done = [s for s in steps[6:] if s["nodeId"] == node["id"]]
+        assert kinds([sent, done]) == ["sent", "ask"]
+        assert sent["data"]["question"] == done["data"]["question"]
+
+
+async def test_existing_study_anchor_is_not_a_region_start_and_keeps_its_number(client, monkeypatch):
+    region = await new_region(client)
+    root = region["rootNodeId"]
+    answer = await ask(client, root, "旧问题")
+    await run_sql("DELETE FROM region_steps")
+    async for session in app.dependency_overrides[get_db]():
+        seq = await StudyRepository(session).record(
+            region_id=region["id"], node_id=root, message_id=answer["id"], kind="practice.hint",
+            source_revision=content_revision(answer["content"]), subject_id="p", version=1, operation_id="hint",
+            evidence={"questionId": "q", "number": 1, "prompt": "独立的学习记录"},
+        )
+        await session.commit()
+    await ask(client, root, "接着问")
+    steps = await steps_of(client, region["id"])
+    assert kinds(steps) == ["study", "start", "ask", "sent", "ask"]
+    assert [step["inferred"] for step in steps] == [False, True, True, False, False]
+    assert steps[0]["seq"] == seq and steps[0]["data"]["activity"] == "practice.hint"
+    assert steps[2]["data"]["answer"] == answer["id"]
+    assert steps[3]["texts"] == steps[4]["texts"] == ["接着问"]
+
+    scans = []
+    original = history_service.missing_steps
+
+    def count(now, recorded):
+        scans.append(now.region.id)
+        return original(now, recorded)
+
+    monkeypatch.setattr(history_service, "missing_steps", count)
+    await ask(client, root, "再问一次")
+    assert scans == [region["id"]]  # 已有起点时，只在保存回答时对照一次全区结构。
 
 
 async def test_region_from_before_recording_is_rebuilt_and_marked(client):
@@ -168,9 +220,14 @@ async def test_region_from_before_recording_is_rebuilt_and_marked(client):
     rebuilt = await steps_of(client, region["id"])
 
     assert all(step["inferred"] for step in rebuilt) and not any(step["inferred"] for step in recorded)
-    # 这一路没有改名和删除，推算出来的应该和当时记下的一模一样
+    # 旧版没有真实发送时点，不应补造会影响学习证据截止位置的发送记录。
+    sent = [s for s in recorded if s["kind"] == "sent"]
+    assert len(sent) == 2 and "sent" not in kinds(rebuilt)
+    assert [(s["nodeId"], s["data"]["question"], s["texts"]) for s in sent] == [
+        (s["nodeId"], s["data"]["question"], s["texts"]) for s in rebuilt if s["kind"] == "ask"
+    ]
     assert [(s["kind"], s["nodeId"], s["data"], s["texts"]) for s in rebuilt] == [
-        (s["kind"], s["nodeId"], s["data"], s["texts"]) for s in recorded
+        (s["kind"], s["nodeId"], s["data"], s["texts"]) for s in recorded if s["kind"] != "sent"
     ]
     assert await steps_of(client, region["id"]) == rebuilt
 
@@ -213,7 +270,8 @@ async def test_unreadable_old_data_never_blocks_saving_an_answer(client, monkeyp
     monkeypatch.setattr(history_service, "missing_steps", broken)
     answer = await ask(client, region["rootNodeId"], "问题")
     assert answer["status"] == "completed"
-    assert kinds(await steps_of(client, region["id"])) == ["start", "ask"]
+    steps = await steps_of(client, region["id"])
+    assert kinds(steps) == ["start", "sent", "ask"] and steps[-1]["data"]["answer"] == answer["id"]
 
 
 @pytest.mark.parametrize("seed", range(6))
@@ -267,7 +325,9 @@ async def test_random_use_never_drifts_from_the_real_tree(client, seed):
             place = {"x": turn, "y": turn} if dice.random() < 0.5 else {}
             await client.post(f"/api/v1/capsules/{capsule['id']}/adopt", json={"regionId": region["id"], **place})
         elif action == "report":
-            await client.post(f"{url}/analysis/bigbang")
+            page = (await client.get(f"{url}/analysis/bigbang/opportunity")).json()
+            assert page["opportunity"] is None  # 默认离线占位回答不能产生对照
+            assert (await client.post(f"{url}/analysis/bigbang")).status_code == 422
         elif action == "merge" and len(nodes) > 1:
             other = dice.choice([item for item in nodes if item["id"] != node["id"]])
             draft = await client.post(f"{url}/merges/preview", json={"sourceIds": [node["id"], other["id"]]})

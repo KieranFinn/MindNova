@@ -1,0 +1,18 @@
+.rs-sync:empty { display: none; }
+.rs-sync { margin-top: var(--s-8); }
+.research-workspace .rs-sync-details {
+  background: var(--side);
+  border-radius: var(--r-6);
+  padding: var(--s-8) var(--s-12);
+}
+.rs-sync-details summary { line-height: 1.75; }
+.rs-sync-details summary span { display: inline-block; color: var(--muted); font-size: var(--f-12); margin-left: var(--s-12); }
+.rs-sync-details[open] summary { margin-bottom: var(--s-8); }
+.rs-sync-progress { margin-block: var(--s-8); color: var(--ink-soft); }
+.rs-sync-progress, .rs-sync-form { display: grid; gap: var(--s-4); }
+.rs-sync-form > label { margin-block: var(--s-8); }
+.rs-sync-form fieldset { margin-block: var(--s-8) 0; }
+.rs-sync-details .rs-confirm select { align-self: flex-start; }
+@container research (max-width: 530px) {
+  .rs-sync-details summary span { display: block; margin-left: 0; }
+}

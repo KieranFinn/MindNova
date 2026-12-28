@@ -6,6 +6,7 @@ from testing.drivers.http_driver import Refused
 from testing.oracles.compare import NONEMPTY
 from testing.runner.actions import answered, new
 from testing.runner.registry import Step, action
+from testing.runner.report_fixture import prepare_report
 from testing.runner.run import Run
 
 
@@ -53,20 +54,33 @@ class Forget:
 
 @action("report.generate", calls={"report": 1})
 class Report:
+    @staticmethod
+    def prepare(run: Run, step: Step):
+        path = f"/regions/{step.real}/analysis/bigbang"
+        consent = prepare_report(run.engine, lambda url: run.api.call("GET", url), path, step.data["answers"])
+        return path, consent
+
     def api(run: Run, step: Step):
-        *_, (kind, data) = run.api.events(f"/regions/{step.real}/analysis/bigbang")
+        path, consent = Report.prepare(run, step)
+        number = new()
+        *_, (kind, data) = run.api.events(path, {"requestId": number, **consent})
         if kind != "report":
             raise Refused(502, data)
-        return {"reportId": data["id"]}
+        return {"reportId": data["id"], "requestId": number}
 
     def ui(run: Run, step: Step):
-        run.page.act("report.generate", step.real)
-        return {"reportId": run.api.call("GET", f"/regions/{step.real}/analysis/bigbang")["id"]}
+        _, consent = Report.prepare(run, step)
+        return run.page.act("report.generate", step.real, **consent)
 
     def settle(run: Run, step: Step, result: dict[str, Any]):
         run.world.pay("report", step.target)
         run.world.report(step.target, run.n(result["reportId"]))
-        report = run.api.call("GET", f"/regions/{run.b.of(step.target)}/analysis/bigbang")
+        path = f"/regions/{step.real}/analysis/bigbang"
+        report = run.api.call("GET", path, requestId=result["requestId"])
+        if report["id"] != result["reportId"] or report != run.api.call("GET", path):
+            raise ValueError("生成结果、按请求回读和最新报告不一致")
+        if report["content"]["insight"]["source_ids"] != step.data["answers"]:
+            raise ValueError("报告没有引用预览中的两侧回答")
         nodes = {key: node for key, node in run.world.nodes.items() if node["region"] == step.target and not node["virtual"]}
         rounds = sum(item["role"] == "assistant" and item["status"] == "completed" for key in nodes for item in run.world.messages.get(key, []))
         stats = report["content"]["stats"]

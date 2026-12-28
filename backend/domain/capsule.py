@@ -53,7 +53,7 @@ def conversation_revision(messages: list[Message]) -> str:
     ]})
 
 
-def return_blocker(adoption: Adoption, steps: list[Step]) -> str | None:
+def return_blocker(adoption: Adoption, steps: list[Step], *, allow_continued: bool = False) -> str | None:
     """单看现状漏掉了收纳之后又删除的分支、卡片和来源。不能把被引用过的内容当作独立草稿。"""
     n = adoption.node_id
     valid = False
@@ -64,8 +64,11 @@ def return_blocker(adoption: Adoption, steps: list[Step]) -> str | None:
             valid = step.node_id == n and step.kind == "capsule" and not step.inferred
             continue
         data = step.data
-        if step.node_id == n and step.kind in ("ask", "knowledge", "diagram"):
-            return "收纳后已有新对话、知识卡或图示"
+        if step.node_id == n and step.kind in ("knowledge", "diagram"):
+            source = "知识卡" if step.kind == "knowledge" else "静态图示"
+            return f"收纳后曾生成{source}，需要保留区域来源，删除原内容也不会解除这条记录"
+        if step.node_id == n and step.kind == "ask" and not allow_continued:
+            return "收纳后已有新对话"
         if step.node_id == n and step.kind in ("capsule", "capsule_return", "delete"):
             return "收纳记录已经变化"
         if step.kind in ("branch", "extend") and n in (data.get("parent"), data.get("reference")):

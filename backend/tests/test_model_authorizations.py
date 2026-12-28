@@ -2,6 +2,7 @@
 
 import pytest
 
+from tests.bigbang_helpers import report_consent, report_pair, watch_report
 from tests.http_helpers import ask, new_region
 from tests.merge_helpers import call, everything, forbid, new_id, pick, two, watch
 from tests.merge_helpers import preview as merge_preview
@@ -114,8 +115,7 @@ async def test_distillation_requires_the_same_two_conversations_and_revision(cli
 async def test_older_window_cannot_send_under_a_new_account_but_can_recover_completed_results(client):
     region = await new_region(client, "旧窗口")
     node = region["rootNodeId"]
-    await ask(client, node, "第一次训练")
-    await ask(client, node, "再来一轮")
+    ids = await report_pair(client, node)
     ticket = {"requestId": new_id(), "modelVersion": 0}
     assert "event: done" in (await submit(client, node, **ticket)).text
     answer = (await call(client, "GET", f"/nodes/{node}/messages"))[-1]
@@ -129,7 +129,9 @@ async def test_older_window_cannot_send_under_a_new_account_but_can_recover_comp
         body = {"requestId": new_id(), "modelVersion": 0, **more}
         previous = await call(client, "POST", path, **body)
         completed.append((path, body, previous))
-    report_body = {"requestId": new_id(), "modelVersion": 0}
+    report_body = await report_consent(client, region["id"], ids)
+    assert report_body["modelVersion"] == 0
+    watch_report()
     result = await client.post(report, json=report_body)
     assert "event: report" in result.text
 
@@ -144,7 +146,7 @@ async def test_older_window_cannot_send_under_a_new_account_but_can_recover_comp
         blocked = await call(client, "POST", path, 409, **(body | {"requestId": new_id()}))
         assert blocked["detail"]["code"] == "profiles_changed"
     assert (await client.post(report, json=report_body)).text == result.text
-    rejected = await client.post(report, json={"requestId": new_id(), "modelVersion": 0})
+    rejected = await client.post(report, json={**report_body, "requestId": new_id()})
     assert "event: error" in rejected.text and "profiles_changed" in rejected.text
     assert await everything() == before
 

@@ -1,4 +1,4 @@
-import type { EvidenceSpan } from '../../shared/types';
+import type { EvidenceSpan, Message } from '../../shared/types';
 
 const MAX = 400;
 export type Slice = { text: string; span: EvidenceSpan };
@@ -33,4 +33,15 @@ export function choices(message: { content: string; revision?: string }, preferr
   }
   keep(first, units.length);
   return result;
+}
+
+/** 关系线可摘整句、仅高亮其中一段。融合原文还要逐字核对区间。 */
+export function evidenceSource(messages: Message[], nodeId: string, messageId: string, span?: EvidenceSpan, exact?: string) {
+  const message = messages.find(item => item.nodeId === nodeId && item.id === messageId);
+  if (!message || message.status !== 'completed' || !span?.revision || span.revision !== message.revision) return;
+  const { start, end } = span;
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start >= end) return;
+  const units = Array.from(message.content);
+  if (end > units.length || (exact !== undefined && exact !== units.slice(start, end).join(''))) return;
+  return message;
 }

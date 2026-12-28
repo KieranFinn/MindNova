@@ -1,3 +1,5 @@
+import { readEffect } from '../../shared/useRead';
+import { Rail } from '../../shared/Rail';
 import { useEffect, useRef, useState } from 'react';
 import {
   ApiError, assignModelTasks, errorText, getModelProfiles, getModelSettings, removeModelProfile, saveModelProfile, testModelProfile,
@@ -28,14 +30,7 @@ export function ProfileManager({ onSaved, onBack }: Props) {
   const [busy, setBusy] = useState(false);
   const tab = useRef<HTMLButtonElement | null>(null);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    getModelProfiles(controller.signal).then(
-      (data) => { if (!controller.signal.aborted) setState(data); },
-      () => { if (!controller.signal.aborted) setIssue('读不到模型模板，请重新打开设置'); },
-    );
-    return () => controller.abort();
-  }, []);
+  useEffect(() => readEffect(getModelProfiles, setState, () => setIssue('读不到模型模板，请重新打开设置')), []);
   useEffect(() => {
     tab.current?.focus({ preventScroll: true });
     tab.current?.scrollIntoView({ block: 'nearest' });
@@ -75,10 +70,10 @@ export function ProfileManager({ onSaved, onBack }: Props) {
       <div className="profile-tools">
         <button ref={tab} type="button" className="text-button branch-button" disabled={busy}
           onClick={hub ? onBack : list}>‹ {hub ? '返回设置' : '返回模板'}</button>
-        {hub && <div className="profile-tabs">
+        {hub && <Rail className="profile-tabs">
           <button type="button" disabled={busy} aria-pressed={page.kind === 'list'} onClick={list}>模型模板</button>
           <button type="button" disabled={busy} aria-pressed={page.kind === 'tasks'} onClick={() => go({ kind: 'tasks' })}>任务分配</button>
-        </div>}
+        </Rail>}
       </div>
       {issue && <p role="alert" className="error-text">{issue}</p>}
       {notice && <p role="status" className="result-ok">{notice}</p>}

@@ -26,13 +26,12 @@ def expected_text(role: str, text: str) -> str:
 def allowed(world: World, node: str, question: str) -> list[tuple[str, str]]:
     """（谁说的，消息名字），按先后。只算到这一问为止，后来才聊的看不到。"""
     asked = next(item["seq"] for item in world.messages[node] if item["id"] == question)
-    seen = [
-        (item["role"], item["id"])
-        for source, last in world.visible(node) for item in world.messages.get(source, [])
-        if item["status"] == "completed" and item["seq"] <= last
-    ]
-    own = [(item["role"], item["id"]) for item in world.messages[node] if item["status"] == "completed" and item["seq"] < asked]
-    return [*seen, *own, ("user", question)]
+    seen = []
+    for source, last in [*world.visible(node), (node, asked - 1)]:
+        complete = [m for m in world.messages.get(source, []) if m["status"] == "completed" and m["seq"] <= last]
+        answered = {m["request"] for m in complete if m["role"] == "assistant"}
+        seen.extend((m["role"], m["id"]) for m in complete if m["request"] in answered)
+    return [*seen, ("user", question)]
 
 
 def tokens(messages: list[dict[str, str]]) -> int:

@@ -14,6 +14,7 @@ from domain.model_settings import ModelSettings
 from domain.node import Node
 from infra.llm_client import FakeLLMClient
 from services.errors import AnalysisValidationError, ConflictError, InvalidReferenceError
+from tests.bigbang_helpers import ReportModel, recorded_pair
 from tests.conftest import history_for
 
 
@@ -164,16 +165,16 @@ async def test_offline_single_multiple_and_unrelated_roots(db):
     assert unrelated.parent is None and unrelated.reason and unrelated.siblings == []
 
 
-async def test_bigbang_ignores_virtual_placeholders(db, node_repo, message_repo):
-    root = Node.create_root("n", "r", "主题")
+async def test_bigbang_ignores_virtual_placeholders(db, node_repo, message_repo, region_service):
+    region = await region_service.create_region("主题")
+    root = await node_repo.get_by_id(region.root_node_id)
     placeholder = root.suggest_child("p", "仅供参考的主题", "问？")
-    await node_repo.save(root)
     await node_repo.save(placeholder)
-    for _ in range(3):
-        await exchange(message_repo, root, "问", "答")
-    model = Model({"overview": "概览", "path": [{"step": "提问", "source_ids": ["m1"]}]})
+    await recorded_pair(message_repo, root.region_id, root.id)
+    model = ReportModel()
     service = await analysis_with(db, model)
-    report = await service.generate_bigbang(root.region_id)
-    assert placeholder.title not in model.calls[0][-1]["content"]
+    opportunity = (await service.bigbang.inspect(root.region_id))["opportunity"]
+    report = await service.generate_bigbang(root.region_id, token=opportunity["token"])
+    assert len(model.seen) == 1 and placeholder.title not in model.seen[0]
     assert report.content["stats"]["nodes"] == 1
     assert report.content["stats"]["max_depth"] == 0

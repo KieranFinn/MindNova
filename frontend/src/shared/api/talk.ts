@@ -1,4 +1,6 @@
 import type { ContextEstimate, FigureIntent, Message, ReferencePreview, SelectedReferences } from '../types';
+import { selection } from '../studySelection';
+import { readPracticeFocus } from '../../features/practice/sync';
 import { ApiError, openStream, request } from './core';
 
 export const getMessages = (nodeId: string, regionId?: string, signal?: AbortSignal) =>
@@ -13,6 +15,7 @@ export const estimateContext = (
   nodeId: string, question: string, signal: AbortSignal, picked?: SelectedReferences, starting?: boolean, requestId?: string, intent?: FigureIntent,
 ) => request<ContextEstimate>(`/nodes/${nodeId}/context/estimate`, 'POST', {
   question, ...selectedReferences(picked), starting, requestId, ...intent,
+  practiceFocus: readPracticeFocus(nodeId), ...selection(nodeId),
 }, signal);
 
 export async function sendMessage(
@@ -24,11 +27,13 @@ export async function sendMessage(
   modelVersion: number,
   picked?: SelectedReferences,
   intent?: FigureIntent,
+  inspirationToken?: string,
 ): Promise<void> {
   let completed = false;
   await openStream(
     `/nodes/${nodeId}/messages?stream=v2`,
-    { body: JSON.stringify({ content, request_id: requestId, modelVersion, ...selectedReferences(picked), ...intent }), signal },
+    { body: JSON.stringify({ content, request_id: requestId, modelVersion, inspirationToken, ...selectedReferences(picked), ...intent,
+      practiceFocus: readPracticeFocus(nodeId), ...selection(nodeId) }), signal },
     '发送失败',
     (event, payload) => {
       if (event === 'delta' && payload.text) onDelta(payload.text);

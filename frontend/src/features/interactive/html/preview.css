@@ -62,8 +62,14 @@
   width: 100%;
   height: 100%;
 }
-.html-surface iframe { color-scheme: light; background: Canvas; }
+.html-surface iframe { color-scheme: inherit; background: var(--bg); }
 .html-surface iframe[hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .html-surface[data-source] pre, .html-surface iframe:not([hidden]), .html-notice {
+    animation: html-reveal var(--t-quick) var(--ease);
+  }
+  @keyframes html-reveal { from { opacity: .72; } }
+}
 .html-surface pre {
   overflow: auto;
   padding: var(--s-16);

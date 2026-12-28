@@ -4,9 +4,8 @@ import json
 import os
 import secrets
 from pathlib import Path
-from types import SimpleNamespace
 
-import httpx
+import httpx2 as httpx
 import uvicorn
 from starlette.responses import Response
 from starlette.staticfiles import StaticFiles
@@ -70,13 +69,13 @@ def main():
         )
 
     def client(**kwargs):
-        # SDK 的请求、解析和流处理均走产品适配器，传输层验证每次出站并采集供应商报告的 token 数。
+        # 请求、解析和流处理均走产品适配器，传输层验证每次出站并采集供应商报告的 token 数。
         return httpx.AsyncClient(
             transport=transport(), timeout=kwargs["timeout"], follow_redirects=False, trust_env=False,
         )
 
     app.dependency_overrides[deps.get_settings_store] = connection
-    llm_client.httpx = SimpleNamespace(AsyncClient=client)
+    llm_client.AsyncClient = client
     pages = StaticFiles(directory=args.pages, html=True)
 
     async def dispatch(scope, receive, send):

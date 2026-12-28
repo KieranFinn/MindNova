@@ -93,7 +93,7 @@ export function useNodeChanges({ nodes, setNodes, positions, setPositions, setRe
       if (useAppStore.getState().activeRegionId !== region.id) return;
       setNodes(current => undoLift(current, before, preview.nodeIds));
       back();
-    }, '抽象没有保存，请重试');
+    }, '归纳没有保存，请重试');
     // 其他窗口可能改过结构，重新读取已提交的快照。
     void refresh();
   });

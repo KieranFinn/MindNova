@@ -107,9 +107,10 @@ async def test_dropping_into_a_region_makes_an_isolated_start_that_keeps_its_con
     assert (await client.post(f"{URL}/{capsule['id']}/adopt", json={"regionId": region["id"]})).status_code == 409
 
     steps = await steps_of(client, region["id"])
-    assert kinds(steps) == ["start", "ask", "capsule", "branch", "knowledge"]
+    assert kinds(steps) == ["start", "sent", "ask", "capsule", "branch", "knowledge"]
+    assert steps[1]["data"]["question"] == steps[2]["data"]["question"]
     assert not any(step["inferred"] for step in steps)
-    dropped = steps[2]
+    dropped = steps[3]
     assert dropped["texts"] == ["牛顿法快在哪", "代价是什么"]
     assert [item["status"] for item in dropped["data"]["asked"]] == ["completed", "completed"]
     assert dropped["data"]["position"] == {"nodeId": node["id"], "x": 300, "y": -20}

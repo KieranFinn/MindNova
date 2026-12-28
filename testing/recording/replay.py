@@ -1,4 +1,4 @@
-"""不使用网络的严格样本回放。业务只看正文，SDK 仍要真实处理 UTF-8、SSE、状态码和结束信号。"""
+"""不使用网络的严格样本回放。业务只看正文，模型客户端 仍要真实处理 UTF-8、SSE、状态码和结束信号。"""
 import asyncio
 import json
 import math
@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Literal
 
-import httpx
+import httpx2 as httpx
 
 from testing.recording.cassette import NoRecording, restore
 
@@ -45,7 +45,7 @@ def sse(tape: dict, text: str):
     ms = 0
     for ms, piece in _content(tape, text):
         data = choice({"content": piece})
-        # 有意切在第一个多字节字符的中间，使 SDK 走到增量解码分支。
+        # 有意切在第一个多字节字符的中间，使 模型客户端 走到增量解码分支。
         at = next((i + 1 for i, byte in enumerate(data) if byte >= 192), len(data))
         yield Frame(data[:at], ms)
         if at < len(data):

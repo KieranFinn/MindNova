@@ -46,6 +46,9 @@ class Bridge:
                 self._hangups[key].set()
             return
         if "task" in message:
+            if message["task"] not in ("backup", "restore"):
+                self._say(id=key, error="不支持的文件操作")
+                return
             work = self._task(key, message["task"], Path(message["path"]))
         else:
             self._hangups[key] = asyncio.Event()
@@ -132,20 +135,30 @@ class Engine:
         self._loop.call_soon_threadsafe(self._lines.put_nowait, line)
 
     def stop(self) -> None:
-        self.receive(None)
+        # 初始化失败后循环可能已关闭，外壳仍可以正常退出。
+        if self._thread.is_alive():
+            try:
+                self.receive(None)
+            except RuntimeError:
+                if not self._loop.is_closed():
+                    raise
         self._thread.join(STOP_SECONDS + 2)
 
     def _run(self) -> None:
-        from app.main import app
-
         asyncio.set_event_loop(self._loop)
         try:
+            from app.main import app
+
             self._loop.run_until_complete(Bridge(app, self._send).serve(self._lines))
+        except Exception as error:
+            # 外壳不能让首屏一直等下去。日志中不含用户路径、数据库内容或口令。
+            print(f"engine failed: {type(error).__name__}", file=sys.stderr, flush=True)
+            self._send(json.dumps({"ready": False}))
+        finally:
             rest = asyncio.all_tasks(self._loop)  # 推送库留下的守望任务，收拾干净再走
             for task in rest:
                 task.cancel()
             self._loop.run_until_complete(asyncio.gather(*rest, return_exceptions=True))
-        finally:
             self._loop.close()
 
 

@@ -14,17 +14,18 @@ export interface Search {
   seen: string;
 }
 
-/** 跟随草稿版本。改名、确认和新增问答会过期，拖动位置不影响草稿。 */
-const talked = (nodes: Record<string, ConversationNode>) =>
-  JSON.stringify(Object.values(nodes).map((node) => [node.id, node.title, node.virtual, node.rounds]).sort());
-
 /** 寻找联系：只在本机比对原话，不调模型。关掉、换区域，没算完的就不算了。 */
 export function useRelations(regionId: string | null, nodes: Record<string, ConversationNode>) {
   const [revision, setRevision] = useState(0);
   const onChange = useEvent(() => setRevision((value) => value + 1));
   const [stored, setSearch] = useState<Search | null>(null);
   const running = useRef<AbortController | null>(null);
-  const now = useMemo(() => talked(nodes), [nodes]);
+  // 只在查找或核对旧结果时排序。同一批节点只算一次，拖动位置不影响版本。
+  const version = useMemo(() => {
+    let value: string | undefined;
+    return () => value ??= JSON.stringify(Object.values(nodes)
+      .map(node => [node.id, node.title, node.virtual, node.rounds]).sort());
+  }, [nodes]);
   const search = stored?.regionId === regionId ? stored : null;
 
   const close = useEvent(() => {
@@ -39,7 +40,7 @@ export function useRelations(regionId: string | null, nodes: Record<string, Conv
     running.current?.abort();
     const mine = new AbortController();
     running.current = mine;
-    const started: Search = { regionId, focusId, order, preview: null, error: '', seen: now };
+    const started: Search = { regionId, focusId, order, preview: null, error: '', seen: version() };
     setSearch(started);
     try {
       const preview = await findRelations(regionId, focusId, mine.signal, 0, order);
@@ -49,5 +50,5 @@ export function useRelations(regionId: string | null, nodes: Record<string, Conv
     }
   });
 
-  return { search, stale: Boolean(search?.preview) && search?.seen !== now, find, close, revision, onChange };
+  return { search, stale: Boolean(search?.preview) && search?.seen !== version(), find, close, revision, onChange };
 }

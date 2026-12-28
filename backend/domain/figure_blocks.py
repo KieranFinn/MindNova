@@ -11,6 +11,8 @@ _FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
 MAX_FIGURES = 8
 # 旧回答正文与附加图占 0–15。单击生成仅用一个固定位置，数据库唯一约束保证同一回答不重复出图。
 ANSWER_SLOT = MAX_FIGURES * 2
+# 同一回答下的其他视角有独立的图和版本，不重占旧消息的槽位。
+LAST_ANSWER_SLOT = ANSWER_SLOT + 4
 MAX_BYTES = 16_384
 
 

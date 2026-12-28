@@ -1,0 +1,110 @@
+import { expect } from '@playwright/test';
+import { exampleKey, modelName, questions, startModel, verify } from './android-model.mjs';
+import { androidHtml } from './android-html.mjs';
+import { androidFigure } from './android-figure.mjs';
+
+/** 只替换模型服务。提问、检查、生成、跟踪出处与回读均经 APK 内自己的界面和引擎。 */
+export async function androidReport({ device, step, drawer, press, picture, send, soon }) {
+  const { page } = device;
+  const dialog = page.getByRole('dialog', { name: '设置', exact: true });
+  const status = dialog.locator('form [role=status]');
+  const openSettings = async () => {
+    await drawer('打开区域栏');
+    await page.locator('.settings-button').click();
+    await soon(dialog).toBeVisible();
+  };
+  const model = await startModel();
+  try {
+    device.expose(model.port);
+    await step('本机合成服务拒绝错误密钥，正确配置可测试和保存', async () => {
+      await openSettings();
+      await dialog.getByText('接入真正的模型', { exact: true }).click();
+      const address = dialog.getByLabel('接口地址');
+      const key = dialog.getByLabel('API 密钥');
+      await address.fill(model.address);
+      await dialog.getByLabel('模型名称').fill(modelName);
+      await key.fill('incorrect-example');
+      // 确认预设供应商已经被本次本机地址替换，再按测试或保存。
+      await soon(address).toHaveValue(model.address);
+      await press('测试连接');
+      await soon(status).toContainText('密钥无效');
+      await soon(status).not.toContainText('incorrect-example');
+      await key.fill(exampleKey);
+      await soon(address).toHaveValue(model.address);
+      await press('测试连接');
+      await soon(status).toContainText('连接正常');
+      await soon(address).toHaveValue(model.address);
+      await press('保存模型设置');
+      await soon(status).toContainText('已保存');
+      await soon(key).toHaveValue('');
+      await press('关闭设置');
+      await soon(page.locator('.settings-model')).toHaveText(modelName);
+      await drawer('关闭区域栏');
+    });
+    await step('单条证据不提示，第二条可核对后主动生成一次 Big Bang', async () => {
+      await drawer('打开区域栏');
+      await press('＋ 新建');
+      await page.getByRole('textbox', { name: '区域名称' }).fill('电路对照');
+      await press('创建区域');
+      await soon(page.locator('.breadcrumbs button.current')).toHaveText('电路对照');
+      const answer = page.locator('.message.assistant[data-status="completed"]');
+      const offer = page.locator('.insight-offer');
+      await send(questions[0][0]);
+      await soon(answer.last()).toContainText(questions[0][1]);
+      await drawer('打开探索工具');
+      await soon(page.locator('.react-flow__node')).toHaveCount(1);
+      // 给本机检查与候选的静候窗口留出时间。此时没有第二处证据。
+      await page.waitForTimeout(2850);
+      await soon(offer).toHaveCount(0);
+      await soon(page.locator('.tool-tabs [data-panel="report"]')).toHaveCount(0);
+      await drawer('关闭探索工具');
+      await send(questions[1][0]);
+      await soon(answer.last()).toContainText(questions[1][1]);
+      await drawer('打开探索工具');
+      await soon(offer).toBeVisible();
+      await soon(offer).toContainText('本机模型');
+      await offer.locator('summary').click();
+      for (const [question, response] of questions) {
+        await soon(offer).toContainText(question);
+        await soon(offer).toContainText(response);
+      }
+      expect(model.counts).toEqual({ denied: 1, accepted: 3, unexpected: 0 });
+      await offer.locator('summary').click();
+      await press('✦ 生成 Big Bang');
+      const report = page.getByTestId('bigbang-report');
+      await soon(report).toBeVisible();
+      await soon(report.locator('.insight-sides .citation')).toHaveText(['电路对照 #2 ↗', '电路对照 #4 ↗']);
+      await soon(report).toContainText(verify);
+      await picture('报告');
+      await press('关闭 Big Bang');
+      await drawer('打开探索工具');
+      await press('Big Bang');
+      await soon(report).toContainText(verify);
+      await press('关闭 Big Bang');
+      expect(model.counts).toEqual({ denied: 1, accepted: 4, unexpected: 0 });
+    });
+    await step('隔离 HTML 练习在停靠、全屏和系统返回后保留作答与草稿', async () => {
+      await androidHtml({ device, drawer, press, picture, send, soon });
+      expect(model.counts).toEqual({ denied: 1, accepted: 5, unexpected: 0 });
+    });
+    await step('三维图解、分步讲解和练习题', async () => {
+      await androidFigure({ device, drawer, press, picture, send, soon });
+      expect(model.counts).toEqual({ denied: 1, accepted: 10, unexpected: 0 });
+    });
+    await step('恢复离线演示并核对手机主题和备份入口', async () => {
+      await openSettings();
+      await dialog.getByText('离线演示', { exact: true }).click();
+      await press('保存模型设置');
+      await soon(status).toContainText('已切换到离线演示');
+      await dialog.getByText('工坊', { exact: true }).click();
+      await soon(page.locator('html')).toHaveAttribute('data-theme', 'workshop');
+      await picture('设置');
+      await dialog.getByText('明亮', { exact: true }).click();
+      await soon(page.locator('html')).toHaveAttribute('data-theme', 'light');
+      await soon(dialog.locator('.storage-note')).toContainText('卸载应用会一起删掉');
+      await soon(dialog.getByRole('button', { name: '备份对话…' })).toBeVisible();
+    });
+  } finally {
+    await model.close();
+  }
+}

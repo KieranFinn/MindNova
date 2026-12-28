@@ -66,7 +66,7 @@ test('一句话说清每一步，用当时的名字', () => {
     '从「学习率」里记下 2 条知识',
     '从「学习率」分出「衰减」',
     '挪动「衰减」',
-    '往上抽象：把「梯度下降」归到「优化方法」下面',
+    '向上归纳，把「梯度下降」归到「优化方法」下面',
     '确认「牛顿法」和上层有关，虚线变成实线',
     '把「梯度下降」改名为「GD」',
     '删掉「学习率」和它下面的 1 个节点',
@@ -136,7 +136,7 @@ test('时间轴上今年的日期不写年份', () => {
   assert.equal(dayLabel(new Date(2025, 11, 31).toISOString(), now), '2025年12月31日');
 });
 
-test('放到独立区、放回来，回放里也看得到；删掉之后不留痕迹', () => {
+test('移入自由区再移回思维星图，回放里也看得到，删掉之后不留痕迹', () => {
   const frames = buildFrames([
     start,
     step('branch', 'a', { title: '学习率', parent: 'r', fork: null }),
@@ -146,7 +146,7 @@ test('放到独立区、放回来，回放里也看得到；删掉之后不留�
     step('delete', 'a', { title: '学习率', nodes: ['a'] }),
   ]);
   assert.deepEqual(frames.map((frame) => frame.nodes.a?.placement), [undefined, 'main', 'independent', 'main', 'independent', undefined]);
-  assert.deepEqual(frames.slice(2, 4).map((frame) => frame.headline), ['把「学习率」放到独立区', '把「学习率」放回图谱']);
+  assert.deepEqual(frames.slice(2, 4).map((frame) => frame.headline), ['把「学习率」移入自由区', '把「学习率」移回思维星图']);
   assert.equal(toneOf(frames[2].step), 'minor');
 });
 

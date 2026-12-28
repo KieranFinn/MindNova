@@ -45,9 +45,12 @@ def ask_twice(probe: Any) -> None:
 def see_everything(probe: Any) -> None:
     """分叉之后聊的也带给了分支：内容越权。小票上看不出来，要看真正发出去的内容。"""
     def make(segments: Any) -> Any:
-        async def nosy(self: Any, node_id: str) -> Any:
-            found = await segments(self, node_id)
-            return [(node, [m for m in await self.message_repo.get_by_node(node.id) if m.status == "completed"]) for node, _ in found]
+        async def nosy(self: Any, node_id: str, before: int | None = None) -> Any:
+            found = await segments(self, node_id, before)
+            # 仅故意忽略祖先的分叉上界，不改变本轮自己的发送边界。
+            return [(node, own if node.id == node_id else
+                     [m for m in await self.message_repo.get_by_node(node.id) if m.status == "completed"])
+                    for node, own in found]
         return nosy
     _wrap(ContextManager, "_visible_segments", make)
 

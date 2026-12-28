@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { getModelSettings } from '../../shared/api';
 import { displayModelVersion } from '../../shared/modelIntent';
+import { androidDocument } from '../../shared/transport';
 import type { ModelSettings } from '../../shared/types';
 
 export function useModelSettings() {
@@ -14,7 +15,8 @@ export function useModelSettings() {
     const timer = setTimeout(() => {
       controller.abort();
       setFailed(true);
-    }, 8000);
+    // 原生引擎首次解包可能超过 8 秒。优先等它的启动结果，外加两秒通道兜底。
+    }, androidDocument ? 62_000 : 8_000);
     getModelSettings(controller.signal).then(value => {
       if (controller.signal.aborted) return;
       if (value.version == null) setFailed(true);

@@ -2,6 +2,7 @@
 
 import asyncio
 
+from tests.bigbang_helpers import report_body, saved_report
 from tests.http_helpers import ask, new_region
 from tests.merge_helpers import watch
 
@@ -16,7 +17,8 @@ async def test_abstract_all_roots_keeps_the_original_trees_and_context(client):
     await ask(client, child["id"], "分支问题")
     second = (await client.post(f"{url}/roots", json={"title": "牛顿法"})).json()
     assert second["depth"] == 0 and second["parentId"] is None and not second["virtual"]
-    await client.post(f"{url}/analysis/bigbang")
+    report = await saved_report(client, region["id"], await report_body(client, region["id"], root))
+    assert not report["stale"]
     layout = {"positions": [{"nodeId": root, "x": -140, "y": 260}]}
     await client.put(f"{url}/layout", json=layout)
     draft = (await client.post(f"{url}/abstract")).json()
@@ -40,7 +42,7 @@ async def test_abstract_all_roots_keeps_the_original_trees_and_context(client):
     assert not any(n["legacyUnanchored"] or n["virtual"] for n in tree)
     assert (await client.get(f"{url}/layout")).json() == layout
     markdown = (await client.get(f"{url}/export")).text
-    assert "- 优化方法（0 轮）\n  - 梯度下降（2 轮）\n    - 学习率（1 轮）\n  - 牛顿法（0 轮）" in markdown
+    assert "- 优化方法（0 轮）\n  - 梯度下降（4 轮）\n    - 学习率（1 轮）\n  - 牛顿法（0 轮）" in markdown
     answer = await ask(client, parent["id"], "有哪些方法")
     assert answer["context"]["inheritedMessages"] == 0
     assert (await client.post(f"/api/v1/nodes/{parent['id']}/knowledge", json={"messageId": answer["id"]})).json()

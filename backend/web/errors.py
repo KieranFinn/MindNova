@@ -1,3 +1,6 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 from fastapi import HTTPException
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -21,6 +24,16 @@ def http_error(error: Exception, legacy: bool = False) -> HTTPException:
     if isinstance(error, ConflictError):
         return HTTPException(409, {"code": error.code, "message": str(error)} if error.code else str(error))
     return HTTPException(422, str(error))
+
+
+@contextmanager
+def api_errors(*, legacy: bool = False, model_errors: bool = False) -> Iterator[None]:
+    """只转换当前业务操作的可读错误，保持依赖、请求校验及响应编码各自的异常边界。"""
+    caught = (ValueError, LLMError) if model_errors else ValueError
+    try:
+        yield
+    except caught as error:
+        raise http_error(error, legacy=legacy) from error
 
 
 def stream_error(error: Exception, fallback: str) -> dict[str, str]:

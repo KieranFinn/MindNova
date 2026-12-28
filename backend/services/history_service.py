@@ -1,6 +1,7 @@
 import logging
 from dataclasses import replace
 
+from domain.capsule import CAPSULES
 from domain.datetime_utils import naive_utc, utc_now
 from domain.history import Step, StepKind, StepView, merge_moves
 from domain.history_gaps import RegionNow, missing_steps
@@ -46,6 +47,12 @@ class HistoryService:
         self.layout_repo = layout_repo
         self.unit_of_work = unit_of_work
 
+    async def prepare(self, region_id: str) -> None:
+        # 调用方已持有写锁。先前的学习事实也会占用序号，不能只看有没有记录。
+        started = getattr(self.history_repo, "started", None)
+        if region_id != CAPSULES and (not started or not await started(region_id)):
+            await self._catch_up(region_id)
+
     async def record(self, region_id: str, kind: StepKind, node_id: str | None = None, **data: object) -> None:
         """在改动之前调用，由调用方提交。
 
@@ -64,9 +71,11 @@ class HistoryService:
         if now is None:
             raise NotFoundError("区域不存在，可能已被删除")
         steps = merge_moves(await self.history_repo.list_by_region(region_id))
+        archive = getattr(self.history_repo, "original_cards", None)
+        editions = await archive(region_id) if archive else {}
         await self.unit_of_work.commit()
         questions = {message.id: message.opening for message in now.messages}
-        cards = {card.id: card.content for card in now.cards}
+        cards = {card.id: editions.get(card.id, card.content) for card in now.cards}
         reports = {report.id: str(report.content.get("overview", "")) for report in now.reports}
         # 撤回后即使后来又放回同一区域，第一次收纳那一段仍只显示结构和标题。
         returned = {step.node_id: step.seq for step in steps if step.kind == "capsule_return"}
@@ -83,7 +92,14 @@ class HistoryService:
             return [text for text in found if text]
 
         def visible(step: Step) -> Step:
-            if step.kind != "capsule" or step.seq >= returned.get(step.node_id, 0):
+            if step.seq >= returned.get(step.node_id, 0):
+                return step
+            if step.kind in ("ask", "sent"):
+                return replace(step, data={"question": f"withdrawn-{step.seq}", "answer": None, "withdrawn": True,
+                                           "status": step.data.get("status", "interrupted")})
+            if step.kind == "study":
+                return replace(step, data={"activity": "unavailable", "schemaVersion": 1})
+            if step.kind != "capsule":
                 return step
             # 已移走的消息编号也无需离开引擎。留一个轮数，足够画出当时的节点。
             rounds = sum(item["status"] == "completed" for item in step.data.get("asked", []))
@@ -110,7 +126,8 @@ class HistoryService:
             relations=await self.history_repo.relation_outlines(region_id),
             diagrams=await self.history_repo.diagram_outlines(region_id),
         )
-        steps = await self.history_repo.list_by_region(region_id)
+        structural = getattr(self.history_repo, "structural", self.history_repo.list_by_region)
+        steps = await structural(region_id)
         try:
             missing = missing_steps(now, steps)
         except Exception:

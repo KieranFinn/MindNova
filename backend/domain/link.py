@@ -34,23 +34,27 @@ def visible_sources(nodes: dict[str, "Node"], target_id: str) -> list[tuple["Nod
     几条路绕回同一个节点时只出现一次，各条路看到的那几句都记着，由调用方取最靠后的。
     """
     anchors: dict[str, set[str]] = {}
-    ordered: list[str] = []
+    ordered: dict[str, None] = {}
     walking: set[str] = set()
-
-    def visit(node_id: str) -> None:
+    stack = [(target_id, False)]
+    while stack:
+        node_id, leaving = stack.pop()
+        if leaving:
+            walking.remove(node_id)
+            ordered[node_id] = None
+            continue
         if node_id in walking:
             raise ValueError("Node ancestry contains a cycle")
         if node_id in ordered:
-            return
+            continue
         if node_id not in nodes:
             raise ValueError("Node ancestry is incomplete")
         walking.add(node_id)
-        for link in nodes[node_id].sources:
+        stack.append((node_id, True))
+        # 后进先出。保持声明的来源顺序，共同上游只走一次，所有分叉位置仍要记录。
+        for link in reversed(nodes[node_id].sources):
             if link.through:
-                visit(link.source_id)
                 anchors.setdefault(link.source_id, set()).add(link.through)
-        walking.remove(node_id)
-        ordered.append(node_id)
+                stack.append((link.source_id, False))
 
-    visit(target_id)
     return [(nodes[key], None if key == target_id else frozenset(anchors[key])) for key in ordered]

@@ -1,4 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useRead } from '../../shared/useRead';
+import { play, timing } from '../../shared/motion';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError, errorText, exportDiagram, getDiagram } from '../../shared/api';
 import { Hint } from '../../shared/Hint';
 import type { Diagram, DiagramLayout, Message } from '../../shared/types';
@@ -127,8 +129,11 @@ export function DiagramReader({ diagram, messages, onOpen }: ReaderProps) {
   const [scale, setScale] = useState<number | null>(null);
   const [fit, setFit] = useState(1);
   const viewport = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  const anchor=useRef<{x:number;y:number;box:DOMRect}>();
+  useLayoutEffect(() => {
     if (!layout || !viewport.current) return;
+    const initial=viewport.current.clientWidth;
+    if (initial>0) setFit(Math.min(1,initial/layout.width));
     const observer = new ResizeObserver(([entry]) => {
       const width = entry.contentRect.width;
       if (width > 0) setFit(Math.min(1, width / layout.width));
@@ -138,6 +143,33 @@ export function DiagramReader({ diagram, messages, onOpen }: ReaderProps) {
   }, [layout]);
   const zoom = scale ?? fit;
   const lower = layout ? Math.min(fit, 0.4) : 0.8;
+  const change=(delta:number)=>{
+    const view=viewport.current, content=view?.firstElementChild;
+    const next=delta ? Math.max(lower,Math.min(2,zoom+delta)) : null;
+    if (view && content && zoom!==(next??fit)) {
+      const rect=view.getBoundingClientRect(), box=content.getBoundingClientRect();
+      if (box.width && box.height) anchor.current={
+        box,x:(rect.left+view.clientLeft+view.clientWidth/2-box.left)/box.width,
+        y:(rect.top+view.clientTop+view.clientHeight/2-box.top)/box.height,
+      };
+    }
+    setScale(next);
+  };
+  useLayoutEffect(()=>{
+    const view=viewport.current, content=view?.firstElementChild, point=anchor.current;
+    anchor.current=undefined;
+    if (!view || !content || !point) return;
+    // 连按时从可见的那一帧继续。先定位实际滚动区，过渡只改变绘制，不重排文字或节点。
+    content.getAnimations().find(a=>a.id==='diagram-zoom')?.cancel();
+    const rect=view.getBoundingClientRect(), target=content.getBoundingClientRect();
+    if (!target.width || !target.height) return;
+    view.scrollLeft+=target.left+target.width*point.x-rect.left-view.clientLeft-view.clientWidth/2;
+    view.scrollTop+=target.top+target.height*point.y-rect.top-view.clientTop-view.clientHeight/2;
+    const now=content.getBoundingClientRect(), from=point.box;
+    const transform='translate('+(from.left-now.left)+'px,'+(from.top-now.top)+'px) scale('+
+      (from.width/now.width)+','+(from.height/now.height)+')';
+    play(content,[{transform},{transform:'none'}],{id:'diagram-zoom',duration:timing.quick});
+  },[zoom]);
   return (
     <article className="diagram-reader" aria-label="已保存的图示">
       <div className="diagram-name">
@@ -149,9 +181,9 @@ export function DiagramReader({ diagram, messages, onOpen }: ReaderProps) {
       </div>
       <div className="diagram-controls">
         <div className="diagram-zoom">
-          <button type="button" aria-label="缩小图示" onClick={() => setScale(Math.max(lower, zoom - 0.2))} disabled={zoom <= lower}>−</button>
-          <button type="button" aria-label="还原图示" onClick={() => setScale(null)}>{Math.round(zoom * 100)}%</button>
-          <button type="button" aria-label="放大图示" onClick={() => setScale(Math.min(2, zoom + 0.2))} disabled={zoom >= 2}>＋</button>
+          <button type="button" aria-label="缩小图示" onClick={() => change(-.2)} disabled={zoom <= lower}>−</button>
+          <button type="button" aria-label="还原图示" onClick={() => change(0)}>{Math.round(zoom * 100)}%</button>
+          <button type="button" aria-label="放大图示" onClick={() => change(.2)} disabled={zoom >= 2}>＋</button>
         </div>
         <SaveHTML id={diagram.id} />
       </div>
@@ -171,17 +203,11 @@ export function DiagramReader({ diagram, messages, onOpen }: ReaderProps) {
 export function RecordedDiagram({ nodeId, id, onOpen }: {
   nodeId: string; id: string; onOpen?: ReaderProps['onOpen'];
 }) {
-  const [data, setData] = useState<Diagram>();
-  const [error, setError] = useState('');
-  useEffect(() => {
-    const job = new AbortController();
-    void getDiagram(nodeId, id, job.signal).then(setData, (cause: unknown) => {
-      if (job.signal.aborted) return;
-      setError(cause instanceof ApiError && cause.status === 404
-        ? '图示或所在节点已删除，只留下了这一步。' : errorText(cause, '图示读取失败'));
-    });
-    return () => job.abort();
-  }, [nodeId, id]);
-  if (error) return <p className="empty-note">{error}</p>;
-  return data ? <DiagramReader diagram={data} onOpen={onOpen} /> : <p className="muted">正在读取图示…</p>;
+  const { data, error } = useRead([nodeId, id], signal => getDiagram(nodeId, id, signal),
+    cause => cause instanceof ApiError && cause.status === 404
+      ? '图示或所在节点已删除，只留下了这一步。' : errorText(cause, '图示读取失败'));
+  if (!data && !error) return <p className="muted">正在读取图示…</p>;
+  if (data?.id === id && data.nodeId === nodeId)
+    return <DiagramReader key={id} diagram={data} onOpen={onOpen} />;
+  return <p className="empty-note">{error ?? '图示与回放位置不一致。'}</p>;
 }

@@ -28,6 +28,8 @@ class KnowledgeCard:
     content: str
     normalized_content: str
     created_at: datetime
+    version: int = 1
+    locked: bool = False
 
 
 @dataclass(frozen=True)

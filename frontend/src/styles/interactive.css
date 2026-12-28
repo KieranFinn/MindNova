@@ -136,6 +136,10 @@
 .figure-compare .changed { color: var(--accent); font-weight: 700; }
 .figure-body.comparing .figure-stage { height: clamp(176px, 55cqi, 288px); }
 .figure-body.comparing canvas { cursor: default; }
+.figure-inline {
+  display: block; position: static; margin: 0; padding: 0; width: 100%; max-width: none; min-width: 0;
+  border: 0; overflow: visible; background: transparent; color: inherit;
+}
 .figure-sheet {
   position: fixed; inset: 0; width: 100%; max-width: none; height: 100%; max-height: none;
   margin: 0; padding: max(var(--s-16), env(safe-area-inset-top)) var(--s-16) max(var(--s-16), env(safe-area-inset-bottom));
@@ -215,18 +219,10 @@
   display: flex; min-width: 0; align-items: center; flex-wrap: wrap;
   gap: var(--s-4) var(--s-8); margin-block: var(--s-4) var(--s-8);
 }
-.lesson-mode {
-  display: inline-flex; flex: none; gap: var(--s-2); padding: 3px; background: var(--soft);
-  border-radius: var(--r-10);
-}
 .figure-body .lesson-head button, .figure-body .lesson-options button {
   display: inline-flex; align-items: center; justify-content: center; min-height: 28px;
   border: 0; border-radius: var(--r-6); padding: var(--s-4) var(--s-12);
   background: transparent; color: var(--muted); font-size: var(--f-12); cursor: pointer;
-}
-.lesson-mode button[aria-pressed=true] {
-  background: var(--card); color: var(--accent); font-weight: 650;
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--ink) 8%, transparent);
 }
 .figure-body .lesson-head select {
   padding: var(--s-4) var(--s-8); background: transparent; color: var(--ink);
@@ -250,8 +246,8 @@
 .lesson-example :is(.lesson-input,.lesson-result) { min-width: 0; white-space: pre-wrap; }
 .lesson-yields { color: var(--muted); }
 .lesson-example mark {
-  padding: 1px 2px; color: var(--figure-warm); background: color-mix(in srgb, currentColor 9%, transparent);
-  border-radius: 4px; font-weight: 600;
+  padding: calc(var(--s-2) / 2) var(--s-2); color: var(--figure-warm); background: color-mix(in srgb, currentColor 9%, transparent);
+  border-radius: calc(var(--r-6) - var(--s-2)); font-weight: 600;
 }
 .lesson-result mark { color: var(--figure-second); }
 .lesson-options {
@@ -282,29 +278,20 @@
   .figure-timeline select { max-width: 4.5em; padding-inline: 0; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .lesson-text { animation: lesson-show .22s ease-out; }
-  .lesson-result { animation: lesson-show .34s .08s ease-out backwards; }
-  @keyframes lesson-show { from { opacity: .25; } to { opacity: 1; } }
+  .lesson-text, .lesson-result, .walk-kept, .walk-review-text,
+  .figure-history, .figure-attachment, .figure-compare > :first-child {
+    animation: figure-appear var(--t-quick) var(--ease);
+  }
+  .figure-body :is(.lesson-choice, .walk-reject, .walk-alt, .scene-tools button, .figure-timeline button) {
+    transition: background-color var(--t-quick), border-color var(--t-quick), color var(--t-quick), opacity var(--t-quick);
+  }
+  .figure-timeline [data-icon=pause] svg { animation: figure-appear var(--t-press) var(--ease); }
+  .figure-option input[type=range]::-webkit-slider-thumb { transition: transform var(--t-quick) var(--ease); }
+  .figure-option input[type=range]:active::-webkit-slider-thumb { transform: scale(1.18); }
+  @keyframes figure-appear { from { opacity: .68; } }
 }
-.figure-body button.lesson-generate { color: var(--accent); font-size: var(--f-12); white-space: nowrap; }
-.figure-body .figure-heading:has(.lesson-generate) { flex-wrap: wrap; }
-.figure-body .figure-heading:has(.lesson-generate) strong { flex: 1 1 12em; }
-.figure-heading .lesson-access { position: relative; display: inline-flex; max-width: 100%; }
-.figure-heading .lesson-cost {
-  position: absolute; inset: calc(100% + var(--s-4)) 0 auto auto; z-index: var(--z-popover);
-  width: min(315px, 60cqi); padding: var(--s-8) var(--s-12);
-  border: 1px solid var(--line); border-radius: var(--r-10);
-  background: var(--card); color: var(--ink-soft); font-weight: 400; line-height: 1.65;
-  visibility: hidden; pointer-events: none; overflow-wrap: anywhere;
-}
-.lesson-access:hover .lesson-cost, .lesson-access:focus-within .lesson-cost { visibility: visible; }
-@container (max-width: 450px) {
-  .figure-heading .lesson-cost { width: min(260px, 53cqi); }
-}
-@media (hover: none) {
-  .figure-heading .lesson-access { flex-wrap: wrap; }
-  .figure-heading .lesson-cost { position: static; width: 100%; visibility: visible; border: 0; background: transparent; }
-}
+.figure-body .figure-heading { flex-wrap: wrap; }
+.figure-body .figure-heading strong { flex: 1 1 12em; }
 
 /* 案例目标固定在图上方，变化的文字在播放控件之后展开。 */
 .figure-body[data-walk=true] :is(.walk-pin, .lesson-notes, .lesson-explain, .lesson-options)[hidden] { display:none; }
@@ -340,15 +327,15 @@
 .figure-body[data-walk=true] .lesson-options {
   margin-top:var(--s-8); display:grid; gap:var(--s-4); border-top:1px solid var(--line); padding-top:var(--s-8);
 }
-.walk-reject { color:var(--muted); padding:2px 0; min-width:0; }
+.walk-reject { color:var(--muted); padding:var(--s-2) 0; min-width:0; border-inline-start:2px solid transparent; padding-inline-start:var(--s-8); }
 .walk-reject .walk-alt, .figure-body .lesson-options button.walk-alt {
   display:inline; min-height:0; padding:0; font:inherit; font-weight:550; color:var(--ink-soft);
   text-align:start; margin-inline-end:var(--s-8); word-break:normal; overflow-wrap:anywhere;
 }
 .walk-locate { color:var(--accent); font-size:var(--f-12); margin-inline-start:3px; font-weight:500; }
 .figure-body .lesson-options button.walk-alt:is([aria-pressed=true],:hover:not(:disabled)) { color:var(--accent); }
-.walk-reject[data-active=true] { color:var(--ink); border-inline-start:2px solid var(--accent); padding-inline-start:var(--s-8); }
-.walk-drift, .lesson-status { color:var(--muted); font-size:var(--f-12); }
+.walk-reject[data-active=true] { color:var(--ink); border-inline-start-color:var(--accent); }
+.walk-drift { color:var(--muted); font-size:var(--f-12); }
 .figure-body .lesson-options button.walk-restore { color:var(--accent); padding:var(--s-4); }
 @media (pointer:coarse) {
   .figure-body[data-walk=true] .lesson-options button.walk-alt { display:block; min-height:var(--touch); }
@@ -359,6 +346,28 @@
   .figure-body[data-walk=true] .lesson-example { column-gap:var(--s-4); }
   .figure-body[data-walk=true] .figure-heading-tools { max-width:100%; flex-wrap:wrap; }
 }
-.figure-body .lesson-status { margin-block:var(--s-8); line-height:1.65; }
-.figure-body .lesson-status > span { color:var(--accent); font-size:var(--f-13); }
 .walk-question { margin-bottom:var(--s-4); color:var(--ink); font-weight:600; }
+
+.walk-given mark { background:var(--mark); color:var(--ink); border-radius:var(--r-6); }
+.figure-body[data-reuse][data-mode=guide]:not(.comparing,.expanded) > .figure-stage { min-height:clamp(238px,66cqi,342px); }
+.figure-body[data-reuse][data-depth=medium]:not(.comparing) > .figure-stage { min-height:380px; }
+.figure-body[data-reuse][data-depth=long]:not(.comparing) > .figure-stage { min-height:500px; }
+.figure-timeline svg, .timeline-buttons svg {
+  width: var(--f-18); height: var(--f-18); fill: none; stroke: currentColor;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+
+/* 窄画布容不下十个触控目标。按播放、倍速与视角分两行，进度条单占上排。 */
+@media (pointer: coarse) {
+  .figure-timeline input[type="range"] { height: var(--touch); }
+  @container (max-width: 510px) {
+    .figure-body .figure-timeline {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: var(--s-2) var(--s-4);
+    }
+    .figure-timeline input[type="range"] { width: 100%; grid-column: 1 / 4; }
+    .figure-body .figure-timeline .figure-count { grid-column: 4 / -1; }
+    .figure-timeline select { width: 100%; justify-self: center; }
+  }
+}

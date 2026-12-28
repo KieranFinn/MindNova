@@ -65,6 +65,7 @@ class Window {
       const text = (element) => element?.textContent?.trim() ?? '';
       const all = (selector) => [...document.querySelectorAll(selector)];
       const graphs = all('.graph-section .react-flow__node:not(.leaving)');
+      const parked = all('.graph-section .free-shelf .shelf-item');
       return {
         title: text(document.querySelector('.breadcrumbs button.current')),
         path: all('.breadcrumbs button').map(text),
@@ -72,7 +73,9 @@ class Window {
           id: row.dataset.testid.replace('tree-node-', ''), title: text(row.querySelector('.tree-select')), virtual: row.classList.contains('virtual'),
         })),
         // 右边开着知识或报告时没有图谱，和“图谱是空的”不是一回事
-        graph: !document.querySelector('.graph-section') ? null : graphs.map((node) => ({ id: node.dataset.id, title: text(node.querySelector('strong')), virtual: node.classList.contains('virtual') })),
+        graph: !document.querySelector('.graph-section') ? null : [...graphs, ...parked].map((node) => ({
+          id: node.dataset.id ?? node.dataset.spaceNode, title: text(node.querySelector('strong')), virtual: node.classList.contains('virtual'),
+        })),
         messages: all('.message[data-message-id]').map((item) => ({ id: item.dataset.messageId, status: item.dataset.status, user: item.classList.contains('user') })),
         regions: all('[data-testid^="region-"]:not(.leaving)').map((row) => ({ id: row.dataset.testid.replace('region-', ''), name: text(row.querySelector('.region-name')), active: row.classList.contains('active') })),
         capsules: all('.capsule-row:not(.leaving)').map((row) => ({ id: row.dataset.flip, title: text(row.querySelector('.capsule-title')) })),

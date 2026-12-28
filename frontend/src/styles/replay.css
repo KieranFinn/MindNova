@@ -4,22 +4,30 @@
 .replay-header { display: flex; align-items: center; gap: var(--s-12); min-height: var(--header); padding: var(--s-8) var(--s-24); border-bottom: 1px solid var(--line); }
 .replay-header h2 { overflow: hidden; margin: 0; font-size: var(--f-15); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .replay-header .button { margin-left: auto; }
-.replay-body { display: grid; flex: 1; grid-template: "steps graph detail" minmax(0, 1fr) "bar bar bar" auto / 272px minmax(0, 1fr) 360px; min-height: 0; }
-.replay .graph-canvas { grid-area: graph; min-height: 0; margin: var(--s-16) 0; }
+.replay-body {
+  --beat: min(var(--t-quick), var(--glide));
+  --node-step: min(var(--t-move), var(--glide));
+  display: grid; flex: 1; grid-template: "steps graph detail" minmax(0, 1fr) "bar bar bar" auto / 272px minmax(0, 1fr) 360px; min-height: 0;
+}
+.replay .graph-canvas { min-height: 0; }
+.replay-map { grid-area: graph; container-type: size; display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: var(--s-16) 0; }
 
-.replay-steps { grid-area: steps; overflow-y: auto; margin: 0; padding: var(--s-16) var(--s-8); list-style: none; }
+.replay-steps { position: relative; overflow-anchor: none; grid-area: steps; overflow-y: auto; margin: 0; padding: var(--s-16) var(--s-8); list-style: none; }
 .replay-steps button { position: relative; display: grid; gap: var(--s-2); width: 100%; padding: var(--s-8) var(--s-8) var(--s-8) var(--s-24); border-radius: var(--r-10); color: var(--ink-soft); font-size: var(--f-13); line-height: 1.45; text-align: left; }
 .replay-steps button:hover { background: var(--soft); }
 .replay-steps small { overflow: hidden; color: var(--muted); font-size: var(--f-12); text-overflow: ellipsis; white-space: nowrap; }
 /* 一串珠子：和时间轴上的刻度同一套颜色 */
-.replay-steps button::before { position: absolute; top: 13px; left: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--tone); content: ""; }
-.replay-steps li + li button::after { position: absolute; bottom: calc(100% - 10px); left: 11px; width: 1px; height: 14px; background: var(--line-strong); content: ""; }
+.replay-steps button::before { position: absolute; top: calc(50% - 3.5px); left: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--tone); content: ""; }
+.replay-steps button::after { position: absolute; inset: 0 auto 0 11px; width: 1px; content: "";
+  background: linear-gradient(var(--line-strong) calc(50% - 7px), transparent calc(50% - 7px) calc(50% + 7px), var(--line-strong) calc(50% + 7px)); }
+.replay-steps li:first-child button::after { clip-path: inset(50% 0 0); }
+.replay-steps li:last-child button::after { clip-path: inset(0 0 50%); }
+.replay-steps li:only-child button::after { display: none; }
 .replay-steps [aria-current] { background: var(--accent-soft); color: var(--ink); font-weight: 650; }
 .replay-steps [aria-current] small { color: var(--ink-soft); font-weight: 400; }
-.replay-steps.long { overflow-anchor: none; }
-.replay-steps.long button { align-content: center; height: 100%; min-width: 0; }
-.replay-steps.long button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.replay-steps.long button span:only-child { display: -webkit-box; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.replay-steps li[aria-setsize] button { align-content: center; height: 100%; min-width: 0; }
+.replay-steps li[aria-setsize] button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.replay-steps li[aria-setsize] button span:only-child { display: -webkit-box; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 
 .replay-detail { display: flex; flex-direction: column; grid-area: detail; align-items: flex-start; gap: var(--s-12); overflow-y: auto; padding: var(--s-24); font-size: var(--f-13); line-height: 1.7; }
 .replay-detail > * { flex: 0 0 auto; max-width: 100%; margin: 0; }
@@ -42,38 +50,91 @@
 .timeline { display: flex; grid-area: bar; align-items: center; gap: var(--s-24); padding: var(--s-12) var(--s-24) var(--s-16); border-top: 1px solid var(--line); background: var(--card); }
 .timeline-buttons { display: flex; align-items: center; gap: var(--s-4); }
 .timeline-buttons .icon-button { padding: var(--s-8); }
-.timeline-play { min-width: 86px; }
-.timeline-track { position: relative; flex: 1; min-width: 0; height: 46px; }
+.timeline-buttons button { display: inline-flex; align-items: center; justify-content: center; gap: var(--s-4); }
+.timeline-buttons .small-button { min-width: 46px; font-variant-numeric: tabular-nums; }
+.timeline-play { min-width: 96px; padding-inline: var(--s-8); }
+.timeline-play svg { animation: settle-in var(--t-quick) var(--ease); }
+.timeline-track { position: relative; flex: 1; min-width: 0; height: 46px; overflow: clip; overflow-clip-margin: 8px; }
 /* 滑块的圆点有宽度，走不到两头；刻度也让出半个圆点，才对得准 */
 .timeline-marks, .timeline-days { position: absolute; inset: 0 8px; pointer-events: none; }
 .timeline-marks::before { position: absolute; top: 15px; right: -8px; left: -8px; height: 2px; border-radius: 1px; background: var(--line); content: ""; }
-.timeline-marks i { position: absolute; top: 11px; width: 2px; height: 10px; margin-left: -1px; border-radius: 1px; background: var(--tone); opacity: .45; }
+.timeline-marks i { position: absolute; top: 11px; width: 2px; height: 10px; margin-left: -1px; border-radius: 1px; background: var(--tone); opacity: .82; }
 .timeline-marks i.tone-grow, .timeline-marks i.tone-cut { top: 6px; height: 20px; }
-.timeline-marks i.done { opacity: 1; }
+.timeline-fill { position: absolute; inset: 15px 0 auto; height: 2px; background: var(--accent); transform-origin: left; }
+.timeline-pointer { position: absolute; inset: 0; }
+.timeline-pointer::before {
+  content: ""; position: absolute; top: 8px; left: -8px; width: 16px; height: 16px; box-sizing: border-box;
+  border: 3px solid var(--card); border-radius: 50%; background: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 3px 8px -2px var(--shadow);
+}
+.timeline-track:has(:focus-visible) .timeline-pointer::before { outline: 2px solid var(--accent); outline-offset: 3px; }
 .timeline-days { top: 29px; color: var(--muted); font-size: var(--f-12); }
 .timeline-days span { position: absolute; white-space: nowrap; }
-/* 靠右边的往左写，免得伸到屏幕外面 */
-.timeline-days span.end { transform: translateX(-100%); }
 .timeline-track input { position: absolute; top: 0; left: 0; width: 100%; height: 32px; margin: 0; padding: 0; border: 0; background: transparent; cursor: pointer; appearance: none; }
-.timeline-track input::-webkit-slider-thumb { width: 16px; height: 16px; border: 3px solid var(--card); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 3px 8px -2px var(--shadow); appearance: none; }
+.timeline-track input::-webkit-slider-thumb { width: 16px; height: 16px; opacity: 0; appearance: none; }
 .timeline-track input:focus { outline: none; }
-.timeline-track input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--accent); outline-offset: 3px; }
-.timeline-where { min-width: 118px; margin: 0; color: var(--ink-soft); font-size: var(--f-13); text-align: right; }
+.timeline-where { min-width: 110px; font-variant-numeric: tabular-nums; margin: 0; color: var(--ink-soft); font-size: var(--f-13); text-align: right; }
 .timeline-where span { display: block; color: var(--muted); font-size: var(--f-12); }
 
 @media (max-width: 1099px) {
   .replay-body { grid-template: "graph detail" minmax(0, 1fr) "bar bar" auto / minmax(0, 1fr) 300px; }
   .replay-steps { display: none; }
-  .replay .graph-canvas { margin-left: var(--s-16); }
+  .replay-map { margin-left: var(--s-16); }
 }
 @media (max-width: 699px) {
   .replay-header { padding: var(--s-8) var(--s-16); }
   .replay-header .muted { display: none; }
   .replay-body { grid-template: "graph" minmax(0, 1fr) "detail" minmax(0, 38%) "bar" auto / minmax(0, 1fr); }
-  .replay .graph-canvas { margin: var(--s-8) var(--s-8) 0; }
+  .replay-map { margin: var(--s-8) var(--s-8) 0; }
   .replay-detail { padding: var(--s-16); }
   .timeline { flex-wrap: wrap; gap: var(--s-4) var(--s-12); padding: var(--s-8) var(--s-16); }
   .timeline-track { flex: 1 0 100%; order: -1; }
   .timeline-where { flex: 1; }
 }
 [data-shell="window"] .replay-header { padding-top: calc(var(--titlebar) + var(--s-8)); }
+
+.replay-header > .button { flex: 0 0 auto; }
+.replay-header .text-button { white-space: nowrap; }
+.replay-finder { display: flex; align-items: center; gap: var(--s-4); font-size: var(--f-12); color: var(--ink-soft); margin-left: auto; min-width: 0; }
+.replay-finder input, .replay-finder select {
+  background: var(--bg); color: var(--ink); border: 1px solid var(--line); padding: var(--s-8);
+  border-radius: var(--r-10); min-width: 0;
+}
+.replay-finder input { width: min(20vw, 220px); }
+.replay-finder span { white-space: nowrap; }
+.replay-body .archive-board {
+  grid-area: graph; min-width: 0; overflow: auto; margin: var(--s-16) 0; padding: var(--s-16);
+  border-radius: var(--r-16); background: var(--bg);
+}
+.record-values { display: grid; gap: var(--s-4); width: 100%; }
+.record-values > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-8);
+  padding: var(--s-8); border-radius: var(--r-6); background: var(--card); overflow-wrap: anywhere; }
+.record-values strong { flex: 0 0 auto; color: var(--ink-soft); font-variant-numeric: tabular-nums; max-width: 56%; text-align: right; }
+.record-values [data-mark=choice] { background: var(--accent-soft); }
+.record-values [data-mark=answer] strong { color: var(--accent); }
+@media (max-width: 980px) {
+  .replay-header { flex-wrap: wrap; gap: var(--s-8); }
+  .replay-header .muted { display: none; }
+  .replay-header h2 { max-width: 36vw; }
+}
+@media (max-width: 720px) {
+  .replay-finder { order: 2; width: 100%; }
+  .replay-finder input { flex: 1; }
+  .replay-body .archive-board { margin: var(--s-8); padding: var(--s-8); }
+}
+
+
+@media (prefers-reduced-motion: no-preference) {
+  .replay-body:not(:has(.timeline-track:active)) .replay-detail { animation: reveal var(--beat) var(--ease); }
+  .replay-steps button { transition: background-color var(--beat), color var(--beat); }
+  .replay-steps button::before { transition: transform var(--beat) var(--ease-settle); }
+  .replay-steps [aria-current]::before { transform: scale(1.26); }
+  .timeline-track:not(:active) :is(.timeline-fill, .timeline-pointer) { transition: transform var(--beat) var(--ease); }
+  .timeline-pointer::before { transition: scale var(--t-move) var(--ease-settle); }
+  .timeline-track:active .timeline-pointer::before { scale: 1.25; transition-duration: var(--t-press); }
+}
+@media (max-width: 369px) {
+  .timeline-play { min-width: 38px; }
+  .timeline-play span { display: none; }
+  .timeline-where { min-width: 0; }
+}

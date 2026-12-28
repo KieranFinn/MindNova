@@ -1,9 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefCallback } from 'react';
-import { useHints, type HintId } from './hints';
-import { windowShown } from './shell';
-
-/** 露出一大半，又停了这么久，才算真的看见。一闪而过、在屏幕外、藏在抽屉里的都不算。 */
-const SEEN_MS = 700;
+import { useCallback, useMemo, useRef, type ReactNode, type RefCallback } from 'react';
+import { HINTS, useHints, type HintId } from './hints';
+import { afterReading } from './afterReading';
 
 /**
  * 这段说明现在要不要显示，和挂在它身上的 ref。
@@ -11,27 +8,16 @@ const SEEN_MS = 700;
  * exposed：说明写在输入框的底字里时，字没露出来就不算看见。
  */
 export function useHint<T extends Element = HTMLElement>(id: HintId, exposed = true): [boolean, RefCallback<T>] {
-  const { round, wants, read } = useHints();
-  const decided = useRef({ key: '', shown: false });
-  const key = `${id}:${round}`;
-  if (decided.current.key !== key) decided.current = { key, shown: wants(id) };
-  const { shown } = decided.current;
-
-  const [element, setElement] = useState<T | null>(null);
-  useEffect(() => {
-    if (!element || !shown || !exposed) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const watch = new IntersectionObserver(([entry]) => {
-      clearTimeout(timer);
-      if (entry.intersectionRatio >= 0.6) timer = setTimeout(() => { if (windowShown()) read(id); }, SEEN_MS);
-    }, { threshold: [0, 0.6] });
-    watch.observe(element);
-    return () => {
-      clearTimeout(timer);
-      watch.disconnect();
-    };
-  }, [element, shown, exposed, id, read]);
-  return [shown, useCallback((next: T | null) => setElement(next), [])];
+  const round = useHints(state => state.round);
+  const shown = useMemo(() => useHints.getState().wants(id), [id, round]);
+  const stop = useRef<() => void>();
+  const watch = useCallback((row: T | null) => {
+    stop.current?.();
+    const { read, seen } = useHints.getState();
+    stop.current = row && shown && exposed && seen[id] !== HINTS[id]
+      ? afterReading(row, () => read(id)) : undefined;
+  }, [id, round, shown, exposed]);
+  return [shown, watch];
 }
 
 /** 指着按钮才冒出来的解释。人自己要看的，看几次都行；只有“永不”时才不给。 */

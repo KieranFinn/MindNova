@@ -1,4 +1,5 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { draw, forward, illustrate, test } from './graphics';
 import { answers, artifact, composer, createRegion, send } from './helpers';
 
 const button = (target: Page | Locator, label: string) => target.getByRole('button', { name: label, exact: true });
@@ -10,137 +11,188 @@ function gate() {
   return { resume, wait };
 }
 
-test('完整回复与图示入库回执分别延迟，生成中进入全屏并改参，画布和动画保持连续', async ({ page }) => {
-  await page.goto('/');
-  await createRegion(page, '流式交接');
-  const history = gate(), ack = gate();
-  const puts: number[] = [];
-  await page.route('**/api/v1/nodes/*/messages', async route => {
-    if (route.request().method() === 'GET') await history.wait;
-    await route.continue();
+test.use({reducedMotion:'reduce'});
+
+test.describe('三维播放与图解回执',()=>{
+  test.use({example:'solar'});
+
+  test('原文、右栏和全屏共享同一个场景，快速往返不会把画布移出文档', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto('/');
+    await createRegion(page,'三维视角');
+    await draw(page,'比较不同初始速度时的轨道');
+    const figure = saved(page);
+    const pause = button(figure, '暂停');
+    await expect(pause).toBeVisible();
+    await pause.click();
+    const input = figure.getByLabel('地球初速数值');
+    await input.fill('1.24');
+    await input.blur();
+    const axis = figure.getByLabel('演示进度');
+    await axis.fill('12');
+    const canvas = figure.locator('canvas[role=img]');
+    const original = await canvas.elementHandle();
+    const count = await canvas.evaluateHandle(el => {
+      const state = { removals: 0 };
+      const observer = new MutationObserver(records => {
+        for (const record of records) for (const node of record.removedNodes) {
+          if (node.contains(el)) state.removals++;
+        }
+      });
+      observer.observe(document.body, { subtree: true, childList: true });
+      return () => { observer.disconnect(); return state.removals; };
+    });
+    await button(figure,'移至右侧').click();
+    await expect(button(page,'移回对话')).toHaveCount(1);
+    await expect(page.locator('.interaction-sheet')).toBeInViewport();
+    await button(figure,'全屏查看').click();
+    const full = page.getByRole('dialog');
+    await expect(button(full, '退出全屏')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(button(figure, '全屏查看')).toBeFocused();
+    await button(figure,'移回对话').click();
+    await expect(button(figure, '移至右侧')).toBeFocused();
+    await figure.evaluate(el => {
+      const expand = el.querySelector<HTMLButtonElement>('[data-expand]')!;
+      expand.click();
+    });
+    await expect(full).toBeVisible();
+    await button(full,'退出全屏').evaluate((el: HTMLButtonElement) => el.click());
+    await expect(full).toHaveCount(0);
+    await expect(axis).toHaveValue('12');
+    await expect(input).toHaveValue('1.24');
+    expect(await canvas.evaluate((el, first) => first === el, original)).toBe(true);
+    expect(await count.evaluate(stop => stop())).toBe(0);
+    await page.screenshot({ path: artifact('场景原位往返.png') });
   });
-  await page.route('**/api/v1/nodes/*/figures', async route => {
-    if (route.request().method() === 'GET') await ack.wait;
-    await route.continue();
+
+  test('核验成功才创建场景，随后列表迟到时不覆盖全屏、参数或进度',async({page})=>{
+    await page.goto('/');
+    await createRegion(page,'图解交接');
+    await send(page,'看看三维太阳系和行星轨道');
+    const ack=gate(), history=gate();
+    let posted=false, reading=false;
+    const puts:number[]=[];
+    await page.route('**/nodes/*/illustrations',async route=>{
+      const response=await forward(route);
+      posted=true;
+      await ack.wait;
+      await route.fulfill({response});
+    });
+    await page.route('**/nodes/*/figures?regionId=*',async route=>{
+      const response=await forward(route);
+      reading=true;
+      await history.wait;
+      await route.fulfill({response});
+    });
+    page.on('request',req=>{
+      if(req.method()==='PUT' && req.url().includes('/figures/')) puts.push(req.postDataJSON().state.params.velocity);
+    });
+    try {
+      await button(answers(page).last(),'图解').click();
+      await expect.poll(()=>posted).toBe(true);
+      await expect(saved(page)).toHaveCount(0);
+      await expect(button(page,'停止图解')).toBeEnabled();
+      expect(puts).toEqual([]);
+      ack.resume();
+      const figure=saved(page);
+      await expect(figure.locator('.figure-body')).toHaveAttribute('data-ready','true');
+      await expect.poll(()=>reading).toBe(true);
+      const canvas=await figure.locator('canvas[role=img]').elementHandle();
+      await button(figure,'全屏查看').click();
+      const dialog=page.getByRole('dialog');
+      const speed=dialog.getByLabel('地球初速数值');
+      await speed.fill('1.12'); await speed.blur();
+      await button(dialog,'播放').click();
+      const progress=dialog.getByLabel('演示进度');
+      await expect.poll(async()=>Number(await progress.inputValue())).toBeGreaterThan(2);
+      const position=Number(await progress.inputValue());
+      await expect.poll(()=>puts.includes(1.12)).toBe(true);
+      await page.screenshot({path:artifact('交接-01-核验后全屏调参.png')});
+      history.resume();
+      await expect(dialog).toBeVisible();
+      await expect(progress).not.toHaveValue('0');
+      await expect.poll(async()=>Number(await progress.inputValue())).toBeGreaterThan(position);
+      expect(await canvas!.evaluate(el=>el.isConnected)).toBe(true);
+      await expect(speed).toHaveValue('1.12');
+      await button(dialog,'暂停').click();
+      const at=await progress.inputValue();
+      await button(dialog,'问这张图').click();
+      await expect(dialog).toHaveCount(0);
+      await expect(composer(page)).toBeFocused();
+      await expect(page.locator('.figure-attachment')).toContainText('仅本轮');
+      await expect(figure.getByLabel('演示进度')).toHaveValue(at);
+      await button(page,'取消附带图示').click();
+      await expect(figure).not.toContainText(/待保存|保存中/);
+      expect(puts.length).toBeGreaterThan(0);
+      expect(puts.every(v=>v===1.12)).toBe(true);
+      await page.reload();
+      await expect(figure.getByLabel('地球初速数值')).toHaveValue('1.12');
+      await expect(figure.getByLabel('演示进度')).toHaveValue(at);
+    } finally { history.resume();ack.resume(); }
   });
-  page.on('request', req => {
-    if (req.method() === 'PUT' && req.url().includes('/figures/')) puts.push(req.postDataJSON().state.params.velocity);
-  });
-  try {
-    await composer(page).fill('看看三维太阳系和行星轨道');
-    await button(page, '发送').click();
-    const preview = page.locator('figure[data-preview]');
-    await expect(preview.locator('.figure-body')).toHaveAttribute('data-ready', 'true');
-    const canvas = await preview.locator('canvas[role=img]').elementHandle();
-    await button(preview, '全屏查看').click();
-    const dialog = page.getByRole('dialog');
-    const speed = dialog.getByLabel('地球初速数值');
-    await speed.fill('1.12');
-    await speed.blur();
-    await button(dialog, '播放').click();
-    const progress = dialog.getByLabel('演示进度');
-    await expect.poll(async () => Number(await progress.inputValue())).toBeGreaterThan(2);
-    await page.screenshot({ path: artifact('交接-01-预览中已修改.png') });
-    const first = Number(await progress.inputValue());
-    history.resume();
-    await expect(answers(page)).toHaveCount(1);
-    await expect(dialog).toBeVisible();
-    await expect(page.locator('.figure-unavailable')).toHaveCount(0);
-    await expect(preview).toHaveCount(1);
-    expect(puts).toEqual([]);
-    await page.screenshot({ path: artifact('交接-02-等待回执.png') });
-    ack.resume();
-    await expect(saved(page)).toHaveCount(1);
-    await expect(button(dialog, '暂停')).toBeVisible();
-    expect(await canvas!.evaluate(el => el.isConnected)).toBe(true);
-    await expect(speed).toHaveValue('1.12');
-    await expect.poll(async () => Number(await progress.inputValue())).toBeGreaterThan(first);
-    await page.screenshot({ path: artifact('交接-03-已保存继续播放.png') });
-    await button(dialog, '暂停').click();
-    const at = await progress.inputValue();
-    await button(dialog, '问这张图').click();
-    await expect(dialog).toHaveCount(0);
-    await expect(composer(page)).toBeFocused();
-    await expect(page.locator('.figure-attachment')).toContainText('仅本轮');
-    await expect(saved(page).getByLabel('演示进度')).toHaveValue(at);
-    await button(page, '取消附带图示').click();
-    await expect.poll(() => puts.length).toBeGreaterThan(0);
-    await expect(saved(page)).not.toContainText(/待保存|保存中/);
-    expect(puts.every(v => v === 1.12)).toBeTruthy();
-    await page.reload();
-    await expect(saved(page).getByLabel('地球初速数值')).toHaveValue('1.12');
-    await expect(saved(page).getByLabel('演示进度')).toHaveValue(at);
-  } finally { history.resume(); ack.resume(); }
 });
 
-test('自动、优先、仅文字模式和单轮参数授权，解释不改图，取消后无附件', async ({ page }) => {
+test('普通回答只在点图解后建图，附图追问限一轮，单纯解释或取消都不改图',async({page})=>{
   await page.goto('/');
-  await createRegion(page, '图示授权');
-  const messages: { figures: string; figure?: object }[] = [];
-  page.on('request', req => {
-    if (req.method() === 'POST' && req.url().includes('/messages?stream=')) messages.push(req.postDataJSON());
+  await createRegion(page,'图示授权');
+  const messages:{figures:string;figure?:object}[]=[];
+  let drawings=0;
+  page.on('request',req=>{
+    if(req.method()!=='POST')return;
+    if(req.url().endsWith('/illustrations'))drawings++;
+    if(req.url().includes('/messages?stream='))messages.push(req.postDataJSON());
   });
-  const mode = page.getByLabel('回答中的交互图示');
-  await expect(mode).toHaveValue('auto');
-  await send(page, '把梯度下降的学习率翻译成英文');
-  await expect(saved(page)).toHaveCount(0);
-  await mode.selectOption('off');
-  await send(page, '请演示梯度下降');
-  await expect(saved(page)).toHaveCount(0);
+  await send(page,'把梯度下降的学习率翻译成英文');
+  await send(page,'请演示梯度下降');
   await page.reload();
-  await expect(mode).toHaveValue('off');
-  await mode.selectOption('prefer');
-  await send(page, '请演示梯度下降与学习率');
-  const chart = saved(page);
-  await expect(chart).toHaveCount(1);
-  await expect(chart.locator('.figure-body')).toHaveAttribute('data-ready', 'true');
-  const eta = chart.getByLabel('学习率 η数值');
-  await eta.fill('2');
-  await eta.blur();
-  await button(chart, '问这张图').click();
-  await send(page, '为什么现在出现了震荡？');
-  await expect(answers(page).last()).toContainText('震荡发散');
+  await send(page,'请演示梯度下降与学习率');
+  await expect(saved(page)).toHaveCount(0);
+  expect(drawings).toBe(0);
+  const first=await illustrate(page);
+  const chart=saved(page);
+  const eta=chart.getByLabel('学习率 η数值');
+  await eta.fill('2');await eta.blur();
+  await button(chart,'问这张图').click();
+  await send(page,'为什么现在出现了震荡？');
+  await expect(answers(page).last()).toContainText('为什么现在出现了震荡');
   await expect(eta).toHaveValue('2');
-  await expect(chart).toHaveAttribute('data-version', '1');
+  await expect(chart).toHaveAttribute('data-version','1');
   await expect(page.locator('.figure-attachment')).toHaveCount(0);
-  await button(chart, '问这张图').click();
-  await button(page, '取消附带图示').click();
-  await mode.selectOption('auto');
-  await send(page, '用一句话说明学习率');
+  await button(chart,'问这张图').click();
+  await button(page,'取消附带图示').click();
+  await send(page,'用一句话说明学习率');
   await expect(page.locator('figure[data-figure-id]')).toHaveCount(1);
-  expect(messages.map(v => v.figures)).toEqual(['auto', 'off', 'prefer', 'prefer', 'auto']);
-  expect(messages.map(v => !!v.figure)).toEqual([false, false, false, true, false]);
-  expect(Object.keys(messages[3].figure!).sort()).toEqual(['id', 'revision']);
-  await page.screenshot({ path: artifact('授权-仅解释与取消.png') });
+  expect(drawings).toBe(1);
+  expect(messages.map(v=>v.figures)).toEqual(['off','off','off','auto','off']);
+  expect(messages.map(v=>!!v.figure)).toEqual([false,false,false,true,false]);
+  expect(messages[3].figure).toEqual({id:first.id,revision:2});
+  await page.screenshot({path:artifact('授权-仅解释与取消.png')});
 });
 
-test('服务器核验自定义程序后即可交互，图示入库时保留预览参数和同一张画布', async ({ page }) => {
-  await page.goto('/');
-  await createRegion(page, '自定义预览');
-  const history = gate();
-  await page.route('**/api/v1/nodes/*/messages', async route => {
-    if (route.request().method() === 'GET') await history.wait;
-    await route.continue();
-  });
-  try {
-    await composer(page).fill('用自定义动画演示相位花环');
-    await button(page, '发送').click();
-    const preview = page.locator('figure[data-preview]');
-    await expect(preview.locator('.figure-body[data-kind="custom"]')).toHaveAttribute('data-ready', 'true');
-    await expect(preview.locator('.figure-body')).toHaveAttribute('data-renderer', 'Worker + Canvas 2D');
-    const canvas = await preview.locator('canvas[role=img]').elementHandle();
-    const peaks = preview.getByLabel('a数值', { exact: true });
-    await peaks.fill('7');
-    await peaks.blur();
-    await page.screenshot({ path: artifact('隔离画布-预览中调参.png') });
-    history.resume();
-    await expect(saved(page).getByLabel('a数值', { exact: true })).toHaveValue('7');
-    expect(await canvas!.evaluate(el => el.isConnected)).toBe(true);
-    await expect(saved(page).locator('.figure-body')).toHaveAttribute('data-ready', 'true');
-    await button(saved(page), '保存版本').click();
-    await expect(saved(page)).toHaveAttribute('data-version', '2');
+test.describe('参数曲线',()=>{
+  test.use({example:'custom'});
+  test('模型生成的声明式花环在全屏切换中复用画布，改参后能另存并重新打开', async({page})=>{
+    await page.goto('/');
+    await createRegion(page,'相位花环');
+    const row=await draw(page,'用通用场景演示相位花环');
+    const figure=saved(page),body=figure.locator('.figure-body');
+    await expect(body).toHaveAttribute('data-kind','scene');
+    await expect(body).toHaveAttribute('data-renderer',/^(WebGL2|Canvas 3D)$/);
+    const canvas=await body.locator('canvas[role=img]').elementHandle();
+    const peaks=figure.getByLabel('a数值',{exact:true});
+    await peaks.fill('7');await peaks.blur();
+    await button(figure,'全屏查看').click();
+    await expect(page.getByRole('dialog').getByLabel('a数值',{exact:true})).toHaveValue('7');
+    await page.keyboard.press('Escape');
+    await expect(figure).toHaveAttribute('data-revision','2');
+    expect(await canvas!.evaluate(el=>el.isConnected)).toBe(true);
+    await page.screenshot({path:artifact('隔离画布-已调参.png')});
+    await button(figure,'保存版本').click();
+    await expect(figure).toHaveAttribute('data-version','2');
     await page.reload();
-    await expect(saved(page).getByLabel('a数值', { exact: true })).toHaveValue('7');
-    await page.screenshot({ path: artifact('隔离画布-重新打开.png') });
-  } finally { history.resume(); }
+    await expect(figure).toHaveAttribute('data-figure-id',row.id);
+    await expect(peaks).toHaveValue('7');
+    await page.screenshot({path:artifact('隔离画布-重新打开.png')});
+  });
 });

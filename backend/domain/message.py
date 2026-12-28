@@ -37,6 +37,14 @@ class ContextTrace:
     # 本轮显式指定的追问目标。编号与修订号只在本地使用。
     figure_id: str | None = None
     figure_revision: int | None = None
+    study_seqs: tuple[int, ...] = ()
+    study_cutoff: int | None = None
+    study_policy: int | None = None
+    knowledge_versions: tuple[int, ...] = ()
+    # 核对发送范围，只留版本、字符区间、接收对象和代价等元数据，不复制资料。
+    audit: dict | None = None
+    # 中断后重试保留原排除，不把限制材料重新交出去。仅服务端读取。
+    restrictions: dict | None = None
 
 
 @dataclass(frozen=True)

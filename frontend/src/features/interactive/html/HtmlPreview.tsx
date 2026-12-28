@@ -1,10 +1,21 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CopyButton } from '../../../shared/CopyButton';
+import { singlePress } from '../../../shared/keyboard';
+import { perFrame } from '../../../shared/motion';
+import { THEMES } from '../../../shared/theme';
+import { useEvent } from '../../../shared/useEvent';
 import { openPage, type Page } from './page';
 import { DockSurface, DockToggle, useDockItem, type Placement } from '../Dock';
+import { useExpansion } from '../Viewport';
 import './preview.css';
 
 type Props = { source: string; title?: string };
+
+// 只发送固定外观编号。子文档既拿不到宿主的样式表、偏好内容，也不需要访问宿主窗口。
+function appearance(node: HTMLElement | null) {
+  const id = node?.ownerDocument.documentElement.dataset.theme;
+  return THEMES.find(item => item.id === id)?.id ?? 'light';
+}
 
 // 阅读长对话时只保留最近浏览的未操作页面，不能把正在作答的表单自动回收。
 const resident = new Map<Element, () => void>();
@@ -12,7 +23,7 @@ function usePageVisibility(full: boolean, touched: boolean, placement: Placement
   const holder = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   const [shown, setShown] = useState(false);
-  const [inFront, setInFront] = useState(!document.hidden);
+  const [inFront, setInFront] = useState(false);
   const [keep, setKeep] = useState(false);
   useEffect(() => {
     const box = holder.current;
@@ -26,15 +37,17 @@ function usePageVisibility(full: boolean, touched: boolean, placement: Placement
     const warm = new IntersectionObserver(entries => setNear(entries[entries.length - 1].isIntersecting),
       { root, rootMargin: '260px 0px' });
     const visible = new IntersectionObserver(entries => setShown(entries[entries.length - 1].isIntersecting));
-    const listen = () => setInFront(!document.hidden);
-    document.addEventListener('visibilitychange', listen);
+    const page = box.ownerDocument;
+    const listen = () => setInFront(!page.hidden);
+    listen();
+    page.addEventListener('visibilitychange', listen);
     warm.observe(box);
     visible.observe(box);
     return () => {
       area.disconnect();
       warm.disconnect();
       visible.disconnect();
-      document.removeEventListener('visibilitychange', listen);
+      page.removeEventListener('visibilitychange', listen);
     };
   }, []);
   const live = near || shown || full || placement.pinned || placement.moving;
@@ -59,18 +72,21 @@ function usePageVisibility(full: boolean, touched: boolean, placement: Placement
 
 export const HtmlPreview = memo(function HtmlPreview({ source, title }: Props) {
   const label = title || 'HTML 交互页面';
-  const dialog = useRef<HTMLDialogElement>(null);
-  const expand = useRef<HTMLButtonElement>(null);
+  const { props, occupied, full, leave, toggle, failed } = useExpansion(label);
+  const dialog = props.ref;
   const frame = useRef<HTMLIFrameElement>(null);
   const [sourceView, setSource] = useState(false);
-  const [occupied, reserve] = useState(0);
-  const full = occupied > 0;
   const [touched, setTouched] = useState(false);
+  useLayoutEffect(()=>{
+    setSource(false);
+    setTouched(false);
+    resize(410);
+  },[source]);
   const placement = useDockItem(label, 'html');
   const { holder, present, active } = usePageVisibility(full, touched, placement);
   useLayoutEffect(() => {
     if (placement.pinned) setTouched(true);
-  }, [placement.pinned]);
+  }, [placement.pinned, source]);
   const [revision, restart] = useState(0);
   const [height, resize] = useState(410);
   const [page, show] = useState<Page | null>(null);
@@ -79,31 +95,7 @@ export const HtmlPreview = memo(function HtmlPreview({ source, title }: Props) {
   const [error, fail] = useState('');
   const running = active && !sourceView;
 
-  // 同一个 dialog 原地进入顶层。移动 iframe 或替换父级会丢掉题目、画布和脚本状态。
-  const leave = useCallback(() => {
-    const panel = dialog.current;
-    if (!panel?.matches(':modal')) return;
-    panel.close();
-    panel.setAttribute('open', '');
-    reserve(0);
-    expand.current?.focus({ preventScroll: true });
-  }, []);
-  const toggle = () => {
-    if (full) return leave();
-    const panel = dialog.current;
-    if (!panel) return;
-    const previous = Math.max(1, panel.offsetHeight);
-    panel.removeAttribute('open');
-    try {
-      panel.showModal();
-      reserve(previous);
-      expand.current?.focus({ preventScroll: true });
-    } catch {
-      panel.setAttribute('open', '');
-      warn('窗口暂时不能展开。');
-    }
-  };
-  useEffect(() => {
+  useLayoutEffect(() => {
     show(null);
     markReady(false);
     warn('');
@@ -111,7 +103,7 @@ export const HtmlPreview = memo(function HtmlPreview({ source, title }: Props) {
     if (!present) return;
     const controller = new AbortController();
     const { signal } = controller;
-    openPage(source, signal).then(value => {
+    openPage(source, signal, appearance(holder.current)).then(value => {
       if (!signal.aborted) show(value);
     }).catch(cause => {
       if (!signal.aborted) {
@@ -120,17 +112,16 @@ export const HtmlPreview = memo(function HtmlPreview({ source, title }: Props) {
       }
     });
     return () => controller.abort();
-  }, [source, revision, present]);
+  }, [source, revision, present, holder]);
 
-  const visibility = useCallback(() => {
+  const visibility = useEvent(() => {
     if (page) frame.current?.contentWindow?.postMessage({
-      channel: 'mindnova-visibility', key: page.key, visible: running,
+      channel: 'mindnova-visibility', key: page.key, visible: running, theme: appearance(frame.current),
     }, '*');
-  }, [page, running]);
+  });
   useLayoutEffect(() => {
     if (!page) return;
-    let scheduled = 0;
-    let nextHeight = 0;
+    const fit = perFrame((height: number) => resize(height));
     const listen = (event: MessageEvent) => {
       if (!frame.current || event.source !== frame.current.contentWindow || !event.data
         || (event.origin && event.origin !== 'null' && event.origin !== 'mindnova-preview://isolated')
@@ -144,8 +135,7 @@ export const HtmlPreview = memo(function HtmlPreview({ source, title }: Props) {
       else if (action === 'escape') leave();
       else if (action === 'touched') setTouched(true);
       else if (action === 'height' && !dialog.current?.matches(':modal') && Number.isFinite(value)) {
-        nextHeight = Math.round(Math.max(96, Math.min(850, value)));
-        if (!scheduled) scheduled = requestAnimationFrame(() => { scheduled = 0; resize(nextHeight); });
+        fit(Math.round(Math.max(96, Math.min(850, value))));
       } else if (action === 'problem') warn('部分脚本或资源未能运行，可以查看源码。');
       else if (action === 'budget') {
         fail('页面计算超出限制，已停止运行。');
@@ -153,10 +143,14 @@ export const HtmlPreview = memo(function HtmlPreview({ source, title }: Props) {
         setSource(true);
       }
     };
+    const element = frame.current?.ownerDocument.documentElement;
+    const changes = new MutationObserver(visibility);
+    if (element) changes.observe(element, { attributes: true, attributeFilter: ['data-theme'] });
     window.addEventListener('message', listen);
-    visibility();
-    return () => { window.removeEventListener('message', listen); cancelAnimationFrame(scheduled); };
+    return () => { changes.disconnect(); window.removeEventListener('message', listen); fit.cancel(); };
   }, [page, visibility, leave]);
+  // 切源码或滚出视区只通知暂停，保留该页面已收到、待下一帧应用的高度。
+  useLayoutEffect(visibility, [page, running, visibility]);
   useEffect(() => {
     if (!page || ready) return;
     const timer = window.setTimeout(() => warn('页面未响应，可重新加载或查看源码。'), 6500);
@@ -168,27 +162,26 @@ export const HtmlPreview = memo(function HtmlPreview({ source, title }: Props) {
     setTouched(false);
     restart(n => n + 1);
   };
-  const message = error || note || page?.note;
+  const message = error || (failed && '窗口暂时不能展开。') || note || page?.note;
   return <div className="html-answer" ref={holder} style={full && !placement.pinned ? { height: occupied } : undefined}>
     <DockSurface placement={placement}>
-    <dialog open ref={dialog} className="html-page" aria-label={label}
-      onCancel={e => { e.preventDefault(); leave(); }}>
+    <dialog {...props} className="html-page">
       <div className="html-bar">
         <span className="html-page-title" title={label}>{label}</span>
-        <div className="html-tools">
+        <div className="html-tools" onKeyDown={singlePress}>
           {sourceView && <CopyButton text={() => source} label="复制源码" />}
           {!error && <button type="button" className="text-button" aria-pressed={sourceView}
             onClick={() => setSource(!sourceView)}>{sourceView ? '返回预览' : '源码'}</button>}
           {(!sourceView || error) && <button type="button" className="text-button"
             title="重新打开页面，清空本次输入" onClick={reset}>{error ? '重试' : '重新开始'}</button>}
           {!full && <DockToggle placement={placement} />}
-          <button ref={expand} type="button" className="text-button" onClick={toggle}>
+          <button data-expand="" type="button" className="text-button" onClick={toggle} aria-expanded={full}>
             {full ? '退出全屏' : '全屏'}
           </button>
         </div>
       </div>
       {message && <div className="html-notice" role="status">{message}</div>}
-      <div className="html-surface" style={!full && !placement.pinned ? { height: Math.max(height, sourceView ? 340 : 0) } : undefined}>
+      <div className="html-surface" data-source={sourceView || undefined} style={!full && !placement.pinned ? { height: Math.max(height, sourceView ? 340 : 0) } : undefined}>
         {!page && !sourceView && <div className="html-loading" role="status">正在准备页面…</div>}
         {page && <iframe key={page.key} ref={frame} hidden={sourceView} title={label}
           sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer"

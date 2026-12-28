@@ -26,7 +26,10 @@ def use_system_certificates() -> None:
 def start(listener):
     use_system_certificates()
     from app.bridge import Engine
+    from app.main import app
 
+    # 仅允许主界面管理本机文件。Android 不创建 Mac 的研究套接字或外部配对。
+    app.state.research_files = True
     engine = Engine(lambda line: listener.onLine(line))
     engine.start()
     return engine

@@ -88,8 +88,9 @@
   lock(root, 'localStorage', memory());
   lock(root, 'sessionStorage', memory());
 
-  let visible = true, halted = false, warned = false, next = 0, checks = 0, start = 0;
+  let visible = false, halted = false, warned = false, next = 0, checks = 0, start = 0;
   const jobs = new Map();
+  document.documentElement.dataset.mnPaused = 'true';
   const notice = () => {
     if (!warned && !halted) { warned = true; send('problem'); }
   };
@@ -115,7 +116,11 @@
   lock(root, '__MN_GUARD__', guard);
   function schedule(job) {
     if (halted || !visible || job.token !== null) return;
-    job.token = job.paint ? frame(job.run) : later(job.run, job.delay);
+    if (job.paint) job.token = frame(job.run);
+    else {
+      job.due = now() + job.remaining;
+      job.token = later(job.run, job.remaining);
+    }
   }
   function register(fn, milliseconds, repeat, paint, args) {
     if (typeof fn !== 'function' || halted) return 0;
@@ -123,11 +128,12 @@
     const id = ++next;
     const delay = Math.max(repeat ? 16 : 4, Math.min(3600000, Number(milliseconds) || 0));
     const job = {
-      paint, delay, clear: paint ? unframe : cancel, token: null,
+      paint, remaining:delay, due:0, clear: paint ? unframe : cancel, token: null,
       run(time) {
         job.token = null;
         if (!visible || halted || !jobs.has(id)) return;
         if (!repeat) jobs.delete(id);
+        else job.remaining = delay;
         try {
           guard();
           fn.apply(root, paint ? [time] : args);
@@ -170,10 +176,19 @@
   listen('message', event => {
     const data = event.data;
     if (event.source !== host || data?.channel !== 'mindnova-visibility' || data.key !== key) return;
-    visible = data.visible === true;
+    const active = data.visible === true;
+    if (visible === active) return;
+    visible = active;
+    document.documentElement.toggleAttribute('data-mn-paused', !active);
+    const at = now();
     for (const job of jobs.values()) {
       if (visible) schedule(job);
-      else if (job.token !== null) { job.clear(job.token); job.token = null; }
+      else if (job.token !== null) {
+        // 查看源码、隐藏停靠项和切换窗口都冻结倒计时。恢复时只等待剩余部分。
+        if (!job.paint) job.remaining = Math.max(4, job.due - at);
+        job.clear(job.token);
+        job.token = null;
+      }
     }
     if (visible) measure();
   });

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Hint } from '../../shared/Hint';
 import { CAPABILITIES, localAddress, originOf, readTemplate, exportTemplate } from '../../shared/profileTemplate';
-import { onPhone } from '../../shared/shell';
+import { ConnectionFields } from './ConnectionFields';
 import type { Capability, ModelProfile, ProfileTemplate } from '../../shared/types';
 import { PRESETS, type ModelPreset } from './presets';
 
@@ -36,7 +36,6 @@ export function ProfileEditor({ value, previous, busy, onCancel, onSave }: Edito
   };
 
   function address(baseUrl: string, item?: ModelPreset) {
-    if (draft.baseUrl !== baseUrl) setKey('');
     const capabilities = draft.capabilities.filter((c) => c !== 'embedding' || localAddress(baseUrl));
     patch({
       baseUrl, capabilities: capabilities.length ? capabilities : [...defaults],
@@ -79,23 +78,8 @@ export function ProfileEditor({ value, previous, busy, onCancel, onSave }: Edito
             <option value="fake">离线演示</option>
           </select></label>
         </div>
-        {real && <>
-          <div className="preset-row">
-            {PRESETS.filter((item) => !onPhone || item.id !== 'ollama').map((item) => (
-              <button type="button" key={item.id} className={`preset ${item === preset ? 'active' : ''}`}
-                onClick={() => address(item.baseUrl, item)}>{item.label}</button>
-            ))}
-          </div>
-          <label>接口地址<input required type="url" maxLength={500} value={draft.baseUrl} spellCheck={false}
-            onChange={(event) => address(event.target.value)} /></label>
-          <div className="profile-columns">
-            <label>模型名称<input required maxLength={200} value={draft.model} spellCheck={false}
-              onChange={(event) => patch({ model: event.target.value })} /></label>
-            <label>API 密钥<input type="password" maxLength={500} value={key} autoComplete="off"
-              placeholder={hasKey ? '已保存，留空继续用' : local ? '本机可以不填' : '填写对应服务的密钥'}
-              onChange={(event) => setKey(event.target.value)} /></label>
-          </div>
-        </>}
+        {real && <ConnectionFields template baseUrl={draft.baseUrl} model={draft.model} secret={key}
+          saved={!!hasKey} onAddress={address} onModel={model => patch({ model })} onSecret={setKey} />}
         <div className="profile-columns">
           <label>输入预算（token）<input type="number" inputMode="numeric" min={128} max={2000000}
             value={draft.inputBudget ?? ''} placeholder="沿用应用预算"

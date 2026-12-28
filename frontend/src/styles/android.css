@@ -1,0 +1,97 @@
+/* 触摸与外接鼠标可以随时切换，应用内的常用入口始终保留手指所需的空间。 */
+[data-shell="android"] :is(.button, .text-button, .small-button, .icon-button, .context-line, .breadcrumbs button,
+  .knowledge-search input, .capsule-input input, .source-banner button, .choice, .preset,
+  .tool-tabs button, .rs-nav button, .research-workspace select, .share-range select,
+  .replay-finder input, .replay-finder select, .timeline-track input, .space-menu button) {
+  min-height: var(--touch);
+}
+[data-shell="android"] :is(.icon-button, .tool-tabs button, .html-tools button,
+  .figure-attachment button, .capsule-input button) { min-width: var(--touch); }
+[data-shell="android"] .capsule-input { height: var(--s-48); }
+[data-shell="android"] .source-banner {
+  padding-block: 0;
+  gap: var(--s-4);
+}
+[data-shell="android"] .source-banner button {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+[data-shell="android"] .source-banner > span:first-child { flex: 1 0 25%; }
+[data-shell="android"] .context-bar { padding-top: 0; }
+[data-shell="android"] .context-bar:empty::before { height: var(--touch); }
+[data-shell="android"] .context-bar + .composer { padding-top: var(--s-4); }
+[data-shell="android"] .composer textarea { resize: none; }
+[data-shell="android"] .figure-attachment > span { flex: 1 1 0; min-width: 0; }
+[data-shell="android"] .figure-attachment button { min-height: var(--touch); }
+[data-shell="android"] :is(.graph-section, .replay-map) .react-flow__controls button {
+  min-width: var(--touch);
+  min-height: var(--touch);
+}
+[data-shell="android"] .knowledge-search .text-button { inset-block: 0; }
+[data-shell="android"] .capsule-section:has(.capsule-row) { min-height: 180px; }
+
+/* 只扩大分隔条中央把手的命中区，免得盖住两侧边缘的按钮。 */
+[data-shell="android"] .interaction-divider::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--touch);
+  height: var(--s-48);
+  transform: translate(-50%, -50%);
+}
+
+@media (max-width: 369px) {
+  [data-shell="android"] .timeline-buttons .timeline-play { min-width: var(--touch); }
+  [data-shell="android"] .timeline { padding-inline: var(--s-8); }
+}
+
+/* 有历史报告和停靠项时共四个标签，关闭抽屉不依赖点按屏幕边缘。 */
+@media (max-width: 390px) {
+  [data-shell="android"] .tools-header { padding-inline: var(--s-8); }
+  [data-shell="android"] .tool-tabs button { padding-inline: var(--s-4); }
+  [data-shell="android"] .modal-body { padding: var(--s-16); }
+  [data-shell="android"] .modal-actions { flex-wrap: wrap; }
+}
+
+/* Android 外壳扣除系统栏和输入法后才把高度交给 WebView。短视口内收紧留白，
+   保留当前路径、外发说明和已选附件。极矮时允许滚到被长说明挤出的控件。 */
+@media (max-height: 440px) {
+  [data-shell="android"] .app-shell { --header: var(--s-48); }
+  [data-shell="android"] .conversation-panel { overflow-y: auto; }
+  [data-shell="android"] .depth-label,
+  [data-shell="android"] .composer [data-hint="composer.sources"] { display: none; }
+  [data-shell="android"] .composer { padding-block: var(--s-4); }
+  [data-shell="android"] .composer textarea {
+    min-height: var(--touch);
+    max-height: max(var(--touch), 22dvh);
+    padding-block: var(--s-4);
+  }
+  [data-shell="android"] .composer-notes .composer-hint { margin-top: 0; }
+  [data-shell="android"] .composer-notes .composer-hint:has(button) {
+    display: flex;
+    align-items: center;
+  }
+  [data-shell="android"] .composer-notes .composer-hint button { flex: none; }
+  [data-shell="android"] .composer .reference-row { max-height: max(var(--touch), 22dvh); overflow: auto; }
+  [data-shell="android"] .interaction-sheet.dock-html { padding-block: var(--s-4); }
+  [data-shell="android"] .dock-html .html-bar { padding-bottom: var(--s-4); }
+  [data-shell="android"] :is(.html-page:modal, .dock-html .html-page) { overflow-y: auto; }
+  [data-shell="android"] :is(.html-page:modal, .dock-html .html-page) .html-surface { flex: 1 0 96px; }
+  [data-shell="android"] .dock-figure .figure-body:not(.expanded,.comparing) > .figure-heading {
+    position: static;
+  }
+}
+
+/* 查找回放步骤时也保留可操作的图谱。时间线与详情可随整张回放页滚动。 */
+@media (max-height: 480px) and (max-width: 699px) {
+  [data-shell="android"] .replay[open] { overflow-y: auto; }
+  [data-shell="android"] .replay-header { flex: none; }
+  [data-shell="android"] .replay-body {
+    min-height: 440px;
+    grid-template-rows: minmax(0, 1fr) 30% auto;
+  }
+}

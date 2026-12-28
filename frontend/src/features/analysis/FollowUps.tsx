@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { ApiError, errorText, getFollowUps } from '../../shared/api';
 import { Thinking } from '../../shared/Thinking';
+import { onPhone } from '../../shared/shell';
 import type { Anchor } from '../../shared/types';
 import { Disclosure, useAnalysisAction } from './AnalysisAccess';
 
@@ -78,6 +79,7 @@ export function FollowUps({ anchor, onAsk }: FollowUpsProps) {
           >
             <input
               aria-label="自己写一个追问"
+              enterKeyHint={onPhone ? 'send' : undefined}
               placeholder="或者自己写一个，会开新分支来问"
               value={own}
               onChange={(event) => setOwn(event.target.value)}

@@ -9,7 +9,7 @@ import app.deps as deps
 from app.deps import get_llm_client
 from app.main import app
 from infra.db import get_db, init_db
-from infra.llm_client import FakeLLMClient
+from tests.bigbang_helpers import ReportModel, report_body, watch_report
 from tests.http_helpers import ask, new_region
 from tests.merge_helpers import call, merge, new_id, pick, preview, two, watch
 
@@ -26,11 +26,11 @@ async def restart() -> None:
         await init_db(session.bind)
 
 
-class Held(FakeLLMClient):
+class Held(ReportModel):
     """说第一个字之前停住，等人放行。"""
 
     def __init__(self):
-        super().__init__(chunk_delay=0)
+        super().__init__()
         self.asked, self.go, self.calls, self.closed = asyncio.Event(), asyncio.Event(), 0, False
 
     async def chat_stream(self, messages, json_output=False):
@@ -79,8 +79,15 @@ async def test_every_paid_request_is_done_once_per_number(client):
 
 async def test_the_report_and_the_merge_are_registered_too(client):
     region, a, b = await two(client)
-    llm, number = watch(), new_id()
-    bodies = [(await client.post(f"/api/v1/regions/{region}/analysis/bigbang", json={"requestId": number})).text for _ in range(2)]
+    nodes = await call(client, "GET", f"/regions/{region}/nodes")
+    root = next(n["parentId"] for n in nodes if n["id"] == a)
+    consent = await report_body(client, region, root)
+    llm, number = watch_report(), consent["requestId"]
+    path = f"/api/v1/regions/{region}/analysis/bigbang"
+    assert (await client.post(path, json={"requestId": new_id(), "modelVersion": 0})).status_code == 422
+    assert not llm.seen
+    bodies = [(await client.post(path, json=consent)).text for _ in range(2)]
+    assert bodies[0] == bodies[1]
     assert len(llm.seen) == 1 and all("event: report" in body for body in bodies)
     report = await call(client, "GET", f"/regions/{region}/analysis/bigbang")
     assert (await call(client, "GET", f"/operations/{number}"))["resultId"] == report["id"]
@@ -95,11 +102,17 @@ async def test_recover_only_the_report_committed_by_this_request_even_after_rest
     path = f"/regions/{region}/analysis/bigbang"
     not_report = new_id()
     await preview(client, region, a, b, requestId=not_report, mode="model")
-    llm = watch()
-    first, second = new_id(), new_id()
-    for number in (first, second):
-        response = await client.post(f"/api/v1{path}", json={"requestId": number})
-        assert "event: report" in response.text
+    llm = watch_report()
+    before_first = await report_body(client, region, a, b)
+    first = before_first["requestId"]
+    response = await client.post(f"/api/v1{path}", json=before_first)
+    assert "event: report" in response.text
+    stale = await client.post(f"/api/v1{path}", json={**before_first, "requestId": new_id()})
+    assert "report_scope_changed" in stale.text and len(llm.seen) == 1
+    after = await report_body(client, region, a, b, second=True)
+    second = after["requestId"]
+    assert after["opportunity"] != before_first["opportunity"]
+    assert "event: report" in (await client.post(f"/api/v1{path}", json=after)).text
     assert len(llm.seen) == 2
     await restart()
     before = await rows()
@@ -115,12 +128,20 @@ async def test_recover_only_the_report_committed_by_this_request_even_after_rest
     assert len(llm.seen) == 2 and before == await rows()
 
 
+async def pending_report(client, region, a, b):
+    watch_report()
+    first = await report_body(client, region, a, b)
+    result = await client.post(f"/api/v1/regions/{region}/analysis/bigbang", json=first)
+    assert "event: report" in result.text
+    return await report_body(client, region, a, b, second=True)
+
+
 async def test_unfinished_report_recovery_does_not_return_an_older_report_or_restart_generation(client):
-    region, _, _ = await two(client)
+    region, a, b = await two(client)
     path = f"/regions/{region}/analysis/bigbang"
-    assert "event: report" in (await client.post(f"/api/v1{path}")).text
-    llm, number = hold(), new_id()
-    loading = asyncio.create_task(client.post(f"/api/v1{path}", json={"requestId": number}))
+    consent = await pending_report(client, region, a, b)
+    llm, number = hold(), consent["requestId"]
+    loading = asyncio.create_task(client.post(f"/api/v1{path}", json=consent))
     try:
         await asyncio.wait_for(llm.asked.wait(), 3)
         await call(client, "GET", f"{path}?requestId={number}", 404)
@@ -137,10 +158,10 @@ async def test_unfinished_report_recovery_does_not_return_an_older_report_or_res
 async def test_late_report_cannot_restore_removed_sources_and_counts_concurrent_changes(client, change):
     region, a, b = await two(client)
     path = f"/regions/{region}/analysis/bigbang"
-    assert "event: report" in (await client.post(f"/api/v1{path}")).text
+    consent = await pending_report(client, region, a, b)
     earlier = await call(client, "GET", path)
-    llm, number = hold(), new_id()
-    loading = asyncio.create_task(client.post(f"/api/v1{path}", json={"requestId": number}))
+    llm, number = hold(), consent["requestId"]
+    loading = asyncio.create_task(client.post(f"/api/v1{path}", json=consent))
     try:
         await asyncio.wait_for(llm.asked.wait(), 3)
         if change == "delete-region":
@@ -163,7 +184,8 @@ async def test_late_report_cannot_restore_removed_sources_and_counts_concurrent_
         llm.go.set()
         response = await asyncio.wait_for(loading, 5)
     assert llm.calls == 1
-    if change in {"delete-region", "delete-branch", "change-message"}:
+    # 将来源移到其他位置也会改变预览所依据的路径。
+    if change in {"delete-region", "delete-branch", "change-message", "placement"}:
         async for session in app.dependency_overrides[get_db]():
             saved = await session.scalars(text("SELECT id FROM reports WHERE region_id=:id"), {"id": region})
             ids = list(saved)
@@ -182,7 +204,12 @@ async def test_late_report_cannot_restore_removed_sources_and_counts_concurrent_
     assert recovered["id"] != earlier["id"]
     assert recovered["stale"] is (change == "add-root")
     assert recovered["newRounds"] == (1 if change == "chat" else 0)
-    assert recovered["content"]["stats"] == earlier["content"]["stats"]
+    # 第二次预览前补充两轮新问答，后续并发操作不能被倒灌进当时的快照。
+    old = earlier["content"]["stats"]
+    assert recovered["content"]["stats"] == {
+        **old, "rounds": old["rounds"] + 2,
+        "coverage": {**old["coverage"], "total": old["coverage"]["total"] + 4},
+    }
 
 
 async def test_a_number_cannot_be_used_for_something_else(client):

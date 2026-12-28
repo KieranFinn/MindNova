@@ -1,6 +1,9 @@
 """生成讲解和恢复是可逆的结构修订。存档保存相应的图、参数、时钟、视角与进度。"""
 
+import hashlib
+import json
 from dataclasses import dataclass, replace
+from functools import cached_property
 from typing import Literal, Protocol
 
 from domain.figure_specs import Spec, number, params
@@ -47,6 +50,13 @@ class Figure:
     spec: Spec
     state: Spec
     anchors: tuple[Anchor, ...]
+
+    @cached_property
+    def framework(self) -> str:
+        """图形结构不随调参、另存、案例切换和重放而改变。"""
+        data = {k: v for k, v in self.spec.items() if k not in {"programs", "walk", "lesson", "params"}}
+        body = json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+        return hashlib.sha256(body.encode()).hexdigest()[:32]
 
     @property
     def kind(self) -> str:

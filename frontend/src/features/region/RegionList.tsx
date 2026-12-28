@@ -1,22 +1,21 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { regionColor } from '../../shared/color';
 import { Hint } from '../../shared/Hint';
 import { relativeTime } from '../../shared/time';
 import type { Region } from '../../shared/types';
 import { useFlip } from '../../shared/useFlip';
 import { useFrozen } from '../../shared/useFrozen';
-import { usePresence } from '../../shared/usePresence';
+import { rowMotion, usePresence } from '../../shared/usePresence';
 import type { CapsuleDrag } from '../capsule/useCapsuleDrag';
 import { useEdgeScroll } from '../capsule/useEdgeScroll';
-import { NameForm } from './NameForm';
+import { NameForm } from '../../shared/NameForm';
+import { ResearchEntry } from '../research/ResearchEntry';
 
 export interface RegionListProps {
   regions: Region[];
   activeRegionId: string | null;
   loading: boolean;
   error: string;
-  /** 正在生成报告的区域，按钮上给个提示。 */
-  reporting: boolean;
   /** 数字一变就打开“新建区域”，给菜单栏的快捷键用。 */
   createRequest: number;
   drag: CapsuleDrag;
@@ -26,15 +25,13 @@ export interface RegionListProps {
   onRename: (region: Region, name: string) => Promise<void>;
   onDelete: (region: Region) => void;
   onExport: (region: Region) => void;
-  onReport: () => void;
 }
 
-const LEAVE_MS = 340;
 const idOf = (region: Region) => region.id;
 
 export function RegionList({
-  regions, activeRegionId, loading, error, reporting, createRequest, drag,
-  onRetry, onSelect, onCreate, onRename, onDelete, onExport, onReport,
+  regions, activeRegionId, loading, error, createRequest, drag,
+  onRetry, onSelect, onCreate, onRename, onDelete, onExport,
 }: RegionListProps) {
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
@@ -45,17 +42,18 @@ export function RegionList({
   const over = drag.held?.over;
   // 拿着胶囊时列表不换顺序：后台刚好有回答完成，对准的那一行也不会从手底下跑掉
   const order = useFrozen(regions, Boolean(drag.held));
-  const shown = usePresence(order, idOf, LEAVE_MS).filter(({ item }) => item.name.toLowerCase().includes(query.trim().toLowerCase()));
-  useFlip(list);
-  useEdgeScroll(list, holding, (row) => {
-    const id = row.dataset.flip;
-    if (id && !(over?.kind === 'region' && over.id === id)) drag.enter({ kind: 'region', id }, row);
-  });
+  const present = usePresence(order, idOf);
+  const needle = regions.length > 5 ? query.trim().toLocaleLowerCase() : '';
+  const shown = useMemo(() => needle
+    ? present.filter(({ item }) => item.name.toLocaleLowerCase().includes(needle)) : present, [present, needle]);
+  useFlip(list, shown);
+  useEdgeScroll(list, holding);
 
   return (
     <section className="region-section">
-      <div className="section-heading">
+      <div className="section-heading" style={{ flexWrap: 'wrap', gap: 'var(--s-4)' }}>
         <span>研究区域</span>
+        <ResearchEntry />
         <button className="small-button" onClick={() => setCreating(!creating)}>＋ 新建</button>
       </div>
       {(creating || !regions.length) && !loading && !error && (
@@ -80,18 +78,17 @@ export function RegionList({
       {!loading && !error && !regions.length && (
         <Hint id="region.what" className="empty-note">一个区域就是一个研究主题。建好之后，直接在里面提问。</Hint>
       )}
-      <div className={`region-list ${holding ? 'receiving' : ''}`} ref={list}>
-        {shown.map(({ item: region, leaving, entering }) => (
+      <div className={`region-list ${holding ? 'receiving' : ''}`} ref={list} onScroll={holding ? drag.refresh : undefined}>
+        {shown.map(({ item: region, leaving, enterBy }) => (
           <div
             className={[
-              'region-row', region.id === activeRegionId && 'active', leaving && 'leaving', entering && 'entering',
+              'region-row', region.id === activeRegionId && 'active', rowMotion(leaving, enterBy),
               over?.kind === 'region' && over.id === region.id && 'over', drag.receipt?.regionId === region.id && 'absorbed',
             ].filter(Boolean).join(' ')}
             key={region.id}
             data-flip={region.id}
+            aria-hidden={leaving || undefined}
             data-testid={`region-${region.id}`}
-            onPointerEnter={holding ? (event) => drag.enter({ kind: 'region', id: region.id }, event.currentTarget) : undefined}
-            onPointerLeave={holding ? drag.leave : undefined}
           >
             {editingId === region.id ? (
               <NameForm
@@ -119,11 +116,6 @@ export function RegionList({
         ))}
         {query && !shown.length && <p className="empty-note">没有名字里带「{query}」的区域。</p>}
       </div>
-      {activeRegionId && (
-        <button className="report-link" onClick={onReport}>
-          {reporting ? '✦ 报告生成中，点击查看' : '✦ 生成 BigBang 区域报告'}
-        </button>
-      )}
     </section>
   );
 }

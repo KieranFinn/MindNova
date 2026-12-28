@@ -1,11 +1,16 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { FigureIntent, Message, SelectedReferences } from '../../shared/types';
 import { useEvent } from '../../shared/useEvent';
 import { FigureLibrary, type FigureSession } from './library';
 import { definition } from './state';
+import { PracticeBook } from '../practice/book';
+import { CaseLibrary } from '../practice/cases';
+import { DockContext } from './Dock';
 
 type Connection = {
   book: FigureLibrary;
+  practice: PracticeBook;
+  cases: CaseLibrary;
   locked?: string;
   held: boolean;
   ask?: (item: FigureSession) => void;
@@ -27,14 +32,22 @@ interface Panel {
   messages: Message[];
   held: boolean;
   generating: boolean;
+  parked?: boolean;
   locked?: string;
   references?: SelectedReferences;
   onSend: (intent: FigureIntent) => boolean;
 }
 
 /** 明确点选“问这张图”才带这一次的参数。同一窗口切换节点不能带走图示或待发送的操作。 */
-export function useFigures({ nodeId, regionId, messages, held, generating, locked, draft, references, onSend }: Panel) {
+export function useFigures({ nodeId, regionId, messages, held, generating, parked, locked, draft, references, onSend }: Panel) {
+  const dock = useContext(DockContext);
   const book = useMemo(() => new FigureLibrary(nodeId, regionId), [nodeId, regionId]);
+  const practice = useMemo(() => new PracticeBook(nodeId,regionId),[nodeId,regionId]);
+  const cases = useMemo(() => new CaseLibrary(book),[book]);
+  useEffect(() => {
+    window.addEventListener('pagehide',cases.flush);
+    return () => { window.removeEventListener('pagehide',cases.flush); cases.close(); };
+  },[cases]);
   const [attached, attach] = useState<FigureSession>();
   const [warning, warn] = useState('');
   const [focus, bump] = useState(0);
@@ -50,6 +63,11 @@ export function useFigures({ nodeId, regionId, messages, held, generating, locke
   const latest = useMemo(() => messages.slice().reverse().find(m =>
     m.nodeId === nodeId && m.role === 'assistant' && m.status === 'completed'
   ), [nodeId, messages]);
+  const hasAnswers = !!latest;
+  useEffect(() => {
+    if (hasAnswers) void practice.load();
+    return practice.close;
+  }, [practice,hasAnswers]);
   useEffect(() => {
     if (!latest) return;
     const known = new Map(messages.filter(m => m.nodeId === nodeId && m.role === 'assistant'
@@ -66,21 +84,24 @@ export function useFigures({ nodeId, regionId, messages, held, generating, locke
     };
   }, [book]);
   useEffect(() => { attach(undefined); warn(''); }, [book, held]);
+  // 停靠对话切到后台时撤销发送意图，保留草稿与附图。即使在保存回执前切回也不能自动发送。
+  useLayoutEffect(() => { writing.current = undefined; }, [book, held, parked]);
 
   const ask = useEvent((item: FigureSession) => {
-    if (generating || held || nodeId !== item.get().record.nodeId) return;
+    if (generating || held || parked || nodeId !== item.get().record.nodeId) return;
     warn('');
     attach(item);
+    dock?.showComposer();
     bump(n => n + 1);
     item.settle();
   });
   const connection = useMemo<Connection>(() => ({
-    book, held, locked, ask: held || generating ? undefined : ask,
-  }), [book, held, locked, ask, generating]);
+    book, practice, cases, held, locked, ask: held || generating || parked ? undefined : ask,
+  }), [book, practice, cases, held, locked, ask, generating, parked]);
 
   const stillCurrent = useEvent(() => ({ active, book, nodeId, draft, references, generating, held }));
   const send = useEvent(async () => {
-    if (held || generating || !draft.trim()) return;
+    if (held || generating || parked || !draft.trim()) return;
     if (!active) { onSend(intent); return; }
     if (writing.current?.book === book && writing.current.item === active) return;
     const ticket = { book, item: active };

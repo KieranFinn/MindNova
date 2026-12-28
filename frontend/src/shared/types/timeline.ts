@@ -5,9 +5,11 @@ import type { DiagramKind } from './diagrams';
 
 /** 问过的一句，和当时有没有答完。 */
 export interface Asked {
+  inspiration?: { refs: number[]; edited: boolean };
   question: string;
   answer: string | null;
   status: 'completed' | 'interrupted';
+  withdrawn?: boolean;
 }
 
 interface StepBase {
@@ -21,10 +23,12 @@ interface StepBase {
 
 /** 演化记录里的一步。 */
 export type TimelineStep = StepBase & (
+  | { kind: 'sent'; nodeId: string; data: { question: string; withdrawn?: boolean } }
+  | { kind: 'study'; nodeId: string; data: { activity: string; label?: string; number?: number; hint?: string } }
   | { kind: 'start'; nodeId: string; data: { title: string; name: string } }
   | { kind: 'root'; nodeId: string; data: { title: string } }
   | { kind: 'capsule'; nodeId: string; data: {
-    title: string; asked: Asked[]; position: LayoutPosition | null; withdrawnRounds?: number;
+    title: string; asked: Asked[]; placement?: Placement; position: LayoutPosition | null; withdrawnRounds?: number;
   } }
   | { kind: 'capsule_return'; nodeId: string; data: {
     title: string; nodes: string[]; regionId: string; rootNodeId: string; adoptionVersion: number;
@@ -50,6 +54,9 @@ export type TimelineStep = StepBase & (
   | { kind: 'view_tidy'; nodeId: null; data: Pick<SavedView, 'view' | 'version'> }
   | { kind: 'move'; nodeId: null; data: { positions: LayoutPosition[] } }
   | { kind: 'tidy'; nodeId: null; data: Record<string, never> }
-  | { kind: 'placement'; nodeId: string; data: { to: Placement } }
+  | { kind: 'reparent'; nodeId: string; data: {
+    before: string | null; parent: string | null; rootNodeId: string; point?: { x: number; y: number } | null;
+  } }
+  | { kind: 'placement'; nodeId: string; data: { to: Placement; point?: { x: number; y: number } | null } }
   | { kind: 'rename_region'; nodeId: null; data: { before: string; name: string } }
 );

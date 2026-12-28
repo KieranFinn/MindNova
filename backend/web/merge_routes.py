@@ -7,7 +7,7 @@ from services.merge_drafts import MergeDraft
 from services.merge_service import MergeService, MergeView
 from services.node_service import NodeService
 from services.operations import Operations, Settle
-from web.errors import http_error
+from web.errors import api_errors
 from web.run_task import run_task
 from web.schemas.merging import ExtendRequest, MergePreviewRequest, MergePreviewResponse, MergeRequest, MergeResponse
 from web.schemas.structure import NodeResponse
@@ -65,30 +65,24 @@ async def apply_merge(
 
 @router.get("/regions/{region_id}/merges/{merge_id}", response_model=MergeResponse)
 async def get_merge(region_id: str, merge_id: str, service: MergeService = Depends(get_merge_service)):
-    try:
+    with api_errors():
         return _merge(await service.get(region_id, merge_id))
-    except ValueError as error:
-        raise http_error(error)
 
 
 @router.post("/regions/{region_id}/merges/{merge_id}/dissolve", response_model=MergeResponse)
 async def dissolve_merge(region_id: str, merge_id: str, service: MergeService = Depends(get_merge_service)):
-    try:
+    with api_errors():
         return _merge(await service.dissolve(region_id, merge_id))
-    except ValueError as error:
-        raise http_error(error)
 
 
 @router.post("/regions/{region_id}/extensions", response_model=NodeResponse)
 async def extend_node(region_id: str, req: ExtendRequest, service: NodeService = Depends(get_node_service)):
     """从一个节点的回答继续，参考另一个节点。不调用模型，也不替人发送。"""
-    try:
+    with api_errors():
         target = await service.get_node(req.target_id)
         if target is None or target.region_id != region_id:
             raise HTTPException(404, "节点不存在，可能已被删除")
         return await service.create_child_node(req.target_id, req.title, req.fork_message_id, req.id, reference_id=req.source_id)
-    except ValueError as error:
-        raise http_error(error)
 
 
 def _merge(view: MergeView) -> MergeResponse:

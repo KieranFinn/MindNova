@@ -38,6 +38,8 @@ export interface ConversationNode {
   lastActiveAt: string | null;
   rounds: number;
   knowledgeCount: number;
+  /** 本机已绑定的研究记录数。未绑定时省略，与聊天轮数独立。 */
+  researchCount?: number;
   /** 由哪次融合长出来的。 */
   mergeId: string | null;
   /** 正作为来源参与哪次融合：只能看，消解了才能继续。 */
@@ -69,3 +71,20 @@ export interface LayoutPosition {
 }
 
 export type PanelSelection = 'graph' | 'knowledge' | 'report';
+export type Drawer = 'left' | 'right' | null;
+
+export interface Pose {
+  parent: string | null;
+  placement: Placement;
+  point: { x: number; y: number } | null;
+}
+
+export interface SpaceMove {
+  regionId: string;
+  nodeId: string;
+  adoption: number | null;
+  before: Pose;
+  after: Pose;
+  expectedEntry?: string;
+  restoreEntry?: boolean;
+}

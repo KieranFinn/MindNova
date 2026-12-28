@@ -18,14 +18,19 @@ export function trackConfirmation<T>(work: Promise<T>, regionId: string, id: str
 
 /** touches 是它牵涉到的编号；creates 是界面已经画出来、后台还没有的。slow 是要等模型的，读整份列表时不等它。 */
 export function track<T>(work: Promise<T>, touches: string[], creates: string[] = [], slow = false): Promise<T> {
-  const entry: Saving = { touches: [...touches, ...creates], creates, done: work.then(() => true, () => false), slow };
+  // 浏览器刷新时，网络中断的微任务可早于 pagehide 落盘。只有新建失败时才等这一轮事件结束。
+  const result = !creates.length ? work : work.catch(async error => {
+    await new Promise(resolve => setTimeout(resolve, 0));
+    throw error;
+  });
+  const entry: Saving = { touches: [...touches, ...creates], creates, done: result.then(() => true, () => false), slow };
   saving.add(entry);
   creates.forEach((id) => creating.add(id));
   void entry.done.then(() => {
     saving.delete(entry);
     creates.forEach((id) => creating.delete(id));
   });
-  return work;
+  return result;
 }
 
 /** 后台还没有它，去读也是空的。 */
@@ -47,8 +52,12 @@ export const RELOAD_WINDOW_MS = 4000;
 const CHECKS = [80, 260, 620, 1340, 2700];
 let restoring: { entry: string; since: number } | undefined;
 
-/** 刷新时只记本页正在保存的区域和分支编号。完整请求、对话和标题都无需复制。 */
+let unloading = false;
+export const leavingPage = () => unloading;
+
+/** 刷新会断开尚未返回的请求，旧页不要回退选择或清理草稿。只记正在保存的编号。 */
 export function rememberSaving(...ids: Array<string | null>) {
+  unloading = true;
   const pending = ids.filter((id): id is string => Boolean(id && creating.has(id)));
   for (const [id, region] of confirmations) pending.push(`confirm:${region}:${id}`);
   if (pending.length) tab.setItem(KEY, [Date.now(), ...pending].join('\n'));

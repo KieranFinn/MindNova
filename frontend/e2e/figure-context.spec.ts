@@ -1,6 +1,8 @@
-import { expect, test, type Page } from '@playwright/test';
+import { test, draw, illustrate } from './graphics';
+import { expect, type Page } from '@playwright/test';
 import { answers, artifact, branchLast, composer, createRegion, currentTitle, selectTreeNode, send } from './helpers';
 
+test.use({ reducedMotion:'reduce' });
 const figure = (page: Page) => page.locator('figure[data-figure-id]').first();
 const eta = (page: Page) => figure(page).getByLabel('学习率 η数值');
 const start = '请演示梯度下降与学习率变化';
@@ -12,12 +14,12 @@ async function navigateBack(page: Page) {
 test('断网后保留当前窗口未写入的参数，切到分支再回来可原值重试', async ({ page }) => {
   await page.goto('/');
   await createRegion(page, '图示换页');
-  await send(page, start);
+  await draw(page, start);
   await branchLast(page, '另一个节点');
   await navigateBack(page);
   let fail = true;
   await page.route('**/api/v1/nodes/*/figures/*', route =>
-    route.request().method() === 'PUT' && fail ? route.abort() : route.continue());
+    route.request().method() === 'PUT' && fail ? route.abort() : route.fallback());
   await eta(page).fill('0.68');
   await eta(page).blur();
   await expect(figure(page).getByRole('button', { name: '重试保存' })).toBeVisible();
@@ -38,7 +40,7 @@ test('断网后保留当前窗口未写入的参数，切到分支再回来可�
 test('附图保存未返回时切换节点，直接发送普通问题且不携带旧附件', async ({ page }) => {
   await page.goto('/');
   await createRegion(page, '图示换页');
-  await send(page, start);
+  await draw(page, start);
   await branchLast(page, '正常输入');
   await navigateBack(page);
   let resume!: () => void;
@@ -46,7 +48,7 @@ test('附图保存未返回时切换节点，直接发送普通问题且不携�
   let waiting = false;
   await page.route('**/api/v1/nodes/*/figures/*', async route => {
     if (route.request().method() === 'PUT') { waiting = true; await wait; }
-    await route.continue();
+    await route.fallback();
   });
   const sent: { figure?: unknown; content: string }[] = [];
   page.on('request', req => { if (req.method() === 'POST' && req.url().includes('messages?stream=')) sent.push(req.postDataJSON()); });
@@ -72,13 +74,13 @@ test('仅参数区可见时还能调节，画布离开视区不再推进时间',
   await page.setViewportSize({ width: 1100, height: 660 });
   await page.goto('/');
   await createRegion(page, '可见控件');
-  await send(page, start);
+  await draw(page, start);
   await send(page, '再来一张太阳系交互图');
   const body = figure(page).locator('.figure-body').first();
   const input = eta(page);
   await input.scrollIntoViewIfNeeded();
   await expect(input).toBeEnabled();
-  await figure(page).getByRole('button', { name: '播放' }).click();
+  await figure(page).getByRole('button', { name: '播放', exact:true }).click();
   await input.evaluate(el => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
   await expect(body).toHaveAttribute('data-in-view', 'false');
   await expect(input).toBeInViewport();
@@ -94,10 +96,10 @@ test('仅参数区可见时还能调节，画布离开视区不再推进时间',
   await page.screenshot({ path: artifact('仅显示参数区-离屏暂停.png') });
 });
 
-test('灵感胶囊的首问跟随配图偏好，已选图示不跨对话传递', async ({ page }) => {
+test('灵感胶囊首问默认纯文字，明确点图解后也不向下一条胶囊传递附件', async ({ page }) => {
   await page.goto('/');
   await createRegion(page, '新胶囊图示');
-  await send(page, start);
+  await draw(page, start);
   const requests: { figures: string; figure?: unknown }[] = [];
   page.on('request', req => {
     if (req.method() === 'POST' && req.url().includes('messages?stream=')) requests.push(req.postDataJSON());
@@ -108,13 +110,15 @@ test('灵感胶囊的首问跟随配图偏好，已选图示不跨对话传递',
   await note.press('Enter');
   await expect(currentTitle(page)).toHaveText('学习率与梯度下降');
   await expect(answers(page)).toHaveCount(1);
-  await expect(figure(page).locator('.figure-body')).toHaveAttribute('data-kind', 'gradient');
-  await page.getByLabel('回答中的交互图示').selectOption('off');
+  await expect(figure(page)).toHaveCount(0);
+  await illustrate(page);
+  await expect(figure(page).locator('.figure-body')).toHaveAttribute('data-kind','scene');
+  await figure(page).getByRole('button',{name:'问这张图'}).click();
   await note.fill('梯度下降只读');
   await note.press('Enter');
   await expect(currentTitle(page)).toHaveText('梯度下降只读');
   await expect(answers(page)).toHaveCount(1);
   await expect(figure(page)).toHaveCount(0);
-  expect(requests.map(r => [r.figures, !!r.figure])).toEqual([['auto', false], ['off', false]]);
+  expect(requests.map(r => [r.figures, !!r.figure])).toEqual([['off', false], ['off', false]]);
   await page.screenshot({ path: artifact('胶囊首问-沿用仅文字.png') });
 });

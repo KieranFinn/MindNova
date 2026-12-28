@@ -1,8 +1,11 @@
 import type { ReactNode } from 'react';
 import { Logo } from './Logo';
+import { useDrawerSide } from './useDrawer';
+import type { Drawer } from '../shared/types';
+import { SettingsDialog } from '../features/panels';
 
 interface SidebarProps {
-  open: boolean;
+  drawer: Drawer;
   /** 当前用的是哪个模型，点一下就能换。 */
   modelLabel: string;
   onOpenSettings: () => void;
@@ -12,16 +15,17 @@ interface SidebarProps {
   children: ReactNode;
 }
 
-export function Sidebar({ open, modelLabel, onOpenSettings, onClose, notice, children }: SidebarProps) {
+export function Sidebar({ drawer, modelLabel, onOpenSettings, onClose, notice, children }: SidebarProps) {
+  const side = useDrawerSide('left', drawer);
   return (
-    <aside className={`left-sidebar ${open ? 'drawer-open' : ''}`} aria-label="区域和路径">
+    <aside {...side} aria-label="研究区域与思维脉络">
       <div className="brand-row">
         <div><Logo /><strong>MindNova</strong></div>
         <button className="icon-button drawer-close" onClick={onClose} aria-label="关闭区域栏">×</button>
       </div>
       {children}
       <div className="sidebar-foot">{notice}</div>
-      <button className="settings-button" onClick={onOpenSettings}>
+      <button className="settings-button" {...SettingsDialog.intent} onClick={onOpenSettings}>
         <span>设置</span><span className="settings-model">{modelLabel}</span>
       </button>
     </aside>

@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { answers, artifact, composer, createRegion, currentTitle, regionId } from './helpers';
+import { answers, artifact, composer, createRegion, currentTitle, regionId, rootAction } from './helpers';
 
 const graph = (page: Page) => page.locator('.graph-section');
 const ghost = (page: Page) => graph(page).locator('.react-flow__node').filter({ hasText: '牛顿法' });
@@ -14,9 +14,9 @@ async function prepare(page: Page) {
   await page.goto('/');
   await createRegion(page, '梯度下降');
   const region = await regionId(page, '梯度下降');
-  await graph(page).getByRole('button', { name: '抽象', exact: true }).click();
-  await button(page, '开始抽象').click();
-  await button(page, '采用抽象').click();
+  await rootAction(page, '向上归纳');
+  await button(page, '开始归纳').click();
+  await button(page, '采用归纳').click();
   await ghost(page).click();
   await expect(currentTitle(page)).toHaveText('牛顿法');
   await composer(page).press('Enter');

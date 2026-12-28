@@ -33,7 +33,16 @@ async function threeTopics(page: Page, name: string) {
 test('寻找联系：点下去就列出双方原话，跳过去再关掉，一切都和原来一样', async ({ page }) => {
   await threeTopics(page, '找联系');
   await selectTreeNode(page, '学习率');
-  await page.waitForTimeout(500); // 图谱滑到位
+  // 路径提示读完后，下次回来会少一行文字。画布变高仍要回到刚才的位置。
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('mindnova_hints') ?? '{}').seen?.['graph.path'])).toBeTruthy();
+  let previous = '';
+  await expect.poll(async () => {
+    const next = await viewport(page);
+    const still = previous === next;
+    previous = next;
+    return still;
+  }, { intervals: [150] }).toBe(true);
   const before = await saved(page, '找联系');
   const seat = await viewport(page);
   const sent: string[] = [];

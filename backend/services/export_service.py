@@ -85,7 +85,7 @@ class ExportService:
             if cards[node.id]:
                 lines += ["**知识卡**", ""]
                 lines += [f"- {card.content}" for card in cards[node.id]]
-        if report:
+        if report and not report.content.get("checks") and not report.content.get("unavailable"):
             lines += _report(report)
         return region.name, "\n".join(lines).rstrip() + "\n"
 
@@ -121,8 +121,15 @@ def _message(message: Message) -> list[str]:
 
 def _report(report: BigBangReport) -> list[str]:
     created: datetime = report.created_at
-    note = "，生成后探索路径已变化" if report.stale else ""
-    lines = ["", f"## BigBang 报告（{created:%Y-%m-%d}{note}）", "", report.content.get("overview", "")]
+    note = "，生成后思维脉络已变化" if report.stale else ""
+    lines = ["", f"## Big Bang（{created:%Y-%m-%d}{note}）", "", report.content.get("overview", "")]
+    if insight := report.content.get("insight"):
+        seen = {lines[-1]}
+        for field, title in (("discovery", "发现"), ("known", "已知"), ("added", "新联系"),
+                             ("limit", "适用边界"), ("verify", "下一次验证")):
+            if insight.get(field) and insight[field] not in seen:
+                lines.extend(["", f"### {title}", "", insight[field]])
+                seen.add(insight[field])
     for key, heading, main, detail in _REPORT_SECTIONS:
         items = report.content.get(key) or []
         if not items:

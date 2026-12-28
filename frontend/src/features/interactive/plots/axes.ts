@@ -1,5 +1,5 @@
 import type { Frame } from '../contract.ts';
-import { clamp, fmt, font, label, line, project, tau, type Pen } from './paint.ts';
+import { clamp, fmt, font, project, tau, type Pen } from './paint.ts';
 
 type Limits = [number, number];
 export type Curve = (x: number) => number;
@@ -68,27 +68,6 @@ export function axisNumber(c: Pen, value: number, x: number, y: number, color: s
   c.textAlign = 'right';
   c.textBaseline = 'middle';
   c.fillText(text, x, y, Math.max(8, x - 2));
-}
-
-export function drawAxes(c: Pen, f: Frame, g: GraphSpace) {
-  const { palette: p } = f, { left, right, top, bottom, x, y, readX, readY } = g;
-  const pitch = clamp(Math.ceil((right - left) / 55), 4, 16);
-  let end = -1;
-  font(c, 12);
-  for (const n of ticks(readX(left), readX(right), pitch)) {
-    const at = x(n);
-    line(c, at, top, at, bottom, n === 0 ? p.muted : p.grid, 1, n === 0 ? .6 : .75);
-    const text = fmt(n, 4), half = c.measureText(text).width / 2;
-    const center = clamp(at, half + 2, f.width - 3 - half);
-    if (center - half <= end) continue;
-    label(c, text, center, bottom + 14, p.muted);
-    end = center + half + 7;
-  }
-  for (const n of ticks(readY(bottom), readY(top), Math.min(12, Math.round((bottom - top) / 44)))) {
-    const at = y(n);
-    line(c, left, at, right, at, n === 0 ? p.muted : p.grid, 1, n === 0 ? .6 : .75);
-    axisNumber(c, n, left - 7, at, p.muted);
-  }
 }
 
 /** 采样密度与画布宽度关联，缩放时重算。对大斜率补测中点，把跳变与真正的直线分开。 */

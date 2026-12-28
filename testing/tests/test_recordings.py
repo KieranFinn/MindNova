@@ -1,10 +1,9 @@
-"""回放与真实调用完全分开。本文件只在内存里喂 SDK 合成协议数据。"""
+"""回放与真实调用完全分开。本文件只在内存里喂 模型客户端 合成协议数据。"""
 import asyncio
 import json
 import uuid
-from types import SimpleNamespace
 
-import httpx
+import httpx2 as httpx
 import pytest
 
 from domain.ports import LLMError
@@ -28,10 +27,11 @@ async def response(api, messages=MESSAGES, strict=False):
     return "".join([piece async for piece in api.chat_stream(messages, json_output=strict)])
 
 
-def sdk(monkeypatch, deck, stream=True):
-    monkeypatch.setattr(llm_client, "httpx", SimpleNamespace(
-        AsyncClient=lambda **kw: httpx.AsyncClient(transport=ReplayTransport(deck, ORIGIN), timeout=kw["timeout"], trust_env=False),
-    ))
+def adapter(monkeypatch, deck, stream=True):
+    def client(**kw):
+        return httpx.AsyncClient(transport=ReplayTransport(deck, ORIGIN), timeout=kw["timeout"], trust_env=False)
+
+    monkeypatch.setattr(llm_client, "AsyncClient", client)
     return llm_client.OpenAILLMClient("offline", MODEL, ORIGIN, use_stream=stream)
 
 
@@ -95,10 +95,10 @@ def test_rebind_only_declared_reference_slots(tmp_path):
 
 
 @pytest.mark.parametrize("stream", [True, False])
-async def test_real_sdk_decodes_unicode_and_whole_responses(monkeypatch, stream):
+async def test_adapter_decodes_unicode_and_whole_responses(monkeypatch, stream):
     tape = sample(PAYLOAD | {"stream": stream})
     deck = Playback([tape])
-    assert await response(sdk(monkeypatch, deck, stream)) == tape["text"]
+    assert await response(adapter(monkeypatch, deck, stream)) == tape["text"]
     assert deck.summary()["complete"] and deck.summary()["externalCalls"] == 0
     assert deck.events[0]["pieces"] >= 4 if stream else deck.events[0]["status"] == "delivered"
 
@@ -115,7 +115,7 @@ async def test_capture_and_replay_through_openaicompatible_adapter(tmp_path, mon
     seal(folder, "roots", MODEL, ORIGIN)
     _, tapes = load(folder, "roots", MODEL, ORIGIN)
     assert tapes[0]["done"] and tapes[0]["usage"] == payload["usage"]
-    assert await response(sdk(monkeypatch, Playback(tapes, rate=10))) == payload["text"]
+    assert await response(adapter(monkeypatch, Playback(tapes, rate=10))) == payload["text"]
 
 
 async def test_wrong_order_extra_requests_and_missing_response_never_leave_transport():
@@ -137,12 +137,12 @@ async def test_wrong_order_extra_requests_and_missing_response_never_leave_trans
 
 async def test_strict_json_rejection_matches_physical_fallback_separately(monkeypatch):
     deck = Playback([sample(PAYLOAD | STRICT, status=400), sample(text='{"ok":true}')])
-    assert await response(sdk(monkeypatch, deck), strict=True) == '{"ok":true}'
+    assert await response(adapter(monkeypatch, deck), strict=True) == '{"ok":true}'
     assert deck.summary()["complete"] and deck.consumed == 2
     one = [{"role": "system", "content": "GROUP_JSON\n取名"}, *MESSAGES]
     exactly = Playback([sample(PAYLOAD | STRICT | {"messages": one}, status=400)])
     with pytest.raises(LLMError) as err:
-        await response(sdk(monkeypatch, exactly), one, strict=True)
+        await response(adapter(monkeypatch, exactly), one, strict=True)
     assert err.value.code == "llm_bad_request"
     assert exactly.summary()["complete"] and exactly.consumed == 1
 
@@ -161,7 +161,7 @@ async def test_strict_json_rejection_matches_physical_fallback_separately(monkey
 async def test_protocol_failure_is_reported_without_retry(monkeypatch, extra, code):
     deck = Playback([sample(**extra)])
     with pytest.raises(LLMError) as err:
-        await response(sdk(monkeypatch, deck))
+        await response(adapter(monkeypatch, deck))
     assert err.value.code == code and deck.consumed == 1 and deck.misses == 0
 
 

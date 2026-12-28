@@ -1,0 +1,2 @@
+main { margin-inline:auto; max-width: calc(var(--measure) + 2 * var(--s-24)); padding:clamp(var(--s-16),4vw,var(--s-24)); }
+h1 { font-size:var(--f-18); line-height:1.5; margin:var(--s-12) 0 var(--s-16); font-weight:600; }

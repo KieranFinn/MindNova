@@ -1,26 +1,22 @@
-"""1.13 内嵌图示实际走流式聊天，不依靠静态图示接口。"""
-
+"""普通回答保持文字，经明确图解请求后才落图；单轮追问可修改已授权的字段。"""
 import asyncio
 import json
 import uuid
+from unittest.mock import patch
 
 import pytest
 
-from app.deps import get_llm_client
+from app.deps import get_llm_client, get_model_profiles
 from app.main import app
+from domain.figure_blocks import ANSWER_SLOT, blocks
+from domain.model_profiles import ModelProfiles
+from domain.model_settings import ModelSettings
 from infra.llm_client import FakeLLMClient
+from tests.graphics_examples import CASES, explanation, quantitative
 from tests.http_helpers import new_region, post_and_hang_up
 
 
-EXAMPLES = (
-    ("gradient", "请演示梯度下降与学习率变化", "rate", .1, "把学习率调大十倍", 1),
-    ("solar", "看看三维太阳系的行星轨道", "earthMass", 2, "把地球质量增加十倍", 20),
-    ("fourier", "用傅里叶变换叠加波形", "terms", 3, "把谐波项数改为 7", 7),
-    ("neural", "请可视化神经网络前向传播", "weight", 1, "把权重改为 -2", -2),
-    ("network", "给我一张知识关系网络", "distance", .7, "把节点间距调整到 1.3", 1.3),
-    ("function", "演示动态函数的参数变化", "a", 1.5, "把 a 改成 2", 2),
-    ("algorithm", "请逐步演示冒泡排序算法", "direction", 1, "改成降序", -1),
-)
+EXAMPLES = [(name, *fields[:5]) for name, fields in CASES.items()]
 VIEW = dict(x=.19, y=-.1, zoom=1.3, yaw=.7, pitch=-.6, selected=1)
 
 
@@ -48,18 +44,47 @@ async def change(client, path, revision, action, **kw):
     return await client.put(path, json=body)
 
 
+async def illustrate(client, region, kind, answer=None, *, question=None):
+    """正常聊天不自动作图。替换模型传输，走正式的审图、生成讲解、保存和回读流程。"""
+    node = region["rootNodeId"]
+    before = await figures(client, node)
+    with patch.dict(app.dependency_overrides):
+        if answer:
+            response(answer)
+        reply = await chat(client, node, question or CASES[kind][0])
+    assert "event: done" in reply.text
+    message = (await client.get(route(node) + "/messages")).json()[-1]
+    assert message["status"] == "completed" and await figures(client, node) == before
+    if answer:
+        assert message["content"] == answer
+    stages = []
+
+    class Plans:
+        async def chat_stream(self, messages, json_output=False):
+            data = json.loads(messages[-1]["content"])
+            assert data["target"]["question"] and data["target"]["answer"]
+            stages.append("figure" in data)
+            yield json.dumps(explanation(kind) if stages[-1] else quantitative(kind), ensure_ascii=False)
+
+    payload = dict(requestId=key(), regionId=region["id"], messageId=message["id"], revision=message["revision"], modelVersion=0)
+    offline = ModelProfiles.single(ModelSettings("openai", "fixture", "http://127.0.0.1:1"))
+    with patch.dict(app.dependency_overrides, {get_llm_client: Plans, get_model_profiles: lambda: offline}):
+        result = await client.post(route(node) + "/illustrations", json=payload)
+    assert result.status_code == 200, result.text
+    record = result.json()
+    assert stages == [False, True] and record["spec"]["walk"]["steps"][-1]["result"] == "得到两个位置之差"
+    assert record["version"] == record["revision"] == 1
+    assert record["anchors"] == [{"messageId": message["id"], "slot": ANSWER_SLOT, "version": 1}]
+    assert await figures(client, node) == [*before, record]
+    return record
+
+
 @pytest.mark.parametrize("kind,question,param,v,follow,expected", EXAMPLES)
 async def test_embedded_flow(client, kind, question, param, v, follow, expected):
-    node = (await new_region(client))["rootNodeId"]
-    first = await chat(client, node, question)
-    assert "event: done" in first.text
-    message = (await client.get(route(node) + "/messages")).json()[-1]
-    before, block, after = message["content"].split("```")
-    assert before.strip() and block.startswith("mindnova\n") and after.strip()
-    assert json.loads(block.split("\n", 1)[1])["kind"] == kind
-    record, = await figures(client, node)
-    assert record["spec"]["kind"] == kind and record["version"] == record["revision"] == 1
-    assert record["anchors"] == [{"messageId": message["id"], "slot": 0, "version": 1}]
+    region = await new_region(client)
+    node = region["rootNodeId"]
+    record = await illustrate(client, region, kind, question=question)
+    assert record["spec"]["kind"] == ("network" if kind == "network" else "scene")
     path = route(node) + "/figures/" + record["id"]
     state = {"view": VIEW, "params": {param: v}, "step": 12, "time": 2.5}
     draft = (await change(client, path, 1, "draft", state=state)).json()
@@ -68,6 +93,7 @@ async def test_embedded_flow(client, kind, question, param, v, follow, expected)
     cost = await client.post(route(node) + "/context/estimate", json={"question": follow, "figure": target, "figures": "auto"})
     assert any(part["kind"] == "figure" for part in cost.json()["parts"])
     request = key()
+    response("已应用。" + fence("patch", params={param: expected}) + "继续比较。")
     sent = await chat(client, node, follow, request_id=request, figure=target)
     assert "event: done" in sent.text
     saved, = await figures(client, node)
@@ -101,23 +127,18 @@ def response(text):
 
 
 async def test_valid_siblings_survive_bad_fences_and_forged_patch(client):
-    node = (await new_region(client))["rootNodeId"]
+    region = await new_region(client)
+    node = region["rootNodeId"]
     mixed = (
         "看下降轨迹。" + fence("patch", params={"rate": .1}) + fence("gradient")
         + fence("function", expression="window.alert(1)") + fence("solar") + "再看轨道。"
         + fence("custom", js="circle(a,b,c,1);") + fence("wrong") + fence("flow") + fence("chart", values=[1])
         + fence("algorithm", values=[1, 2]) + "\n```mindnova\n未闭合"
     )
-    response(mixed)
-    result = await chat(client, node, "请给互动图示")
-    assert "event: done" in result.text
-    messages = (await client.get(route(node) + "/messages")).json()
-    assert messages[-1]["content"] == mixed
-    records = await figures(client, node)
-    assert [r["spec"]["kind"] for r in records] == ["gradient", "solar", "chart"]
-    assert [r["anchors"][0]["slot"] for r in records] == [1, 3, 7]
-    assert len({r["id"] for r in records}) == 3
-    assert all(r["revision"] == 1 for r in records)
+    assert [item.slot for item in blocks(mixed)] == list(range(10))
+    first = await illustrate(client, region, "gradient", mixed)
+    other = await illustrate(client, region, "solar")
+    records = [first, other]
     response(
         fence("patch", params={"velocity": 1}) + fence("patch", id=records[1]["id"], params={"rate": .1})
         + fence("patch", params={"rate": 2}) + fence("patch", params={"rate": 1}) + fence("solar")
@@ -131,7 +152,8 @@ async def test_valid_siblings_survive_bad_fences_and_forged_patch(client):
 
 
 async def test_custom_is_one_turn_only_and_plain_turns_do_not_inject_figures(client):
-    node = (await new_region(client))["rootNodeId"]
+    region = await new_region(client)
+    node = region["rootNodeId"]
     text = "看一个示例。" + fence("custom", js="circle(a,b,c,1);") + "下文说明。"
     response(text)
     for mode in ("auto", "prefer", "off", None):
@@ -140,8 +162,10 @@ async def test_custom_is_one_turn_only_and_plain_turns_do_not_inject_figures(cli
         assert "event: done" in result.text
         assert not await figures(client, node)
     assert "event: done" in (await chat(client, node, "自定义一个相位花环")).text
-    created, = await figures(client, node)
-    assert created["spec"]["kind"] == "custom"
+    assert not await figures(client, node)
+    response("用相位变化画出轨迹。")
+    created = await illustrate(client, region, "custom")
+    assert created["spec"]["kind"] == "scene" and "js" not in created["spec"]
     await chat(client, node, "画另一幅实验", figures="prefer")
     assert await figures(client, node) == [created]
     response(fence("gradient"))
@@ -152,9 +176,9 @@ async def test_custom_is_one_turn_only_and_plain_turns_do_not_inject_figures(cli
 
 
 async def test_manual_write_is_strict_and_idempotent(client):
-    node = (await new_region(client))["rootNodeId"]
-    await chat(client, node, EXAMPLES[0][1])
-    record, = await figures(client, node)
+    region = await new_region(client)
+    node = region["rootNodeId"]
+    record = await illustrate(client, region, "gradient")
     path = route(node) + "/figures/" + record["id"]
     for body in (
         {"action": "draft"}, {"action": "save", "version": 1, "state": {}}, {"action": "restore"},
@@ -194,18 +218,17 @@ async def test_one_node_one_figure_permission_and_parent_history(client):
     reg = await new_region(client)
     node = reg["rootNodeId"]
     other = await new_region(client, "另一个区域")
-    response(
+    first = await illustrate(client, reg, "custom", (
         "参考第一组数据。" + fence("custom", title="不外发的标题", html="<p>本地图签</p>", js="const amber=3;circle(a,b,c,amber);")
         + "接着看第二幅。" + fence("solar", title="不外发的轨道", params={"earthMass": 19.313})
-    )
-    await chat(client, node, "请演示自定义交互与太阳系")
-    first, second = await figures(client, node)
+    ))
+    second = await illustrate(client, reg, "solar")
     child = (await client.post(
         route(node) + "/children", json={"title": "分支", "forkMessageId": first["anchors"][0]["messageId"]},
     )).json()["id"]
     assert await figures(client, child) == []
     path = route(node) + "/figures/" + first["id"]
-    await change(client, path, 1, "draft", state={"params": {"b": 4.1536}, "view": {**VIEW, "x": .31753}, "step": 8})
+    await change(client, path, 1, "draft", state={"params": {"a": 4.1536}, "view": {**VIEW, "x": .31753}, "step": 8})
     selected = {"id": first["id"], "revision": 2}
     watcher = watch()
     for wrong in (child, other["rootNodeId"]):
@@ -235,10 +258,10 @@ async def test_one_node_one_figure_permission_and_parent_history(client):
 
 
 async def test_only_focused_figure_is_locked_during_generation(client):
-    node = (await new_region(client))["rootNodeId"]
-    response("第一幅" + fence("gradient") + "第二幅" + fence("gradient"))
-    await chat(client, node, "演示梯度下降")
-    a, b = await figures(client, node)
+    region = await new_region(client)
+    node = region["rootNodeId"]
+    a = await illustrate(client, region, "gradient")
+    b = await illustrate(client, region, "gradient")
     path = route(node) + "/figures/"
     ready, resume = asyncio.Event(), asyncio.Event()
 
@@ -267,9 +290,9 @@ async def test_only_focused_figure_is_locked_during_generation(client):
 
 
 async def test_interrupted_patch_stays_uncommitted_and_retry_needs_original_focus(client):
-    node = (await new_region(client))["rootNodeId"]
-    await chat(client, node, "演示梯度下降")
-    original, = await figures(client, node)
+    region = await new_region(client)
+    node = region["rootNodeId"]
+    original = await illustrate(client, region, "gradient")
     focus = {"id": original["id"], "revision": 1}
     request = key()
     question = "学习率调大十倍"

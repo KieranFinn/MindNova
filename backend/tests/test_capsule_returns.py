@@ -9,6 +9,7 @@ from sqlalchemy import text
 from app.main import app
 from infra.db import get_db
 from infra.repositories.structure import NodeRepository
+from tests.bigbang_helpers import report_consent, report_pair, saved_report
 from tests.http_helpers import ask, new_region
 from tests.merge_helpers import everything
 from tests.test_capsules import URL, new_capsule, titles
@@ -78,7 +79,16 @@ async def test_c01_return_preserves_conversation_and_closes_access_to_old_replay
 
 @pytest.mark.parametrize("change", ["lost", "inferred", "context", "child", "knowledge", "question", "report", "last"])
 async def test_c01_unproven_or_no_longer_independent_cannot_move(client, change):
-    region, node, answer = await store(client)
+    if change == "report":
+        # 收纳之后不在胶囊里追问，确保拒绝撤回仅因报告已引用它。
+        region = await new_region(client)
+        capsule = (await new_capsule(client, "串联"))["id"]
+        ids = await report_pair(client, capsule, region["rootNodeId"])
+        node = await adopt(client, region, capsule)
+        report = await saved_report(client, region["id"], await report_consent(client, region["id"], ids))
+        assert report["content"]["insight"]["source_ids"] == ids
+    else:
+        region, node, answer = await store(client)
     r, n = region["id"], node["id"]
     url = f"/api/v1/nodes/{n}"
     if change == "lost":
@@ -93,10 +103,6 @@ async def test_c01_unproven_or_no_longer_independent_cannot_move(client, change)
         assert (await client.post(f"{url}/knowledge", json={"messageId": answer["id"]})).status_code == 200
     elif change == "question":
         await ask(client, n, "新问题")
-    elif change == "report":
-        for question in ["一", "二"]:
-            await ask(client, region["rootNodeId"], question)
-        assert "event: report" in (await client.post(f"/api/v1/regions/{r}/analysis/bigbang")).text
     elif change == "last":
         assert (await client.delete(f"/api/v1/nodes/{region['rootNodeId']}")).status_code == 200
     before = await everything()

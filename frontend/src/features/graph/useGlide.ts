@@ -5,10 +5,13 @@ import type { Point } from './layout';
 import type { Entrance } from './stage';
 
 interface GlideOptions {
+  onFrame: (points: Map<string, Point>) => void;
   births: Map<string, Entrance>;
   parentOf: (id: string) => string | null;
   /** 走完一段要多久，毫秒。 */
   duration: number;
+  /** 排版换了坐标系时直接落位，不从旧列横穿整张图。 */
+  plane: string;
 }
 
 /**
@@ -16,36 +19,37 @@ interface GlideOptions {
  * place：手已经把节点放到这里了，从这里算起，不要再从原处滑过来。
  */
 export function useGlide(target: Map<string, Point>, options: GlideOptions) {
-  const [shown, setShown] = useState(target);
-  const latest = useRef(target);
+  const [returns, retry] = useState(0);
+  const shown = useRef(target);
   const flights = useRef(new Map<string, Flight>());
-  const { duration } = options;
+  const { duration, plane, onFrame } = options;
+  const previous = useRef({ plane, duration });
 
   useLayoutEffect(() => {
-    const show = (points: Map<string, Point>) => {
-      latest.current = points;
-      setShown(points);
-    };
-    flights.current = calm() ? new Map() : plan(flights.current, latest.current, target, performance.now(), options);
+    const old = previous.current;
+    const animate = duration > 0 && !calm() && old.plane === plane;
+    flights.current = !animate || shown.current === target ? new Map()
+      : plan(flights.current, shown.current, target, performance.now(), options, old.duration ? duration / old.duration : 1);
+    previous.current = { plane, duration };
     let frame = 0;
     const step = () => {
-      const { points, moving } = positionsAt(flights.current, target, performance.now(), duration);
-      if (moving) {
-        show(points);
-        frame = requestAnimationFrame(step);
-      } else {
-        flights.current = new Map();
-        show(target);
+      const { points, moving } = positionsAt(flights.current, target, performance.now(), calm() ? 0 : duration);
+      if (shown.current !== points) {
+        shown.current = points;
+        onFrame(points);
       }
+      if (moving) frame = requestAnimationFrame(step);
+      else flights.current.clear();
     };
     step();
     return () => cancelAnimationFrame(frame);
     // 登场方式和父子关系只在目标变化的那一刻用一次
-  }, [target, duration]);
+  }, [target, duration, plane, returns, onFrame]);
 
-  const place = useCallback((id: string, point: Point) => {
+  const place = useCallback((id: string, point: Point, back = false) => {
     flights.current.delete(id);
-    latest.current = new Map(latest.current).set(id, point);
+    shown.current = new Map(shown.current).set(id, point);
+    if (back) retry(count => count + 1);
   }, []);
   return { shown, place };
 }

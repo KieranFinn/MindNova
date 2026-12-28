@@ -13,6 +13,7 @@ from domain.node import Node, Placement
 from domain.region import Region
 from infra.db import DBLayout, DBLink, DBMerge, DBMergeMember, DBNode, DBOperation, DBPlacement, DBRegion
 from infra.repositories.base import SQLiteRepository
+from infra.schema import DBPractice, DBPracticeCase
 from infra.repositories.relations import delete_relations
 from infra.repositories.figures import delete_figures
 from infra.db import DBCapsuleAdoption, DBDiagram
@@ -153,6 +154,25 @@ class NodeRepository(SQLiteRepository):
         await self.db.execute(update(DBNode).where(DBNode.id == node.id).values(title=node.title))
         await self._flush()
 
+    async def reparent(self, node: Node, parent_id: str | None, affected: list[str], delta: int) -> None:
+        # 只能移除服务层已经核对过、没有读取权限的旧上层线。绝不改写 branch 和 merge。
+        if node.parent_id:
+            await self.db.execute(delete(DBLink).where(
+                DBLink.region_id == node.region_id, DBLink.source_id == node.parent_id,
+                DBLink.target_id == node.id, DBLink.kind == "lift", DBLink.through.is_(None),
+            ))
+        if parent_id:
+            await self._connect(node.region_id, [Link(parent_id, node.id, "lift")])
+        await self.db.execute(update(DBNode).where(
+            DBNode.id == node.id, DBNode.region_id == node.region_id,
+        ).values(parent_id=parent_id))
+        if delta:
+            for offset in range(0, len(affected), 500):
+                await self.db.execute(update(DBNode).where(
+                    DBNode.region_id == node.region_id, DBNode.id.in_(affected[offset:offset + 500]),
+                ).values(depth=DBNode.depth + delta))
+        await self._flush()
+
     async def attach_roots(self, region_id: str, parent_id: str) -> None:
         """全部起点归到新的上层名下。对话各是各的，所以线上不带对话。"""
         roots = await self.db.execute(select(DBNode.id).where(DBNode.region_id == region_id, DBNode.parent_id.is_(None)))
@@ -185,6 +205,8 @@ class NodeRepository(SQLiteRepository):
         if node_ids:
             await delete_relations(self.db, node_ids)
             await delete_figures(self.db, node_ids)
+            await self.db.execute(delete(DBPracticeCase).where(DBPracticeCase.node_id.in_(node_ids)))
+            await self.db.execute(delete(DBPractice).where(DBPractice.node_id.in_(node_ids)))
             await self.db.execute(delete(DBDiagram).where(DBDiagram.node_id.in_(node_ids)))
             await self.db.execute(delete(DBCapsuleAdoption).where(DBCapsuleAdoption.node_id.in_(node_ids)))
             await remove_view_members(self.db, node_ids)

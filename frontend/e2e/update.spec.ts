@@ -9,9 +9,14 @@ async function engineSays(page: Page, start: object = {}) {
   };
   const asked: string[] = [];
   let offline = false;
-  await page.addInitScript(() => {
-    const told: unknown[] = [];
-    Object.assign(window, { told, webkit: { messageHandlers: { shell: { postMessage: (message: unknown) => told.push(message) } } } });
+  // HTTP 测试页没有原生窗口。仅记录发往外壳的动作，保留原模块的其他能力。
+  await page.addInitScript(() => Object.assign(window, { told: [] }));
+  await page.route(/\/src\/shared\/shell\.ts(?:\?.*)?$/, route => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.has('original')) return route.continue();
+    url.searchParams.set('original', '1');
+    return route.fulfill({ contentType: 'text/javascript', body:
+      `export * from ${JSON.stringify(url.href)}; export function tellShell(message) { window.told.push(message) }` });
   });
   await page.route('**/api/v1/update**', async (route) => {
     const step = new URL(route.request().url()).pathname.replace('/api/v1/update', '');

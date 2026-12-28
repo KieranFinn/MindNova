@@ -1,4 +1,5 @@
-import type { Body, Model, Params, Scalar } from '../contract.ts';
+import type { Body, Model, Palette, Params, Scalar } from '../contract.ts';
+import { coating } from './appearance.ts';
 import { Equations, type Vec } from './math.ts';
 import { mesh, primitive, surface, sweep, type Mesh } from './mesh.ts';
 import { geometryInputs, Route } from './path.ts';
@@ -8,15 +9,11 @@ import {
 
 type Paint = { color: Vec; material: number };
 export type Instance = Paint & { body: number; matrix: Basis; mesh: Mesh; opacity: number };
-type Cached = { mesh: Mesh; route?: Route; revision: number; used: number };
+type Cached = { mesh: Mesh; route?: Route; phase?: number; params: number[]; count?: number; used: number };
 type Part = {
   source: Body; paint: Paint; highlights: Paint; parent: number; changing: boolean;
-  variable: boolean; variants: Map<number,Cached>; sampled: boolean; rotating: boolean;
+  variable: boolean; count: boolean; controls: string[]; variants: Map<number,Cached>; sampled: boolean; rotating: boolean;
 };
-export function color(s:string): Vec {
-  const v=parseInt(s.slice(1),16);
-  return [(v>>16)/255, ((v>>8)&255)/255, (v&255)/255];
-}
 
 function dependencies(data: Model,inputs: Scalar[]) {
   const symbols = new Set<string>();
@@ -36,9 +33,10 @@ function configure(spec: Model,source: Body): Part {
   const material=source.material==='metal'?1:source.material==='glow'?2:source.material==='glass'?3:0;
   return {
     source, parent:source.parent?spec.objects.findIndex(obj=>obj.id===source.parent):-1,
-    paint:{color:color(source.color),material},highlights:{color:color(source.flowColor??'#ffcc72'),material:2},
+    paint:{color:one,material},highlights:{color:one,material:2},
     rotating:[...dependencies(spec,source.rot)].some(name=>name==='t'||name==='p'),
-    changing:deps.has('t')||deps.has('p'), variable:deps.has('i')||deps.has('n'), variants:new Map(),
+    changing:deps.has('t')||deps.has('p'), variable:deps.has('i'), count:deps.has('n'), variants:new Map(),
+    controls:spec.controls.map(c=>c.key).filter(k=>deps.has(k)),
     sampled:!!(source.curve || source.path || source.surface),
   };
 }
@@ -53,8 +51,9 @@ export class Assembly {
   private coords: Basis[]=[];
   private opacity: number[]=[];
   private serial=0;
-  private generation=0;
-  private latest?: Params;
+  private palette?: Palette;
+  private last?: { time:number; items:Instance[] };
+  private inputs:number[]=[];
   readonly source: Model;
   readonly fit: Bounds;
   readonly reference: Vec;
@@ -134,12 +133,20 @@ export class Assembly {
       }
     }
   }
-  private geometry(part: Part,n: number,i:number) {
+  private geometry(part: Part,n: number,i:number,time:number,params:Params) {
     const {source:obj,changing,variable}=part,eq=this.eq;
     const small=n>8, key=variable?i:0;
     let cached=part.variants.get(key);
-    if(!cached) {cached={mesh:mesh(),revision:-1,used:0};part.variants.set(key,cached);}
-    if (cached.used===this.serial || (!changing && cached.revision===this.generation)) return cached;
+    if(!cached) {cached={mesh:mesh(),params:[],used:0};part.variants.set(key,cached);}
+    // n 变化会改变含 n 的几何；只依赖 n 的重复体仍共用一份网格。
+    // 同一时刻调镜头、切主题或修改无关参数时，无须再次采样或上传顶点。
+    const count=part.count?n:Number(small), phase=changing?time:0;
+    if (cached.used===this.serial) return cached;
+    cached.used=this.serial;
+    const prior=cached.params;
+    if (cached.count===count && cached.phase===phase &&
+        part.controls.every((k,i)=>prior[i]===params[k])) return cached;
+    cached.phase=undefined;
     const target=cached.mesh;
     if (obj.surface) {
       surface(target,(u,v)=>{ eq.sample(u,v);return eq.vec(obj.surface!); },small);
@@ -151,12 +158,24 @@ export class Assembly {
       const pts=route.shape(isArrow,Math.abs(eq.value(obj.radius!)));
       sweep(target,pts,u=>{eq.sample(u);return eq.value(obj.radius!);},!!obj.closed&&!isArrow,isArrow,small?8:14);
     }
-    cached.used=this.serial;cached.revision=this.generation;
+    for(let j=0;j<part.controls.length;j++) prior[j]=params[part.controls[j]];
+    cached.phase=phase;cached.count=count;
     return cached;
   }
-  frame(time:number,params:Params): Instance[] {
+  frame(time:number,params:Params,palette:Palette): Instance[] {
+    // 同一相位移动镜头只改变投影。只留一组坐标，按实际数值核对，避免误用被原地修改的参数。
+    if (this.last?.time===time && this.palette===palette && this.source.controls.every(
+      (c,i)=>this.inputs[i]===Object.getOwnPropertyDescriptor(params,c.key)?.value)) return this.last.items;
+    this.last=undefined;
+    if (this.palette!==palette) {
+      this.parts.forEach((part,index)=>{
+        const { color,highlight }=coating(part.source,index,palette);
+        part.paint.color=color;
+        part.highlights.color=highlight;
+      });
+      this.palette=palette;
+    }
     this.serial++;
-    if (this.latest!==params) {this.generation++;this.latest=params;}
     const instances:Instance[]=[];
     let triangles=0,samples=0;
     this.visit(time,params,(idx,m,obj,opacity,n,i)=>{
@@ -165,10 +184,11 @@ export class Assembly {
         samples+=obj.surface?(n>8?165:759):Math.max(48,obj.path?.length??0);
         if(samples>18000)throw Error('当前参数需要的曲面采样过多');
       }
-      const cached=part.sampled?this.geometry(part,n,i):undefined;
+      const cached=part.sampled?this.geometry(part,n,i,time,params):undefined;
       const geo=cached?.mesh ?? this.primitive(obj,small);
       const area=bounds(m,geo.box);
-      if(!Number.isFinite(length(area.center)+length(area.half))||length(area.center)>1e6||length(area.half)>1e6)
+      const center=length(area.center), extent=length(area.half);
+      if(!Number.isFinite(center+extent)||center>1e6||extent>1e6)
         throw Error('模型超出显示范围');
       triangles+=geo.indices.length/3;
       if(triangles>420000)throw Error('当前参数需要的网格过大');
@@ -189,6 +209,8 @@ export class Assembly {
         instances.push({matrix,mesh:markerMesh,body:idx,opacity:1,...part.highlights});
       }
     });
+    for (let i=0;i<this.source.controls.length;i++) this.inputs[i]=params[this.source.controls[i].key];
+    this.last={time,items:instances};
     return instances;
   }
   reading() {

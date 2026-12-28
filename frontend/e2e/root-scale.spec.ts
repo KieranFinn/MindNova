@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
-import { artifact, createRegion, currentTitle, regionId, send } from './helpers';
+import { artifact, createRegion, currentTitle, regionId, send, rootAction } from './helpers';
 
-const dialog = (page: Page) => page.getByRole('dialog', { name: '抽象父主题' });
+const dialog = (page: Page) => page.getByRole('dialog', { name: '向上归纳' });
 
 /** 连线只能画在专门留的空白里，滚动清单、折行和切换窗口大小都不能划过文字。 */
 async function checkLines(page: Page, mark: string) {
@@ -28,8 +28,7 @@ test('多个长标题起点分行、滚动和缩屏后，抽象连线不压住�
   const peers = Array.from({ length: 23 }, (_, i) => (i % 3 === 0 ? '步长' : '非凸条件下的学习率与收敛分析') + (i + 1));
   for (const title of peers) expect((await page.request.post(url + '/roots', { data: { title } })).ok()).toBeTruthy();
   await page.reload();
-  const graph = page.locator('.graph-section');
-  await graph.getByRole('button', { name: '抽象', exact: true }).click();
+  await rootAction(page, '向上归纳');
   const panel = dialog(page);
   const chips = panel.locator('[data-root]');
   await expect(chips).toHaveText([first, ...peers]);
@@ -38,8 +37,8 @@ test('多个长标题起点分行、滚动和缩屏后，抽象连线不压住�
   await group.focus();
   await group.press('End');
   await expect(chips.last()).toBeInViewport();
-  await panel.getByRole('button', { name: '开始抽象' }).click();
-  await expect(panel.getByRole('button', { name: '采用抽象' })).toBeVisible();
+  await panel.getByRole('button', { name: '开始归纳' }).click();
+  await expect(panel.getByRole('button', { name: '采用归纳' })).toBeVisible();
   await expect(panel.locator('.root-summary')).toContainText('当前全部起点 · 24');
   await checkLines(page, '末行');
   await chips.first().scrollIntoViewIfNeeded();
@@ -49,7 +48,7 @@ test('多个长标题起点分行、滚动和缩屏后，抽象连线不压住�
   await checkLines(page, '窄屏');
   await expect(chips.last()).toBeInViewport();
   await expect(chips).toHaveText([first, ...peers]);
-  await expect(panel.getByRole('button', { name: '采用抽象' })).toBeInViewport();
+  await expect(panel.getByRole('button', { name: '采用归纳' })).toBeInViewport();
   await panel.getByRole('button', { name: '取消' }).click();
   await expect(panel).toBeHidden();
 });
@@ -57,10 +56,10 @@ test('多个长标题起点分行、滚动和缩屏后，抽象连线不压住�
 test('采用前由实线标出原起点，虚线指向两个待探索方向，缩屏后清单不漏项', async ({ page }) => {
   await page.goto('/');
   await createRegion(page, '梯度下降');
-  await page.locator('.graph-section').getByRole('button', { name: '抽象', exact: true }).click();
+  await rootAction(page, '向上归纳');
   const panel = dialog(page);
-  await panel.getByRole('button', { name: '开始抽象' }).click();
-  await expect(panel.getByRole('button', { name: '采用抽象' })).toBeVisible();
+  await panel.getByRole('button', { name: '开始归纳' }).click();
+  await expect(panel.getByRole('button', { name: '采用归纳' })).toBeVisible();
   const curves = panel.locator('.converge-threads path');
   await checkLines(page, '单起点');
   await expect(panel.locator('.root-topics .suggestion')).toHaveCount(2);
@@ -97,9 +96,9 @@ test('添加同级再向上抽象，窄栏仍能看全六个节点，刷新后�
   const canvas = graph.locator('.graph-canvas');
   const cards = canvas.locator('.react-flow__node');
   const lift = async () => {
-    await graph.getByRole('button', { name: '抽象', exact: true }).click();
-    await dialog(page).getByRole('button', { name: '开始抽象' }).click();
-    await dialog(page).getByRole('button', { name: '采用抽象' }).click();
+    await rootAction(page, '向上归纳');
+    await dialog(page).getByRole('button', { name: '开始归纳' }).click();
+    await dialog(page).getByRole('button', { name: '采用归纳' }).click();
   };
   const check = async (title: string, count: number, stage: string) => {
     await expect(currentTitle(page)).toHaveText(title);
@@ -121,9 +120,9 @@ test('添加同级再向上抽象，窄栏仍能看全六个节点，刷新后�
   await send(page, '牛顿法离最低点很远时会怎样？');
   await page.getByRole('button', { name: '确认关联' }).click();
   await expect(canvas.locator('.react-flow__node.virtual')).toHaveCount(1);
-  await graph.getByRole('button', { name: '添加同级起点' }).click();
-  await page.getByRole('textbox', { name: '同级主题' }).fill('模型评估');
-  await page.getByRole('button', { name: '创建起点' }).click();
+  await rootAction(page, '新思路');
+  await page.getByRole('textbox', { name: '思路名称' }).fill('模型评估');
+  await page.getByRole('button', { name: '开始对话' }).click();
   await check('模型评估', 5, '同级');
   await lift();
   await check('机器学习', 6, '再次抽象');

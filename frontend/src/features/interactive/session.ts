@@ -114,6 +114,9 @@ export class FigureSession extends Changes {
       const current = latest && request.action === 'restore' ? startingState(next.spec, next.state) : this.value.state;
       this.failed = undefined;
       this.set({ record: next, state: current, dirty: !latest, writing: false, error: undefined, conflict: false });
+      if (next.spec.kind === 'scene' && JSON.stringify(record.state.params) !== JSON.stringify(next.state.params)) {
+        window.dispatchEvent(new Event('mindnova:study'));
+      }
     } catch (e) {
       const failure = e as { status?: number; code?: string } | null;
       if (this.value.conflict || (failure?.status === 409 && failure.code !== 'figure_busy')) {

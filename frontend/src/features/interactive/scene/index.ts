@@ -1,18 +1,20 @@
 import type { CreateScene, Frame, Readout } from '../contract.ts';
+import { visiblePin } from '../cameraMotion.ts';
 import { Annotations } from './annotations.ts';
 import { Device, type DrawItem } from './device.ts';
 import { Director } from './director.ts';
-import { Assembly } from './model.ts';
+import { Assembly, type Instance } from './model.ts';
 import { Raster } from './projection.ts';
 import { camera, compose, point, type Camera } from './space.ts';
 
 export const createScene: CreateScene = ({ctx,gpu,invalidate,displayed},spec)=>{
   if(spec.kind!=='scene')throw Error('没有收到三维场景描述');
-  const model=new Assembly(spec), marks=new Annotations(spec), director=new Director();
+  const model=new Assembly(spec), marks=new Annotations(spec);
+  let director = new Director();
   const masks = new Map<number,boolean[]>();
   const empty: number[] = [];
   let device:Device|undefined,raster:Raster|undefined,last:Camera|undefined;
-  let items:DrawItem[]=[],fail=false,disposed=false;
+  let parts:Instance[]=[],items:DrawItem[]=[],fail=false,disposed=false;
   const lost=(e:Event)=>{e.preventDefault();device=undefined;fail=true;invalidate?.();};
   const resume=()=>{if(!disposed){fail=false;invalidate?.();}};
   gpu.addEventListener('webglcontextlost',lost);
@@ -22,20 +24,21 @@ export const createScene: CreateScene = ({ctx,gpu,invalidate,displayed},spec)=>{
     if(!fail && (!displayed||displayed())) {
       try {
         device??=new Device(gpu);
-        device.draw(items,cam,frame.palette.dark);
+        device.draw(items,cam,frame.palette);
         gpu.hidden=false;
         if(raster){raster.dispose();raster=undefined;}
         return 'WebGL2';
       } catch {device?.dispose();device=undefined;fail=true;}
     }
     gpu.hidden=true;
-    raster??=new Raster();
-    raster.draw(ctx,items,cam);
+    raster??=new Raster(gpu.ownerDocument);
+    raster.draw(ctx,items,cam,frame.palette);
     return 'Canvas 3D';
   }
   return {
     draw(frame:Frame): Readout {
-      if(frame.width<80||frame.height<80)return {text:'扩大画面继续观察'};
+      last=undefined;
+      if(frame.width<80||frame.height<80){gpu.hidden=true;return {text:'扩大画面继续观察'};}
       const d = frame.direction;
       const guided = d?.tour.mode === 'guide' && !d.tour.manual;
       const focus = guided && d ? d.chapter.focus : empty;
@@ -50,7 +53,7 @@ export const createScene: CreateScene = ({ctx,gpu,invalidate,displayed},spec)=>{
       let lit = empty;
       const target=frame.view.selected;
       try {
-        const parts = model.frame(frame.time,frame.params);
+        parts = model.frame(frame.time,frame.params,frame.palette);
         const active = mask;
         const isolate = focus.length>0 && parts.some(obj=>active[obj.body]);
         if (isolate) lit=focus;
@@ -78,7 +81,7 @@ export const createScene: CreateScene = ({ctx,gpu,invalidate,displayed},spec)=>{
         return {text:'请调整参数或复位，之前的版本已保留。',done:true};
       }
       const renderer=render(cam,frame); last=cam;
-      marks.draw(ctx,shown,items,cam,lit);
+      marks.draw(ctx,shown,items,cam,lit,director.framing);
       const pick=spec.objects[target];
       let cue='';
       for(const c of spec.cues)if(c.at<=frame.time)cue=c.text;
@@ -90,14 +93,26 @@ export const createScene: CreateScene = ({ctx,gpu,invalidate,displayed},spec)=>{
         detail:label||cue?readings:undefined};
     },
     pick:(x,y)=>last?marks.pick(items,last,x,y):-1,
-    zoomAnchor:()=>marks.selected(),
-    appliedView:director.applied,
+    zoomAnchor(view,outside=false) {
+      if (!last) return;
+      if (!view || view===director.applied()) return marks.selected(outside);
+      if (view.selected<0) return;
+      const {width,height}=last;
+      const cam=camera({width,height,view},spec.camera,model.fit,model.reference);
+      return visiblePin(marks.project(parts,cam,view.selected,false,cam.matrix),outside);
+    },
+    appliedView:()=>director.applied(),
+    caseChanged(){
+      masks.clear();
+      director = new Director();
+      last=undefined;
+    },
     dispose(){
       disposed=true;
       gpu.removeEventListener('webglcontextlost',lost);
       gpu.removeEventListener('webglcontextrestored',resume);
       device?.dispose();raster?.dispose();
-      items=[];last=undefined;
+      parts=[];items=[];last=undefined;
     },
   };
 };

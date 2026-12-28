@@ -55,6 +55,11 @@ class _Known:
             self.titles[node] = data["title"]
         if step.kind in ("start", "rename_region"):
             self.name = data["name"]
+        if step.kind in ("placement", "reparent") and "point" in data:
+            if (point := data["point"]) is not None:
+                self.positions[node] = (point["x"], point["y"])
+            else:
+                self.positions.pop(node, None)
         if step.kind == "abstract":
             for item in data["suggestions"]:
                 self.titles[item["id"]] = item["title"]
@@ -71,6 +76,8 @@ class _Known:
         elif step.kind == "dissolve":
             self.merges.pop(data["merge"], None)
         elif step.kind == "capsule":
+            if data.get("placement") == "independent":
+                self.aside.add(node)
             self.asked.update({item["question"]: item["status"] for item in data["asked"]})
             if place := data["position"]:
                 self.positions[node] = (place["x"], place["y"])

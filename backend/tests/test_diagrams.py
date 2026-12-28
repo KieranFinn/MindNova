@@ -78,7 +78,7 @@ async def test_four_kinds_and_one_self_contained_export(client, kind):
     assert (await client.get(f"{path}/{row['id']}")).json() == row
     assert await generate(client, path, req) == row
     timeline = (await client.get(f"/api/v1/regions/{region['id']}/timeline")).json()
-    assert [s["kind"] for s in timeline] == ["start", "ask", "diagram"]
+    assert [s["kind"] for s in timeline] == ["start", "sent", "ask", "diagram"]
     assert not timeline[-1]["inferred"]
     assert timeline[-1]["data"] == {"diagram": row["id"], "template": kind}
     result = await client.get(f"/api/v1/diagrams/{row['id']}/export")
@@ -254,7 +254,7 @@ async def test_interruption_stops_work_and_keeps_previous_diagram(client, discon
     assert (await client.get(operation)).json()["state"] == "cancelled"
     assert (await client.get(path)).json() == [saved] and len(model.calls) == 1
     history = (await client.get(f"/api/v1/regions/{region['id']}/timeline")).json()
-    assert [entry["kind"] for entry in history] == ["start", "ask", "diagram"]
+    assert [entry["kind"] for entry in history] == ["start", "sent", "ask", "diagram"]
     app.dependency_overrides[get_diagram_client] = lambda: Controlled()
     restored = await generate(client, path, req)
     assert await generate(client, path, req) == restored

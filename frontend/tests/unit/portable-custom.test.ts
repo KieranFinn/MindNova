@@ -1,69 +1,72 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compileProgram } from '../../src/features/interactive/custom/program.ts';
-import type { Frame } from '../../src/features/interactive/contract.ts';
-import { firstVisible } from '../../src/features/interactive/custom/geometry.ts';
-import { parseTemplate } from '../../src/features/interactive/custom/template.ts';
+import type { Frame, Model } from '../../src/features/interactive/contract.ts';
+import { Assembly } from '../../src/features/interactive/scene/model.ts';
+import { Equations } from '../../src/features/interactive/scene/math.ts';
+import { camera, compose } from '../../src/features/interactive/scene/space.ts';
+import { pickSolid } from '../../src/features/interactive/scene/projection.ts';
+import { offlineDocument } from '../../src/features/interactive/offlineDocument.ts';
+import { validateSpec, startingState } from '../../src/features/interactive/state.ts';
+import { motion, piece, palette } from '../graphics.ts';
 
-const frame = { w: 240, h: 160, t: 2, a: 1, b: .5, c: 0 };
-const shape = 'circle(0,0,1,2);';
-
-test('自定义绘图与后端共用保留字和计数语义，未引用的声明同样检查', () => {
-  for (const key of ['sin', 'hypot', 'exp', 'log10', 'min', 'cosh', 'pow', 'tanh', 'constructor', 'w']) {
-    assert.throws(() => compileProgram(shape + 'const ' + key + '=0;'));
-    assert.throws(() => compileProgram(shape + 'for(let ' + key + '=0;' + key + '<2;' + key + '++){}'));
+test('场景保留字、依赖顺序和运算预算在独立显示之前同样检查',()=>{
+  for(const key of ['sin','exp','min','pow','constructor','t','u','i','n','pi']){
+    assert.equal(validateSpec({...motion,vars:{[key]:0}}),undefined,key);
+    assert.equal(validateSpec({...motion,controls:[{...motion.controls[0],key}]}),undefined,key);
   }
-  // 复合一元正号仍然逐个计入总计算量，保留后端接受的合法表达式。
-  assert.equal(compileProgram('circle(1++1,0,1,2);')(frame)[0].args[0], 2);
-  const over = '1' + '++1'.repeat(31);
-  assert.throws(() => compileProgram('for(let i=0;i<256;i++){circle(' + over + ',' + over + ',' + over + ',0);}'));
-  assert.throws(() => compileProgram('for(let i=0;i<3;i+ +){circle(1,1,1,1);}'));
+  const programs={...motion.programs,prev:['$y'],sum:['$x',1,'+']};
+  assert.ok(validateSpec({...motion,programs,vars:{y:0,x:'prev',z:'sum'}}));
+  for(const vars of [{x:'prev',y:0},{x:'sum'},{x:'prev',y:'sum'}])
+    assert.equal(validateSpec({...motion,programs,vars}),undefined);
+  assert.throws(()=>new Equations({...motion,programs:{...programs,unused:['$z']}}));
+  assert.throws(()=>new Equations({...motion,programs:{...programs,unused:Array(81).fill(0)}}));
 });
 
-test('循环变量仅作用于本层，连续帧数值互不串用，无穷值或超出坐标上限的指令被移除', () => {
-  const run = compileProgram('const n=3;for(let i=0;i<3;i++){const x=i*a;circle(x,t,n,i);}'
-    + 'for(let i=0;i<2;i++){line(i,1,w,h,1);}rect(1/0,2,3,4,0);rect(100000,2,3,4,0);');
-  const first = run(frame), second = run({ ...frame, a: 4, t: .25 });
-  assert.equal(first.length, 5);
-  assert.equal(compileProgram('circle(0,0,-1,2);rect(0,0,1,0,1);')(frame).length, 0);
-  assert.deepEqual(first[2].args, [2, 2, 3, 2]);
-  assert.deepEqual(second[2].args, [8, .25, 3, 2]);
-  assert.throws(() => compileProgram('for(let i=0;i<3;i++){const z=2;}circle(z,t,1,1);'));
-  assert.throws(() => compileProgram('for(let i=0;i<3;i++){}circle(i,t,1,1);'));
-  const pair = 'for(let i=0;i<256;i++){' + shape.repeat(2) + '}';
-  assert.equal(compileProgram(pair)(frame).length, 512);
-  assert.throws(() => compileProgram(pair + shape));
+test('实例序号只用于对应几何，连续帧数值互不串用，越界坐标及时停止绘制',()=>{
+  const spec:Model={...motion,objects:[
+    {...piece,count:3,pos:['x','y','copies']},{...piece,id:'next',count:2,pos:['index',1,0]}],
+    programs:{x:['$i','$rate','*'],y:['$t'],index:['$i'],copies:['$n']}};
+  const scene=new Assembly(spec);
+  const first=scene.frame(2,{rate:1},palette),second=scene.frame(.25,{rate:4},palette);
+  assert.equal(first.length,5);
+  assert.deepEqual(first[2].matrix.o,[2,2,3]);
+  assert.deepEqual(second[2].matrix.o,[8,.25,3]);
+  assert.deepEqual(second[3].matrix.o,[0,1,0]);
+  assert.deepEqual(second[4].matrix.o,[1,1,0]);
+  assert.throws(()=>scene.frame(3,{rate:1e7},palette),/显示范围/);
+  assert.throws(()=>scene.frame(1,{rate:Infinity},palette),/定义域/);
+  assert.deepEqual(scene.frame(2,{rate:1},palette)[2].matrix.o,first[2].matrix.o);
 });
 
-test('不透明图元仅在平移缩放后仍覆盖可见范围时消除前序绘制', () => {
-  const opaque = '#' + 'e'.repeat(6);
-  const view = { x: 0, y: 0, zoom: 1 };
-  const f = { width: 240, height: 200, view, palette: { accent: opaque } } as Frame;
-  const commands = compileProgram(shape + 'rect(-4,-4,248,168,1);circle(120,80,9,1);')(frame);
-  assert.equal(firstVisible(commands, f, 20, 160), 1);
-  assert.equal(firstVisible(commands, { ...f, view: { ...f.view, x: 1 } }, 20, 160), 0);
-  assert.equal(firstVisible(commands, { ...f, view: { ...f.view, zoom: .75 } }, 20, 160), 0);
-  assert.equal(firstVisible(commands, { ...f, palette: { ...f.palette, accent: 'transparent' } }, 20, 160), 0);
-  const reversed = compileProgram(shape + 'rect(244,164,-248,-168,1);')(frame);
-  assert.equal(firstVisible(reversed, f, 20, 160), 1);
-  const disk = compileProgram(shape + 'circle(w/2,h/2,160,1);')(frame);
-  assert.equal(firstVisible(disk, f, 20, 160), 1);
-  assert.equal(firstVisible(disk, { ...f, view: { ...f.view, y: -.1 } }, 20, 160), 1);
-  assert.equal(firstVisible(disk, { ...f, view: { ...f.view, y: -.2 } }, 20, 160), 0);
-});
-
-test('独立图示模板保留文字顺序和主题样式，不接受嵌套、属性、字符串或额外资源', () => {
-  const labels = parseTemplate({
-    html: '<h3>标题 &amp; 标注</h3><canvas></canvas><p>说明</p>',
-    css: 'p { color: var(--muted); text-align: right } h3 { text-align: center; color: var(--accent); }',
-  });
-  assert.equal(labels[0].value, '标题 &amp; 标注');
-  assert.equal(labels[0].ink, 'accent');
-  assert.equal(labels[1].after, true);
-  assert.equal(labels[1].align, 'right');
-  assert.throws(() => parseTemplate({ html: '<p>' + '🌍'.repeat(510) + '</p>' }));
-  assert.throws(() => parseTemplate({ css: 'p{color:var(--ink);background:url(local)}' }));
-  for (const bad of ['stroked(1,2);', 'const n=window;', 'const n=document;', 'const n="0";', 'const n=1;let x=n;']) {
-    assert.throws(() => compileProgram(shape + bad));
+test('投影重叠时选择前方实体，透明物体、平移、缩放和次序不破坏深度判断',()=>{
+  const view=startingState(motion).view;
+  for(const opacity of [1,.25]){
+    const scene=new Assembly({...motion,objects:[piece,{...piece,id:'front',pos:[0,0,2],opacity}]});
+    for(const offset of [{},{x:.2,y:-.12},{zoom:.75},{zoom:3}]){
+      const cam=camera({width:240,height:200,view:{...view,...offset}} as Frame,[0,0],scene.fit,scene.reference);
+      const solids=scene.frame(1,{rate:.5},palette).map(item=>({...item,
+        matrix:compose(cam.matrix,item.matrix),depth:0,selection:0}));
+      const hit=()=>pickSolid(solids,cam,cam.center[0],cam.center[1]);
+      assert.equal(hit(),opacity===1?1:0);
+      solids.reverse();
+      assert.equal(hit(),opacity===1?1:0);
+      assert.equal(pickSolid(solids,cam,-900,-900),-1);
+    }
   }
+});
+
+test('独立文件只嵌入数据和指定播放器，正文不能插入脚本、资源或替换主题',()=>{
+  const data={version:1,spec:{...motion,title:'标题 & 标注 </script><img src="x">',guide:'说明\u2029<iframe>'},state:{}};
+  const file=offlineDocument('bad" attr="value','figure',data,
+    {css:'body{color:red}',js:'void 0',cssHash:'css',jsHash:'js'});
+  assert.match(file,/data-theme="light"/);
+  assert.match(file,/script-src 'sha256-js'/);
+  assert.match(file,/style-src 'sha256-css'/);
+  for(const policy of ['default-src','connect-src','frame-src','form-action','object-src','worker-src','script-src-attr'])
+    assert.ok(file.includes(policy+" 'none'"));
+  assert.equal((file.match(/<script/g)??[]).length,2);
+  assert.doesNotMatch(file,/<iframe|<img|attr="value"|\u2029/);
+  const payload=file.match(/id="data">(.+?)<\/script>/)?.[1];
+  assert.ok(payload);
+  assert.deepEqual(JSON.parse(payload),data);
 });

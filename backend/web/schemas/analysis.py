@@ -26,8 +26,16 @@ class KnowledgeResponse(ApiModel):
     source_message_id: str
     content: str
     created_at: UtcTime
+    version: int = 1
+    locked: bool = False
     score: float | None = None
     matched_keywords: list[str] = Field(default_factory=list)
+
+
+class BigBangRequest(ModelRequest):
+    model_version: int = Field(ge=0, strict=True)
+    opportunity: str = Field(pattern=r"^[0-9a-f]{32}$")
+    include_study: bool = Field(False, strict=True)
 
 
 class SourceResponse(ApiModel):

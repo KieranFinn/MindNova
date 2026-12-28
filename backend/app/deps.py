@@ -7,11 +7,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import VERSION, settings
 from app.deps_diagrams import DiagramService, diagrams_for
+from app.deps_practice import creating as illustrations_in_progress, get_practices as get_practices, learning_for
 from domain.model_profiles import ModelProfiles, Task
 from domain.model_settings import ModelSettings
 from domain.ports import EmbeddingClient, EventBus, LLMClient, ModelSettingsStore, UnitOfWork
 from infra.db import engine, get_db
+from infra.repositories.study import StudyRepository
+from infra.repositories.inspiration import InspirationRepository
+from services.study_context import StudyContext
 from infra.event_bus import InMemoryEventBus
+from app.maintenance import notify
 from infra.llm_client import client_for
 from infra.model_probe import LocalEmbeddingClient, probe_capability
 from infra.repositories import (
@@ -39,7 +44,8 @@ from services.answer_illustration import AnswerIllustrations
 from services.capsule_service import CapsuleService
 from services.capsule_references import ReferenceDrafts, ReferenceService
 from services.context_estimate import ContextEstimator
-from services.context_manager import ContextManager, ContextWindowConfig
+from services.context_manager import ContextWindowConfig
+from services.context_native import NativeContext
 from services.conversation_service import ConversationService
 from services.drafts import Drafts
 from services.discovery_service import DiscoveryService
@@ -67,7 +73,6 @@ abstraction_drafts = AbstractionDrafts()
 merge_drafts = MergeDrafts()
 follow_up_results: Drafts[list[str]] = Drafts()
 live_operations = LiveOperations()
-illustrations_in_progress: set[tuple[str, str]] = set()
 reference_drafts = ReferenceDrafts()
 tree_drafts: Drafts[TreePreview] = Drafts()
 relation_drafts: Drafts[RelationDraft] = Drafts()
@@ -143,12 +148,13 @@ async def get_event_bus(db: AsyncSession = Depends(get_db)) -> EventBus:
     activity = ActivityService(RegionRepository(db), NodeRepository(db), SQLAlchemyUnitOfWork(db))
     bus = InMemoryEventBus()
     bus.subscribe("RegionCreated", activity.on_region_created)
+    bus.subscribe("MessageAppended", notify)
     bus.subscribe("MessageAppended", activity.on_message_appended)
     return bus
 
 
-def _context_manager(db: AsyncSession, summarizer: LLMClient, unit_of_work: UnitOfWork, profiles: ModelProfiles) -> ContextManager:
-    return ContextManager(
+def _context_manager(db: AsyncSession, summarizer: LLMClient, unit_of_work: UnitOfWork, profiles: ModelProfiles) -> NativeContext:
+    return NativeContext(
         MessageRepository(db),
         NodeSummaryRepository(db),
         MessageSummarizer(summarizer),
@@ -156,7 +162,7 @@ def _context_manager(db: AsyncSession, summarizer: LLMClient, unit_of_work: Unit
         NodeRepository(db),
         config=ContextWindowConfig(settings.max_context_messages, profiles.chat.input_budget or settings.max_context_tokens),
         knowledge_repo=KnowledgeRepository(db),
-        merge_repo=MergeRepository(db),
+        merge_repo=MergeRepository(db), study=StudyContext(StudyRepository(db), profiles),
     )
 
 
@@ -311,7 +317,7 @@ async def get_merge_service(
 def get_answer_illustrations(db: AsyncSession = Depends(get_db)) -> AnswerIllustrations:
     return AnswerIllustrations(
         FigureRepository(db), NodeRepository(db), MessageRepository(db), GenerationRepository(db),
-        illustrations_in_progress,
+        illustrations_in_progress, learning_for(db),
     )
 
 
@@ -320,18 +326,17 @@ def get_figure_service(db: AsyncSession = Depends(get_db)) -> FigureService:
         FigureRepository(db), NodeRepository(db), GenerationRepository(db), MessageRepository(db), SQLAlchemyUnitOfWork(db),
     )
 
-
 async def get_conversation_service(
     db: AsyncSession = Depends(get_db),
     references: ReferenceService = Depends(get_reference_service),
     history: HistoryService = Depends(get_history_service),
     llm_client: LLMClient = Depends(get_llm_client),
     profiles: ModelProfiles = Depends(get_model_profiles),
-    event_bus: EventBus = Depends(get_event_bus),
+    event_bus: EventBus = Depends(get_event_bus), store: ModelSettingsStore = Depends(get_settings_store),
 ) -> ConversationService:
     unit_of_work = SQLAlchemyUnitOfWork(db)
     return ConversationService(
-        figures=get_figure_service(db),
+        figures=get_figure_service(db), inspiration=InspirationRepository(db), profile_valid=lambda: store.load_profiles() == profiles,
         references=references,
         model_version=profiles.version,
         message_repo=MessageRepository(db),
@@ -341,9 +346,8 @@ async def get_conversation_service(
         generation_repo=GenerationRepository(db),
         history=history,
         unit_of_work=unit_of_work,
-        context_manager=_context_manager(db, _task_client("summary", profiles, llm_client), unit_of_work, profiles),
+        context_manager=_context_manager(db, llm_client, unit_of_work, profiles),
     )
-
 
 async def get_context_estimator(
     db: AsyncSession = Depends(get_db), profiles: ModelProfiles = Depends(get_model_profiles),
@@ -374,10 +378,10 @@ async def get_analysis_service(
         KnowledgeRepository(db),
         ReportRepository(db),
         llm_client,
-        _context_manager(db, _task_client("summary", profiles, llm_client), unit_of_work, profiles),
+        _context_manager(db, llm_client, unit_of_work, profiles),
         history,
         unit_of_work,
-        max_report_tokens=settings.max_report_tokens,
+        max_report_tokens=settings.max_report_tokens, study=StudyRepository(db),
         task_clients={task: _task_client(task, profiles, llm_client) for task in ("abstract", "knowledge", "followUps", "report")},
         report_input_budget=profiles.for_task("report").input_budget,
         model_version=profiles.version,

@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { motion, studyEvents } from '../graphics.ts';
 import { FigureSession } from '../../src/features/interactive/session.ts';
 import { startingState, type FigureRecord } from '../../src/features/interactive/state.ts';
 import type { FigureChange } from '../../src/shared/api/figures.ts';
 
+studyEvents();
 function state(rate: number) {
-  return startingState({ kind: 'gradient' }, { params: { rate } });
+  return startingState(motion, { params: { rate } });
 }
 function record(): FigureRecord {
-  return { id: 'a', nodeId: 'n', revision: 4, version: 3, anchors: [], spec: { kind: 'gradient' }, state: state(.6) };
+  return { id: 'a', nodeId: 'n', revision: 4, version: 3, anchors: [], spec: motion, state: state(.6) };
 }
 function ack(row: FigureRecord, change: FigureChange): FigureRecord {
   return { ...row, revision: row.revision + 1, version: row.version + Number(change.action !== 'draft'),

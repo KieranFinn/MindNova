@@ -1,41 +1,55 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
-import { figureHost } from '../../shared/shell';
+import { useCallback, useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
+import { useTravel } from '../../shared/useTravel';
 
 type Props = { label: string; children: (full: boolean, toggle: () => void) => ReactNode };
 
-export function Viewport({ label, children }: Props) {
-  const [host] = useState(figureHost);
-  const [height, setHeight] = useState(0);
-  const place = useRef<HTMLDivElement>(null);
-  const sheet = useRef<HTMLDialogElement>(null);
-  const button = useRef<HTMLElement | null>(null);
-  const full = height > 0;
-  const toggle = () => {
-    if (!full) {
-      button.current = host.querySelector('[data-expand]');
-      setHeight(Math.max(1, place.current?.offsetHeight ?? 1));
-    } else setHeight(0);
-  };
-  useLayoutEffect(() => {
-    const parent = place.current;
-    const panel = sheet.current;
-    if (!parent) return;
-    if (full && panel) {
-      panel.appendChild(host);
-      panel.showModal();
-      host.querySelector<HTMLElement>('[data-expand]')?.focus({ preventScroll: true });
+/** 同一容器进入浏览器顶层。切换时不卸载画布，不移动 iframe，不丢表单和播放状态。 */
+export function useExpansion(label: string) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [occupied, reserve] = useState(0);
+  const [failed, fail] = useState(false);
+  const full = occupied > 0;
+  const capture = useTravel(dialog, full);
+  const change = useCallback((expand: boolean) => {
+    const panel = dialog.current;
+    if (!panel || panel.matches(':modal') === expand) return;
+    capture();
+    if (expand) {
+      const previous = Math.max(1, panel.offsetHeight);
+      panel.removeAttribute('open');
+      try {
+        panel.showModal();
+        reserve(previous);
+        fail(false);
+      } catch {
+        panel.setAttribute('open', '');
+        fail(true);
+      }
     } else {
-      parent.appendChild(host);
-      button.current?.focus({ preventScroll: true });
+      panel.close();
+      panel.setAttribute('open', '');
+      reserve(0);
     }
-    return () => { panel?.close(); host.remove(); };
-  }, [full, host]);
-  return <>
-    <div ref={place} style={full ? { height } : undefined} />
-    {full && <dialog ref={sheet} aria-label={label} className="figure-sheet"
-      onCancel={e => { e.preventDefault(); setHeight(0); }}
-      onClose={e => { if (!e.currentTarget.open) setHeight(0); }} />}
-    {createPortal(children(full, toggle), host)}
-  </>;
+    panel.querySelector<HTMLElement>('[data-expand]')?.focus({ preventScroll: true });
+  }, [capture]);
+  const leave = useCallback(() => change(false), [change]);
+  const props = {
+    ref: dialog, open: true, 'aria-label': label, role: full ? 'dialog' : 'group',
+    onCancel: (event: SyntheticEvent) => {
+      if (event.target !== event.currentTarget) return;
+      event.preventDefault();
+      leave();
+    },
+  };
+  return { props, full, occupied, leave, toggle: () => change(!full), failed };
+}
+
+export function Viewport({ label, children }: Props) {
+  const { props, full, occupied, toggle, failed } = useExpansion(label);
+  return <div style={full ? { height: occupied } : undefined}>
+    <dialog {...props} className={full ? 'figure-sheet' : 'figure-inline'}>
+      {failed && <p role="status">窗口暂时不能展开。</p>}
+      {children(full, toggle)}
+    </dialog>
+  </div>;
 }

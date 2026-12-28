@@ -1,18 +1,44 @@
+import asyncio
 import uuid
 from functools import partial
 
 import httpx
 import pytest
 import pytest_asyncio
+from fastapi import HTTPException
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.deps import get_llm_client
 from app.main import app
 from domain.datetime_utils import utc_now
+from domain.ports import LLMError
 from infra.db import AsyncSessionLocal, DBGeneration, DBMessage, get_db, init_db
 from infra.llm_client import FakeLLMClient
 from infra.repositories import MessageRepository
-from sqlalchemy.exc import SQLAlchemyError
+from services.errors import ConflictError, NotFoundError
+from web.errors import api_errors
+
+
+@pytest.mark.parametrize("source, options, status, detail", [
+    (ValueError("参数无效"), {}, 422, "参数无效"),
+    (NotFoundError("不存在"), {}, 404, "不存在"),
+    (NotFoundError("不存在"), {"legacy": True}, 400, "不存在"),
+    (ConflictError("内容已变化"), {}, 409, "内容已变化"),
+    (ConflictError("请重试", "stale"), {}, 409, {"code": "stale", "message": "请重试"}),
+    (LLMError("offline", "无法连接"), {"model_errors": True}, 502, {"code": "offline", "message": "无法连接"}),
+])
+def test_api_errors_preserve_response(source, options, status, detail):
+    with pytest.raises(HTTPException) as caught, api_errors(**options):
+        raise source
+    assert (caught.value.status_code, caught.value.detail) == (status, detail)
+
+
+def test_api_errors_do_not_relabel_cancellation_or_unexpected_failures():
+    for error in (asyncio.CancelledError(), HTTPException(401), SQLAlchemyError("internal"), LLMError("offline", "未连接")):
+        with pytest.raises(type(error)) as caught, api_errors():
+            raise error
+        assert caught.value is error
 
 
 @pytest_asyncio.fixture

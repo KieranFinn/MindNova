@@ -1,12 +1,29 @@
-/*
- * 全部动画都在这里，灵感胶囊跟手的部分在 capsule.css。
- * 会动的只有位置和透明度；等待只有一个会呼吸的圆。没有回弹、模糊、粒子、波纹和扫光。
- * 时长和曲线只用 tokens.css 里的。系统里关掉了动画的，由 base.css 末尾统一停掉。
- */
-
+/* 反馈先于结果。按下轻收、松手回位，进入和离开共用方向。 */
 @keyframes fade-in { from { opacity: 0; } }
+@keyframes soft-in { from { opacity: .68; } }
 @keyframes fade-out { to { opacity: 0; } }
-@keyframes breathe { 50% { opacity: .35; } }
+@keyframes breathe { 50% { opacity: .48; } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes settle-in { from { opacity: 0; transform: translateY(8px) scale(.976); } }
+@keyframes reveal { from { opacity: .75; transform: translateY(4px); } }
+@keyframes slide-item { from { opacity: 0; transform: translateX(-6px); } }
+
+/* 缩放与元素本身的定位独立。画布拖动和长按不改变命中范围。 */
+:where(.button, .text-button, .icon-button, .small-button, .rail > button, .choice, .row-actions > button, .rn-grid button, .settings-button) {
+  transition: scale var(--t-move) var(--ease-settle), background-color var(--t-quick),
+    color var(--t-quick), border-color var(--t-quick), opacity var(--t-quick);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :where(.button, .text-button, .icon-button, .small-button, .rail > button, .choice, .row-actions > button, .settings-button):not(:disabled, [aria-disabled="true"]):active {
+    scale: .964;
+    transition-duration: var(--t-press);
+  }
+  .full-width:active, .settings-button:active { scale: .988; }
+  .rn-grid button:hover .rn-go { transform: translateX(3px); }
+  .theme-swatch { transition: transform var(--t-move) var(--ease-settle); }
+  .choice input:checked ~ .theme-swatch { transform: scale(1.15); }
+}
+.rn-go, .collapse-button span { display: inline-block; transition: transform var(--t-move) var(--ease); }
 
 /* ── 等待：一个圆，一句话 ── */
 
@@ -14,58 +31,62 @@
 .waiting::before { display: inline-block; width: 6px; height: 6px; margin-right: var(--s-8); border-radius: 50%; background: currentColor; vertical-align: 1px; content: ""; animation: breathe var(--breath) ease-in-out infinite; }
 .tree-count.waiting, .capsule-time.waiting { color: var(--accent); }
 
-.thinking { display: flex; align-items: center; gap: var(--s-12); margin: 0; padding: var(--s-8) var(--s-2); color: var(--muted); font-size: var(--f-13); animation: fade-in var(--t-quick) ease; }
+.thinking { display: flex; align-items: center; gap: var(--s-12); margin: 0; padding: var(--s-8) var(--s-2); color: var(--muted); font-size: var(--f-13); animation: fade-in var(--t-quick) var(--ease); }
+/* 等待和第一行正文等高，收到首字时已读位置保持不变。 */
+.message > .thinking { min-height: calc(var(--f-15) * 1.8); padding-block: 0; }
 /* 翻页时的读取晚一点才出现，读得快就看不到它，不会闪一下 */
-.thinking.late { animation: fade-in var(--t-move) ease .16s backwards; }
+.thinking.late { animation: fade-in var(--t-quick) var(--ease) var(--t-quick) backwards; }
 .thinking i { flex: 0 0 auto; width: 13px; height: 13px; border: 2px solid var(--accent); border-radius: 50%; animation: breathe var(--breath) ease-in-out infinite; }
 .welcome-panel > .thinking { margin: auto; }
 
-.button { transition: background-color var(--t-quick), border-color var(--t-quick), opacity var(--t-quick); }
-.button[aria-busy="true"] { animation: breathe var(--breath) ease-in-out infinite; }
-
-/* 窗口里已经有一个圆在呼吸，按钮就不跟着了：同一处只有一个东西在动 */
-.modal:has(.converge-core) .button { animation: none; }
+.button[aria-busy="true"]:not(.modal:has(.converge-core) *) { animation: breathe var(--breath) ease-in-out infinite; }
 
 /* BigBang：圆随进度长大，写好了就散开，报告出来 */
-.bigbang { display: grid; justify-items: center; gap: var(--s-16); padding: var(--s-32) 0 var(--s-24); animation: fade-in var(--t-move) ease; }
+.bigbang { display: grid; justify-items: center; gap: var(--s-16); padding: var(--s-32) 0 var(--s-24); animation: fade-in var(--t-move) var(--ease); }
 .bigbang i { width: 72px; height: 72px; border: 2px solid var(--accent); border-radius: 50%; transition: transform calc(var(--t-move) * 3) var(--ease); }
 .bigbang:not(.done) i { animation: breathe var(--breath) ease-in-out infinite; }
 .bigbang p { margin: 0; color: var(--ink-soft); font-size: var(--f-13); text-align: center; }
 .bigbang p span { display: block; margin-top: var(--s-2); color: var(--muted); font-size: var(--f-12); }
 .bigbang.done { height: 0; padding: 0; }
-.bigbang.done i { margin-top: var(--s-32); animation: open-up calc(var(--t-move) * 2) var(--ease) forwards; }
-@keyframes open-up { to { opacity: 0; transform: scale(4.5); } }
-.report-content.arriving { animation: fade-in calc(var(--t-move) * 2) ease backwards; }
+.bigbang.done i { margin-top: var(--s-32); animation: open-up var(--t-travel) var(--ease) forwards; }
+@keyframes open-up { to { opacity: 0; transform: scale(1.65); } }
+.report-content.arriving { animation: rise-in var(--t-travel) var(--ease); }
 
 /* ── 图谱 ── */
 
-/* 节点的位移由 useGlide 逐帧算，连线才能跟着走；这里只管出现和离开 */
+/* 节点位移和连线共用 useGlide 的逐帧坐标。入场只动卡片内层，不碰拖动命中范围。 */
 .node-stage { width: 100%; height: 100%; }
-.enter-grow, .enter-rise, .enter-appear { animation: fade-in var(--t-move) ease; }
-.react-flow__node.leaving, .react-flow__edge.leaving { pointer-events: none; animation: fade-out var(--t-move) var(--ease) forwards; }
-.react-flow__edge-path { transition: stroke var(--t-move), stroke-width var(--t-move); }
+.enter-grow, .enter-rise, .enter-appear { animation: node-in var(--node-step, var(--t-move)) var(--ease); }
+.enter-grow { transform-origin: 50% 0; }
+.enter-rise { transform-origin: 50% 100%; }
+@keyframes node-in { from { opacity: 0; transform: scale(.94); } }
+.react-flow__node.leaving, .react-flow__edge.leaving { pointer-events: none; animation: fade-out var(--beat, var(--t-quick)) var(--ease-exit) forwards; }
+.react-flow__edge-path { transition: stroke var(--beat, var(--t-quick)), stroke-width var(--beat, var(--t-quick)) var(--ease); }
+.graph-section .graph-canvas { animation: fade-in var(--t-quick) var(--ease); }
+.graph-section .graph-canvas.unfold { animation: settle-in var(--t-travel) var(--ease); transform-origin: 50% 12%; }
 
-/* 新建区域：画布从上往下展开 */
-.graph-canvas.unfold { animation: unfold calc(var(--t-move) * 1.6) var(--ease); }
-@keyframes unfold { from { clip-path: inset(0 0 100% 0 round 16px); } to { clip-path: inset(0 0 0 0 round 16px); } }
+/* 联系面板从最近的边缘短距离进出。途中关闭时从当前进度返回，马上释放画布。 */
+.relations {
+  --panel-edge: 0 16px;
+  transition: translate var(--t-move) var(--ease), opacity var(--t-quick);
+}
+.graph-full .relations { --panel-edge: 16px 0; }
+@starting-style { .relations { translate: var(--panel-edge); opacity: 0; } }
+.relations.leaving {
+  translate: var(--panel-edge);
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: var(--t-quick);
+  transition-timing-function: var(--ease-exit);
+}
+.relations-body, .view-tools, .source-talk, .back-to-relations { animation: reveal var(--t-quick) var(--ease); }
 
-/* 寻找联系：清单从边上滑出来，关掉再滑回去 */
-.relations { animation: slide-up var(--t-move) var(--ease); }
-.graph-full .relations { animation-name: slide-left; }
-.relations.leaving { pointer-events: none; animation: slide-down var(--t-move) var(--ease) forwards; }
-.graph-full .relations.leaving { animation-name: slide-right; }
-.relations-body, .back-to-relations { animation: fade-in var(--t-quick) ease; }
-@keyframes slide-up { from { transform: translateY(100%); } }
-@keyframes slide-left { from { transform: translateX(100%); } }
-@keyframes slide-down { to { transform: translateY(100%); } }
-@keyframes slide-right { to { transform: translateX(100%); } }
-
-/* 拖着停够了：两个落区从对方身下出来 */
-.meet-zones span, .meet-reason { animation: fade-in var(--t-quick) ease; }
-.merge-card, .held-bar { animation: fade-in var(--t-move) ease; }
+/* 拖动反馈立即出现，只有候选操作需要停留。 */
+.meet-zones span, .meet-reason, .interaction-marker { animation: soft-in var(--t-quick) var(--ease); }
+.merge-card, .held-bar { animation: reveal var(--t-move) var(--ease); }
 
 /* 由虚转实：虚线的缺口合上 */
-.solidifying .node-outline rect, .react-flow__edge.solidifying .react-flow__edge-path { stroke-dasharray: 10 0; animation: close-gap var(--t-move) var(--ease); }
+.solidifying .node-outline rect, .react-flow__edge.solidifying .react-flow__edge-path { stroke-dasharray: 10 0; animation: close-gap var(--node-step, var(--t-move)) var(--ease); }
 @keyframes close-gap { from { stroke-dasharray: 5 5; } }
 
 /* 连线单独占一行，标题换行或滚动时仍在留白内。 */
@@ -73,59 +94,103 @@
 .converge.linked .root-summary { justify-self: center; }
 .converge.linked .root-topics { justify-content: center; }
 .converge .root-topics span { background: var(--card); }
-.converge-core { display: grid; justify-items: center; gap: var(--s-12); margin: var(--s-8) 0 0; color: var(--muted); text-align: center; animation: fade-in var(--t-quick) ease; }
+.converge-core { display: grid; justify-items: center; gap: var(--s-12); margin: var(--s-8) 0 0; color: var(--muted); text-align: center; animation: fade-in var(--t-quick) var(--ease); }
 .converge-core i { width: 20px; height: 20px; border: 2px solid var(--accent); border-radius: 50%; animation: breathe var(--breath) ease-in-out infinite; }
 .converge-threads { display: block; width: 100%; height: var(--s-48); overflow: hidden; pointer-events: none; }
-.converge-threads path { fill: none; stroke: var(--line-strong); stroke-width: 1.4; stroke-dasharray: 1; animation: reach-up calc(var(--t-move) * 2) var(--ease); }
-.converge-threads path.virtual { stroke: var(--muted); stroke-dasharray: 5 5; animation: fade-in var(--t-move) ease; }
+.converge-threads path { fill: none; stroke: var(--line-strong); stroke-width: 1.4; stroke-dasharray: 1; animation: reach-up var(--t-travel) var(--ease); }
+.converge-threads path.virtual { stroke: var(--muted); stroke-dasharray: 5 5; animation: fade-in var(--t-move) var(--ease); }
 @keyframes reach-up { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-.abstraction-result { animation: fade-in var(--t-move) ease; }
+.abstraction-result { animation: reveal var(--t-move) var(--ease); }
 
-/* ── 盖在上面的 ── */
-
-.modal, .modal::backdrop, .replay, .graph-full, .drawer-scrim, .global-error, .selection-toolbar { animation: fade-in var(--t-quick) ease; }
-.modal.leaving, .replay.leaving, .drawer-scrim.leaving, .global-error.leaving { pointer-events: none; animation: fade-out var(--t-quick) ease forwards; }
+/* 关闭时先释放键盘与指针。短弹层与全屏使用不同的运动幅度。 */
+.selection-toolbar { animation: settle-in var(--t-move) var(--ease); }
+.modal::backdrop { animation: fade-in var(--t-quick) var(--ease); }
+.figure-sheet::backdrop, .html-page:modal::backdrop { animation: fade-in var(--t-move) var(--ease); }
+.modal, .replay, .drawer-scrim, .global-error {
+  transition: opacity var(--t-quick) var(--ease), transform var(--t-move) var(--ease);
+}
+.modal.leaving, .replay.leaving, .drawer-scrim.leaving, .global-error.leaving {
+  pointer-events: none; opacity: 0;
+  transition-duration: var(--t-quick); transition-timing-function: var(--ease-exit);
+}
 .modal.leaving { position: fixed; z-index: var(--z-toast); inset: 0; display: block; }
 .replay.leaving { position: fixed; z-index: var(--z-full); inset: 0; display: flex; flex-direction: column; }
-@media (max-width: 1099px) {
-  .right-sidebar, .right-sidebar.drawer-open { transition-duration: var(--t-move); transition-timing-function: var(--ease); }
+.modal.leaving, .global-error.leaving { transform: translateY(4px) scale(.985); }
+@starting-style {
+  .modal[open], .replay[open], .drawer-scrim, .global-error { opacity: 0; }
+  .modal[open] { transform: translateY(8px) scale(.976); }
+  .replay[open], .global-error { transform: translateY(8px); }
 }
-@media (max-width: 699px) {
-  .left-sidebar, .left-sidebar.drawer-open { transition-duration: var(--t-move); transition-timing-function: var(--ease); }
+
+/* 同一条活动底色跟随实际按钮，工具、分屏、视图、资料和设置共用。 */
+.rail { position: relative; isolation: isolate; }
+.rail[data-aligned]::before {
+  position: absolute; top: 0; left: 0; width: var(--rail-width); height: var(--rail-height); border-radius: var(--r-6);
+  background: var(--card); box-shadow: 0 1px 4px var(--shadow); pointer-events: none; content: "";
+  transform: var(--rail-at);
 }
+.rail[data-aligned="move"]::before {
+  transition: transform var(--t-move) var(--ease), width var(--t-move) var(--ease), height var(--t-move) var(--ease);
+}
+.rail > button { position: relative; }
+.rail > button:is([aria-pressed="true"], [aria-selected="true"]) { color: var(--accent); font-weight: 650; background: transparent; }
+.rail:is(.tool-tabs, .rn-tabs, .rs-nav)::before { background: var(--accent-soft); box-shadow: none; }
+.tool-tabs::before { border-radius: var(--r-10); }
+.tool-tabs button { min-width: 54px; padding-inline: var(--s-8); white-space: nowrap; }
+.tool-body { display: flex; flex: 1; flex-direction: column; min-height: 0; animation: fade-in var(--t-quick) var(--ease); }
+.rn-body, .rs-scroll { animation: reveal var(--t-move) var(--ease); }
 
-/* ── 列表和面板 ── */
-
-.tool-tabs { position: relative; }
-.tool-tabs::before { position: absolute; top: 0; bottom: 0; left: 0; width: 54px; border-radius: var(--r-10); background: var(--accent-soft); content: ""; transform: translateX(calc(var(--tab) * 58px)); transition: transform var(--t-move) var(--ease); }
-.tool-tabs button { position: relative; width: 54px; padding-right: 0; padding-left: 0; }
-.tool-tabs button.active, .tool-tabs button.active:hover { background: transparent; }
-.tool-body { display: flex; flex: 1; flex-direction: column; min-height: 0; animation: fade-in var(--t-quick) ease; }
-
+/* 同级行移动由 useFlip 接续。行高始终由内容决定，长标题不会在最后一帧跳动。 */
 .region-row, .tree-row { position: relative; transition: background-color var(--t-quick), color var(--t-quick); }
-.region-row.entering, .capsule-row.entering, .knowledge-card.entering { animation: fade-in var(--t-move) ease; }
-.region-row.leaving, .capsule-row.leaving, .knowledge-card.leaving { pointer-events: none; animation: fade-out var(--t-move) ease forwards; }
-.tree-row.entering { animation: row-open var(--t-move) var(--ease); }
-.tree-row.leaving { overflow: hidden; pointer-events: none; animation: row-open var(--t-move) var(--ease) reverse forwards; }
-@keyframes row-open { from { height: 0; min-height: 0; margin: 0; opacity: 0; } to { height: 32px; min-height: 0; } }
-.collapse-button span { display: inline-block; transition: transform var(--t-quick) var(--ease); }
+:is(.region-row, .tree-row, .capsule-row, .knowledge-card).entering { animation: slide-item var(--t-move) var(--ease); }
+:is(.region-row, .tree-row, .capsule-row, .knowledge-card).leaving { pointer-events: none; animation: fade-out var(--t-quick) var(--ease-exit) forwards; }
 .collapse-button.folded span { transform: rotate(-90deg); }
 .tree-action { transition: opacity var(--t-quick); }
 
 /* ── 对话 ── */
 
-.message.arriving, .message.streaming, .suggestion-list, .branch-form, .create-region-form, .confirm-link { animation: fade-in var(--t-move) ease; }
-/* 正在写的地方留一个圆 */
-.streaming .markdown > :last-child::after { display: inline-block; width: 7px; height: 7px; margin-left: var(--s-4); border-radius: 50%; background: var(--accent); content: ""; animation: breathe var(--breath) ease-in-out infinite; }
-.composer textarea { transition: border-color var(--t-quick); }
+.message.arriving, .message.streaming { animation: reveal var(--t-move) var(--ease); }
+.suggestion-list, .branch-form, .create-region-form, .confirm-link { animation: rise-in var(--t-move) var(--ease); }
 
 /* 同为浅底或深底时，只在根元素上变色。跨明暗直接切换，避免中途前景与背景同色。 */
 :root[data-shifting="blend"] {
   transition-property: --bg, --side, --card, --soft, --bubble, --line, --line-strong, --ink, --ink-soft, --muted, --accent, --accent-hover, --accent-soft, --on-accent, --danger, --danger-soft, --on-danger, --warn, --warn-soft, --mark, --shadow, --scrim;
   transition-duration: var(--t-move);
-  transition-timing-function: ease;
+  transition-timing-function: var(--ease);
 }
 /* 继承同一帧的颜色，避免按钮、子元素各自再追一次新色。保留面板的位移。 */
 [data-shifting] *, [data-shifting] *::before, [data-shifting] *::after {
-  transition-property: transform, opacity !important;
+  transition-property: transform, translate, opacity, scale !important;
+}
+
+/* 正文按实际高度展开。收起后的按钮和链接不进入键盘顺序。 */
+.fold {
+  display: grid; grid-template-rows: 1fr;
+  transition: grid-template-rows var(--t-move) var(--ease), opacity var(--t-quick) var(--ease);
+}
+.fold > div { min-height: 0; overflow: clip; }
+.fold[aria-hidden="true"] {
+  grid-template-rows: 0fr; opacity: 0; pointer-events: none;
+  transition-duration: var(--t-quick); transition-timing-function: var(--ease-exit);
+}
+@starting-style { .fold { grid-template-rows: 0fr; opacity: 0; } }
+
+/* 原生折叠保留 summary 和键盘语义。WebKit 不能插值 auto 高度，在父级推迟隐藏正文，避免收起时突然空一块。 */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (transition-behavior: allow-discrete) and selector(details::details-content) {
+    details {
+      display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: max-content 0fr;
+      --detail-state: hidden;
+      transition: grid-template-rows var(--t-quick) var(--ease-exit), --detail-state 0s var(--t-quick) allow-discrete;
+    }
+    details[open] {
+      grid-template-rows: max-content 1fr; --detail-state: visible;
+      transition: grid-template-rows var(--t-move) var(--ease);
+    }
+    details::details-content {
+      display: block; min-height: 0; overflow: clip;
+      content-visibility: var(--detail-state);
+    }
+    details:not([open])::details-content { pointer-events: none; }
+  }
 }

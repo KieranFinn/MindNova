@@ -3,13 +3,14 @@
 import json
 from datetime import datetime
 
-from sqlalchemy import case, delete, func, select, update
+from sqlalchemy import case, delete, func, or_, select, update
 
 from domain.history import MessageOutline
 from domain.message import ContextTrace, Message
 from domain.node_summary import NodeSummary
 from infra.db import DBGeneration, DBMessage, DBNode, DBNodeSummary
 from infra.repositories.base import SQLiteRepository
+from infra.schema import DBPractice, DBPracticeCase
 
 
 OPENING_LENGTH = 200
@@ -19,6 +20,14 @@ def _dump_trace(trace: ContextTrace | None) -> str | None:
     if not trace:
         return None
     data = vars(trace).copy()
+    for key in ("audit", "restrictions"):
+        if not data[key]:
+            data.pop(key)
+    if not trace.study_seqs:
+        for key in ("study_seqs", "study_cutoff", "study_policy"):
+            data.pop(key)
+    if not trace.knowledge_versions:
+        data.pop("knowledge_versions")
     if not trace.reference_ids:
         data.pop("reference_ids")
     if not trace.figure_id:
@@ -44,6 +53,12 @@ def _load_trace(text: str | None) -> ContextTrace | None:
         reference_ids=tuple(data.get("reference_ids", ())),
         figure_id=data.get("figure_id"),
         figure_revision=data.get("figure_revision"),
+        study_seqs=tuple(data.get("study_seqs", ())),
+        study_cutoff=data.get("study_cutoff"),
+        study_policy=data.get("study_policy"),
+        knowledge_versions=tuple(data.get("knowledge_versions", ())),
+        audit=data.get("audit"),
+        restrictions=data.get("restrictions"),
     )
 
 
@@ -90,6 +105,42 @@ class MessageRepository(SQLiteRepository):
             select(DBMessage).where(DBMessage.node_id == node_id).order_by(DBMessage.seq, DBMessage.id)
         )
         return [self._to_domain(row) for row in result.scalars().all()]
+
+    async def question_of(self, answer: Message) -> str | None:
+        # 先找同一节点的相邻消息，再看角色，防止越过另一条回答误配旧问题。
+        row = (await self.db.execute(
+            select(DBMessage.role, DBMessage.content)
+            .where(DBMessage.node_id == answer.node_id, DBMessage.seq < answer.seq)
+            .order_by(DBMessage.seq.desc()).limit(1)
+        )).first()
+        return row.content if row and row.role == "user" else None
+
+    async def answer_positions(self, ids: set[str]) -> dict[str, tuple[str, int]]:
+        """校验路径和知识来源只用编号与顺序，不读取正文和上下文小票。"""
+        positions = {}
+        keys = list(ids)
+        for start in range(0, len(keys), 500):
+            rows = await self.db.execute(select(DBMessage.id, DBMessage.node_id, DBMessage.seq).where(
+                DBMessage.id.in_(keys[start:start + 500]), DBMessage.status == "completed",
+                DBMessage.role == "assistant",
+            ))
+            positions.update((mid, (node, seq)) for mid, node, seq in rows)
+        return positions
+
+    async def completed_in(self, limits: dict[str, int | None]) -> dict[str, list[Message]]:
+        """按节点和分叉界点成批取回允许使用的内容。空上界只对应当前节点。"""
+        grouped: dict[str, list[Message]] = {key: [] for key in limits}
+        keys = list(limits)
+        for start in range(0, len(keys), 160):
+            spans = []
+            for key in keys[start:start + 160]:
+                owner = DBMessage.node_id == key
+                spans.append(owner if limits[key] is None else owner & (DBMessage.seq <= limits[key]))
+            rows = await self.db.scalars(select(DBMessage)
+                .where(DBMessage.status == "completed", or_(*spans)).order_by(DBMessage.node_id, DBMessage.seq))
+            for row in rows:
+                grouped[row.node_id].append(self._to_domain(row))
+        return grouped
 
     async def get_by_nodes(self, node_ids: list[str]) -> list[Message]:
         if not node_ids:
@@ -150,11 +201,15 @@ class MessageRepository(SQLiteRepository):
         return {node_id: int(count) for node_id, count in result.all()}
 
     async def delete(self, message_id: str) -> None:
+        await self.db.execute(delete(DBPracticeCase).where(DBPracticeCase.message_id == message_id))
+        await self.db.execute(delete(DBPractice).where(DBPractice.message_id == message_id))
         await self.db.execute(delete(DBMessage).where(DBMessage.id == message_id))
         await self._flush()
 
     async def delete_by_nodes(self, node_ids: list[str]) -> None:
         if node_ids:
+            await self.db.execute(delete(DBPracticeCase).where(DBPracticeCase.node_id.in_(node_ids)))
+            await self.db.execute(delete(DBPractice).where(DBPractice.node_id.in_(node_ids)))
             await self.db.execute(delete(DBMessage).where(DBMessage.node_id.in_(node_ids)))
             await self._flush()
 

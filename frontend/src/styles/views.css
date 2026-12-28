@@ -1,14 +1,18 @@
 /* 视图切换常驻，具体的选择只在当前视图出现。 */
 .view-switch { display: flex; flex: none; max-width: 480px; gap: var(--s-2); margin-bottom: var(--s-8); padding: var(--s-4); border-radius: var(--r-10); background: var(--soft); }
 .view-switch button { flex: 1; min-height: 28px; padding: var(--s-4) var(--s-8); border-radius: var(--r-6); color: var(--ink-soft); font-size: var(--f-13); font-weight: 550; white-space: nowrap; transition: background-color var(--t-quick), color var(--t-quick); }
-.view-switch button:hover, .view-tools [aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
-.view-switch [aria-pressed="true"] { background: var(--card); box-shadow: 0 1px 4px var(--shadow); color: var(--accent); font-weight: 700; }
-.view-tools { align-items: center; margin-left: 0; }
+.view-switch button:not([aria-pressed="true"]):hover, .view-tools [aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.view-switch [aria-pressed="true"] { color: var(--accent); font-weight: 700; }
+.view-tools { align-items: center; margin-bottom: var(--s-4); }
 .view-tools select, .view-parent select { display: block; min-width: 0; border: 1px solid var(--line-strong); border-radius: var(--r-6); background: var(--card); color: var(--ink); font: inherit; }
 .view-tools select { width: auto; min-height: 28px; margin-right: var(--s-4); padding: var(--s-4); font-size: var(--f-12); }
 .view-summary, .view-saving { padding: 0 0 var(--s-8); color: var(--muted); font-size: var(--f-12); }
 .view-saving { position: absolute; top: 48px; right: 8px; z-index: var(--z-popover); padding: var(--s-4); border-radius: var(--r-6); background: var(--card); }
-.view-choices { display: grid; gap: var(--s-4); max-height: min(45dvh, 450px); margin: var(--s-12) 0; overflow-y: auto; }
+.view-choices { --row-step: 44px; max-height: min(45dvh, 450px); margin: var(--s-12) 0; overflow-y: auto; list-style: none; padding: 0; }
+.view-choices.parents { --row-step: 92px; }
+.view-choices li[aria-setsize] { min-height: var(--row-step); }
+.view-choices li:not([aria-hidden]) { padding-bottom: var(--s-4); }
+.view-choices button { width: 100%; }
 .view-parent { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: var(--s-4) var(--s-12); padding: var(--s-12) 0; border-bottom: 1px solid var(--line); font-size: var(--f-13); }
 .view-parent strong { overflow-wrap: anywhere; }
 .view-parent small { grid-column: 1 / -1; color: var(--muted); font-size: var(--f-12); }
@@ -27,6 +31,7 @@
 .network-wire.active-path .react-flow__edge-path, .network-wire:hover .react-flow__edge-path { stroke: var(--accent); stroke-width: 2; }
 @media (pointer: coarse) {
   .view-switch button, .view-member, .view-tools select { min-height: var(--touch); }
+  .view-choices:not(.parents) { --row-step: 48px; }
 }
 @media (max-height: 720px) {
   .graph-section .graph-canvas { min-height: 140px; }
@@ -48,3 +53,7 @@
 @media (pointer: coarse) {
   .group-proof summary { padding: var(--s-12) 0; }
 }
+.lens-viewport { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; }
+.lens-viewport .graph-canvas { min-height: 0; }
+.lens-zoom.map-zoom { flex: none; min-height: 32px; margin: var(--s-4) 0 0; padding-inline: var(--s-8); color: var(--muted); font-size: var(--f-12); }
+.lens-zoom.map-zoom .react-flow__controls { margin-left: auto; }

@@ -1,8 +1,7 @@
 import { track, trackConfirmation } from '../pending';
-import type { ReferenceChoice } from '../types';
 import { selectedReferences } from './talk';
 import { exportAttachment } from './export';
-import type { AbstractionPreview, ConversationNode, LayoutPosition, Placement, Region, TimelineStep } from '../types';
+import type { AbstractionPreview, ConversationNode, LayoutPosition, Placement, ReferenceChoice, Region, SpaceMove, TimelineStep } from '../types';
 import { modelVersion } from '../modelIntent';
 import { ApiError, committedNodes, paid, request, type Status } from './core';
 
@@ -68,11 +67,9 @@ export const confirmNode = ({ id, regionId }: ConversationNode) => trackConfirma
 export const updateNode = (nodeId: string, title: string) =>
   request<ConversationNode>(`/nodes/${nodeId}`, 'PATCH', { title });
 /** 同一手势只发一条写入。区域编号让后续摆放、拖动和整理按发起顺序落库。 */
-export const placeNode = (
-  nodeId: string, regionId: string, placement: Placement, companionId?: string, at?: { x: number; y: number },
-) => track(request<ConversationNode>(`/nodes/${nodeId}/placement`, 'PUT', {
-  regionId, placement, companionId, at: at && { x: at.x, y: at.y },
-}, undefined, { keepalive: true }), [regionId]);
+export const moveSpace = ({ nodeId, ...change }: SpaceMove) =>
+  track(request<{ rootNodeId: string }>(`/nodes/${nodeId}/space`, 'PUT', change, undefined, { keepalive: true }),
+    [nodeId, change.regionId]);
 export const deleteNode = ({ id, regionId }: ConversationNode) =>
   track(request<Status>(`/nodes/${id}`, 'DELETE'), [id, regionId]);
 
@@ -83,21 +80,20 @@ export const createCapsule = ({ id, title }: ConversationNode, picked?: Referenc
   }), [], [id]);
 export const returnCapsule = ({ id, regionId, adoptionVersion }: ConversationNode, requestId: string) =>
   track(request<ConversationNode>(`/nodes/${id}/return-to-capsules`, 'POST', {
-    requestId, expectedVersion: adoptionVersion,
+    requestId, expectedVersion: adoptionVersion, allowContinued: true,
   }), [id, regionId]);
 export const deleteCapsule = (capsuleId: string) =>
   track(request<Status>(`/capsules/${capsuleId}`, 'DELETE'), [capsuleId]);
-export const adoptCapsule = (capsuleId: string, regionId: string, place?: { x: number; y: number }, confirmReferences?: boolean) => track(checkResult(
-  create<ConversationNode>(`/capsules/${capsuleId}/adopt`, { regionId, ...place, confirmReferences }),
-  regionId, capsuleId,
+export const adoptCapsule = (capsuleId: string, regionId: string, place?: { x: number; y: number },
+  confirmReferences?: boolean, placement: Placement = 'main') => track(checkResult(
+  create<ConversationNode>(`/capsules/${capsuleId}/adopt`, { regionId, ...place, confirmReferences, placement }),
+  regionId, capsuleId, node => Boolean(node.adoptionVersion) && node.placement === placement,
 ), [capsuleId, regionId]);
 
 export const getLayout = (regionId: string) =>
   request<{ positions: LayoutPosition[] }>(`/regions/${regionId}/layout`).then((data) => data.positions);
-export const saveLayout = (regionId: string, positions: LayoutPosition[]) =>
-  track(request<{ positions: LayoutPosition[] }>(`/regions/${regionId}/layout`, 'PUT', { positions }), [regionId])
-    .then((data) => data.positions);
 export const resetLayout = (regionId: string) =>
   track(request<{ positions: LayoutPosition[] }>(`/regions/${regionId}/layout`, 'DELETE'), [regionId]);
 
-export const getTimeline = (regionId: string) => request<TimelineStep[]>(`/regions/${regionId}/timeline`);
+export const getTimeline = (regionId: string, signal?: AbortSignal) =>
+  request<TimelineStep[]>(`/regions/${regionId}/timeline`, 'GET', undefined, signal);

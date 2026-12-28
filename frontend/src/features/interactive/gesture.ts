@@ -1,11 +1,27 @@
-import type { View } from './contract.ts';
-import { clamp } from './state.ts';
+import type { FigureSpec, View } from './contract.ts';
+import { sceneOriginY } from './cameraMotion.ts';
+import { clamp } from './scalar.ts';
+import { isComposingKey } from '../../shared/keyboard.ts';
+import type { Player } from './player.ts';
 
 type Point = { x: number; y: number };
+export const canvasKeys = 'Space PageUp PageDown Home ArrowLeft ArrowRight ArrowUp ArrowDown [ ] + -';
+export function canvasHelp(spec:FigureSpec) {
+  const drag = spec.kind==='scene' ? '拖动旋转，按住 Shift 拖动平移'
+    : spec.nodes && spec.walk ? '点选节点查看案例步骤或对照理由，拖动平移'
+    : spec.nodes ? '点选节点切换讲解路径，拖动平移' : '拖动平移，点选查看数值';
+  const description = spec.kind==='scene' ? spec.objects.filter(o=>o.name).map(o=>o.name).join('、')
+    : spec.nodes ? spec.nodes.join('、')
+    : spec.values?.map((v,i)=>(spec.labels?.[i] ?? '第 '+(i+1)+' 项')+' '+v).join('，');
+  const instructions = drag + '。双指捏合或按住 ⌘ / Ctrl 滚动缩放。聚焦图示后，空格播放或暂停，'
+    + 'Page Up / Page Down 单步，方向键移动，+ / − 缩放，Home 复位，[ / ] 依次选取对象。';
+  return { description, instructions };
+}
+
 type Target = {
   view: () => View;
-  zoomBy: (factor: number) => View;
-  move: (view: View) => void;
+  player: Player;
+  move: (view: View, wheel?: boolean) => void;
   pick: (x: number, y: number) => void;
   finish: () => void;
 };
@@ -19,13 +35,13 @@ export function pan(view: View, x: number, y: number, rotate: boolean) {
   return { ...view, x: nudge(view.x, x), y: nudge(view.y, y) };
 }
 
-export function zoom(view: View, factor: number, anchorX = .5, anchorY = .5) {
+export function zoom(view: View, factor: number, anchorX = .5, anchorY = .5, spatial = false) {
   const z = clamp(view.zoom * factor, .25, 10);
   const relative = 1 - z / view.zoom;
   return {
     ...view, zoom: z,
     x: nudge(view.x, (anchorX - .5 - view.x) * relative),
-    y: nudge(view.y, (anchorY - .5 - view.y) * relative),
+    y: nudge(view.y, (anchorY - (spatial ? sceneOriginY : .5) - view.y) * relative),
   };
 }
 
@@ -57,7 +73,7 @@ export function gestures(canvas: HTMLCanvasElement, rotate: boolean, target: Tar
     if (points.size === 2) {
       const other = [...points.values()].find(value => value !== p)!;
       const distance = (a: Point) => Math.max(2, Math.hypot(a.x - other.x, a.y - other.y));
-      target.move(zoom(target.view(), distance(p) / distance(before), other.x / size.width, other.y / size.height));
+      target.move(zoom(target.view(), distance(p) / distance(before), other.x / size.width, other.y / size.height, rotate));
     } else target.move(pan(target.view(), (p.x - before.x) / size.width,
       (p.y - before.y) / size.height, rotate && !event.shiftKey));
   };
@@ -74,25 +90,26 @@ export function gestures(canvas: HTMLCanvasElement, rotate: boolean, target: Tar
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     event.preventDefault();
-    const delta = event.deltaY * (event.deltaMode ? 16 : 1);
+    const delta = event.deltaY * (event.deltaMode === 2 ? rect.height : event.deltaMode ? 16 : 1);
+    if (!delta) return;
     target.move(zoom(target.view(), Math.exp(clamp(-delta * .005, -.5, .5)),
-      (event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height));
-    target.finish();
+      (event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height, rotate), true);
   };
   const key = (event: KeyboardEvent) => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
-    const v = target.view(), spin = rotate && !event.shiftKey;
-    const actions: Record<string, () => View> = {
-      ArrowLeft: () => pan(v, -.05, 0, spin), ArrowRight: () => pan(v, .05, 0, spin),
-      ArrowUp: () => pan(v, 0, -.05, spin), ArrowDown: () => pan(v, 0, .05, spin),
-      '+': () => target.zoomBy(1.2), '=': () => target.zoomBy(1.2), '-': () => target.zoomBy(1 / 1.2),
-      Home: () => ({ ...v, x: 0, y: 0, yaw: 0, pitch: 0, zoom: 1, selected: -1 }),
-    };
-    if (Object.hasOwnProperty.call(actions, event.key)) {
-      event.preventDefault();
-      target.move(actions[event.key]());
-      target.finish();
-    }
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || isComposingKey(event)) return;
+    const { key } = event, { player } = target;
+    const x = key==='ArrowLeft' ? -1 : key==='ArrowRight' ? 1 : 0;
+    const y = key==='ArrowUp' ? -1 : key==='ArrowDown' ? 1 : 0;
+    // 只有明确的视角操作才能接管自动镜头。焦点跳转、选字和其他按键原样交给宿主。
+    if (x || y) player.nudge(x*.05,y*.05,rotate && !event.shiftKey);
+    else if (key==='+' || key==='=' || key==='-') player.zoom(key==='-' ? 1/1.2 : 1.2);
+    else if (key==='Home') player.home();
+    else if (event.shiftKey) return;
+    else if (key===' ') { if (!event.repeat) player.toggle(); }
+    else if (key==='PageDown' || key==='PageUp') player.step(key==='PageDown' ? 1 : -1);
+    else if (key==='[' || key===']') player.cycle(key==='[' ? -1 : 1);
+    else return;
+    event.preventDefault();
   };
   canvas.addEventListener('pointerdown', down);
   canvas.addEventListener('pointermove', move);
@@ -105,5 +122,7 @@ export function gestures(canvas: HTMLCanvasElement, rotate: boolean, target: Tar
     for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) canvas.removeEventListener(event, up);
     canvas.removeEventListener('wheel', wheel);
     canvas.removeEventListener('keydown', key);
+    for (const id of points.keys()) if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    points.clear();
   };
 }

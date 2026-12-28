@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { creationResult } from '../shared/pending';
+import { useCallback, useEffect, useState } from 'react';
+import { createStore } from 'zustand';
+import { creationResult, leavingPage } from '../shared/pending';
 import { preferences, safePreferences } from '../shared/preferences';
 
 const KEY = 'deep_mind_hybrid_drafts';
@@ -24,72 +25,65 @@ function replace(current: Texts, id: string, text: string) {
   return next;
 }
 
-/** 每个节点一份。新建时先观察结果，失败的草稿仅留在当前窗口，不能写回别的节点。 */
-export function useDrafts() {
-  const [{ drafts, unsent }, update] = useState(() => ({
-    drafts: read(preferences.getItem(KEY)), unsent: read(tab.getItem(UNSENT)),
-  }));
-  const watched = useRef(new Map<string, { queued?: string }>());
-  const previous = useRef(drafts);
-  useEffect(() => {
-    const before = previous.current;
-    if (before === drafts) return;
-    // 多窗口编辑不同节点时，每次只合入本窗口实际改过的字，不能用打开时的整张旧表盖掉别处的新草稿。
+/** 同一窗口的草稿各自订阅。写入只改动本次涉及的节点，不用打开时的旧值覆盖其他窗口。 */
+function notebook(recover: (id: string, text: string) => void) {
+  const drafts = createStore<Texts>(() => read(preferences.getItem(KEY)));
+  const watched = new Map<string, { queued?: string }>();
+  const getDraft = (id: string) => drafts.getState()[id] ?? '';
+
+  function write(id: string, text: string) {
+    const before = getDraft(id);
+    if (text === before) return;
     const latest = read(preferences.getItem(KEY));
-    for (const id of new Set([...Object.keys(before), ...Object.keys(drafts)])) {
-      if (before[id] === drafts[id]) continue;
-      if (drafts[id]) latest[id] = drafts[id];
-      else if (latest[id] === before[id]) delete latest[id];
+    if (text || latest[id] === before) preferences.setItem(KEY, JSON.stringify(replace(latest, id, text)));
+    drafts.setState(replace(drafts.getState(), id, text), true);
+  }
+
+  function setDraft(id: string, value: string, sending?: string) {
+    if (!watched.has(id)) {
+      const done = creationResult(id);
+      if (done) {
+        const entry: { queued?: string } = {};
+        watched.set(id, entry);
+        void done.then(ok => {
+          if (watched.get(id) !== entry) return;
+          watched.delete(id);
+          if (ok || leavingPage()) return;
+          // 新建未成功时，只退回本窗口那一问和之后的改写。
+          const found = [entry.queued, getDraft(id)].filter(Boolean).join('\n\n');
+          write(id, '');
+          if (found.trim()) recover(id, found);
+        });
+      }
     }
-    previous.current = drafts;
+    const pending = watched.get(id);
+    if (pending && sending) pending.queued = sending;
+    write(id, value);
+  }
+
+  function dropDrafts(ids: Iterable<string>) {
+    const next = { ...drafts.getState() };
+    const latest = read(preferences.getItem(KEY));
+    for (const id of ids) {
+      watched.delete(id);
+      delete latest[id];
+      delete next[id];
+    }
     preferences.setItem(KEY, JSON.stringify(latest));
-  }, [drafts]);
+    drafts.setState(next, true);
+  }
+  return { drafts, setDraft, getDraft, dropDrafts };
+}
+
+export function useDrafts() {
+  const [unsent, update] = useState(() => read(tab.getItem(UNSENT)));
+  const [book] = useState(() => notebook((id, value) => update(state => replace(state, id, value))));
   useEffect(() => {
     if (Object.keys(unsent).length) tab.setItem(UNSENT, JSON.stringify(unsent));
     else tab.removeItem(UNSENT);
   }, [unsent]);
-
-  const setDraft = useCallback((id: string, text: string, sending?: string) => {
-    const book = watched.current;
-    if (!book.has(id)) {
-      const done = creationResult(id);
-      if (done) {
-        const entry: { queued?: string } = {};
-        book.set(id, entry);
-        void done.then(ok => {
-          if (book.get(id) !== entry) return;
-          book.delete(id);
-          if (ok) return;
-          update(state => {
-            const found = [entry.queued, state.drafts[id]].filter(Boolean).join('\n\n');
-            return {
-              drafts: replace(state.drafts, id, ''),
-              unsent: found.trim() ? replace(state.unsent, id, found) : state.unsent,
-            };
-          });
-        });
-      }
-    }
-    const pending = book.get(id);
-    if (pending && sending) pending.queued = sending;
-    update(state => ({ ...state, drafts: replace(state.drafts, id, text) }));
-  }, []);
-
-  const dropDrafts = useCallback((ids: Iterable<string>) => {
-    const gone = new Set(ids);
-    const latest = read(preferences.getItem(KEY));
-    for (const id of gone) {
-      watched.current.delete(id);
-      delete latest[id];
-    }
-    preferences.setItem(KEY, JSON.stringify(latest));
-    update(state => ({
-      ...state, drafts: Object.fromEntries(Object.entries(state.drafts).filter(([id]) => !gone.has(id))),
-    }));
-  }, []);
-  const discard = useCallback((id: string) => {
-    update(state => ({ ...state, unsent: replace(state.unsent, id, '') }));
-  }, []);
-
-  return { drafts, setDraft, dropDrafts, unsent, discard };
+  const discard = (id: string) => update(state => replace(state, id, ''));
+  const canPrefill = useCallback((id: string) =>
+    !book.getDraft(id) && !unsent[id] && !read(preferences.getItem(KEY))[id], [book, unsent]);
+  return { ...book, unsent, discard, canPrefill };
 }

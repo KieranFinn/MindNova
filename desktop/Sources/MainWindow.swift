@@ -24,6 +24,9 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     lazy var chooseWhereToSave: (String, @escaping (URL) -> Void) -> Void = { [window] name, save in
         let panel = NSSavePanel()
         if name.lowercased().hasSuffix(".html") { panel.allowedContentTypes = [.html] }
+        if name.lowercased().hasSuffix(".db") {
+            panel.message = "备份包含对话和私有研究资料，未加密。请保存在私人位置。恢复后外部工具需重新配对。"
+        }
         panel.nameFieldStringValue = name
         panel.beginSheetModal(for: window) { if $0 == .OK, let url = panel.url { save(url) } }
     }
@@ -230,10 +233,34 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         decide(.cancel)
     }
 
-    // 不提供 HTML 文件上传入口，导出和备份仍由主窗口单独处理。
+    // 外部研究材料只能由用户在本机首页显式选择。回答中的 HTML 子页一律拒绝。
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
-        completionHandler(nil)
+        guard webView === web, frame.isMainFrame, frame.request.url == WebBridge.home,
+              web.url == WebBridge.home, window.attachedSheet == nil,
+              !parameters.allowsMultipleSelection, !parameters.allowsDirectories
+        else { return completionHandler(nil) }
+        let generation = loadID
+        let panel = NSOpenPanel()
+        panel.message = "选择一个本机 MTL 0.1 研究文件，预览后再决定是否接入。仅支持 512 KiB 以内的 JSON。"
+        panel.prompt = "选取"
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.resolvesAliases = false
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .OK, self.loadID == generation, self.web.url == WebBridge.home,
+                  let url = panel.url, url.isFileURL, url.pathExtension.lowercased() == "json"
+            else { return completionHandler(nil) }
+            let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+            guard info?.isRegularFile == true, info?.isSymbolicLink != true,
+                  let size = info?.fileSize, size > 0, size <= 512 * 1024 else {
+                completionHandler(nil)
+                self.complain("无法读取研究文件", "请选择 512 KiB 以内的非空 JSON 文件。")
+                return
+            }
+            completionHandler([url])
+        }
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

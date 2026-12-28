@@ -93,3 +93,28 @@ def _sources(value: Any, aliases: dict[str, str]) -> list[str]:
         if alias in aliases:
             found.append(aliases[alias])
     return list(dict.fromkeys(found))
+
+
+def clean_insight(raw: dict[str, Any], aliases: dict[str, str], sides: list[set[str]]) -> dict[str, Any]:
+    """新成果要求对照两处可定位的来源。旧成果继续使用原有读取方式。"""
+    if raw.get("status") == "insufficient":
+        raise InvalidReport("现有材料还不能支持新的联系，没有新增成果")
+    insight = raw.get("insight")
+    if not isinstance(insight, dict):
+        raise InvalidReport("模型没有给出可验证的新发现")
+    claims = {}
+    for field in ("discovery", "known", "added", "limit", "verify"):
+        value = _text(insight.get(field))
+        if not value or len(value) > 500:
+            raise InvalidReport("模型未能说清已知内容、新发现和验证条件")
+        claims[field] = value
+    if claims["added"] == claims["known"] or claims["verify"] == claims["added"]:
+        raise InvalidReport("这次只复述了已有内容")
+    citations = _sources(insight.get("source_ids"), aliases)
+    if not all(set(citations) & pair for pair in sides):
+        raise InvalidReport("这条发现缺少对照两侧可核对的来源")
+    out = clean_report({**raw, "source_ids": insight.get("source_ids")}, aliases)
+    for name in SECTIONS:
+        out[name] = [item for item in out[name] if item["source_ids"]][:5]
+    out["insight"] = {**claims, "source_ids": citations}
+    return out

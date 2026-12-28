@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { compareRelations, errorText, listDismissals, listRelations, removeRelation, restoreRelation } from '../../shared/api';
+import { useRead } from '../../shared/useRead';
+import { useState } from 'react';
+import { compareRelations, listDismissals, listRelations, removeRelation, restoreRelation } from '../../shared/api';
 import { Hint } from '../../shared/Hint';
 import { Thinking } from '../../shared/Thinking';
 import type { EvidencePair, SemanticRelation } from '../../shared/types';
@@ -97,16 +98,9 @@ export function Library({ ignored, all, setAll, ...props }: LibraryProps & {
   ignored: boolean; all: boolean; setAll: (value: boolean) => void;
 }) {
   const { regionId, focusId, nodes, busy, run, onDone } = props;
-  const [items, setItems] = useState<Array<EvidencePair | SemanticRelation> | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    const loading = new AbortController();
-    const load = ignored ? listDismissals : listRelations;
-    load(regionId, loading.signal).then((data) => {
-      if (!loading.signal.aborted) setItems(data);
-    }).catch((e) => { if (!loading.signal.aborted) setError(errorText(e, '没有读到联系')); });
-    return () => loading.abort();
-  }, [regionId, ignored]);
+  const load = ignored ? listDismissals : listRelations;
+  const { data: items, error } = useRead<Array<EvidencePair | SemanticRelation>>([regionId, ignored],
+    signal => load(regionId, signal), '没有读到联系');
 
   if (error) return <div className="inline-error" role="alert">{error}</div>;
   if (!items) return <Thinking label="正在读取联系…" />;

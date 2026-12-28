@@ -2,7 +2,7 @@ import type { Definition, FigureSpec, Frame, Scene } from '../contract.ts';
 import { drawGuide, GuideMotion } from './guide.ts';
 import { connections, layout, skipAxis, type GraphType, type Plan } from './layout.ts';
 import {
-  arrow, clamp, clipping, disc, fill, fit, font, fraction, header, label, mix, nearest, path, project, rect,
+  arrow, clamp, clipping, disc, fill, fraction, header, label, mix, nearest, path, project, rect,
   visibleAnchor, type Hit, type Pen, type Point,
 } from './paint.ts';
 
@@ -36,9 +36,10 @@ function drawConnection(
   c: Pen, f: Frame, a: Shape, b: Shape, directed: boolean, curved: boolean, emphasis: number,
   progress: number, reversed: boolean, cross: ReturnType<typeof skipAxis>,
 ) {
-  const tone = emphasis > 0 ? f.palette.accent : f.palette.muted;
-  const alpha = emphasis > 0 ? .93 : emphasis === 0 ? .54 : .18;
-  const weight = emphasis > 0 ? 2.25 : 1.4;
+  const tone = emphasis===3 ? f.palette.warm : emphasis===2 ? f.palette.secondary :
+    emphasis > 0 || emphasis===-2 ? f.palette.accent : f.palette.muted;
+  const alpha = emphasis===2 ? .62 : emphasis > 0 ? .93 : emphasis === 0 ? .46 : emphasis===-2 ? .31 : .15;
+  const weight = emphasis===3 || emphasis===1 ? 2.25 : emphasis===2 ? 2 : 1.4;
   let start = tip(a, b), end = tip(b, a);
   let u = start, v = end;
   if (a === b) {
@@ -77,7 +78,9 @@ function drawConnection(
   c.beginPath();
   c.moveTo(start.x, start.y);
   c.bezierCurveTo(u.x, u.y, v.x, v.y, end.x, end.y);
+  if (emphasis===-2) c.setLineDash([3,4]);
   path(c, tone, weight, alpha);
+  if (emphasis===-2) c.setLineDash([]);
   if (directed) {
     const target = v === end ? start : v;
     const angle = Math.atan2(end.y - target.y, end.x - target.x);
@@ -122,15 +125,8 @@ function drawNode(c: Pen, f: Frame, s: Shape, i: number, name: string, state: nu
     const size = h > 38 && w > 105 ? 15 : h > 28 ? 13 : 12;
     const ink = chosen ? p.bg : state < 0 ? p.muted : p.ink;
     const available = span - (compact ? 1 : 8);
-    font(c, size, chosen);
-    if (!compact && h >= 31 && y >= 46 && y <= f.height - 15 && c.measureText(value).width > available) {
-      const chars = Array.from(value);
-      const n = Array.from(fit(c, value, available).replace(/…$/, '')).length;
-      const mid = Math.max(1, Math.min(n + 1, Math.ceil(chars.length / 2)));
-      const a = chars.slice(0, mid).join('').trim(), b = chars.slice(mid).join('').trim();
-      label(c, a, center, y - 7, ink, 12, 'center', chosen, available);
-      label(c, b, center, y + 7, ink, 12, 'center', chosen, available);
-    } else label(c, value, center, y, ink, size, 'center', chosen, available);
+    const wrap = !compact && h >= 31 && y >= 46 && y <= f.height - 15 ? 'graph' : undefined;
+    label(c, value, center, y, ink, size, 'center', chosen, available, wrap);
   }
 }
 
@@ -154,13 +150,15 @@ export function graphScene(c: Pen, spec: FigureSpec, def: Definition): Scene {
   let anchor: Point | undefined;
   let cache: { w: number; h: number; plan: Plan } | undefined;
   return {
+    caseChanged: () => motion.clear(),
     pick: (x, y) => nearest(hits, x, y),
     zoomAnchor: () => anchor,
     draw(f) {
       hits.length = 0;
       const { width: w, height: h, palette: p, view, step } = f;
       const d = f.direction;
-      if (d?.tour.mode === 'guide') {
+      const fixed = f.reuse && d?.tour.mode==='guide' && !!d.chapter.decision;
+      if (d?.tour.mode === 'guide' && !fixed) {
         anchor = drawGuide(c,f,d,nodes,directed,hits,motion);
         return { text:d.chapter.title, detail:d.chapter.text };
       }
@@ -176,7 +174,15 @@ export function graphScene(c: Pen, spec: FigureSpec, def: Definition): Scene {
       const spread = .92 + delta * (delta < 0 ? .64 : directed ? .2 : .16);
       const spots = plan.spots.map((pt, i) => shape(f, pt, plan, spread, related[i].outgoing.length));
       const active = d?.fraction ?? fraction(f, def.rate);
-      const next = exploring ? undefined : d?.next?.id;
+      const compare = fixed && d && d.tour.compare!==undefined ? d.chapter.decision?.reject[d.tour.compare]?.to : undefined;
+      const next = exploring ? undefined : compare ?? d?.next?.id;
+      const covered = fixed && d ? d.tour.path.slice(0,d.tour.index+1) : [];
+      const trail = fixed ? f.previousRoute : undefined;
+      const follows = (route: number[]|undefined,a:number,b:number) => {
+        if (!route) return false;
+        const index = route.indexOf(a);
+        return index>=0 && (route[index+1]===b || (!directed && route[index-1]===b));
+      };
       const prior = exploring ? undefined : d?.previous?.id;
       const compact = current && !spots[chosen].radius && (spots[chosen].w < 40 || spots[chosen].h < 20);
       clipping(c, 0, 31, w, h - 31);
@@ -187,7 +193,9 @@ export function graphScene(c: Pen, spec: FigureSpec, def: Definition): Scene {
         const progress = !f.playing ? 0 : forward ? active : reverse ? 1 - active : 0;
         const onPath = forward || reverse || (a === prior && b === chosen) || (!directed && b === prior && a === chosen);
         drawConnection(c, f, spots[a], spots[b], directed, plan.style === 'levels',
-          chosen < 0 ? 0 : onPath ? 1 : focus ? 0 : -1, progress, directed && related[b].outgoing.includes(a),
+          chosen<0 ? 0 : compare!==undefined && (forward||reverse) ? 3 : onPath ? 1 :
+            follows(covered,a,b) ? 2 : follows(trail,a,b) ? -2 : focus ? 0 : -1,
+          progress, directed && related[b].outgoing.includes(a),
           skipAxis(plan.spots, a, b));
       };
       for (const e of edges) drawEdge(e, false);
@@ -195,13 +203,15 @@ export function graphScene(c: Pen, spec: FigureSpec, def: Definition): Scene {
       spots.forEach((s, i) => {
         const { x, y, radius, w, h } = s;
         hits.push({ i, x, y: y + (radius ? 8 : 0), rx: Math.max(w / 2, 21), ry: Math.max(h / 2, 21) });
-        const state = chosen < 0 ? 0 : i === chosen ? 2 : adjacent.has(i) ? 1 : -1;
+        const state = chosen<0 ? 0 : i === (compare ?? chosen) ? 2 :
+          (fixed ? i===next || covered.includes(i) : adjacent.has(i)) ? 1 : -1;
         drawNode(c, f, s, i, nodes[i], state);
       });
       c.restore();
       anchor = visibleAnchor(f, hits[chosen]);
       if (d && !exploring) {
-        header(c,f,nodes[chosen],nodes.length + ' 个节点',p.secondary);
+        const caption = fixed ? compare!==undefined ? '对照分支' : '第 '+(d.tour.index+1)+' / '+d.tour.path.length+' 步' : nodes.length + ' 个节点';
+        header(c,f,nodes[compare ?? chosen],caption,p.secondary);
         return {text:nodes[chosen],detail:d.chapter.text};
       }
       if (current) {

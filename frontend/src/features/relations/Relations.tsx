@@ -1,14 +1,16 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { dismissRelation, errorText, findRelations, getMessages } from '../../shared/api';
 import { completeMessages } from '../../shared/completeMessages';
+import { Rail } from '../../shared/Rail';
 import { Hint } from '../../shared/Hint';
-import { useLeaving } from '../../shared/Linger';
+import { inertRef, useLeaving } from '../../shared/Linger';
 import { Thinking } from '../../shared/Thinking';
 import type { ConversationNode, EvidenceSpan, Proposal, RelationPreview, SearchOrder, SemanticRelation } from '../../shared/types';
 import { Judge, Scores, SearchPicker } from './Discovery';
 import { RelationEditor, type Editing, type Run } from './RelationEditor';
 import { Library, Manual } from './RelationLibrary';
 import { Proof } from './RelationProof';
+import { evidenceSource } from './spans';
 import type { Search } from './useRelations';
 
 const FIRST = { focus: 3, region: 20 };
@@ -31,15 +33,16 @@ export function Relations(props: RelationsProps) {
   const { search, nodes, onFind, onClose } = props;
   const { focusId, preview, error } = search;
   const focus = focusId ? nodes[focusId] : undefined;
+  const leaving = useLeaving();
   return (
-    <section className={`relations ${useLeaving() ? 'leaving' : ''}`} aria-label="寻找联系">
+    <section ref={inertRef(leaving)} className={`relations ${leaving ? 'leaving' : ''}`} aria-label="寻找联系">
       <div className="section-heading">
         <span>{focus ? `和「${focus.title}」有关的` : '整个区域里有关的'}</span>
         <button className="icon-button" onClick={onClose} aria-label="关闭寻找联系">×</button>
       </div>
       {error ? (
         <div className="inline-error" role="alert"><span>{error}</span><button onClick={() => onFind(focusId, search.order)}>重试</button></div>
-      ) : !preview ? <Thinking label="正在比对原话…" /> : (
+      ) : !preview ? <Thinking late label="正在比对原话…" /> : (
         <Panel key={preview.draftId} {...props} preview={preview} focus={focus} />
       )}
     </section>
@@ -89,17 +92,15 @@ function Panel(props: PanelProps) {
     });
   };
 
-  const switchPage = (next: Page) => {
-    setError('');
-    setNotice('');
-    setEditing(null);
-    if (next === 'found' && changed) onFind(focusId);
-    else setPage(next);
-  };
-  const edit = (value: Editing) => {
+  const edit = (value: Editing | null) => {
     setError('');
     setNotice('');
     setEditing(value);
+  };
+  const switchPage = (next: Page) => {
+    edit(null);
+    if (next === 'found' && changed) onFind(focusId);
+    else setPage(next);
   };
   const done = (message: string) => {
     setNotice(message);
@@ -130,19 +131,19 @@ function Panel(props: PanelProps) {
   const verify: RelationsProps['onVisit'] = (nodeId, messageId, quote, span) => run('正在核对出处…', async (signal) => {
     const messages = completeMessages(await getMessages(nodeId, regionId, signal));
     if (signal.aborted) return;
-    const source = messages.find((item) => item.id === messageId && item.nodeId === nodeId);
-    if (!source || !span || source.revision !== span.revision) throw new Error('原消息有变化，请重新核对出处。');
+    if (!evidenceSource(messages, nodeId, messageId, span)) throw new Error('原消息有变化，请重新核对出处。');
     onVisit(nodeId, messageId, quote, span);
   });
+  const row = editing?.item;
   const library = { regionId, focusId, nodes, onVisit: verify, busy, run, onEdit: edit, onDone: done };
   return (
     <>
       {!editing && (
-        <div className="relation-tabs" role="group" aria-label="联系列表">
+        <Rail className="relation-tabs" role="group" aria-label="联系列表">
           {(Object.keys(pages) as Page[]).map((key) => (
             <button key={key} disabled={busy} aria-pressed={page === key} onClick={() => switchPage(key)}>{pages[key]}</button>
           ))}
-        </div>
+        </Rail>
       )}
       {waiting && <Thinking label={waiting} />}
       {error && (
@@ -150,7 +151,7 @@ function Panel(props: PanelProps) {
           <span>{error}</span><button onClick={() => onFind(focusId)}>重新找</button>
         </div>
       )}
-      <div className="relations-body" key={editing ? 'edit' : page}>
+      <div className="relations-body" key={row ? JSON.stringify([regionId, row.id, row.fromId, row.toId]) : page}>
         {notice && <div className="notice-banner" role="status">{notice}</div>}
         {editing ? (
           !nodes[editing.item.fromId] || !nodes[editing.item.toId]

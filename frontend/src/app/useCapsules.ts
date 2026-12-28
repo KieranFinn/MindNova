@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { adoptCapsule, createCapsule, deleteCapsule, errorText, getCapsules } from '../shared/api';
+import { retainRows } from '../shared/retain';
 import { settled } from '../shared/pending';
-import type { ConversationNode, ReferenceChoice } from '../shared/types';
+import type { ConversationNode, Placement, ReferenceChoice } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
 import { newNode } from './drawn';
 
@@ -22,7 +23,7 @@ export function useCapsules(onError: (message: string) => void) {
       if (order < reads.current.shown) return;
       reads.current.shown = order;
       if (changes.current !== started) return refresh();
-      setCapsules(list);
+      setCapsules(old => retainRows(old, list));
     } catch {
       return;
     }
@@ -69,8 +70,9 @@ export function useCapsules(onError: (message: string) => void) {
     return saved(deleteCapsule(capsule.id), back, `「${capsule.title}」没删掉，请重试`);
   });
   /** 去存“放进区域”。列表里什么时候拿走，由放的人说了算：它还在飞。 */
-  const adopt = useEvent((capsule: ConversationNode, regionId: string, place?: { x: number; y: number }, confirmed?: boolean) => {
-    const receipt = adoptCapsule(capsule.id, regionId, place, confirmed);
+  const adopt = useEvent((capsule: ConversationNode, regionId: string, place?: { x: number; y: number },
+    confirmed?: boolean, placement?: Placement) => {
+    const receipt = adoptCapsule(capsule.id, regionId, place, confirmed, placement);
     const done = saved(receipt, () => {
       putBack(capsule);
       void refresh();

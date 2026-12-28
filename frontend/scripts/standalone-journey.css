@@ -1,0 +1,59 @@
+main.journey { max-width: 840px; line-height: 1.68; }
+.journey-bar, .journey .row { display:flex; align-items:center; flex-wrap:wrap; gap:var(--s-8); }
+.journey-bar { justify-content:space-between; margin-bottom:var(--s-16); }
+.journey-bar strong { color:var(--accent); font-size:var(--f-15); }
+.journey h2 { margin:var(--s-24) 0 var(--s-12); font-size:var(--f-24); font-weight:600; outline:none; }
+.journey h3 { margin:var(--s-12) 0 var(--s-8); font-size:var(--f-16); font-weight:600; }
+.journey .prose, .journey .metric, .journey pre, noscript p {
+  white-space:pre-wrap; overflow-wrap:anywhere; margin:var(--s-12) 0 var(--s-16);
+}
+.journey .metric, .journey pre { color:var(--ink-soft); font-size:var(--f-13); font-variant-numeric:tabular-nums; }
+.journey pre { max-height:50vh; overflow:auto; }
+.journey .subtle { color:var(--muted); font-size:var(--f-13); margin:var(--s-8) 0; }
+.journey nav select, .journey .action, .journey textarea {
+  border:1px solid var(--line); padding:var(--s-8) var(--s-12);
+  color:var(--ink); background:var(--card); border-radius:var(--r-10); font:inherit;
+  font-size:var(--f-15); min-height:var(--touch); min-width:0;
+}
+.journey .action, .journey nav select { cursor:pointer; }
+.journey nav select { flex:1; text-align:center; }
+.journey .action:hover:not(:disabled) { border-color:var(--accent); }
+.journey .action:is(.primary,[aria-pressed="true"]) { color:var(--on-accent); background:var(--accent); border-color:var(--accent); }
+.journey .action.quiet { color:var(--accent); background:transparent; border-color:transparent; }
+@media (prefers-reduced-motion:no-preference) {
+  .journey .action {
+    transition: scale var(--t-move) var(--ease-settle), color var(--t-quick),
+      background-color var(--t-quick), border-color var(--t-quick);
+  }
+  .journey .action:not(:disabled):active { scale:.964; transition-duration:var(--t-press); }
+  .journey .options .action:not(:disabled):active { scale:.988; }
+}
+.journey progress { display:block; margin-top:var(--s-12); width:100%; height:var(--s-4); accent-color:var(--accent); }
+.journey .options { display:grid; gap:var(--s-8); margin-block:var(--s-16); }
+.journey .options .action { text-align:start; white-space:pre-wrap; overflow-wrap:anywhere; }
+.journey .options .action:disabled { opacity:1; color:var(--ink-soft); cursor:default; }
+.journey .options .action.right { border-color:var(--accent); color:var(--accent); background:var(--accent-soft); }
+.journey article { background:var(--side); border-radius:var(--r-16); padding:var(--s-12) var(--s-16); margin-block:var(--s-16); }
+.journey article h3 { margin-top:0; color:var(--accent); }
+.journey textarea { display:block; width:100%; resize:vertical; margin:var(--s-16) 0 var(--s-8); font-size:var(--f-16); }
+.journey footer { margin-top:var(--s-24); border-top:1px solid var(--line); padding-top:var(--s-16); }
+.journey footer details { margin-top:var(--s-12); }
+.journey .figure-body.expanded { padding:var(--s-16); }
+.journey .figure-body.expanded > .figure-stage { height:max(260px, 100dvh - 340px); }
+noscript { display:block; width:min(100%, var(--measure)); margin:auto; padding:var(--s-16); }
+noscript details { padding-block:var(--s-8); }
+@media (max-width: 380px) {
+  .journey nav select { order:-1; flex-basis:100%; }
+  .journey nav .action { flex:1; }
+}
+.journey .edition { font-size:var(--f-13); letter-spacing:.04em; color:var(--accent); }
+.journey .fork-question { width:fit-content; margin:var(--s-24) auto 0; color:var(--ink);
+  border-radius:var(--r-10); padding:var(--s-8) var(--s-16); background:var(--soft); font-weight:600; }
+.journey .options.fork { position:relative; display:grid; grid-template-columns:1fr 1fr;
+  padding-top:var(--s-32); margin-top:0; gap:var(--s-16); }
+.journey .fork::before, .journey .fork::after { content:''; position:absolute; pointer-events:none; }
+.journey .fork::before { left:50%; top:0; height:var(--s-16); border-left:2px solid var(--line-strong); }
+.journey .fork::after { left:24%; right:24%; top:var(--s-16); bottom:calc(100% - var(--s-32));
+  border:2px solid var(--line-strong); border-bottom:none; border-radius:var(--r-10) var(--r-10) 0 0; }
+.journey .fork .action { text-align:center; font-size:var(--f-16); padding:var(--s-16) var(--s-8); }
+.journey .fork .action:hover:not(:disabled) { color:var(--accent); background:var(--accent-soft); }

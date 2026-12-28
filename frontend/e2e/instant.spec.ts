@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { answers, branchLast, composer, createRegion, currentTitle, regionId, selectTreeNode, send } from './helpers';
+import { answers, branchLast, composer, createRegion, currentTitle, regionId, selectTreeNode, send, rootAction } from './helpers';
 
 /** 后台故意慢这么久；界面要在它回话之前就动起来。 */
 const SLOW = 2500;
@@ -56,9 +56,9 @@ test('后台再慢，点下去图谱也马上就动：新建、分支、追问�
   await expect(page.locator('.message.user')).toContainText('追着问', SOON);
   await expect(answers(page)).toHaveCount(1);
 
-  await graph(page).getByRole('button', { name: '添加同级起点' }).click();
-  await page.getByRole('textbox', { name: '同级主题' }).fill('并排的起点');
-  await page.getByRole('button', { name: '创建起点' }).click();
+  await rootAction(page, '新思路');
+  await page.getByRole('textbox', { name: '思路名称' }).fill('并排的起点');
+  await page.getByRole('button', { name: '开始对话' }).click();
   await expect(drawn(page, '并排的起点')).toBeVisible(SOON);
   await expect(page.getByRole('dialog')).toHaveCount(0, SOON);
 
@@ -83,12 +83,12 @@ test('抽象：点开始线就往上汇，点采用图谱就长；确认关联�
   await make(page, '**/abstract', 'slow');
   await make(page, '**/abstract/apply', 'slow');
   await make(page, '**/confirm', 'slow');
-  await graph(page).getByRole('button', { name: '抽象' }).click();
-  await page.getByRole('button', { name: '开始抽象' }).click();
+  await rootAction(page, '向上归纳');
+  await page.getByRole('button', { name: '开始归纳' }).click();
   await expect(page.locator('.converge-core')).toBeVisible(SOON);
   await expect(page.locator('.converge-threads path')).toHaveCount(1, SOON);
   const before = await graph(page).locator('.react-flow__node').count();
-  await page.getByRole('button', { name: '采用抽象' }).click();
+  await page.getByRole('button', { name: '采用归纳' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0, SOON);
   await expect.poll(() => graph(page).locator('.react-flow__node').count(), SOON).toBeGreaterThan(before);
   const candidate = graph(page).locator('.react-flow__node.virtual').first();

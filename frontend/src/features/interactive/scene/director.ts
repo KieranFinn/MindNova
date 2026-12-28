@@ -1,27 +1,30 @@
+import { calm } from '../../../shared/motion.ts';
+import { between, sceneOriginY, short } from '../cameraMotion.ts';
+import { smoothStep } from '../scalar.ts';
 import type { Frame, View } from '../contract.ts';
 import type { Assembly, Instance } from './model.ts';
 import { bounds, camera, clamp, compose, radians } from './space.ts';
 
 type Shot = { view: View; time: number; width: number; height: number; chapter: number };
-const short = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
 /** 镜头目标由这一个时刻真实模型的投影求出。只改变相机，不修改时间、位置方程或网格。 */
 export class Director {
   private last?: Shot;
   from = -1;
   mix = 1;
+  framing?: {offset:number; halfWidth:number};
   private view?: View;
-  private moving = typeof matchMedia !== 'function' || !matchMedia('(prefers-reduced-motion: reduce)').matches;
   applied = () => this.view;
 
   frame(frame: Frame, model: Assembly, parts: Instance[], mask: boolean[], shot?:number) {
     const { direction:d, width:w, height:h, view, time } = frame;
+    this.framing=undefined;
     if (!d || d.tour.mode !== 'guide' || d.tour.manual) {
       this.last = undefined;
       this.from = -1;
       this.mix = 1;
-      this.view = view;
-      return view;
+      this.view = between(view,frame.transition);
+      return this.view;
     }
     const preset = model.source.camera;
     const angle = d.chapter.camera ?? preset;
@@ -35,7 +38,7 @@ export class Director {
     const pacing = d.chapter.reading ? d.chapter.reading / d.chapter.seconds : 1;
     const dt = prev ? (time-prev.time)*pacing : 0;
     const adjacent = prev && (id === prev.chapter || d.previous?.id === prev.chapter);
-    const smooth = this.moving && frame.playing && prev && adjacent && dt>0 && dt<.45
+    const smooth = !frame.transition && !calm() && frame.playing && prev && adjacent && dt>0 && dt<.45
       && w===prev.width && h===prev.height;
     const velocity = smooth ? 1-Math.exp(-dt/.21) : 1;
     if (prev && smooth) {
@@ -56,11 +59,13 @@ export class Director {
         }
       }
       if (Number.isFinite(left+right+top+bottom)) {
+        // 同一份取景范围也用于摆放标注，避免把局部的指引线延伸到整机外侧。
+        this.framing={offset:(left+right-w)/2,halfWidth:(right-left)/2};
         const usable = view.labels===0 ? .81 : .63;
         const fit = Math.min(w*usable/Math.max(1,right-left),h*.72/Math.max(1,bottom-top));
         target.zoom = clamp(Math.min(d.chapter.zoom ?? 2.85,fit),.65,3.5);
-        target.x = clamp((.5-(left+right)/(2*w))*target.zoom,-10,10);
-        target.y = clamp((.494-(top+bottom)/(2*h))*target.zoom,-10,10);
+        target.x = clamp(-this.framing.offset*target.zoom/w,-10,10);
+        target.y = clamp((sceneOriginY-(top+bottom)/(2*h))*target.zoom,-10,10);
       }
     } else target.zoom = d.chapter.zoom ?? 1;
     if (smooth && prev) {
@@ -70,7 +75,7 @@ export class Director {
       target.x = prev.view.x + (target.x-prev.view.x)*pan;
       target.y = prev.view.y + (target.y-prev.view.y)*pan;
       target.zoom = prev.view.zoom + (target.zoom-prev.view.zoom)*z;
-    } else if (prev && id===prev.chapter && dt===0 && w===prev.width && h===prev.height
+    } else if (!frame.transition && prev && id===prev.chapter && dt===0 && w===prev.width && h===prev.height
       && prev.view.labels === target.labels && frame.params === this.params) {
       // 暂停时不因为额外重绘跳到插值终点。
       this.view = {...prev.view,rate:view.rate};
@@ -78,8 +83,7 @@ export class Director {
     }
     if (smooth && prev) {
       if (prev.chapter !== id) this.from=prev.chapter;
-      const t=clamp(d.tour.elapsed*pacing/Math.min(.55,(d.chapter.reading ?? d.chapter.seconds)*.5),0,1);
-      this.mix = t*t*(3-2*t);
+      this.mix = smoothStep(d.tour.elapsed*pacing/Math.min(.55,(d.chapter.reading ?? d.chapter.seconds)*.5));
       if (this.mix >= 1) this.from=-1;
     } else {
       this.mix=1;
@@ -87,8 +91,8 @@ export class Director {
     }
     this.params = frame.params;
     this.last = {view:target,width:w,height:h,time,chapter:id};
-    this.view = target;
-    return target;
+    this.view = between(target,frame.transition);
+    return this.view;
   }
   private params?: Frame['params'];
 }

@@ -1,7 +1,7 @@
 """只做本地合同测试，不读任何真实凭据，也不发送请求。"""
 import json
 
-import httpx
+import httpx2 as httpx
 import pytest
 
 from testing.live.guard import Budget, MAX_CALLS, MODEL, ORIGIN, guard
@@ -59,7 +59,7 @@ async def test_sdk_closing_at_done_does_not_lose_vendor_usage(tmp_path):
             yield b'data: {"usage":nu'
             yield b'll}\r\n\r\ndata: {"usage":{"prompt_tokens":10,"completion_tokens":25}}\r\n'
             yield b'\r\ndata: [DONE]\r\n\r\n'
-            pytest.fail("SDK 不再索取下一块")
+            pytest.fail("模型客户端 不再索取下一块")
 
     transport = httpx.MockTransport(lambda req: httpx.Response(200, stream=Bytes()))
     async with httpx.AsyncClient(transport=guard(ledger, transport)) as client:

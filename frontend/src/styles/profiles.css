@@ -8,7 +8,6 @@
 .profile-tools, .profile-test { justify-content: space-between; }
 .profile-tabs { display: flex; gap: var(--s-2); padding: var(--s-4); border-radius: var(--r-10); background: var(--soft); }
 .profile-tabs button { padding: var(--s-4) var(--s-12); border-radius: var(--r-6); color: var(--ink-soft); font-size: var(--f-13); }
-.profile-tabs button[aria-pressed="true"] { background: var(--card); color: var(--accent); font-weight: 650; }
 
 .profile-card { display: grid; gap: var(--s-4); min-width: 0; padding: var(--s-16); border: 1px solid var(--line); border-radius: var(--r-10); }
 .profile-card header span { flex: none; padding: var(--s-2) var(--s-8); border-radius: var(--r-6); background: var(--accent-soft); color: var(--accent); font-size: var(--f-12); }

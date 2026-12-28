@@ -8,7 +8,11 @@ import { ANSWER_SLOT, FIRST_UNUSED, INLINE_SLOTS } from './slots';
 export { FigureSession };
 export type { Snapshot } from './session';
 
-type Index = { known: Set<string>; slots: Map<string, FigureSession>; error?: string };
+type Attachment = { messageId: string; slot: number; session: FigureSession; spec: FigureRecord['spec'] };
+type Slots = Map<string, Attachment>;
+type Index = { known: Set<string>; slots: Slots; error?: string };
+type View = { entries: readonly Attachment[]; known: boolean; virtual: boolean; error?: string };
+const empty: View = { entries: [], known: false, virtual: false };
 type Messages = ReadonlyMap<string, string | null>;
 const key = (messageId: string, slot: number) => messageId + ':' + slot;
 export class FigureLibrary extends Changes {
@@ -16,6 +20,9 @@ export class FigureLibrary extends Changes {
   readonly cacheScope = Object.freeze({});
   private region: string;
   private index: Index = { known: new Set(), slots: new Map() };
+  private views = new Map<string, View>();
+  private pending = empty;
+  private plain = { ...empty, known: true };
   private messages: Messages = new Map();
   private sessions = new Map<string, FigureSession>();
   private active?: AbortController;
@@ -40,17 +47,45 @@ export class FigureLibrary extends Changes {
   constructor(nodeId: string, region: string) { super(); this.nodeId = nodeId; this.region = region; }
   get regionId() { return this.region; }
   get = () => this.index;
-  lookup = (messageId: string, slot: number) => slot < INLINE_SLOTS ? this.index.slots.get(key(messageId, slot)) : undefined;
+  lookup = (messageId: string, slot: number) => slot < INLINE_SLOTS ? this.index.slots.get(key(messageId, slot))?.session : undefined;
   attached(messageId: string) {
-    const entries: { slot: number; session: FigureSession }[] = [];
-    if (!this.index.slots.size) return entries;
-    for (let slot = 0; slot < FIRST_UNUSED; slot++) {
-      const session = this.index.slots.get(key(messageId, slot));
-      if (session) entries.push({ slot, session });
-    }
-    return entries;
+    return this.views.get(messageId)?.entries ?? empty.entries;
   }
-  private include(row: FigureRecord, slots: Map<string, FigureSession>, messages: Messages, discard = false) {
+  answer(messageId: string) {
+    return this.views.get(messageId) ?? (this.index.known.has(messageId) ? this.plain : this.pending);
+  }
+
+  /** 同一回答只有图、槽位、可见状态改变时才替换快照。未选视角的标题也依赖图的规格。 */
+  private update(next: Index) {
+    const { known, slots, error } = next;
+    const groups = new Map<string, Attachment[]>();
+    for (const item of slots.values()) {
+      const entries = groups.get(item.messageId);
+      if (entries) entries.push(item);
+      else groups.set(item.messageId, [item]);
+    }
+    const views = new Map<string, View>();
+    const virtual = slots.size > 20;
+    for (const [id, entries] of groups) {
+      entries.sort((a, b) => a.slot - b.slot);
+      const prior = this.views.get(id);
+      const same = prior && prior.entries.length === entries.length && entries.every(({ slot, session, spec }, i) => {
+        const last = prior.entries[i];
+        return slot === last.slot && session === last.session && spec === last.spec;
+      });
+      const ready = known.has(id);
+      views.set(id, same && prior.known === ready && prior.error === error && prior.virtual === virtual
+        ? prior : { entries: same ? prior.entries : entries, known: ready, error, virtual });
+    }
+    if (this.index.error !== error) {
+      this.pending = { ...empty, error };
+      this.plain = { ...this.pending, known: true };
+    }
+    this.views = views;
+    this.index = next;
+    this.changed();
+  }
+  private include(row: FigureRecord, slots: Slots, messages: Messages, discard = false) {
     if (row.nodeId !== this.nodeId || !validateSpec(row.spec)) return false;
     let entry = this.sessions.get(row.id);
     if (entry) entry.receive(row, discard);
@@ -58,18 +93,22 @@ export class FigureLibrary extends Changes {
       entry = this.connect(row, messages);
       this.sessions.set(row.id, entry);
     }
-    for (const a of row.anchors) slots.set(key(a.messageId, a.slot), entry);
+    const spec = entry.get().record.spec;
+    for (const { messageId, slot } of row.anchors) {
+      if (Number.isSafeInteger(slot) && slot >= 0 && slot < FIRST_UNUSED) {
+        slots.set(key(messageId, slot), { messageId, slot, session: entry, spec });
+      }
+    }
     return true;
   }
   addIllustration(row: FigureRecord, messageId: string, slot: number) {
-    if (!this.messages.has(messageId) || slot !== ANSWER_SLOT
+    if (!row.spec.walk || !this.messages.has(messageId) || slot !== ANSWER_SLOT
         || !row.anchors.some(a => a.messageId === messageId && a.slot === slot && a.version === 1)) return false;
     const slots = new Map(this.index.slots);
     if (!this.include(row, slots, this.messages)) return false;
-    this.index = { ...this.index, slots };
-    // 早于生成回执发出的读取可能还不含新图，换成新的读取，避免覆盖刚插入的记录。
-    if (this.active) void this.load();
-    this.changed();
+    // 旧读取可能不含刚插入的记录。调用处随后会刷新同批次其余视角。
+    this.active?.abort();
+    this.update({ ...this.index, slots });
     return true;
   }
   load = async (discard?: string, messages = this.messages) => {
@@ -77,18 +116,19 @@ export class FigureLibrary extends Changes {
     this.active?.abort();
     const request = new AbortController();
     this.active = request;
+    let next: Index;
     try {
       const rows = await figures(this.nodeId, request.signal, this.region);
       if (request.signal.aborted) return;
-      const slots = new Map<string, FigureSession>();
+      const slots: Slots = new Map();
       for (const row of rows) this.include(row, slots, messages, row.id === discard);
-      this.index = { known: new Set(messages.keys()), slots };
+      next = { known: new Set(messages.keys()), slots };
     } catch (e) {
       if (request.signal.aborted) return;
-      this.index = { ...this.index, error: errorText(e, '图示历史暂时读不到。') };
+      next = { ...this.index, error: errorText(e, '图示历史暂时读不到。') };
     }
     if (this.active === request) this.active = undefined;
-    this.changed();
+    this.update(next);
   };
   flush = () => {
     for (const entry of this.sessions.values()) {

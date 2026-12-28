@@ -12,6 +12,18 @@ interface MenuActions {
   back: Array<() => boolean>;
 }
 
+/** 使用浏览器实际显示的最上层。全屏图、网页、回放、局部弹窗共用各自的取消逻辑，
+ *  保存期间拒绝关闭的弹窗也要消费本次返回，不能继续关闭底下的抽屉或跳到父节点。 */
+export function cancelModal(root: HTMLElement | null) {
+  const page = root?.ownerDocument;
+  const front = page?.activeElement?.closest('dialog:modal')
+    ?? page?.elementFromPoint(0, 0)?.closest('dialog:modal')
+    ?? root?.querySelector('dialog:modal');
+  if (!front) return false;
+  front.dispatchEvent(new Event('cancel', { cancelable: true }));
+  return true;
+}
+
 /** 菜单栏、快捷键，以及安卓的返回键：先收起盖在上面的东西，再回到父节点，都没有了才离开应用。 */
 export function useBackAndMenu(actions: MenuActions): void {
   useShellCommands(useEvent((command: ShellCommand) => {

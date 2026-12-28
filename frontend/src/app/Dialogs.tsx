@@ -1,7 +1,8 @@
+import { SpaceOverlay } from '../features/space/SpaceOverlay';
 import { ConfirmTransfer } from '../features/capsule/CapsuleActions';
 import { RootDialog } from '../features/region/RootActions';
-import { Replay } from '../features/replay/Replay';
-import { SettingsDialog } from '../features/settings/SettingsDialog';
+import { Replay, SettingsDialog } from '../features/panels';
+import { useEffect, useState } from 'react';
 import { VersionNote } from '../features/update/UpdateNotice';
 import { Linger } from '../shared/Linger';
 import { DeletionDialog } from './Deletion';
@@ -14,10 +15,24 @@ import type { AppModel } from './useApp';
 export function Dialogs({ app }: { app: AppModel }) {
   const { activeRegion, notice, removal, rootAction, workspace } = app;
   const { deletion } = removal;
+  const [target, setTarget] = useState<number>();
+  useEffect(() => {
+    if (!app.replaying) setTarget(undefined);
+    const jump = (event: Event) => {
+      const entry = (event as CustomEvent<{ regionId: string; seq: number }>).detail;
+      if (entry?.regionId === activeRegion?.id && Number.isSafeInteger(entry?.seq)) {
+        setTarget(entry.seq);
+        app.setReplaying(true);
+      }
+    };
+    window.addEventListener('mindnova:replay', jump);
+    return () => window.removeEventListener('mindnova:replay', jump);
+  }, [activeRegion?.id, app.setReplaying, app.replaying]);
   const { transfer, confirmTransfer, cancelTransfer } = app.capsuleFlow;
   const abstract = app.settings?.taskModels?.abstract ?? app.settings;
   return (
     <>
+      <SpaceOverlay app={app} />
       <Linger>{app.drawer && <Scrim onClose={() => app.setDrawer(null)} />}</Linger>
       <Linger>{notice && <Notice text={notice} onClose={() => app.setNotice('')}
         onFind={app.composer.unsentCount ? () => { app.setNotice(''); app.composer.setFinding(true); } : undefined} />}</Linger>
@@ -54,10 +69,10 @@ export function Dialogs({ app }: { app: AppModel }) {
         )}
       </Linger>
       <MergeDialogs merging={app.merging} onExtend={workspace.extend} onExtended={app.startAt} />
-      <Linger duration={320}>
+      <Linger>
         {app.replaying && activeRegion && (
           <Replay
-            key={activeRegion.id}
+            target={target} key={`${activeRegion.id}:${target ?? 0}`}
             regionId={activeRegion.id}
             regionName={activeRegion.name}
             present={app.nodes}

@@ -4,7 +4,12 @@ import { pathToFileURL } from 'node:url';
 import { artifact, createRegion, nodeId, regionId, selectText, send } from './helpers';
 
 const dialog = (page: Page) => page.getByRole('dialog', { name: '图示' });
-const open = (page: Page) => page.getByRole('button', { name: '图示', exact: true }).click();
+async function open(page: Page) {
+  await selectText(page, page.locator('.message.assistant .markdown p').last(), 74);
+  await page.getByRole('button', { name: '画图', exact: true }).click();
+  await click(page, '查看全部候选');
+  await expect(dialog(page)).not.toContainText('仅查找所选文字');
+}
 const button = (page: Page, name: string) => dialog(page).getByRole('button', { name, exact: true });
 const click = (page: Page, name: string) => button(page, name).click();
 const candidate = (page: Page) => dialog(page).locator('.diagram-option').first();

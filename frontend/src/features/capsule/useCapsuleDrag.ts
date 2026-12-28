@@ -1,12 +1,23 @@
-import { useCallback, useEffect, useRef, useState, type MutableRefObject, type PointerEvent as Press, type RefObject } from 'react';
-import { calm } from '../../shared/motion';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type PointerEvent as Press, type RefObject } from 'react';
+import { spaceAt } from '../space/targets';
+import { canGrab, grab as begin } from '../space/grab';
+import { calm, perFrame, play, timing } from '../../shared/motion';
 import type { ConversationNode } from '../../shared/types';
 import { useEvent } from '../../shared/useEvent';
 import type { Locate } from '../graph/GraphView';
 import type { Point, Size } from '../graph/layout';
-import { pull, resting, type Body } from './spring';
 
-export type Spot = { kind: 'region'; id: string } | { kind: 'graph' };
+export type Spot = { kind: 'region'; id: string } | { kind: 'graph' | 'shelf' | 'tree'; regionId?: string };
+
+/** 经过与松手只认同一组目标。指针捕获、列表滚动时也按此刻屏幕上的位置判断。 */
+function destination(page: Document, at: Point): { spot: Spot; element: HTMLElement } | null {
+  const hit = page.elementFromPoint(at.x, at.y);
+  const row = hit?.closest<HTMLElement>('.region-row:not(.leaving)');
+  if (row?.dataset.flip) return { spot: { kind: 'region', id: row.dataset.flip }, element: row };
+  const space = spaceAt(hit);
+  if (!space || space.kind === 'capsules') return null;
+  return { spot: { kind: space.kind, regionId: space.regionId }, element: space.element };
+}
 
 interface Held {
   capsule: ConversationNode;
@@ -25,25 +36,18 @@ export interface CapsuleDrag {
   ghost: RefObject<HTMLDivElement>;
   grab: (capsule: ConversationNode, event: Press<HTMLElement>) => void;
   /** 胶囊列表要挂上它：拿起来以后，手指移动就不再是滚动列表。 */
-  guard: (list: HTMLElement | null) => void;
+  guard: (list: HTMLElement) => () => void;
   /** 刚拖过，这一下点击不算“打开”。 */
   justDragged: () => boolean;
-  enter: (spot: Spot, element: HTMLElement) => void;
-  leave: () => void;
+  refresh: () => void;
 }
 
-/** 鼠标移开这么多像素才算拖，免得点一下就飞起来。 */
-const SLOP = 6;
-/** 手指要按住一会儿才拿起来，直接划是滚动列表。 */
-const HOLD_MS = 280;
 const ABSORB_MS = 1100;
 
+const translate = ({ x, y }: Point) => `translate3d(${x}px,${y}px,0) translate(-50%,-50%)`;
 const centerOf = (rect: Point & Size): Point => ({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 });
 
-/**
- * 把灵感胶囊拖进区域或图谱。胶囊的影子由弹簧拉着跟手走，每帧直接改位置，不经过 React；
- * 只有拿起、经过谁、落下这几个时刻才更新界面。
- */
+/** 影子随指针直接移动。落点预览每帧最多查一次，松手仍按当下位置判定。 */
 export function useCapsuleDrag(
   locate: MutableRefObject<Locate | null>,
   /** 放手的那一刻就去存；飞到了调 land。没存成时 saved 是 false。 */
@@ -54,150 +58,134 @@ export function useCapsuleDrag(
   const [takenId, setTakenId] = useState<string | null>(null);
   const ghost = useRef<HTMLDivElement>(null);
   const pointer = useRef<Point>({ x: 0, y: 0 });
-  const over = useRef<{ spot: Spot; element: HTMLElement } | null>(null);
+  const size = useRef<Size>({ width: 0, height: 0 });
   const dragged = useRef(false);
   const holding = useRef(false);
-  const guarded = useRef<AbortController | null>(null);
   const stop = useRef<() => void>(() => undefined);
 
+  const refresh = useEvent(() => {
+    if (!holding.current || !ghost.current || held?.phase !== 'held') return;
+    const at = pointer.current;
+    const over = destination(ghost.current.ownerDocument, at)?.spot ?? null;
+    const previous = held.over;
+    if (over?.kind === 'region' ? previous?.kind === 'region' && over.id === previous.id : over?.kind === previous?.kind) return;
+    const node = over?.kind === 'graph' ? locate.current?.(at.x, at.y).rect : undefined;
+    setHeld({ ...held, over, size: node ?? size.current });
+  });
   useEffect(() => () => stop.current(), []);
+  useLayoutEffect(() => {
+    if (ghost.current) ghost.current.style.transform = translate(pointer.current);
+    refresh();
+  }, [held?.capsule.id, refresh]);
+  useEffect(() => {
+    if (!takenId || held) return;
+    const timer = setTimeout(() => setTakenId(null), timing.move);
+    return () => clearTimeout(timer);
+  }, [takenId, held]);
   useEffect(() => {
     if (!receipt?.saved) return;
     const timer = setTimeout(() => setReceipt(current => current === receipt ? null : current), ABSORB_MS);
     return () => clearTimeout(timer);
   }, [receipt]);
 
-  // 踩过：按下之后才登记，浏览器已经决定了可以直接滚动，拦不住，胶囊会从手里掉下去。所以列表一出现就登记好
-  const guard = useCallback((list: HTMLElement | null) => {
-    guarded.current?.abort();
-    guarded.current = new AbortController();
-    list?.addEventListener('touchmove', (touch) => { if (holding.current) touch.preventDefault(); }, {
-      signal: guarded.current.signal, passive: false,
-    });
+  // 按下后才登记会来不及阻止触屏滚动，随清单一起挂载和移除。
+  const guard = useCallback((list: HTMLElement) => {
+    const prevent = (touch: TouchEvent) => { if (holding.current) touch.preventDefault(); };
+    list.addEventListener('touchmove', prevent, { passive: false });
+    return () => list.removeEventListener('touchmove', prevent);
   }, []);
 
   const grab = useEvent((capsule: ConversationNode, event: Press<HTMLElement>) => {
-    if (event.button !== 0 || held) return;
+    if (!canGrab(event) || held?.phase === 'held' || held?.phase === 'landing') return;
+    stop.current();
     const pill = event.currentTarget;
-    const byTouch = event.pointerType === 'touch';
-    // 手指按下时，浏览器会把后面的事件都算给按到的那个元素（可能是里面的文字）；放开它，才知道经过了谁
-    const pressed = event.target as Element;
-    if (pressed.hasPointerCapture(event.pointerId)) pressed.releasePointerCapture(event.pointerId);
-    const listeners = new AbortController();
-    const start = { x: event.clientX, y: event.clientY };
     const home = () => pill.getBoundingClientRect();
-    const size = { width: home().width, height: home().height };
-    let body: Body = { at: centerOf(home()), speed: { x: 0, y: 0 } };
-    let goal: () => Point = () => pointer.current;
-    let arrived: (() => void) | null = null;
-    let lifted = false;
-    let frame = 0;
-    let before = 0;
-    pointer.current = start;
+    const { width, height } = home();
+    size.current = { width, height };
     dragged.current = false;
-
-    const animate = (now: number) => {
-      const target = goal();
-      body = calm() ? { at: target, speed: { x: 0, y: 0 } } : pull(body, target, before ? (now - before) / 1000 : 1 / 60);
-      before = now;
-      if (ghost.current) {
-        ghost.current.style.transform = `translate(${body.at.x}px, ${body.at.y}px) translate(-50%, -50%)`;
-      }
-      if (arrived && resting(body, target)) arrived();
-      frame = requestAnimationFrame(animate);
-    };
-    const travel = (to: () => Point) => new Promise<void>((done) => {
-      goal = to;
-      arrived = done;
-    });
+    const preview = perFrame<void>(refresh);
+    let travel: Animation | undefined;
+    let done = false;
     const finish = () => {
-      cancelAnimationFrame(frame);
-      listeners.abort();
-      over.current = null;
+      done = true;
+      preview.cancel();
+      travel?.cancel();
+      clean();
       holding.current = false;
       stop.current = () => undefined;
       setHeld(null);
     };
-    const lift = () => {
-      lifted = true;
-      holding.current = true;
-      dragged.current = true;
-      setHeld({ capsule, phase: 'held', over: null, size });
-      frame = requestAnimationFrame(animate);
+    const fly = (to: Point, arrived: () => void) => {
+      const el = ghost.current;
+      const from = el ? getComputedStyle(el).transform : translate(pointer.current);
+      const target = translate(to);
+      if (el) el.style.transform = target;
+      const next = play(el, [{ transform: from }, { transform: target }], { id: 'capsule', duration: timing.quick });
+      travel = next;
+      const settle = () => { if (!done && travel === next) arrived(); };
+      if (next) void next.finished.then(settle, settle);
+      else settle();
     };
-    const goHome = async () => {
-      setHeld((now) => now && { ...now, phase: 'returning', over: null, size });
-      await travel(() => centerOf(home()));
-      finish();
+    const back = () => {
+      if (!pill.isConnected || calm()) return finish();
+      setHeld(now => now && { ...now, phase: 'returning', over: null, size: size.current });
+      fly(centerOf(home()), finish);
     };
-    const release = async () => {
-      clearTimeout(timer);
-      if (!lifted) return finish();
-      listeners.abort();
-      const target = over.current;
-      if (!target) return goHome();
-      const landing = target.spot.kind === 'graph' ? locate.current?.(pointer.current.x, pointer.current.y) : undefined;
-      setHeld((now) => now && { ...now, phase: 'landing', size: landing?.rect ?? now.size });
+    const release = (at?: Point) => {
+      preview.cancel();
+      holding.current = false;
+      if (!at) return back();
+      // 松手时以实际落点为准，越过工具栏、弹窗和空白均不收纳。
+      const hit = destination(pill.ownerDocument, at);
+      if (!hit) return back();
+      const { spot, element } = hit;
+      const landing = spot.kind === 'graph' ? locate.current?.(at.x, at.y) : undefined;
+      const target = landing?.rect ?? element.getBoundingClientRect();
+      setHeld(now => now && { ...now, over: spot, phase: 'landing', size: landing?.rect ?? size.current });
       setTakenId(capsule.id);
-      const spot = () => (landing ? centerOf(landing.rect) : centerOf(target.element.getBoundingClientRect()));
-      // 飞过去的同时就去存，不让人多等；存得慢也不耽误落下
-      const drop = onDrop(capsule, target.spot, landing?.place);
+      const drop = onDrop(capsule, spot, landing?.place);
       let refused = false;
-      void drop.saved.then((ok) => {
-        refused = !ok;
-        if (refused) setTakenId(current => current === capsule.id ? null : current);
+      void drop.saved.then(ok => {
+        if (ok) return;
+        refused = true;
+        setTakenId(current => current === capsule.id ? null : current);
+        if (!done) back();
       });
-      await travel(spot);
-      if (refused) return goHome(); // 原因由 onDrop 说明
-      drop.land();
-      if (target.spot.kind === 'region') {
-        const pending = { regionId: target.spot.id, saved: false };
-        setReceipt(pending);
-        void drop.saved.then(ok => {
-          setReceipt(current => current !== pending ? current : ok ? { ...pending, saved: true } : null);
+      // 即时拒绝（需确认参考来源等）先处理。落点只量一次，切勿逐帧等待变化中的目标。
+      queueMicrotask(() => {
+        if (refused || done) return;
+        fly(centerOf(target), () => {
+          if (refused) return;
+          drop.land();
+          if (spot.kind === 'region') {
+            const pending = { regionId: spot.id, saved: false };
+            setReceipt(pending);
+            void drop.saved.then(ok => {
+              setReceipt(current => current !== pending ? current : ok ? { ...pending, saved: true } : null);
+            });
+          }
+          finish();
         });
-      }
-      finish();
+      });
     };
-    const timer = byTouch ? setTimeout(lift, HOLD_MS) : undefined;
+    const clean = begin(event, {
+      lift: at => {
+        holding.current = dragged.current = true;
+        pointer.current = at;
+        setHeld({ capsule, phase: 'held', over: null, size: size.current });
+      },
+      move: at => {
+        pointer.current = at;
+        if (ghost.current) ghost.current.style.transform = translate(at);
+        preview();
+      },
+      end: release,
+    });
     stop.current = finish;
-
-    const { signal } = listeners;
-    window.addEventListener('pointermove', (move) => {
-      if (move.pointerId !== event.pointerId) return;
-      pointer.current = { x: move.clientX, y: move.clientY };
-      if (lifted || Math.hypot(move.clientX - start.x, move.clientY - start.y) < SLOP) return;
-      if (byTouch) void release();
-      else lift();
-    }, { signal });
-    window.addEventListener('pointerup', (up) => { if (up.pointerId === event.pointerId) void release(); }, { signal });
-    window.addEventListener('pointercancel', () => {
-      over.current = null;
-      void release();
-    }, { signal });
-    window.addEventListener('keydown', (key) => {
-      if (key.key !== 'Escape' || !lifted) return;
-      key.preventDefault();
-      over.current = null;
-      void release();
-    }, { signal, capture: true });
-    // 按得久了，手机会想弹出菜单
-    if (byTouch) window.addEventListener('contextmenu', (menu) => menu.preventDefault(), { signal });
   });
 
-  const enter = useEvent((spot: Spot, element: HTMLElement) => {
-    if (held?.phase !== 'held') return;
-    over.current = { spot, element };
-    // 到了图谱上方就变成节点的大小，松手前就看得到它会是什么样
-    const node = spot.kind === 'graph' ? locate.current?.(pointer.current.x, pointer.current.y).rect : undefined;
-    setHeld({ ...held, over: spot, size: node ?? held.size });
-  });
-  const leave = useEvent(() => {
-    if (held?.phase !== 'held') return;
-    over.current = null;
-    setHeld({ ...held, over: null });
-  });
   const justDragged = useEvent(() => dragged.current);
 
-  return { held, takenId, receipt, ghost, guard, grab, justDragged, enter, leave };
+  return useMemo(() => ({ held, takenId, receipt, ghost, guard, grab, justDragged, refresh }),
+    [held, takenId, receipt, guard, grab, justDragged, refresh]);
 }

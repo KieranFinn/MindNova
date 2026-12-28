@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useInspiration } from '../features/inspiration/useInspiration';
 import { useInteractionDock } from '../features/interactive/Dock';
 import { useReports } from '../features/analysis/useReports';
 import { completedRounds, useMessageStream } from '../features/conversation/useMessageStream';
@@ -11,8 +12,9 @@ import { tellShell, useWindowDrag } from '../shared/shell';
 import { rememberedNode, useAppStore } from '../shared/store';
 import type { ConversationNode, FigureIntent, Message, PanelSelection, SearchOrder, SelectedReferences } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
+import { useDrawer } from './useDrawer';
 import { useAsk } from './useAsk';
-import { useBackAndMenu } from './useBackAndMenu';
+import { cancelModal, useBackAndMenu } from './useBackAndMenu';
 import { useBranch } from './useBranch';
 import { useCapsuleFlow } from './useCapsuleFlow';
 import { useCapsules } from './useCapsules';
@@ -20,15 +22,18 @@ import { useComposer } from './useComposer';
 import { useDeletion } from './useDeletion';
 import { useMerge } from './useMerge';
 import { useNavigation } from './useNavigation';
+import { useMoveLog } from './useMoveLog';
+import { useSpaceActions } from './useSpaceActions';
 import { useWorkspace } from './useWorkspace';
 
 /** 把各个 use… 接到一起：谁变了要通知谁。画面在 LeftSide、Talk、RightSide、Dialogs 里，这里没有一行样子。 */
 export function useApp() {
   const { activeRegionId, activeNodeId, panel, selectNode, selectPanel } = useAppStore();
-  const [drawer, setDrawer] = useState<'left' | 'right' | null>(null);
+  const [drawer, setDrawer, shell] = useDrawer();
   const [knowledgeSource, setKnowledgeSource] = useState<Message | null>(null);
   const [rootAction, setRootAction] = useState<RootAction | null>(null);
   const [replaying, setReplaying] = useState(false);
+  const [graphFull, setGraphFull] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [createRequest, setCreateRequest] = useState(0);
@@ -49,6 +54,7 @@ export function useApp() {
   }));
   const { regions } = workspace;
   const chat = useMessageStream({
+    retain: useEvent((id: string): boolean => id === activeNodeId || id === dock.saved?.nodeId || capsules.some(c => c.id === id)),
     onRounds: workspace.noteRounds,
     onSettled: useEvent(() => {
       void workspace.refresh();
@@ -56,9 +62,8 @@ export function useApp() {
     }),
     onRejected: composer.giveBack,
   });
-  const streaming = Object.values(chat.streams)
-    .filter((stream) => stream.status === 'generating').map((stream) => stream.nodeId).sort().join(',');
-  const talking = useMemo(() => new Set(streaming.split(',')), [streaming]);
+  const talking = useMemo(() => new Set(Object.values(chat.streams)
+    .filter(stream => stream.status === 'generating').map(stream => stream.nodeId)), [chat.streams]);
   const merging = useMerge({
     workspace, activeNodeId, generating: talking, openNode, visit, putDraft: composer.setDraft, onError: setNotice,
   });
@@ -97,21 +102,28 @@ export function useApp() {
     if (home) openNode(home);
     else selectNode(null);
   });
+  const moveLog = useMoveLog();
   const { drag, ...capsuleFlow } = useCapsuleFlow({
+    remember: moveLog.remember,
     box: capsuleBox, workspace, openCapsule, leaveCapsule, send: sendFirst, forget: chat.forget,
     onError: setNotice,
     // 拿起时只冻结列表的位置。松手、飞到时仍用最新的胶囊和已读到的完整回答。
     latestCapsule: useEvent((held: ConversationNode) => {
       const current = capsules.find(item => item.id === held.id) ?? held;
-      const rounds = completedRounds(chat.messagesByNode[held.id] ?? []);
+      const rounds = completedRounds(chat.pages[held.id]?.messages ?? []);
       return rounds > current.rounds ? { ...current, rounds } : current;
     }),
     referenceState: (id) => {
       const stream = chat.streams[id];
       if (stream?.status === 'generating' && stream.referenceIds?.length) return 'reading';
-      return chat.messagesByNode[id]?.some((item) => item.context?.referenceIds?.length) ? 'used' : undefined;
+      return chat.pages[id]?.messages?.some((item) => item.context?.referenceIds?.length) ? 'used' : undefined;
     },
   });
+
+  const actions = useSpaceActions({
+    workspace, nodes, region: activeRegion, capsules, flow: capsuleFlow, log: moveLog, onError: setNotice,
+  });
+  const moving = !!activeRegion && (!!drag.held || !!actions.drag.held);
 
   const { startAt, branch, branchText } = useBranch({ addChild: workspace.addChild, composer, openNode });
   const addToDraft = useEvent((text: string) => {
@@ -122,15 +134,36 @@ export function useApp() {
     composer.addQuote(text);
     setDrawer(null);
   });
+  const removal = useDeletion({ workspace, capsuleBox, chat, dropDrafts: composer.dropDrafts, leaveCapsule, onError: setNotice });
+  const page = activeNodeId ? chat.pages[activeNodeId] : undefined;
+  const messages = page?.messages;
+  const last = messages?.[messages.length - 1];
+  const inspiration = useInspiration({
+    regionId: activeRegion?.id ?? null,
+    node: capsule ? undefined : activeNode,
+    answer: last?.role === 'assistant' && last.status === 'completed' ? last.id + '/' + (last.revision ?? '') : undefined,
+    drafts: composer.drafts,
+    paused: !settings || !activeNodeId || !!page?.loading || !!page?.error
+      || !!chat.streams[activeNodeId] || talking.size > 0 || !!writingId || moving || workspace.nodesLoading
+      || graphFull || replaying || settingsOpen || !!actions.menu || !!rootAction || !!notice || !!merging.session
+      || composer.finding || !!removal.deletion || !!capsuleFlow.transfer || !!actions.blocked,
+    setDraft: composer.setDraft, canPrefill: composer.canPrefill,
+    focus: () => { setDrawer(null); composer.focus(); },
+  });
   const sendDraft = useEvent((picked?: SelectedReferences, intent?: FigureIntent) => {
-    const content = activeNodeId ? composer.drafts[activeNodeId] : '';
+    const content = activeNodeId ? composer.getDraft(activeNodeId) : '';
     if (!activeNodeId || !content?.trim() || generating.has(activeNodeId)) return;
+    if (useAppStore.getState().activeNodeId !== activeNodeId) return;
+    const token = inspiration.take(activeNodeId, content);
+    const source = token && activeNode && !capsule && !picked && !intent?.figure ? {
+      token, regionId: activeNode.regionId, adoptionVersion: activeNode.adoptionVersion ?? null,
+    } : undefined;
     composer.setDraft(activeNodeId, '', content);
-    void chat.send(activeNodeId, content, undefined, picked, intent);
+    void chat.send(activeNodeId, content, undefined, picked, intent, source);
   });
   const reloadMessages = useEvent(() => { if (activeNodeId) void chat.loadMessages(activeNodeId); });
 
-  const dock = useInteractionDock(activeNodeId, activeRegionId, drawer, setDrawer, !!drag.held && !!activeRegion, id => {
+  const dock = useInteractionDock(activeNodeId, activeRegionId, drawer, setDrawer, moving, id => {
     if (nodes[id]) openNode(id);
     else if (capsules.some(capsule => capsule.id === id)) openCapsule(id);
   });
@@ -166,7 +199,6 @@ export function useApp() {
       setNotice(errorText(error, '导出失败'));
     }
   });
-  const removal = useDeletion({ workspace, capsuleBox, chat, dropDrafts: composer.dropDrafts, leaveCapsule, onError: setNotice });
 
   /** 收得掉就收掉。 */
   const closing = (open: unknown, close: () => void) => () => {
@@ -183,6 +215,8 @@ export function useApp() {
     exportRegion: () => { if (activeRegionId) void exportFile(activeRegionId); },
     showPanel,
     back: [
+      () => cancelModal(shell.current),
+      closing(actions.menu, actions.close),
       closing(capsuleFlow.transfer, capsuleFlow.cancelTransfer),
       closing(removal.deletion, () => removal.setDeletion(null)),
       closing(rootAction, () => setRootAction(null)),
@@ -191,8 +225,11 @@ export function useApp() {
       closing(merging.extending, () => merging.setExtending(null)),
       closing(replaying, () => setReplaying(false)),
       closing(settingsOpen, () => setSettingsOpen(false)),
+      closing(graphFull && relations.search, closeRelations),
+      closing(graphFull, () => setGraphFull(false)),
       closing(drawer, () => setDrawer(null)),
       closing(relations.search, closeRelations),
+      closing(inspiration.preview, inspiration.close),
       closing(activeNode?.parentId, () => openNode(activeNode!.parentId!)),
       closing(capsule && homeNode(), () => openNode(homeNode()!)),
     ],
@@ -206,10 +243,10 @@ export function useApp() {
     activeRegionId, activeRegion, activeNodeId, activeNode, capsule, capsules, regions, nodes, generating, highlight, knowledgeSource,
     offline: settings?.provider === 'fake',
     // 各块数据
-    workspace, chat, composer, merging, relations, reporting, removal, drag, capsuleFlow, settings, setSettings, retrySettings, update,
+    workspace, chat, composer, inspiration, merging, actions, relations, reporting, removal, drag, capsuleFlow, settings, setSettings, retrySettings, update,
     // 抽屉和窗口。拿起胶囊时右栏先换成图谱，才有地方放
-    drawer, setDrawer, dock, panel: drag.held && activeRegion ? 'graph' as const : panel, showPanel,
-    rootAction, setRootAction, replaying, setReplaying, settingsOpen, setSettingsOpen, notice, setNotice, createRequest,
+    shell, drawer, setDrawer, dock, panel: moving ? 'graph' as const : panel, showPanel,
+    rootAction, setRootAction, replaying, setReplaying, graphFull, setGraphFull, settingsOpen, setSettingsOpen, notice, setNotice, createRequest,
     // 能做的事
     openNode, openCapsule, visit, selectPath, startAt, branch, branchText, ask, addToDraft, quoteText, sendDraft, reloadMessages,
     openKnowledge, closeReport, findRelations, closeRelations, exportFile,

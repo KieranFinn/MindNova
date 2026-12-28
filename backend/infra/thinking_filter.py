@@ -28,10 +28,12 @@ class ThinkingFilter:
         if self._state == "thinking":
             _, closed, rest = self._pending.partition(self.CLOSE)
             if not closed:
+                # 只保留可能跨块的结束标签。越长的隐藏段，越不能逐块拼回并重扫全文。
+                self._pending = self._pending[1 - len(self.CLOSE):]
                 return ""
             self._state, self._pending = "trim", rest
-        answer = self._pending.lstrip()
-        return self._finish(answer) if answer else ""
+        self._pending = self._pending.lstrip()
+        return self._finish(self._pending) if self._pending else ""
 
     def flush(self) -> str:
         """流结束时，把还没来得及判断的几个字交出来。没写完的思考不算。"""

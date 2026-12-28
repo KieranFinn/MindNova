@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extent, graphSpace, graphSamples, ticks } from '../../src/features/interactive/plots/axes.ts';
 import { barAxis } from '../../src/features/interactive/plots/bars.ts';
-import { compileExpression } from '../../src/features/interactive/plots/expression.ts';
+import { Equations } from '../../src/features/interactive/scene/math.ts';
+import { motion } from '../graphics.ts';
 import type { Frame } from '../../src/features/interactive/contract.ts';
 
 const frame = { width: 360, height: 252, view: { zoom: 1, x: 0, y: 0 } } as Frame;
@@ -44,9 +45,16 @@ test('柱状图不会因极小数值导致刻度溢出，正负柱和零点位�
 });
 
 test('渐近线和定义域缺口不会被画成跨越视窗的直线', () => {
-  for (const expression of ['1/(x-.017)', 'tan(x)', '1/x', 'sign(x-.017)', 'floor(x)']) {
-    const fn = compileExpression(expression);
-    const samples = graphSamples(space, x => fn({ x }));
+  const programs = {
+    '1/(u-.017)': [1,'$u',.017,'-','/'], 'tan(u)':['$u','tan'], '1/u':[1,'$u','/'],
+    'sign(u-.017)': ['$u',.017,'gt','$u',.017,'lt','-'], 'floor(u)':['$u','floor'],
+  };
+  const formulas=new Equations({...motion,programs});
+  for (const expression of Object.keys(programs)) {
+    const samples = graphSamples(space, x => {
+      formulas.sample(x);
+      try { return formulas.value(expression); } catch { return NaN; }
+    });
     assert.ok(Array.from(samples).some(Number.isNaN), expression);
     let last = NaN;
     for (const y of samples) {

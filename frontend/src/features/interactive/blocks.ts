@@ -1,3 +1,5 @@
+import { INLINE_SLOTS } from './slots.ts';
+
 /** 只记录历史围栏位置。任何聊天文本都不能传给三维播放器。 */
 export type Part =
   | { type: 'text'; text: string }
@@ -29,7 +31,7 @@ export class Blocks {
       const close = closer.exec(line);
       if (!close || close[1][0] !== fence.mark[0] || close[1].length < fence.mark.length) return;
       if (fence.interactive) {
-        if (this.slot < 9) this.parts.push(finish(this.slot, this.text.slice(fence.body, this.offset).trim()));
+        if (this.slot < INLINE_SLOTS) this.parts.push(finish(this.slot, this.text.slice(fence.body, this.offset).trim()));
         this.slot++;
         this.plain = end;
       }
@@ -71,7 +73,7 @@ export class Blocks {
     }
     const out = this.parts.slice();
     if (this.fence?.interactive) {
-      if (this.slot >= 9) return out;
+      if (this.slot >= INLINE_SLOTS) return out;
       const mark = this.fence.mark;
       // 最后的闭合行尚未收到换行也可预览。下一段若证实还未闭合，就回到占位。
       if (streaming && closer.exec(tail)?.[1].startsWith(mark)) {

@@ -230,3 +230,18 @@ async def upgrade_existing_tables(conn) -> None:
             "WHERE through_seq IS NULL OR through_seq = 0"
         )
     )
+
+
+def ensure_practices(conn):
+    """旧应用删除过的回答不再保留对应的练习。"""
+    conn.exec_driver_sql("""
+        DELETE FROM answer_practices WHERE NOT EXISTS (
+          SELECT 1 FROM messages m JOIN nodes n ON n.id = m.node_id
+          WHERE m.id = answer_practices.message_id AND m.node_id = answer_practices.node_id
+          AND m.role = 'assistant' AND m.status = 'completed'
+        )
+    """)
+    conn.exec_driver_sql("""
+        DELETE FROM practice_cases WHERE practice_id NOT IN (SELECT id FROM answer_practices)
+          OR figure_id NOT IN (SELECT id FROM inline_figures)
+    """)

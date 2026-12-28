@@ -335,6 +335,8 @@ class MemoryEvents:
 
 
 class ContextStub:
+    study = None
+
     async def build(self, node_id, current_message_id=None):
         return BuiltContext([{"role": "user", "content": "纯内存上下文"}], ContextTrace(own_messages=1))
 

@@ -35,7 +35,7 @@ UNUSED_STDLIB = {
     "lib2to3", "pydoc_data", "venv", f"config-{VERSION}-darwin", "turtle.py",
 }
 PACKAGES = [
-    "aiosqlite", "anyio", "fastapi", "greenlet", "httptools", "openai", "pydantic", "pydantic-settings",
+    "aiosqlite", "anyio", "fastapi", "greenlet", "httptools", "httpx2", "pydantic", "pydantic-settings",
     "sqlalchemy", "sse-starlette", "uvicorn", "uvloop",
 ]
 SYSTEM = ("/usr/lib/", "/System/")
@@ -104,7 +104,10 @@ def dependencies(binary: Path) -> list[str]:
 
 
 def is_binary(path: Path) -> bool:
-    return path.is_file() and not path.is_symlink() and path.read_bytes()[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
+    if path.is_symlink() or not path.is_file():
+        return False
+    with path.open("rb", buffering=0) as stream:
+        return stream.read(4) in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
 
 
 def bundle_libraries(contents: Path) -> None:
@@ -160,7 +163,15 @@ def check(app: Path) -> None:
     ]
     if outside:
         raise SystemExit("还有文件依赖应用外面的东西：\n" + "\n".join(outside))
-    run(app / "Contents" / "Helpers" / "deepmind-engine", "app.backup", "--help", env={"HOME": "/var/empty"}, cwd="/")
+    # --help 不会加载模型、数据库和路由，需实际启动一次。空的标准输入让引擎就绪后自行退出。
+    engine = app / "Contents" / "Helpers" / "deepmind-engine"
+    with tempfile.TemporaryDirectory(prefix="mn-", dir="/tmp") as home:
+        env = {"HOME": home, "CFFIXED_USER_HOME": home, "LLM_PROVIDER": "fake", "UPDATE_PLATFORM": "",
+               "MODEL_SETTINGS_PATH": home + "/model.json", "DATABASE_URL": f"sqlite+aiosqlite:///{home}/check.db"}
+        run(engine, "app.backup", "--help", env=env, cwd=home)
+        ready = run(engine, "app.desktop", home + "/check.sock", env=env, cwd=home, input="", timeout=60)
+        if "ready" not in ready.splitlines():
+            raise SystemExit("应用包内的引擎未能正常启动")
 
 
 def write_info(target: Path, preview: bool = False) -> None:
@@ -174,7 +185,7 @@ def write_info(target: Path, preview: bool = False) -> None:
 
 
 def build(folder: Path, preview: bool = False) -> Path:
-    run("npm", "run", "--silent", "build", cwd=PROJECT / "frontend")
+    run("npm", "run", "--silent", "build", "--", "--mode", "mac", cwd=PROJECT / "frontend")
     app = folder / f"{PREVIEW if preview else NAME}.app"
     if app.exists() or app.is_symlink():
         raise SystemExit("目标应用已存在，请选一个空文件夹")

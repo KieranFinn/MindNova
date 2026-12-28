@@ -70,16 +70,20 @@ export function barScene(c: Pen, spec: FigureSpec): Scene {
         const quiet = f.direction?.tour.mode === 'guide' && !comparing && !focus;
         const high = Math.min(py, zero), tall = Math.abs(py - zero);
         rect(c, px - bar / 2, high, bar, Math.max(tall, 2), Math.min(5, bar / 4));
-        fill(c, comparing ? p.secondary : color, focus ? 1 : quiet ? .25 : .78);
+        // 负值始终沿用提醒色，对照关系另用描边表达。
+        fill(c, comparing && value>=0 ? p.secondary : color, focus ? 1 : quiet ? .32 : .78);
+        if (comparing) path(c,p.secondary,1.3,.96);
         if (focus) {
           rect(c, px - bar / 2 - 2, high - 2, bar + 4, Math.max(tall, 2) + 4, 5);
           path(c, p.ink, 1.4);
         }
         const top = Math.max(32, high - 12), end = Math.min(height - 26, high + tall + 12);
-        if (end >= top) hits.push({
+        // 命中留白只给可见柱子，不能让已被裁切的值仍可选中。
+        const visible = high <= height - 29 && high + Math.max(2,tall) >= 32;
+        if (visible) hits.push({
           i: id, x: px, y: (top + end) / 2, rx: Math.max(14, stride / 2), ry: Math.max(20, (end - top) / 2),
         });
-        if (id === selected && end >= top) {
+        if (id === selected && visible) {
           anchor = visibleAnchor(f, { x: px, y: (py + zero) / 2 }, left, 32, width, height - 29);
         }
         const number = fmt(value), pad = (number.length * 7 + 5) / 2;

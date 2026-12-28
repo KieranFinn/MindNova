@@ -1,3 +1,4 @@
+import { readEffect } from '../../shared/useRead';
 import { useEffect, useRef, useState } from 'react';
 import { errorText, getModelProfiles, judgeRelations, profileFor } from '../../shared/api';
 import { Modal } from '../../shared/Modal';
@@ -60,10 +61,8 @@ export function Judge({ regionId, draftId, item, stale, nodes, onEdit, onClose }
   const [result, setResult] = useState<Judgment>();
   const job = useRef<AbortController | null>(null);
   useEffect(() => {
-    const mine = new AbortController();
-    void getModelProfiles(mine.signal).then(data => { if (!mine.signal.aborted) setSettings(data); })
-      .catch(e => { if (!mine.signal.aborted) setError(errorText(e, '无法读取模型设置')); });
-    return () => { mine.abort(); job.current?.abort(); };
+    const stop = readEffect(getModelProfiles, setSettings, e => setError(errorText(e, '无法读取模型设置')));
+    return () => { stop(); job.current?.abort(); };
   }, []);
   const model = settings && profileFor(settings, 'relation');
   const enabled = model && model.provider !== 'fake' && model.ready && model.capabilities.includes('structured');

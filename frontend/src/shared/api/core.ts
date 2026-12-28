@@ -1,7 +1,7 @@
-import { once, type Outcome } from '../once';
-import { ready } from '../pending';
-import { readSSE } from '../sse';
-import { send as transmit } from '../transport';
+import { once, type Outcome } from '../once.ts';
+import { ready } from '../pending.ts';
+import { readSSE } from '../sse.ts';
+import { send as transmit } from '../transport.ts';
 
 /** 全项目唯一发请求的地方；组件只调用这个文件夹里的函数。 */
 export const API_BASE = '/api/v1';
@@ -84,7 +84,7 @@ const RECHECK_MS = 500;
 const STOP_LIMIT_MS = 3000;
 const sleep = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms); });
 
-interface Receipt { state: Outcome; resultId?: string | null }
+interface Receipt { state: Outcome; resultId?: string | null; phase?: string | null }
 
 interface Paid<T> {
   requestId?: string;
@@ -149,6 +149,41 @@ export async function paid<T>(send: (requestId: string) => Promise<T>, { request
     throw new ApiError('暂时无法确认停止结果。请稍后核对，避免重复调用。', 409, 'stop_unconfirmed');
   } finally {
     signal?.removeEventListener('abort', stop);
+  }
+}
+
+/** 图解、讲解和练习共用同一份回执。只读本机进度，进入下一阶段或停止后不再查询。 */
+export function generate<T>(url: string, body: object, signal: AbortSignal, {
+  phases, again,
+}: { phases?: Record<string, () => void>; again: NonNullable<Paid<T>['again']> }) {
+  return paid(async requestId => {
+    const response = request<T>(url, 'POST', { ...body, requestId }, signal);
+    if (!phases) return response;
+    const observer = new AbortController();
+    const active = () => !observer.signal.aborted && !signal.aborted;
+    const peek = async () => {
+      if (!active()) return;
+      const result = await request<Receipt>('/operations/' + requestId, 'GET', undefined, observer.signal)
+        .catch(() => undefined);
+      if (!active() || (result && result.state !== 'running')) return;
+      const step = result?.phase;
+      if (step && Object.keys(phases).includes(step)) phases[step]();
+      else timer = setTimeout(peek, 1500);
+    };
+    let timer = setTimeout(peek, 1200);
+    try { return await response; }
+    finally { clearTimeout(timer); observer.abort(); }
+  }, { signal, again });
+}
+
+/** 只用于有版本保护的本地保存。回执中断时复用同一请求体，最多再试一次。 */
+export async function saveRevision<T>(path: string, body: { revision: number; [key: string]: unknown }, signal?: AbortSignal) {
+  const init = { method: 'PUT', body: JSON.stringify(body), signal, keepalive: true };
+  const send = () => open(path, init).then(readJson<T>);
+  try { return await send(); }
+  catch (error) {
+    if (!isLost(error) || signal?.aborted) throw error;
+    return send();
   }
 }
 

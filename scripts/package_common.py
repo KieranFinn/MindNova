@@ -12,7 +12,7 @@ PROJECT = Path(__file__).resolve().parent.parent
 PARTS = ("app", "domain", "infra", "services", "web")
 # 运行时要用的包。版本取自 requirements-lock.txt，和 Mac 版、测试用的一致
 PACKAGES = (
-    "aiosqlite", "anyio", "fastapi", "greenlet", "openai", "pydantic", "pydantic-settings",
+    "aiosqlite", "anyio", "fastapi", "greenlet", "httpx2", "pydantic", "pydantic-settings",
     "sqlalchemy", "sse-starlette", "uvicorn",
 )
 # 界面只许用应用自己的文件，和 desktop/Sources/WebBridge.swift 里的规定一样
@@ -22,8 +22,11 @@ POLICY = (
 )
 
 
-def copy_frontend(target: Path) -> None:
+def copy_frontend(target: Path, *, android: bool = False) -> None:
     shutil.copytree(PROJECT / "frontend" / "dist", target)
+    if android:
+        # Android 在 WebView 拦截响应时设置策略，避免 frame-src 'none' 同时封锁隔离的预览。
+        return
     page = target / "index.html"
     html = page.read_text(encoding="utf-8")
     meta = f'<meta http-equiv="Content-Security-Policy" content="{POLICY}" />'
@@ -33,7 +36,6 @@ def copy_frontend(target: Path) -> None:
 def copy_backend(target: Path) -> None:
     for part in PARTS:
         shutil.copytree(PROJECT / "backend" / part, target / part, ignore=shutil.ignore_patterns("__pycache__"))
-
 
 
 def install_packages(target: Path) -> None:
@@ -48,9 +50,12 @@ def install_packages(target: Path) -> None:
 
 def main() -> None:
     out = Path(sys.argv[1])
-    # 安卓的界面文件要放在 assets 里
-    copy_frontend(out / ("assets/frontend" if "--android" in sys.argv else "frontend"))
+    android = "--android" in sys.argv
+    copy_frontend(out / ("assets/frontend" if android else "frontend"), android=android)
     copy_backend(out / "backend")
+    if android:
+        # 两个内嵌引擎使用同一份运行依赖。版本由打包工具统一取自锁文件。
+        (out / "requirements.txt").write_text("\n".join(PACKAGES) + "\n", encoding="utf-8")
     if "--python-packages" in sys.argv:
         install_packages(out / "packages")
 

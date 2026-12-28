@@ -12,7 +12,8 @@ import { CapsuleGhost } from './features/capsule/CapsuleGhost';
 export default function App() {
   const app = useApp();
   return (
-    <div className={`app-shell ${app.drag.held ? 'dragging' : ''}`} data-dock={app.dock.item ? (app.dock.selected ? 'shown' : 'parked') : undefined} data-drawer={app.drawer ?? undefined}>
+    <div ref={app.shell} className={`app-shell ${app.drag.held || app.actions.drag.held ? 'dragging' : ''}`}
+      data-dock={app.dock.item ? (app.dock.selected ? 'shown' : 'parked') : undefined} data-drawer={app.drawer ?? undefined}>
       <LeftSide app={app} />
       <AnalysisSettings.Provider value={app.settings}>
         <DockContext.Provider value={app.dock}><Talk app={app} /></DockContext.Provider>

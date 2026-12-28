@@ -6,6 +6,7 @@ from sqlalchemy import text
 
 from app.main import app
 from infra.db import get_db, init_db
+from tests.bigbang_helpers import report_body, saved_report
 from tests.http_helpers import ask
 from tests.merge_helpers import call, everything, forbid, merge, new_id, nodes_of, pick, preview, two, watch
 
@@ -40,7 +41,9 @@ async def test_sources_are_read_only_until_dissolved(client):
         await refused("DELETE", f"/nodes/{source}", 400)
     await refused("DELETE", f"/nodes/{root}", 400)  # 整棵子树里有来源
     await refused("DELETE", f"/nodes/{result}", 400)
-    await refused("DELETE", f"/nodes/{child}/knowledge/{card['id']}")  # 从后代删祖先的卡
+    upstream = await call(client, "DELETE", f"/nodes/{child}/knowledge/{card['id']}", 409)
+    assert "回到来源节点" in upstream["detail"]
+    await refused("DELETE", f"/nodes/{a}/knowledge/{card['id']}")
     await refused("POST", f"/regions/{region}/abstract")
     await preview(client, region, a, root, status=409)
     assert await everything() == before
@@ -155,12 +158,14 @@ async def test_extending_branches_from_one_and_only_mentions_the_other(client):
 
 async def test_export_report_and_relations_know_about_it(client):
     region, a, b = await two(client)
-    llm = watch()
+    watch()
     done = await merge(client, region, a, b, question="怎么区分？")
     answer = await ask(client, done["resultId"], "步长太大会来回震荡吗，再说一次")
-    assert "event: report" in (await client.post(f"/api/v1/regions/{region}/analysis/bigbang")).text
+    body = await report_body(client, region, done["resultId"])
+    report = await saved_report(client, region, body)
     title = (await nodes_of(client, region))[done["resultId"]]["title"]
-    assert f"「{title}」1 轮，由「学习率」「小批量」融合而来" in llm.seen[-1] and answer["seq"] == 2
+    assert answer["seq"] == 2 and report["content"]["stats"]["rounds"] == 8
+    assert {(s["nodeId"], s["nodeTitle"]) for s in report["sources"]} == {(done["resultId"], title)}
     markdown = (await client.get(f"/api/v1/regions/{region}/export")).text
     assert "*由「学习率」「小批量」融合而来*" in markdown and "**融合摘要**" in markdown and "想弄清的问题：怎么区分？" in markdown
     found = await call(client, "POST", f"/regions/{region}/relations/preview", focusId=done["resultId"])

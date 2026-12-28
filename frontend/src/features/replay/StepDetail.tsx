@@ -1,14 +1,19 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { readEffect } from '../../shared/useRead';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ApiError, errorText, getMessages } from '../../shared/api';
-import { clockTime, dayLabel } from '../../shared/time';
+import { Thinking } from '../../shared/Thinking';
 import type { Asked, Message, TimelineStep } from '../../shared/types';
-import { HtmlContent } from '../interactive/html/HtmlContent';
+import { Markdown } from '../conversation/Markdown';
+import { StudyDetail, type Activity } from './StudyDetail';
 import { RecordedDiagram } from '../diagrams/DiagramReader';
 import { askedBy, type Frame } from './frames';
 
-type Loaded = Message[] | 'gone' | { error: string };
+type Loaded = Map<string, Message> | 'gone' | { error: string };
 
 interface StepDetailProps {
+  playing: boolean;
+  activity?: Activity;
+  onSeek?: (index: number) => void;
   regionId: string;
   frames: Frame[];
   index: number;
@@ -19,50 +24,68 @@ interface StepDetailProps {
   onOpen?: (nodeId: string, messageId?: string) => void;
 }
 
-/** 原文只在对话里存一份，用到哪个节点才去读，读过的留着。 */
-function useOriginals(regionId: string, nodeId: string | null): Loaded | undefined {
-  const [loaded, setLoaded] = useState<Record<string, Loaded>>({});
-  const known = nodeId ? loaded[nodeId] : undefined;
+/** 同一节点的连续步骤共用一次索引。跨区卸载，快速拖动不排队读整段历史。 */
+function useOriginals(regionId: string, nodeId: string | null) {
+  const [cache, set] = useState(() => new Map<string, Loaded>());
+  const known = nodeId ? cache.get(nodeId) : undefined;
   useEffect(() => {
     if (!nodeId || known) return;
-    let active = true;
-    const keep = (value: Loaded) => { if (active) setLoaded((current) => ({ ...current, [nodeId]: value })); };
-    getMessages(nodeId, regionId).then(keep, (error) => {
-      keep(error instanceof ApiError && error.status === 404 ? 'gone' : { error: errorText(error, '原文读取失败') });
-    });
-    return () => { active = false; };
+    const keep = (value: Loaded) => {
+      set(old => {
+        const next = new Map(old);
+        if (next.size >= 6) next.delete(next.keys().next().value!);
+        return next.set(nodeId, value);
+      });
+    };
+    return readEffect(signal => getMessages(nodeId, regionId, signal),
+      messages => keep(new Map(messages.map(m => [m.id, m]))),
+      error => keep(error instanceof ApiError && error.status === 404 ? 'gone'
+        : { error: errorText(error, '原文读取失败') }));
   }, [regionId, nodeId, known]);
-  return known;
+  const retry = () => {
+    if (!nodeId) return;
+    const next = new Map(cache);
+    next.delete(nodeId);
+    set(next);
+  };
+  return { originals: known, retry };
 }
 
 /** 这一步的原文在哪个节点里。 */
 function sourceNode(step: TimelineStep): string | null {
-  if (step.kind === 'ask' || step.kind === 'capsule') return step.nodeId;
+  if (step.kind === 'ask' || step.kind === 'sent' || step.kind === 'capsule') return step.nodeId;
   return (step.kind === 'branch' || step.kind === 'extend') && step.data.fork ? step.data.parent : null;
 }
 
-export function StepDetail({ regionId, frames, index, pickedId, onBack, onOpen }: StepDetailProps) {
+export function StepDetail({ regionId, frames, index, pickedId, onBack, onOpen, activity, onSeek, playing }: StepDetailProps) {
   const { step, headline, nodes } = frames[index];
   const picked = pickedId ? nodes[pickedId] : undefined;
   const source = picked ? picked.id : sourceNode(step);
   // 旧编号仍然存在，不代表旧区域仍能打开这段对话。再次收纳也不能重开此前的原文。
-  const withdrawn = source && frames.some(({ step: later }, position) => (
-    position > index && later.kind === 'capsule_return' && later.nodeId === source
-  ));
-  const originals = useOriginals(regionId, withdrawn ? null : source);
+  const lastReturn = useMemo(() => {
+    const latest = new Map<string, number>();
+    frames.forEach(({ step: item }, i) => {
+      if (item.kind === 'capsule_return') latest.set(item.nodeId, i);
+    });
+    return latest;
+  }, [frames]);
+  const withdrawn = (!picked && (step.kind === 'ask' || step.kind === 'sent') && step.data.withdrawn)
+    || (source && (lastReturn.get(source) ?? -1) > index);
+  const { originals, retry } = useOriginals(regionId, withdrawn ? null : source);
 
   const original = (show: (messages: Map<string, Message>) => ReactNode) => {
     if (withdrawn) return <p className="empty-note">这条胶囊后来已撤回，原区域只保留标题。</p>;
-    if (!originals) return <p className="muted">正在读取原文…</p>;
+    if (!originals) return <Thinking label="正在读取原文…" late />;
     if (originals === 'gone') return <p className="empty-note">这段对话后来删掉了，只留下了这一步。</p>;
-    if ('error' in originals) return <p className="error-text">{originals.error}</p>;
-    return show(new Map(originals.map((message) => [message.id, message])));
+    if ('error' in originals) return <p className="error-text">{originals.error}
+      <button className="text-button" onClick={retry}>重试</button></p>;
+    return show(originals);
   };
 
   if (picked) {
     const asked = askedBy(frames, index, picked.id);
     return (
-      <section className="replay-detail" aria-label="当时的对话">
+      <section key={picked.id} className="replay-detail" aria-label="当时的对话">
         <button className="text-button replay-back" onClick={onBack}>‹ 回到这一步</button>
         <h3>{picked.title}</h3>
         {!withdrawn && <p className="muted">走到第 {index + 1} 步时，这里{asked.length ? `问过 ${asked.length} 次` : '还没有聊过'}。</p>}
@@ -75,15 +98,26 @@ export function StepDetail({ regionId, frames, index, pickedId, onBack, onOpen }
   const target = (step.kind === 'branch' || step.kind === 'extend') && step.data.fork
     ? { nodeId: step.data.parent, messageId: step.data.fork }
     : step.kind === 'ask' ? { nodeId: step.nodeId, messageId: step.data.answer ?? step.data.question } : null;
-  const present = Array.isArray(originals) && target && originals.some((message) => message.id === target.messageId);
+  const present = originals instanceof Map && target && originals.has(target.messageId);
 
   return (
-    <section className="replay-detail" aria-label="这一步" aria-live="polite">
-      <p className="muted">
-        第 {index + 1} 步 · {dayLabel(step.at)} {clockTime(step.at)}
-        {step.inferred && <span className="status-badge" title="那时还没有演化记录，这一步是按现有内容推算出来的，时间和顺序可能有出入">推算</span>}
-      </p>
-      <h3>{headline}</h3>
+    <section key={step.seq} className="replay-detail" aria-label="这一步" aria-live={playing ? 'off' : 'polite'}>
+      <h3>{headline}
+        {step.inferred && <span className="status-badge" title="那时还没有演化记录，时间和顺序可能有出入">推算</span>}
+      </h3>
+      {!withdrawn && step.kind === 'ask' && step.data.inspiration && <div className="card-tools">
+        <span className="muted">{step.data.inspiration.edited ? '由灵感改写后追问' : '从灵感追问'}</span>
+        {onSeek && step.data.inspiration.refs.map(seq => {
+          const at = frames.findIndex(f => f.step.seq === seq);
+          if (at < 0 || at >= index || frames[at].step.kind !== 'study' || frames[at].step.nodeId !== step.nodeId) return null;
+          return <button className="citation" key={seq} onClick={() => onSeek(at)}>回到第 {at + 1} 步</button>;
+        })}
+      </div>}
+      {step.kind === 'study' && <StudyDetail activity={activity} onOpen={onOpen} nodeId={step.nodeId} />}
+      {step.kind === 'sent' && original(messages => {
+        const question = messages.get(step.data.question);
+        return question ? <Markdown text={question.content} keepLineBreaks /> : <p className="muted">提问已不可用。</p>;
+      })}
       {step.kind === 'diagram' && (
         <RecordedDiagram key={step.data.diagram} nodeId={step.nodeId} id={step.data.diagram} onOpen={onOpen} />
       )}
@@ -96,7 +130,7 @@ export function StepDetail({ regionId, frames, index, pickedId, onBack, onOpen }
         return answer ? (
           <>
             <p className="replay-label">从这句回答分出来</p>
-            <div className="replay-answer"><HtmlContent text={answer.content} complete={answer.status === 'completed'} /></div>
+            <div className="replay-answer"><Markdown text={answer.content} /></div>
           </>
         ) : <p className="empty-note">分叉的那句回答后来删掉了。</p>;
       })}
@@ -128,8 +162,8 @@ function Round({ asked, messages }: { asked: Asked; messages: Map<string, Messag
   const replaced = asked.status !== 'completed' && answer?.status === 'completed';
   return (
     <>
-      <div className="replay-question"><HtmlContent text={question.content} complete={question.status === 'completed'} authored /></div>
-      {answer && !replaced && <div className="replay-answer"><HtmlContent text={answer.content} complete={answer.status === 'completed'} /></div>}
+      <div className="replay-question"><Markdown text={question.content} keepLineBreaks /></div>
+      {answer && !replaced && <div className="replay-answer"><Markdown text={answer.content} /></div>}
       {asked.status !== 'completed' && (
         <p className="muted">{replaced ? '当时停在了半截，后来重新生成了。' : answer ? '回答停在了这里。' : '当时没有得到回答。'}</p>
       )}

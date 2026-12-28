@@ -1,5 +1,7 @@
-import { KnowledgeCards } from '../features/analysis/KnowledgeCards';
-import { Report } from '../features/analysis/Report';
+import { useMemo } from 'react';
+import { KnowledgeCards, Report } from '../features/panels';
+import { ReportOffer } from '../features/analysis/ReportOffer';
+import { hasArchive, useOpportunity, useQuietOffer } from '../features/analysis/useReports';
 import { GraphCanvas } from '../features/graph/GraphCanvas';
 import { Hint } from '../shared/Hint';
 import { ToolsPanel } from './ToolsPanel';
@@ -8,12 +10,31 @@ import { useEvent } from '../shared/useEvent';
 
 /** 右栏：图谱、知识、报告，同一时间只看一样。 */
 export function RightSide({ app }: { app: AppModel }) {
-  const { activeNode, activeNodeId, activeRegion, capsule, capsuleFlow, drag, knowledgeSource, nodes, panel, reporting, workspace } = app;
+  const { activeNode, activeNodeId, activeRegion, capsule, capsuleFlow, drag, knowledgeSource, nodes, reporting, workspace } = app;
+  const revision = useMemo(() => [activeRegion?.lastActiveAt, app.settings?.version, ...Object.values(nodes).map(
+    (node) => [node.id, node.rounds, node.parentId, node.adoptionVersion, node.title, node.knowledgeCount, node.virtual].join('/'),
+  )].join('|'), [nodes, activeRegion?.lastActiveAt, app.settings?.version]);
+  useOpportunity(reporting, workspace.nodesLoading ? undefined : activeRegion?.id, revision);
+  const status = activeRegion && reporting.reports[activeRegion.id];
+  const archive = !capsule && hasArchive(status);
+  const panel = app.panel === 'report' && !archive ? 'graph' : app.panel;
+  const offer = useQuietOffer(capsule || status?.generating ? null : status?.opportunity,
+    Boolean(activeNodeId && app.generating.has(activeNodeId)));
+  const partner = useEvent(() => { if (activeNode) app.merging.setPartnerFor(activeNode); });
   const openReplay = useEvent(() => app.setReplaying(true));
   return (
-    <ToolsPanel dock={app.dock} open={app.drawer === 'right'} panel={panel} onSelect={app.showPanel} onClose={() => app.setDrawer(null)}>
+    <ToolsPanel dock={app.dock} archive={archive} drawer={app.drawer} panel={panel} onSelect={app.showPanel} onClose={() => app.setDrawer(null)}>
       {!activeRegion && (
-        <div className="empty-panel">还没有打开的区域。<Hint id="graph.empty" inline>打开以后，这里会显示图谱、知识和报告。</Hint></div>
+        <div className="empty-panel">还没有打开的区域。<Hint id="graph.empty" inline>打开以后，这里会显示图谱和知识卡。</Hint></div>
+      )}
+      {activeRegion && offer && panel !== 'knowledge' && (
+        <ReportOffer key={offer.token} item={offer}
+          onDismiss={() => reporting.dismiss(activeRegion.id, offer.key)}
+          onGenerate={(target) => {
+            void reporting.generateReport(activeRegion.id, target, offer);
+            app.showPanel('report');
+          }}
+        />
       )}
       {panel === 'graph' && activeRegion && (
         <GraphCanvas
@@ -24,20 +45,21 @@ export function RightSide({ app }: { app: AppModel }) {
           generating={app.generating}
           landedId={capsuleFlow.landedId}
           unfolding={workspace.unfoldingId === activeRegion.id}
-          drop={drag.held?.phase === 'held' ? { enter: drag.enter, leave: drag.leave, over: drag.held.over?.kind === 'graph' } : null}
+          actions={app.actions}
+          drag={drag}
           locate={capsuleFlow.locate}
           relations={app.relations}
           onFindRelations={app.findRelations}
           onCloseRelations={app.closeRelations}
           onVisit={app.visit}
           meet={app.merging.rules}
-          onPartner={() => { if (activeNode) app.merging.setPartnerFor(activeNode); }}
+          onPartner={partner}
           onRootAction={app.setRootAction}
           onReplay={openReplay}
+          full={app.graphFull}
+          onFull={app.setGraphFull}
           onSelect={app.selectPath}
-          onMove={workspace.savePosition}
           onTidy={workspace.tidy}
-          onPlace={workspace.place}
         />
       )}
       {panel === 'knowledge' && capsule && (
@@ -55,15 +77,12 @@ export function RightSide({ app }: { app: AppModel }) {
       )}
       {panel === 'report' && activeRegion && (
         <Report
+          key={activeRegion.id}
           region={activeRegion}
-          rounds={Object.values(nodes).reduce((sum, node) => sum + (node.virtual ? 0 : node.rounds), 0)}
-          nodeCount={Object.values(nodes).filter((node) => !node.virtual).length}
           state={reporting.reports[activeRegion.id]}
           onLoad={reporting.loadReport}
-          onGenerate={reporting.generateReport}
           onCancel={reporting.cancelReport}
           onNavigate={app.visit}
-          onAsk={app.ask}
           onDraft={app.addToDraft}
           onClose={app.closeReport}
         />

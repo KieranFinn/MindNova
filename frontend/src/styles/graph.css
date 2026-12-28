@@ -5,7 +5,7 @@
 .graph-help p { margin: 0; }
 .graph-help p:first-child { margin-top: var(--s-12); }
 .graph-full { position: fixed; z-index: var(--z-full); inset: 0; background: var(--side); }
-.react-flow {
+.react-flow, .map-zoom {
   --xy-background-color: transparent;
   --xy-background-pattern-color: var(--line);
   --xy-edge-stroke: var(--line-strong);
@@ -24,7 +24,8 @@
 .react-flow__minimap { overflow: hidden; border-radius: var(--r-10); box-shadow: 0 0 0 1px var(--line); }
 .react-flow__node { cursor: pointer; font-family: inherit; }
 
-.graph-node { position: relative; display: flex; flex-direction: column; justify-content: center; gap: var(--s-2); width: 100%; height: 100%; padding: 0 var(--s-16); border: 1px solid var(--line); border-radius: var(--r-16); background: var(--card); box-shadow: 0 6px 16px -12px var(--shadow); color: var(--ink-soft); transition: border-color var(--t-quick), box-shadow var(--t-quick), background-color var(--t-quick), color var(--t-quick); }
+/* 选中时文字和底色一起切换，边缘与高光渐变。两种明暗方向相反的颜色不能在中间帧混成一色。 */
+.graph-node { position: relative; display: flex; flex-direction: column; justify-content: center; gap: var(--s-2); width: 100%; height: 100%; padding: 0 var(--s-16); border: 1px solid var(--line); border-radius: var(--r-16); background: var(--card); box-shadow: 0 6px 16px -12px var(--shadow); color: var(--ink-soft); transition: border-color var(--t-quick), box-shadow var(--t-move) var(--ease); }
 /* 标题最多 20 个字，两行正好放得下 */
 .graph-node strong { display: -webkit-box; overflow: hidden; font-size: var(--f-13); font-weight: 600; line-height: 1.3; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; text-wrap: balance; }
 .graph-node-meta { display: flex; align-items: center; gap: var(--s-8); color: var(--muted); font-size: var(--f-12); line-height: 1.2; }
@@ -56,7 +57,7 @@
 .react-flow__node.selected.virtual .graph-node { background: var(--accent-soft); color: var(--ink); box-shadow: 0 0 0 5px var(--accent-soft), 0 6px 16px -12px var(--shadow); }
 .react-flow__node.selected.virtual .node-outline rect { stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 7 4; }
 .react-flow__node.selected.virtual .graph-node-meta, .react-flow__node.selected.virtual .waiting { color: var(--ink-soft); }
-.react-flow__node.selected .graph-node.root::before { color: var(--on-accent); }
+.react-flow__node.selected .graph-node.root::before,
 .react-flow__node.selected .graph-node-meta, .react-flow__node.selected .waiting { color: var(--on-accent); }
 .react-flow__node.selected .round-dots i { background: var(--on-accent); }
 
@@ -66,18 +67,39 @@
 .graph-canvas.compact .graph-node.root::before { left: 12px; }
 .graph-canvas.compact .graph-node strong { font-size: var(--f-18); line-height: 1.1; }
 .graph-canvas.compact .graph-node-meta { font-size: var(--f-15); line-height: 1.1; white-space: nowrap; }
-.graph-actions { display: flex; flex-wrap: wrap; margin: 0 0 var(--s-8) calc(-1 * var(--s-8)); }
 
 /* 独立区：实线的框，铺在节点下面。虚线留给还没确认的方向 */
 .react-flow__viewport-portal { position: absolute; z-index: var(--z-under); }
 .aside-area { position: absolute; border: 1px solid var(--line); border-radius: var(--r-16); background: var(--soft); pointer-events: none; }
-.aside-head { padding: var(--s-12) var(--s-24); color: var(--muted); font-size: var(--f-13); font-weight: 650; pointer-events: auto; }
-button.aside-head:hover { color: var(--accent); }
+.aside-head { padding: var(--s-12) var(--s-24); color: var(--muted); font-size: var(--f-13); font-weight: 650; }
 .graph-canvas.compact .aside-head { font-size: var(--f-18); line-height: 1; }
-.aside-tab { position: absolute; top: 12px; right: 12px; padding: var(--s-4) var(--s-12); border: 1px solid var(--line); border-radius: var(--r-full); background: var(--card); color: var(--ink-soft); font-size: var(--f-12); }
-.aside-tab:hover { border-color: var(--accent); color: var(--accent); }
 /* 连到独立区的线退到后面，走到那条路上才亮 */
 .react-flow__edge.across:not(.active-path) { opacity: .45; }
 
 .react-flow__edge-path { stroke-linecap: round; }
 .react-flow__edge.active-path .react-flow__edge-path { stroke: var(--accent); stroke-width: 2.5; }
+
+/* 桌面两栏都有时沿用左栏入口。全屏、抽屉或左栏没有操作时保留图内入口。 */
+.map-roots { display: contents; }
+@media (min-width: 1100px) and (min-height: 680px) {
+  .app-shell:has(> .left-sidebar:not([hidden], [inert]) .tree-section > .section-heading > span:last-child > button)
+    .graph-section:not(.graph-full) .map-roots { display: none; }
+}
+
+@media (hover: hover) {
+  .react-flow__node-topic:not(.selected, .dragging, .leaving):hover .graph-node {
+    box-shadow: 0 0 0 3px var(--accent-soft), 0 8px 16px -10px var(--shadow);
+  }
+  .react-flow__node-topic.virtual:hover .node-outline rect { stroke: var(--accent); }
+}
+.map-scope button, .react-flow__controls-button {
+  transition: color var(--t-quick), background-color var(--t-quick), scale var(--t-move) var(--ease-settle);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .map-scope button:enabled:active, .react-flow__controls-button:enabled:active {
+    scale: .93;
+    transition-duration: var(--t-press);
+  }
+  .react-flow__node-topic .node-stage { transition: scale var(--t-move) var(--ease-settle); }
+  .react-flow__node-topic:not(.dragging):active .node-stage { scale: .982; transition-duration: var(--t-press); }
+}

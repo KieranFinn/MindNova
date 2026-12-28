@@ -1,7 +1,8 @@
 import { useLeaving } from '../shared/Linger';
 
 export function Scrim({ onClose }: { onClose: () => void }) {
-  return <button className={`drawer-scrim ${useLeaving() ? 'leaving' : ''}`} aria-label="关闭抽屉" onClick={onClose} />;
+  const leaving = useLeaving();
+  return <button className={`drawer-scrim ${leaving ? 'leaving' : ''}`} tabIndex={-1} disabled={leaving} aria-label="关闭抽屉" onClick={onClose} />;
 }
 
 export function Notice({ text, onClose, onFind }: { text: string; onClose: () => void; onFind?: () => void }) {

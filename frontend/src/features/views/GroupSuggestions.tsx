@@ -5,6 +5,7 @@ import { Modal } from '../../shared/Modal';
 import { Thinking } from '../../shared/Thinking';
 import type { GroupDraft, GroupMethod } from '../../shared/types';
 import type { EditProps } from './EditHierarchy';
+import { TopicSelection } from './ChoiceRows';
 import { groupChoices } from './groupChoices';
 
 const toggle = (list: string[], id: string) => list.includes(id) ? list.filter(key => key !== id) : [...list, id];
@@ -99,13 +100,8 @@ export function GroupSuggestions({ regionId, state, nodes, busy, onClose, onSave
           onClick={() => pick(scope.length === free.length ? [] : free.map(n => n.id))}>
           {scope.length === free.length ? '清空' : '全选'}
         </button>}</div>
-      <div className="view-choices">
-        {free.map(n => <label key={n.id} className="view-member">
-          <input type="checkbox" disabled={locked} checked={scope.includes(n.id)}
-            onChange={() => pick(toggle(scope, n.id))} />{n.title}
-        </label>)}
-        {free.length < 2 && <p className="muted">需要至少两个未分组的上层主题。</p>}
-      </div>
+      <TopicSelection rows={free} picked={scope} onChange={pick} disabled={locked} />
+      {free.length < 2 && <p className="muted">需要至少两个未分组的上层主题。</p>}
     </> : confirm && model ? <>
       <p className={model.remote ? 'warning-banner' : 'notice-banner'}>
         仅将下列 {leaves.length} 段提问和 {checked.length} 组成员编号发给{model.remote ? '远程' : '本机'}模型

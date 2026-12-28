@@ -1,0 +1,42 @@
+/* 与阅读栏共用字号和主题。低频动作留在原生展开控件内。 */
+.knowledge-changes, .unit-details {
+  font-size: var(--f-13);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.knowledge-changes:empty { display: none; }
+.knowledge-changes { margin-bottom: var(--s-12); }
+.change-topic { color: var(--ink); font-weight: 600; margin-bottom: var(--s-8); }
+.knowledge-recent, .practice-references { margin: var(--s-8) 0; }
+.knowledge-changes p, .unit-details p { margin-block: var(--s-4); white-space: pre-wrap; }
+.unit-label, .unit-details summary span { font-size: var(--f-12); color: var(--muted); }
+.knowledge-changes summary, .unit-details summary {
+  cursor: pointer;
+  color: var(--ink-soft);
+  padding-block: var(--s-4);
+}
+.knowledge-changes summary:hover, .unit-details summary:hover,
+.observation[open] > summary .unit-label, .unit-details[open] > summary { color: var(--accent); }
+.knowledge-card > .unit-details { margin-top: var(--s-4); border-top: 1px solid var(--line); }
+.observation-body, .unit-evidence, .unit-linker {
+  padding: var(--s-8) var(--s-12);
+  margin-bottom: var(--s-4);
+  background: var(--accent-soft);
+  border-radius: var(--r-6);
+}
+.observation-body .unit-evidence { background: var(--card); margin-block: var(--s-8); }
+.unit-actions { display: flex; flex-wrap: wrap; gap: var(--s-4) var(--s-8); align-items: center; }
+.unit-actions button { font-size: var(--f-12); line-height: 1.7; white-space: normal; text-align: left; }
+.unit-linker > select { width: 100%; margin-bottom: var(--s-8); }
+.unit-linker select { font-size: var(--f-12); max-width: 100%; padding: var(--s-4); }
+.observation-settings summary { font-size: var(--f-12); color: var(--muted); }
+.observation-settings label { cursor: pointer; display: flex; align-items: center; gap: var(--s-8); padding-block: var(--s-4); }
+.observation-settings input { accent-color: var(--accent); }
+
+.observation > summary, .unit-details > summary { overflow-wrap: anywhere; }
+.unit-actions .citation { white-space: normal; overflow-wrap: anywhere; }
+.knowledge-changes .observation-body { border-inline-start: 2px solid var(--accent); }
+.observation-body .citations .citation { background: var(--card); }
+.knowledge-card .unit-details > summary { padding-block: var(--s-8) var(--s-4); }
+.unit-details > .unit-evidence { margin-top: var(--s-8); }

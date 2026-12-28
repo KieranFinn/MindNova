@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { errorText } from '../../shared/api';
 import { Linger } from '../../shared/Linger';
 import { Modal } from '../../shared/Modal';
@@ -8,24 +8,23 @@ interface ReturnProps {
   node: ConversationNode;
   count: number;
   generating: boolean;
+  onPark?: () => void;
   onReturn: (node: ConversationNode, requestId: string) => Promise<void>;
-  onAside: () => void;
 }
 
 /** 与删除分开。未核对来源、容量和引用前不移动，以免把别的胶囊顶掉。 */
-export function ReturnCapsule({ node, count, generating, onReturn, onAside }: ReturnProps) {
-  const [show, setShow] = useState(false);
+export function ReturnCapsule({ node, count, generating, onPark, onReturn }: ReturnProps) {
+  const [requestId, setRequestId] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const request = useRef('');
   const full = count >= 20;
-  const close = () => setShow(false);
+  const close = () => setRequestId('');
   const commit = async () => {
-    if (saving || full) return;
+    if (!requestId || saving || full) return;
     setSaving(true);
     setError('');
     try {
-      await onReturn(node, request.current);
+      await onReturn(node, requestId);
       close();
     } catch (cause) {
       setError(errorText(cause, '暂时无法撤回，请重试'));
@@ -37,21 +36,20 @@ export function ReturnCapsule({ node, count, generating, onReturn, onAside }: Re
     <>
       <button type="button" className="text-button capsule-return" disabled={generating} onClick={() => {
         setError('');
-        request.current = crypto.randomUUID();
-        setShow(true);
-      }}>撤回收纳</button>
+        setRequestId(crypto.randomUUID());
+      }}>退回胶囊</button>
       <Linger>
-        {show && (
+        {requestId && (
           <Modal title="撤回到灵感胶囊" onClose={close} busy={saving}>
             <p>「{node.title}」和原对话会一起回到临时队列。区域回放只保留当时的标题和位置。</p>
             <p className="warning-banner">{full
-              ? '灵感胶囊已满 20 条，撤回不会挤掉已有胶囊。请先腾出位置，或改放到图谱的独立区。'
-              : `队列已有 ${count} / 20 条。临时胶囊满后再添一条，最久没聊的对话会被移除。独立区会长期保留。`}</p>
+              ? '灵感胶囊已满 20 条，撤回不会挤掉已有胶囊。请先腾出位置，或把节点拖到自由区。'
+              : `队列已有 ${count} / 20 条。临时胶囊满后再添一条，最久没聊的对话会被移除。本区域自由区的内容会长期保留。`}</p>
             {error && <p role="alert" className="error-text">{error}</p>}
             <div className="modal-actions capsule-actions">
               <button className="button secondary" type="button" disabled={saving} onClick={close}>取消</button>
-              {node.placement !== 'independent' && <button className="button secondary" type="button" disabled={saving}
-                onClick={() => { close(); onAside(); }}>放到独立区</button>}
+              {(full || error) && onPark && <button className="button secondary" type="button" disabled={saving}
+                onClick={() => { close(); onPark(); }}>暂存到自由区</button>}
               <button className="button primary" type="button" disabled={saving || full || generating} onClick={() => void commit()}>
                 {saving ? '正在核对…' : '确认撤回'}
               </button>

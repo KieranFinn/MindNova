@@ -1,72 +1,41 @@
+import { add, button } from './elements.ts';
+import { changedTokens, highlightClue } from './textChange.ts';
 import type { Definition, Direction, FigureSpec } from './contract.ts';
 import { lessonFor } from './lesson.ts';
 import type { Player } from './player.ts';
 import type { FigureState } from './state.ts';
-import { direction, lastFork, positionLabel, progress } from './tour.ts';
+import { awaitingChoice, direction, lastFork, maxProgress, positionLabel, progress } from './tour.ts';
 
 export function timelineFor(spec: FigureSpec, def: Definition, state: FigureState) {
   const plan = lessonFor(spec);
-  const d = direction(plan,state.tour), t = d.tour;
+  const d = direction(plan,state.tour), t = d.tour, blocked = awaitingChoice(d);
   const count = d.raw ? state.time.toFixed(1)+' / '+(def.maxStep/def.rate).toFixed(1)+' s' : positionLabel(d,plan.chapters);
   return {
-    count, value: d.raw ? state.step : progress(d), max: d.raw ? def.maxStep : t.path.length*1000,
-    spoken: count+' · '+d.chapter.title, raw:d.raw, blocked:d.waiting && d.fraction>=1,
+    count, value: progress(d,state.step), max: maxProgress(d,def),
+    spoken: count+' · '+d.chapter.title, raw:d.raw, blocked,
     first: d.raw ? state.step<=0 : t.index===0,
     last: d.raw ? state.step>=def.maxStep : !d.next,
-    finished: d.ended || (d.waiting && d.fraction>=1),
+    finished: d.ended || blocked,
   };
 }
 
-function add<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, css: string, text?: string) {
-  const el = document.createElement(tag);
-  el.className = css;
-  if (text) el.textContent = text;
-  parent.appendChild(el);
-  return el;
-}
-function button(parent: HTMLElement, label: string, fn: () => void, css='') {
-  const el = add(parent,'button',css,label);
-  el.type = 'button';
-  el.onclick = fn;
-  return el;
-}
-
-/** 只在换幕时比较有界文本，分别强调前后真正发生变化的片段。 */
 function example(parent: HTMLElement, pair: [string,string]) {
-  const tokenize = (text: string) => text.match(/[A-Za-z0-9_]+|\s+|./gu) ?? [];
-  const a = tokenize(pair[0]), b = tokenize(pair[1]);
-  const m = a.length, n = b.length;
-  const lengths = Array.from({length:m+1},()=>new Uint16Array(n+1));
-  for (let i=m-1;i>=0;i--) for (let j=n-1;j>=0;j--) {
-    lengths[i][j] = a[i] === b[j] ? lengths[i+1][j+1]+1 : Math.max(lengths[i+1][j],lengths[i][j+1]);
-  }
-  const keep = [new Set<number>(),new Set<number>()];
-  for (let i=0,j=0;i<m && j<n;) {
-    if (a[i]===b[j]) { keep[0].add(i++); keep[1].add(j++); }
-    else if (lengths[i+1][j]>=lengths[i][j+1]) i++;
-    else j++;
-  }
   const row = add(parent,'div','lesson-example');
-  [a,b].forEach((tokens,side)=>{
+  changedTokens(pair).forEach((runs,side)=>{
     if (side) add(row,'span','lesson-yields','→').setAttribute('aria-label','变为');
     const field = add(row,'span',side?'lesson-result':'lesson-input');
-    let current: HTMLElement | undefined;
-    for (let i=0;i<tokens.length;i++) {
-      const changed = !keep[side].has(i);
-      if (!current || (current.tagName==='MARK')!==changed) current = add(field,changed?'mark':'span','');
-      current.append(tokens[i]);
-    }
+    for (const run of runs) add(field,run.changed?'mark':'span','',run.text);
   });
 }
 
 function pinCase(head:HTMLElement,spec:FigureSpec) {
   const walk = spec.walk!;
-  const report = add(head,'details','walk-review');
-  const summary = add(report,'summary','',walk.changes.length?'已修图 · 查看改动':'审图记录');
-  summary.title = '查看模型核对依据和实际改动';
-  const detail = add(report,'div','walk-review-text');
-  add(detail,'div','',walk.review);
   if (walk.changes.length) {
+    const report = add(head,'details','walk-review');
+    const summary = add(report,'summary','','已修正 · 查看改动');
+    summary.title = '查看核对依据和实际改动';
+    const detail = add(report,'div','walk-review-text');
+    add(detail,'div','',walk.review);
     const list = add(detail,'ul','');
     for (const change of walk.changes) add(list,'li','',change);
   }
@@ -76,14 +45,13 @@ function pinCase(head:HTMLElement,spec:FigureSpec) {
   add(task,'span','',walk.aim);
   const given = add(pin,'div','walk-given');
   add(given,'span','walk-key','本例');
-  add(given,'strong','',walk.given);
-  return pin;
+  const subject = add(given,'strong','',walk.given);
+  return {pin,subject,given:walk.given};
 }
 
 function explainCase(spec: FigureSpec, d: Direction, narration: HTMLElement, options: HTMLElement,
-                     getPlayer: ()=>Player|undefined, disabled:boolean, drift:boolean) {
+                     getPlayer: ()=>Player|undefined) {
   const step = d.chapter.decision!;
-  const selected = d.tour.compare;
   const cue = add(narration,'div','walk-clue');
   add(cue,'span','walk-key','依据');
   add(cue,'strong','',step.clue);
@@ -100,23 +68,19 @@ function explainCase(spec: FigureSpec, d: Direction, narration: HTMLElement, opt
   for (const [i,alt] of step.reject.entries()) {
     const name = alt.to!==undefined ? spec.nodes![alt.to] : alt.label!;
     const row = add(options,'div','walk-reject');
-    row.dataset.active = String(selected===i);
     const canLocate = alt.to!==undefined || !!alt.focus?.length;
     const heading = alt.to===undefined && !step.choice?'排除「'+name+'」':'不选「'+name+'」';
     if (canLocate) {
       const choice = button(row,heading,()=>getPlayer()?.compare(i),'walk-alt');
       choice.dataset.compare=String(i);
-      choice.title = selected===i?'回到当前案例':'暂停并在图中定位对照项';
-      choice.setAttribute('aria-pressed',String(selected===i));
-      choice.disabled=disabled;
-      add(choice,'span','walk-locate',selected===i?'返回本例':'定位');
+      add(choice,'span','walk-locate');
     } else add(row,'span','walk-alt',heading);
     add(row,'span','walk-detail',alt.reason);
   }
-  if (drift) {
+  if (spec.walk?.baseline) {
     const notice = add(options,'div','walk-drift');
     add(notice,'span','','参数已调整，讲解仍以本例的初值为准。');
-    button(notice,'恢复案例参数',()=>getPlayer()?.restoreExample(),'walk-restore').disabled=disabled;
+    button(notice,'恢复案例参数',()=>getPlayer()?.restoreExample(),'walk-restore');
   }
 }
 
@@ -125,13 +89,10 @@ export function bindLesson(head: HTMLElement, notes: HTMLElement, spec: FigureSp
   const plan = lessonFor(spec);
   head.replaceChildren();
   notes.replaceChildren();
-  const mode = add(head,'div','lesson-mode');
-  mode.setAttribute('role','group');
-  mode.setAttribute('aria-label','观看方式');
-  const guided = button(mode,'讲解',()=>getPlayer()?.mode('guide'));
-  const all = button(mode,'全图',()=>getPlayer()?.mode('all'));
-  guided.title='按步骤理解当前路径';
-  all.title='查看完整结构，保留讲解进度';
+  const overview = button(head,'看全图',()=>{
+    const player = getPlayer();
+    if (player) player.mode(player.current().tour.mode==='guide'?'all':'guide');
+  },'lesson-link');
   const stages = add(head,'select','lesson-stages');
   stages.setAttribute('aria-label','跳到讲解步骤');
   stages.onpointerdown=()=>getPlayer()?.pause();
@@ -144,7 +105,7 @@ export function bindLesson(head: HTMLElement, notes: HTMLElement, spec: FigureSp
   narration.setAttribute('aria-atomic','true');
   const options = add(notes,'div','lesson-options');
   options.setAttribute('role','group');
-  options.setAttribute('aria-label','选择接下来的路径');
+  options.setAttribute('aria-label',spec.walk?'其他选择与辨析':'选择接下来的路径');
   const roots = !plan.route && plan.roots.length > 1 ? add(head,'select','lesson-roots') : undefined;
   if (roots) {
     roots.setAttribute('aria-label','切换起点');
@@ -153,12 +114,28 @@ export function bindLesson(head: HTMLElement, notes: HTMLElement, spec: FigureSp
     roots.onchange=()=>getPlayer()?.go(Number(roots.value));
   }
   const pin = spec.walk ? pinCase(head,spec) : undefined;
-  let previous = '', trajectory = '';
+  let previous = '', trajectory = '', content = '';
+  // 只在换幕时更新讲解内容，切换对照、接管镜头和锁定都不打断焦点或重复朗读全文。
+  function syncOptions(selected:number|undefined, disabled:boolean, drift:boolean) {
+    for (const el of options.querySelectorAll('button')) {
+      if (el.disabled!==disabled) el.disabled=disabled;
+      if (el.dataset.compare===undefined) continue;
+      const active=Number(el.dataset.compare)===selected;
+      if (el.getAttribute('aria-pressed')===String(active)) continue;
+      el.setAttribute('aria-pressed',String(active));
+      el.parentElement!.dataset.active=String(active);
+      el.title=active?'回到当前案例':'暂停并在图中定位对照项';
+      el.querySelector('.walk-locate')!.textContent=active?'返回本例':'定位';
+    }
+    const notice=options.querySelector<HTMLElement>('.walk-drift');
+    if (notice) notice.hidden=!drift;
+  }
   return (state: FigureState, disabled: boolean) => {
     const {tour} = state;
     const drift = !!spec.walk?.baseline && Object.entries(spec.walk.baseline).some(([k,v])=>v!==state.params[k]);
     const route = tour.path.join('.');
-    const identity = [route,tour.index,tour.mode,tour.manual,tour.compare,drift,disabled].join('/');
+    const step=[route,tour.index,tour.mode].join('/');
+    const identity = [step,tour.manual,tour.compare,drift,disabled].join('/');
     if (previous === identity) return;
     previous=identity;
     const d = direction(plan,tour), beat=d.chapter, guide=tour.mode==='guide';
@@ -174,26 +151,25 @@ export function bindLesson(head: HTMLElement, notes: HTMLElement, spec: FigureSp
     stages.title=beat.title;
     stages.disabled=disabled || tour.path.length<=1;
     if (roots) { roots.value=String(tour.path[0]); roots.disabled=disabled; }
-    guided.setAttribute('aria-pressed',String(guide));
-    all.setAttribute('aria-pressed',String(!guide));
+    overview.textContent = guide ? '看全图' : spec.walk ? '回到本例' : '回到步骤';
+    overview.title = guide ? '查看完整结构，保留当前进度' : '从刚才的位置继续';
     fork = lastFork(plan,tour);
     back.hidden = fork<0;
     resume.hidden = !plan.scene || !guide || !tour.manual;
-    guided.disabled=all.disabled=back.disabled=resume.disabled=disabled;
-    const focused = options.ownerDocument.activeElement;
-    const selectedButton = focused instanceof HTMLElement && options.contains(focused) ? focused.dataset.compare : undefined;
+    overview.disabled=back.disabled=resume.disabled=disabled;
+    if (content===step) { syncOptions(tour.compare,disabled,drift); return; }
+    content=step;
     narration.replaceChildren();
     options.replaceChildren();
     if (pin && beat.decision) {
-      pin.hidden=!guide;
+      pin.pin.hidden=!guide;
       notes.hidden=!guide;
       narration.hidden=!guide;
       options.hidden=!guide;
       if (guide) {
-        explainCase(spec,d,narration,options,getPlayer,disabled,drift);
-        if (selectedButton!==undefined && /^\d+$/.test(selectedButton)) {
-          options.querySelector<HTMLButtonElement>('[data-compare="'+selectedButton+'"]')?.focus({preventScroll:true});
-        }
+        highlightClue(pin.subject,pin.given,beat.decision.clue);
+        explainCase(spec,d,narration,options,getPlayer);
+        syncOptions(tour.compare,disabled,drift);
       }
       return;
     }

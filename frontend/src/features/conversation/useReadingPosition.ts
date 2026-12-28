@@ -1,0 +1,91 @@
+import { useLayoutEffect, useRef } from 'react';
+import { calm, play, timing } from '../../shared/motion';
+
+/** 同一轮输出中，浏览器派发 scroll 时正文可能已长了几行。按实际写入的位置辨别主动翻阅。 */
+export function useReadingPosition(nodeId: string, ready: boolean, highlight: unknown, request?: string) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const column = useRef<HTMLDivElement>(null);
+  const places = useRef(new Map<string, number>());
+  const active = useRef(nodeId);
+  const jump = useRef<() => void>();
+
+  useLayoutEffect(() => {
+    const box = scroller.current, text = column.current;
+    if (!ready || !box || !text) return;
+    let frame = 0, last = 0;
+    let following = !highlight && !places.current.has(nodeId);
+    let written = box.scrollTop;
+    let previousEnd = box.scrollHeight - box.clientHeight;
+    function stop() {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+    }
+    const write = (at: number) => {
+      box.scrollTop = at;
+      written = box.scrollTop;
+    };
+    jump.current = () => {
+      stop();
+      following = true;
+      places.current.delete(nodeId);
+      write(box.scrollHeight);
+    };
+    if (!highlight) {
+      write(places.current.get(nodeId) ?? box.scrollHeight);
+      play(text, [{ opacity: .76 }, { opacity: 1 }], { duration: timing.quick });
+    }
+    const moved = () => {
+      const at = box.scrollTop;
+      if (written === at || !box.clientHeight) return;
+      stop();
+      // 松手时到达上一帧末尾也算回到底部，新的段落可能先于 scroll 事件到达。
+      const returning = at > written;
+      const end = box.scrollHeight - box.clientHeight;
+      following = end - at <= 2 || (returning && Math.min(previousEnd, end) - at <= 36);
+      if (following) places.current.delete(nodeId);
+      else places.current.set(nodeId, Math.max(0, at));
+      written = at;
+    };
+    const step = (now: number) => {
+      frame = 0;
+      if (!following || !box.clientHeight) return;
+      if (box.scrollTop !== written) moved();
+      if (!following) return;
+      const end = box.scrollHeight - box.clientHeight, gap = end - written;
+      if (gap <= 2 || gap > box.clientHeight / 2 || calm()) {
+        if (gap) write(end);
+        return;
+      }
+      // 连续换行时追随最新的末尾，一次只走剩余路程的一部分，不排队、不重启动画。
+      const dt = Math.max(0, now - last);
+      last = now;
+      if (dt) write(end - gap * Math.exp(-dt / (timing.quick / 5)));
+      frame = requestAnimationFrame(step);
+    };
+    const watch = new ResizeObserver(() => {
+      if (!box.clientHeight) return;
+      moved();
+      previousEnd = box.scrollHeight - box.clientHeight;
+      if (!following || frame) return;
+      if (calm()) return write(previousEnd);
+      last = performance.now();
+      frame = requestAnimationFrame(step);
+    });
+    watch.observe(text);
+    watch.observe(box);
+    box.addEventListener('scroll', moved);
+    return () => {
+      stop();
+      watch.disconnect();
+      box.removeEventListener('scroll', moved);
+      jump.current = undefined;
+    };
+  }, [nodeId, ready, highlight]);
+
+  // 在别处等待回答后回到此节点，应当保留离开前的阅读位置。
+  useLayoutEffect(() => {
+    if (active.current === nodeId && request) jump.current?.();
+    active.current = nodeId;
+  }, [nodeId, request]);
+  return { scroller, column };
+}

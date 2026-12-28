@@ -33,7 +33,7 @@
 /* 线索与用户判断始终分开，编辑时把整块空间让给原话和判断。 */
 .relation-tabs { display: flex; flex: 0 0 auto; gap: var(--s-2); margin-bottom: var(--s-12); padding: var(--s-2); border-radius: var(--r-10); background: var(--soft); }
 .relation-tabs button { min-width: 0; flex: 1 1 auto; min-height: 30px; padding: var(--s-4); border-radius: var(--r-6); color: var(--ink-soft); font-size: var(--f-12); }
-.relation-tabs button[aria-pressed="true"] { color: var(--accent); font-weight: 650; background: var(--card); }
+.relation-tabs button[aria-pressed="true"] { color: var(--accent); font-weight: 650; }
 .relation-tabs button:not(:disabled):hover { color: var(--accent); }
 .relation-actions, .relation-scope { display: flex; align-items: center; gap: var(--s-4); flex-wrap: wrap; }
 .relation-actions .relation-danger { color: var(--danger); }

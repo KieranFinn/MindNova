@@ -30,22 +30,22 @@ DOM_ALLOWED = {
     "frontend/src/features/conversation/SelectionToolbar.tsx",
 }
 ENTER_KEY = re.compile(r"key\s*===?\s*['\"]Enter['\"]|keyCode\s*===?\s*13")
-PAID_CALL = re.compile(r"\b(?:getFollowUps|extractKnowledge|generateBigBang|previewAbstraction|distillMerge|applyMerge|sendMessage|testModelSettings|testModelProfile|generateDiagram|illustrateAnswer|judgeRelations|nameGroups)\(")
+PAID_CALL = re.compile(r"\b(?:getFollowUps|extractKnowledge|generateBigBang|previewAbstraction|distillMerge|applyMerge|sendMessage|testModelSettings|testModelProfile|generateDiagram|illustrateAnswer|teachFigure|generatePractice|judgeRelations|nameGroups)\(")
 
 # 后端各层能引用哪些项目内的包；箭头只能朝里指，domain 谁也不依赖
 ALLOWED_IMPORTS = {
     "domain": {"domain"},
     "services": {"services", "domain"},
     "infra": {"infra", "domain", "app.config"},
-    "web": {"web", "services", "domain", "app.deps"},
+    "web": {"web", "services", "domain", "app.deps", "app.deps_study"},
 }
 PROJECT_PACKAGES = {"app", "domain", "infra", "services", "web", "scripts", "tests"}
 # 框架和驱动只许出现在它们自己那一层
 FRAMEWORKS = {
-    "domain": {"fastapi", "starlette", "pydantic", "sqlalchemy", "openai", "httpx"},
-    "services": {"fastapi", "starlette", "pydantic", "sqlalchemy", "openai", "httpx"},
+    "domain": {"fastapi", "starlette", "pydantic", "sqlalchemy", "openai", "httpx", "httpx2"},
+    "services": {"fastapi", "starlette", "pydantic", "sqlalchemy", "openai", "httpx", "httpx2"},
     "infra": {"fastapi", "starlette"},
-    "web": {"openai", "httpx"},
+    "web": {"openai", "httpx", "httpx2"},
 }
 
 Finding = tuple[str, int, str]

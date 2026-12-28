@@ -40,7 +40,7 @@
 .app-shell.dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; }
 .app-shell.dragging .capsule { cursor: grabbing; }
 .capsule-ghost { position: fixed; z-index: var(--z-drag); top: 0; left: 0; pointer-events: none; will-change: transform; }
-.capsule-ghost-body { display: flex; align-items: center; gap: var(--s-8); overflow: hidden; padding: 0 var(--s-16); border: 1px solid var(--accent); border-radius: var(--r-full); background: var(--card); box-shadow: 0 10px 26px -10px var(--shadow); color: var(--ink); transition: width var(--t-quick) var(--ease), height var(--t-quick) var(--ease), transform var(--t-move) var(--ease), opacity var(--t-quick); }
+.capsule-ghost-body { display: flex; align-items: center; gap: var(--s-8); overflow: hidden; padding: 0 var(--s-16); border: 1px solid var(--accent); border-radius: var(--r-full); background: var(--card); box-shadow: 0 10px 26px -10px var(--shadow); color: var(--ink); transition: width var(--t-quick) var(--ease), height var(--t-quick) var(--ease), transform var(--t-quick) var(--ease), opacity var(--t-quick); }
 .capsule-ghost-body .capsule-mark { color: var(--accent); }
 .capsule-ghost-body > span { display: grid; min-width: 0; }
 .capsule-ghost-body strong { overflow: hidden; font-size: var(--f-13); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
@@ -48,7 +48,7 @@
 .capsule-ghost.as-node .capsule-ghost-body { gap: var(--s-8); padding: 0 var(--s-8); }
 .capsule-ghost.as-node .capsule-ghost-body strong { display: -webkit-box; font-size: var(--f-12); line-height: 1.15; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .capsule-ghost.as-node .capsule-ghost-body small { display: block; }
-.capsule-ghost.landing.as-seed .capsule-ghost-body { opacity: 0; transform: scale(.2); }
+.capsule-ghost.landing.as-seed .capsule-ghost-body { opacity: 0; transform: scale(.72); }
 
 /* 能放的区域描出边来，经过的那个亮起来 */
 .region-list.receiving .row-actions { visibility: hidden; }
@@ -59,7 +59,6 @@
 /* 图谱等着它落下 */
 .graph-canvas { transition: box-shadow var(--t-quick); }
 .graph-section.receiving .graph-canvas { box-shadow: inset 0 0 0 1px var(--line-strong); }
-.graph-section.receiving.over .graph-canvas { box-shadow: inset 0 0 0 2px var(--accent); }
 
 
 /* 一次只给当前问题带上自己勾选的卡。左栏首问和对话框共用同一个选择器。 */

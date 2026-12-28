@@ -43,7 +43,7 @@ export function MergeDialogs({ merging, onExtend, onExtended }: MergeDialogsProp
       <Linger>
         {extending && (
           <ExtendDialog
-            key={extending[0].id}
+            key={JSON.stringify(extending.map(node => [node.regionId, node.id]))}
             source={extending[0]}
             target={extending[1]}
             onSwap={() => setExtending([extending[1], extending[0]])}

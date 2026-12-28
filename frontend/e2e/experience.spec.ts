@@ -1,6 +1,7 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { compare, concurrentReports, offer, openBigBang, test } from './report-session';
 import {
-  answers, artifact, branchLast, composer, createRegion, currentTitle, openRegions, selectRegion,
+  answers, artifact, branchLast, composer, createRegion, currentTitle, selectRegion,
   selectText, selectTreeNode, send,
 } from './helpers';
 
@@ -132,99 +133,94 @@ test('知识卡可以删除，切换节点后不会带着别处的提取按钮',
   await answers(page).last().getByRole('button', { name: '知识卡' }).click();
   await page.getByRole('button', { name: '从所选回答提取 / 刷新' }).click();
   await expect(page.locator('.knowledge-card')).toHaveCount(1);
-  await expect(page.getByRole('status')).toContainText('新增 1 条');
+  await expect(page.locator('.analysis-section [role=status]')).toContainText('新增 1 条');
   await branchLast(page, '知识分支');
-  await expect(page.locator('.knowledge-card')).toHaveCount(1);
+  const card = page.locator('.knowledge-card');
+  await expect(card).toHaveCount(1);
   await expect(page.getByRole('button', { name: '从所选回答提取 / 刷新' })).toHaveCount(0);
-  await page.locator('.knowledge-card').getByRole('button', { name: '删除' }).click();
-  await page.getByRole('button', { name: '确定删除？' }).click();
-  await expect(page.locator('.knowledge-card')).toHaveCount(0);
+  await expect(card).toContainText('仅来源节点可改');
+  await expect(card.getByRole('button', { name: '管理' })).toHaveCount(0);
+  await card.getByRole('button', { name: '来自「知识整理」↗' }).click();
+  await expect(currentTitle(page)).toHaveText('知识整理');
+  await card.getByRole('button', { name: '管理' }).click();
+  await card.getByRole('button', { name: '删除', exact: true }).click();
+  await expect(card).toContainText('删除这张知识卡及其版本？');
+  await card.getByRole('button', { name: '确定删除' }).click();
+  await expect(card).toHaveCount(0);
   await page.reload();
   await page.getByRole('button', { name: '知识', exact: true }).click();
-  await expect(page.locator('.empty-panel')).toContainText('还没有知识卡');
+  await expect(page.locator('.analysis-section .empty-panel')).toContainText('还没有知识卡');
 });
 
-test('报告的下一步能直接开分支，之后提示新增轮次，切到别的区域不会串', async ({ page }) => {
+test('按来源开分支，把报告的下一步放进草稿，主动发送后只更新本区域', async ({ page, reports }) => {
   await page.goto('/');
   await createRegion(page, '报告乙');
   await createRegion(page, '报告甲');
-  await send(page, '甲的问题');
-  await page.getByRole('button', { name: '✦ 生成 BigBang 区域报告' }).click();
-  await expect(page.getByRole('button', { name: '生成区域报告', exact: true })).toBeDisabled();
-  await expect(page.locator('.report-section .empty-panel')).toContainText('还差 2 轮');
-  await send(page, '第二问');
-  await send(page, '第三问');
-  await page.getByRole('button', { name: '生成区域报告', exact: true }).click();
+  const archive = page.locator('.tool-tabs').getByRole('button', { name: 'Big Bang' });
+  await compare(page, reports.examples[0], true);
+  const reads: string[] = [];
+  page.on('request', req => { if (req.url().includes('/analysis/bigbang?reportId=')) reads.push(req.url()); });
+  await openBigBang(page, reports);
   const report = page.getByTestId('bigbang-report');
-  await expect(report).toContainText('下一步可以问');
-  await expect(report.locator('.citation').first()).toContainText('报告甲 #1');
+  await expect(report).toContainText('下一次验证');
+  await expect(report.locator('.insight-sides .citation')).toHaveText(['报告甲 #2 ↗', '报告甲 #4 ↗']);
+  expect(reads).toHaveLength(0);
   await page.screenshot({ path: artifact('report.png') });
-
-  await report.getByRole('button', { name: '从来源分支追问' }).last().click();
+  await report.locator('.insight-sides .citation').last().click();
+  await branchLast(page, '从第二处继续验证');
   await expect(page.locator('.source-banner')).toContainText('报告甲');
+  await archive.click();
+  await composer(page).fill('先写下预测。');
+  await report.getByRole('button', { name: '放进输入框' }).click();
+  await expect(composer(page)).toHaveValue(/^先写下预测。\s*保持其余条件不变/);
+  await expect(answers(page)).toHaveCount(0);
+  const refreshed = page.waitForResponse(r => r.url().includes('/analysis/bigbang?reportId='));
+  await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(answers(page)).toHaveCount(1);
-  await expect(page.locator('.notice-banner')).toContainText('多了 1 轮');
-
+  expect((await (await refreshed).json()).newRounds).toBe(1);
+  await expect(report).toContainText('此后多了 1 轮');
   await selectRegion(page, '报告乙');
-  await expect(page.locator('.report-section .empty-panel')).toContainText('还差 3 轮');
+  await expect(archive).toHaveCount(0);
+  await expect(offer(page)).toHaveCount(0);
   await expect(report).toHaveCount(0);
 });
 
 for (const ending of ['断线', '停止']) {
-  test(`报告刚提交就${ending}，另一个窗口又生成了报告，仍只找回自己的那份`, async ({ page }) => {
-    await page.goto('/');
-    await createRegion(page, `找回报告${ending}`);
-    for (const question of ['第一问', '第二问', '第三问']) await send(page, question);
-    await page.getByRole('button', { name: '✦ 生成 BigBang 区域报告' }).click();
-    const generate = page.getByRole('button', { name: '生成区域报告', exact: true });
-    await expect(generate).toBeEnabled();
-    let number = '', first = '', second = '', posts = 0;
-    await page.route('**/analysis/bigbang', async (route) => {
-      const req = route.request();
-      if (req.method() !== 'POST') return route.continue();
-      posts++;
-      number = req.postDataJSON().requestId;
-      const saved = await route.fetch();
-      expect(await saved.text()).toContain('event: report');
-      first = (await (await page.request.get(req.url())).json()).id;
-      const newer = await page.request.post(req.url(), { data: {} });
-      expect(await newer.text()).toContain('event: report');
-      second = (await (await page.request.get(req.url())).json()).id;
-      if (ending === '断线') await route.abort('connectionreset');
-    });
-    const found = page.waitForResponse((res) => res.url().includes('/analysis/bigbang?requestId='));
-    await generate.click();
-    await expect.poll(() => second).not.toBe('');
-    expect(second).not.toBe(first);
-    if (ending === '停止') await page.getByRole('button', { name: '停止生成', exact: true }).click();
-    const answer = await found;
-    expect(new URL(answer.url()).searchParams.get('requestId')).toBe(number);
-    expect(answer.request().method()).toBe('GET');
-    expect((await answer.json()).id).toBe(first);
-    await expect(page.getByTestId('bigbang-report')).toBeVisible();
-    expect(posts).toBe(1);
+  test(`报告刚提交就${ending}，另一个窗口又生成了报告，仍只找回自己的那份`, async ({ page, reports }) => {
+    await concurrentReports(page, reports, ending);
   });
 }
 
-test('分析任务显示各自远程收件方、材料和一次调用上限，停止后逐笔核对', async ({ page }) => {
-  // 只模拟界面收到的模板和取消回执，测试引擎始终离线，三个任务都在浏览器内截住。
-  await page.route('**/settings/model?includeVersion=true', async (route) => {
-    const response = await route.fetch();
-    const target = (name: string) => ({
-      provider: 'openai', profileName: '研究模板', model: name, baseUrl: `https://${name}.invalid/v1`,
-    });
-    await route.fulfill({ response, json: {
-      ...await response.json(), taskModels: { followUps: target('follow'), knowledge: target('cards'), report: target('report') },
-    } });
-  });
+test('重启后机会检查失联，仍可只读找回本区域已保存的最后一份成果', async ({ page, reports }) => {
+  await page.goto('/');
+  await createRegion(page, '中断后的归档');
+  await compare(page, reports.examples[0]);
+  await openBigBang(page, reports);
+  const report = page.getByTestId('bigbang-report');
+  await expect(report).toContainText(reports.examples[0][0][1]);
+  await page.route('**/analysis/bigbang/opportunity*', route => route.fulfill({ status: 503 }));
+  const reads: string[] = [];
+  page.on('request', r => { if (r.url().endsWith('/analysis/bigbang')) reads.push(r.method()); });
+  await page.reload();
+  await page.locator('.tool-tabs').getByRole('button', { name: 'Big Bang' }).click();
+  await expect(report).toContainText(reports.examples[0][0][1]);
+  expect(reads).toEqual(['GET']);
+});
+
+test('分析任务显示各自远程收件方、材料和一次调用上限，停止后逐笔核对', async ({ page, reports }) => {
+  reports.remoteLabels = true;
   await page.goto('/');
   await createRegion(page, '任务边界');
-  for (const question of ['问题一', '问题二', '问题三']) await send(page, question);
+  await compare(page, reports.examples[0]);
   const sent: string[] = [], cancelled: string[] = [], checked: string[] = [];
   await page.route(/\/(follow-ups|knowledge|analysis\/bigbang)$/, async (route) => {
-    if (route.request().method() !== 'POST') return route.continue();
+    if (route.request().method() !== 'POST') return route.fallback();
     const body = route.request().postDataJSON();
     expect(body.modelVersion).toEqual(expect.any(Number));
+    if (route.request().url().endsWith('/analysis/bigbang')) {
+      expect(body).toEqual({ requestId: expect.any(String), modelVersion: expect.any(Number),
+        opportunity: expect.stringMatching(/^[0-9a-f]{32}$/), includeStudy: false });
+    }
     sent.push(body.requestId);
   });
   await page.route(/\/operations\/[^/]+(\/cancel)?$/, async (route) => {
@@ -262,16 +258,20 @@ test('分析任务显示各自远程收件方、材料和一次调用上限，�
   await expect(page.locator('.analysis-section [role=status]')).toContainText('已停止提取知识');
   await expect(knowledge).toBeEnabled();
 
-  await page.getByRole('button', { name: '✦ 生成 BigBang 区域报告' }).click();
-  const report = page.getByRole('button', { name: '生成区域报告', exact: true });
-  await expect(report).toHaveAccessibleDescription(/本区域的探索路径和已完成的问答.*研究模板.*report\.invalid.*最多 1 次.*可停止.*收费/);
-  await expect(page.locator('.report-section .analysis-access')).toBeVisible();
-  await expect(page.locator('.report-section .empty-panel')).toContainText('还没有报告');
+  await page.locator('.tool-tabs').getByRole('button', { name: '图谱' }).click();
+  await expect(offer(page)).toHaveAccessibleDescription(/本区域的思路名称与问答节选.*研究模板.*report\.invalid.*1 次.*可停止.*收费/);
+  await page.getByText('查看发送内容', { exact: true }).click();
+  const rows = page.locator('.insight-material');
+  for (const [i, [question, answer]] of reports.examples[0].entries()) {
+    await expect(rows.nth(i)).toContainText(question);
+    await expect(rows.nth(i)).toContainText(answer);
+  }
   await page.screenshot({ path: artifact('外发范围-区域报告.png'), animations: 'disabled' });
-  await report.click();
+  expect(sent).toHaveLength(2);
+  await offer(page).click();
   await expect.poll(() => sent.length).toBe(3);
   await page.getByRole('button', { name: '停止生成', exact: true }).click();
-  await expect(page.locator('.report-section [role=status]')).toContainText('已停止生成报告');
+  await expect(page.locator('.report-section [role=status]')).toContainText('已停止这次分析');
   expect(new Set(sent).size).toBe(3);
   expect(cancelled).toEqual(sent);
   expect(checked).toEqual(sent);
@@ -324,28 +324,36 @@ test('停止结果未知时不给成功提示，也不自动重发分析', async
   expect(sent).toBe(1);
 });
 
-test('最初读到的空报告迟到，不会盖掉刚完成的报告', async ({ page }) => {
-  await page.goto('/');
-  await createRegion(page, '旧读晚到');
-  for (const question of ['第一问', '第二问', '第三问']) await send(page, question);
-  let release: (() => Promise<void>) | undefined;
-  await page.route('**/analysis/bigbang', async (route) => {
-    if (route.request().method() !== 'GET') return route.continue();
-    const response = await route.fetch();
-    expect(await response.json()).toBeNull();
-    release = () => route.fulfill({ response });
+for (const late of ['空结果', '旧报告']) {
+  test(`回看时的${late}迟到，不会盖掉刚完成的报告`, async ({ page, reports }) => {
+    if (late === '空结果') await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    await createRegion(page, '旧读晚到');
+    await compare(page, reports.examples[0]);
+    await openBigBang(page, reports);
+    const report = page.getByTestId('bigbang-report');
+    await expect(report).toContainText(reports.examples[0][0][1]);
+    await page.getByRole('button', { name: '关闭 Big Bang' }).click();
+    await compare(page, reports.examples[1]);
+    const held = Promise.withResolvers<() => Promise<void>>();
+    await page.route('**/analysis/bigbang?reportId=*', async route => {
+      const response = await reports.reply(route.request());
+      expect(response.body).toContain(reports.examples[0][0][1]);
+      held.resolve(() => route.fulfill(late === '空结果' ? { body: 'null', contentType: 'application/json' } : response));
+    }, { times: 1 });
+    await page.locator('.tool-tabs').getByRole('button', { name: 'Big Bang' }).click();
+    const release = await held.promise;
+    await offer(page).click();
+    await expect(report).toContainText(reports.examples[1][0][1]);
+    if (late === '空结果') await expect(page.locator('.bigbang.done, .report-content.arriving')).toHaveCount(0);
+    const read = page.waitForResponse(res => res.url().includes('/analysis/bigbang?reportId='));
+    await release();
+    await (await read).finished();
+    await expect(page.getByLabel('回看历次 Big Bang').locator('option')).toHaveCount(2);
+    await expect(report).toContainText(reports.examples[1][0][1]);
+    await expect(report.locator('.citation').first()).toBeVisible();
   });
-  await page.getByRole('button', { name: '✦ 生成 BigBang 区域报告' }).click();
-  await expect.poll(() => !!release).toBe(true);
-  await page.getByRole('button', { name: '生成区域报告', exact: true }).click();
-  const report = page.getByTestId('bigbang-report');
-  await expect(report).toBeVisible();
-  const read = page.waitForResponse((res) => res.url().endsWith('/analysis/bigbang') && res.request().method() === 'GET');
-  await release!();
-  await (await read).finished();
-  await expect(page.getByRole('button', { name: '重新生成报告', exact: true })).toBeVisible();
-  await expect(report.locator('.citation').first()).toBeVisible();
-});
+}
 
 test('检查原有知识卡时停止，尚未发起的模型请求和取消操作都不发送', async ({ page }) => {
   await page.goto('/');

@@ -59,6 +59,13 @@ def test_broken_lines_are_reported_instead_of_guessed():
         seen([node("甲", "没了", "没了1")], "甲")
 
 
+def test_deep_sources_do_not_use_recursion():
+    chain = [node("0")] + [node(str(i), str(i - 1), f"答{i}") for i in range(1, 5500)]
+    visible = seen(chain, "5499")
+    assert [key for key, _ in visible] == [n.id for n in chain]
+    assert visible[0][1] == {"答1"} and visible[-1][1] is None
+
+
 async def test_the_model_reads_both_sources_up_to_the_chosen_answers(db):
     nodes, messages = NodeRepository(db), MessageRepository(db)
 

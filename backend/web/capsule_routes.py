@@ -8,7 +8,7 @@ from domain.node import Node
 from services.capsule_references import ReferenceService
 from services.capsule_service import CapsuleService
 from services.context_estimate import ContextEstimator
-from web.errors import http_error
+from web.errors import api_errors
 from web.schemas.base import ApiModel, KnownId, UUID_TEXT
 from web.schemas.structure import AdoptCapsuleRequest, NewNodeRequest, NodeResponse
 from web.schemas.talk import ReferenceRequest
@@ -17,6 +17,7 @@ router = APIRouter(prefix="/api/v1")
 
 
 class ReturnRequest(ApiModel):
+    allow_continued: bool = Field(default=False, strict=True)
     expected_version: int = Field(gt=0, strict=True)
     request_id: Annotated[str, Field(pattern=UUID_TEXT)]
 
@@ -60,7 +61,7 @@ async def create_capsule(
     req: CreateCapsuleRequest, service: CapsuleService = Depends(get_capsule_service),
     references: ReferenceService = Depends(get_reference_service), estimate: ContextEstimator = Depends(get_context_estimator),
 ):
-    try:
+    with api_errors():
         selection = req.selection()
         if not selection:
             return await service.create(req.title, req.id)
@@ -71,43 +72,35 @@ async def create_capsule(
         node = await service.create(req.title, req.id)
         references.activate(node, selection, material)
         return node
-    except ValueError as error:
-        raise http_error(error)
 
 
 @router.post("/capsules/{capsule_id}/references/preview", response_model=PreviewResponse)
 async def preview_references(
     capsule_id: str, req: PreviewRequest, service: ReferenceService = Depends(get_reference_service),
 ):
-    try:
+    with api_errors():
         return await service.preview(capsule_id, req.region_id, req.question, req.starting)
-    except ValueError as error:
-        raise http_error(error)
 
 
 @router.delete("/capsules/{capsule_id}")
 async def delete_capsule(capsule_id: str, service: CapsuleService = Depends(get_capsule_service)):
-    try:
+    with api_errors():
         await service.delete(capsule_id)
         return {"status": "ok"}
-    except ValueError as error:
-        raise http_error(error)
 
 
 @router.post("/capsules/{capsule_id}/adopt", response_model=NodeResponse)
 async def adopt_capsule(
     capsule_id: str, req: AdoptCapsuleRequest, service: CapsuleService = Depends(get_capsule_service)
 ):
-    try:
+    with api_errors():
         place = (req.x, req.y) if req.x is not None and req.y is not None else None
-        return _response(*await service.adopt(capsule_id, req.region_id, place, req.confirm_references))
-    except ValueError as error:
-        raise http_error(error)
+        return _response(*await service.adopt(capsule_id, req.region_id, place, req.confirm_references, req.placement))
 
 
 @router.post("/nodes/{node_id}/return-to-capsules", response_model=NodeResponse)
 async def return_capsule(node_id: str, req: ReturnRequest, service: CapsuleService = Depends(get_capsule_service)):
-    try:
-        return _response(*await service.return_to_queue(node_id, req.expected_version, req.request_id))
-    except ValueError as error:
-        raise http_error(error)
+    with api_errors():
+        return _response(*await service.return_to_queue(
+            node_id, req.expected_version, req.request_id, allow_continued=req.allow_continued,
+        ))

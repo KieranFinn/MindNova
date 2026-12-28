@@ -21,7 +21,7 @@ async function carry(page: Page, from: string, to: string) {
 }
 
 async function dropOn(page: Page, action: 'merge' | 'extend') {
-  await expect(zones(page)).toHaveCount(2);
+  await expect(zones(page)).toHaveCount(4);
   const box = (await page.locator(`[data-zone="${action}"]`).boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 6 });
   await expect(page.locator(`[data-zone="${action}"]`)).toHaveClass('over');
@@ -55,7 +55,7 @@ async function pickBoth(page: Page) {
   return generate;
 }
 
-test('融合：拖上去停一秒，挑几条，下面长出新节点；原来两个只能看，消解后照常', async ({ page }) => {
+test('融合：拖上去停留，挑几条，下面长出新节点；原来两个只能看，消解后照常', async ({ page }) => {
   await twoTopics(page, '震荡');
   const sent = watchWrites(page);
   const seats = [await spot(page, '震荡'), await spot(page, '小批量')];
@@ -132,14 +132,14 @@ test('M01 提前一毫秒换目标会重新计时，系统返回、指针取消�
   await page.clock.install({ time: new Date(now - 2000) });
   await page.clock.pauseAt(new Date(now));
   await carry(page, '计时', '小批量');
-  await page.clock.runFor(999);
+  await page.clock.runFor(419);
   await expect(zones(page)).toHaveCount(0);
   const third = await center(page, '另一个目标');
   await page.mouse.move(third.x, third.y);
-  await page.clock.runFor(999);
+  await page.clock.runFor(419);
   await expect(zones(page)).toHaveCount(0);
   await page.clock.runFor(1);
-  await expect(zones(page)).toHaveCount(2);
+  await expect(zones(page)).toHaveCount(4);
   await expect(node(page, '另一个目标')).toHaveClass(/meeting/);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('shell', { detail: 'back' })));
   await page.mouse.up();
@@ -148,8 +148,8 @@ test('M01 提前一毫秒换目标会重新计时，系统返回、指针取消�
   await expect.poll(() => spot(page, '计时')).toBe(before);
   for (const event of ['pointercancel', 'touchstart']) {
     await carry(page, '计时', '小批量');
-    await page.clock.runFor(1000);
-    await expect(zones(page)).toHaveCount(2);
+    await page.clock.runFor(420);
+    await expect(zones(page)).toHaveCount(4);
     await page.evaluate((kind) => {
       if (kind === 'pointercancel') return window.dispatchEvent(new PointerEvent('pointercancel'));
       const touches = [1, 2].map((identifier) => new Touch({ identifier, target: document.body }));
@@ -160,7 +160,7 @@ test('M01 提前一毫秒换目标会重新计时，系统返回、指针取消�
     await page.clock.runFor(600);
     await expect.poll(() => spot(page, '计时')).toBe(before);
   }
-  await page.clock.runFor(1000);
+  await page.clock.runFor(420);
   expect(sent).toEqual([]);
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
@@ -240,13 +240,14 @@ test('融合：没停够、按 Esc、没放进落区，都不改图', async ({ p
   const seat = await spot(page, '反悔');
   // 停满之前离开，再放到空处，就是普通的拖动
   await carry(page, '反悔', '小批量');
-  await page.waitForTimeout(600);
+  await page.waitForTimeout(120);
+  await expect(zones(page)).toHaveCount(0);
   const away = await center(page, '小批量');
   await page.mouse.move(away.x, away.y + 170, { steps: 8 });
   await page.waitForTimeout(700);
   await expect(zones(page)).toHaveCount(0);
   await page.mouse.up();
-  await expect.poll(() => sent).toEqual(['regions/*/layout']);
+  await expect.poll(() => sent).toEqual(['nodes/*/space']);
   const saved = page.waitForResponse(r => r.url().endsWith('/layout') && r.request().method() === 'DELETE');
   await page.getByRole('button', { name: '重新整理' }).click();
   await expect.poll(() => spot(page, '反悔')).toBe(seat);
@@ -254,12 +255,12 @@ test('融合：没停够、按 Esc、没放进落区，都不改图', async ({ p
   const reset = await saved;
   expect(reset.ok()).toBe(true);
   expect(await reset.json()).toEqual({ positions: [] });
-  expect(sent).toEqual(['regions/*/layout', 'regions/*/layout']);
+  expect(sent).toEqual(['nodes/*/space', 'regions/*/layout']);
   await page.waitForTimeout(500); // 视角也跟着摆好
   sent.length = 0;
 
   await carry(page, '反悔', '小批量');
-  await expect(zones(page)).toHaveCount(2);
+  await expect(zones(page)).toHaveCount(4);
   await page.keyboard.press('Escape');
   await expect(zones(page)).toHaveCount(0);
   await expect.poll(() => spot(page, '反悔')).toBe(seat); // 手还没松，它已经回去了
@@ -268,7 +269,7 @@ test('融合：没停够、按 Esc、没放进落区，都不改图', async ({ p
   await expect.poll(() => spot(page, '反悔')).toBe(seat);
 
   await carry(page, '反悔', '小批量');
-  await expect(zones(page)).toHaveCount(2);
+  await expect(zones(page)).toHaveCount(4);
   await page.mouse.up(); // 松在节点上，没进落区
   await expect(zones(page)).toHaveCount(0);
   await expect.poll(() => spot(page, '反悔')).toBe(seat);
@@ -278,6 +279,10 @@ test('融合：没停够、按 Esc、没放进落区，都不改图', async ({ p
   await addRoot(page, '还没聊');
   await page.waitForTimeout(500);
   await carry(page, '还没聊', '小批量');
+  const unavailable = page.locator('[data-zone="merge"]');
+  await expect(unavailable).toHaveAttribute('aria-disabled', 'true');
+  const at = (await unavailable.boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2, { steps: 4 });
   await expect(page.getByText('「还没聊」还没聊过，没有内容')).toBeVisible();
   await page.mouse.up();
   await expect(page.getByRole('dialog')).toHaveCount(0);

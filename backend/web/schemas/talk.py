@@ -1,10 +1,14 @@
 """提问、回答和小票。"""
 
+from typing import Annotated
+
 from pydantic import ConfigDict, Field, computed_field
 
+from domain.context_policy import Restrictions
 from domain.evidence import content_revision
 from domain.figures import Choice, Focus, Mode
 from domain.references import Selection
+from domain.study import StudyChoice
 from web.schemas.base import ApiModel, KnownId, UtcTime
 
 
@@ -28,6 +32,19 @@ class FigureTarget(ApiModel):
 
 
 class TalkOptions(ReferenceRequest):
+    omit_sources: list[KnownId] = Field(default_factory=list, max_length=256)
+    omit_context: list[Annotated[str, Field(pattern=r"^(turn|card):.{1,64}$")]] = Field(default_factory=list, max_length=256)
+
+    def restrictions(self) -> Restrictions:
+        return Restrictions(tuple(sorted(set(self.omit_sources))), tuple(sorted(set(self.omit_context))))
+
+    practice_focus: KnownId | None = None
+    skip_study: bool = False
+    omit_study: list[int] = Field(default_factory=list, max_length=128)
+
+    def study(self) -> StudyChoice:
+        return StudyChoice(self.practice_focus, tuple(self.omit_study), self.skip_study)
+
     figures: Mode | None = None
     figure: FigureTarget | None = None
 
@@ -39,16 +56,22 @@ class TalkOptions(ReferenceRequest):
 
 
 class MessageRequest(TalkOptions):
+    inspiration_token: str | None = Field(None, max_length=64)
     content: str = Field(..., min_length=1)
     request_id: str | None = Field(None, min_length=1, max_length=64)
     model_version: int | None = Field(None, ge=0, strict=True)
 
 
 class ContextTraceResponse(ApiModel):
+    audit: dict | None = Field(None, exclude_if=lambda v: v is None)
     own_messages: int
     inherited_messages: int
     summarized_nodes: list[str]
     knowledge_ids: list[str]
+    knowledge_versions: list[int] = Field(default_factory=list, exclude_if=lambda ids: not ids)
+    study_seqs: list[int] = Field(default_factory=list, exclude_if=lambda ids: not ids)
+    study_cutoff: int | None = Field(None, exclude_if=lambda v: v is None)
+    study_policy: int | None = Field(None, exclude_if=lambda v: v is None)
     merge_ids: list[str] = []
     # 估算占了多少、上限多少。以前的小票没有记
     used: int | None = None
@@ -74,9 +97,12 @@ class ContextPartResponse(ApiModel):
     through: str | None
     seq: int | None
     ready: bool
+    study_seqs: list[int] = Field(default_factory=list, exclude_if=lambda ids: not ids)
+    study_details: list[str] = Field(default_factory=list, exclude_if=lambda ids: not ids)
 
 
 class EstimateResponse(ApiModel):
+    audit: dict | None = Field(None, exclude_if=lambda v: v is None)
     used: int
     limit: int
     missing: int

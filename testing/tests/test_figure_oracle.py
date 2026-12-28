@@ -19,7 +19,7 @@ def test_exact_prose_is_required_and_unrequested_data_is_forbidden():
     world = World()
     world.start("area", "root", "测试")
     world.messages["root"] = [
-        dict(role=role, id=name, seq=n, status="completed")
+        dict(role=role, id=name, seq=n, request="first" if n < 3 else "second", status="completed")
         for n, (role, name) in enumerate([("user", "q"), ("assistant", "a"), ("user", "next")], 1)
     ]
     texts = dict(q="演示图示", a=SOURCE, next="继续聊天")

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pull, resting, type Body } from '../../src/features/capsule/spring.ts';
+import { perFrame, timing } from '../../src/shared/motion.ts';
 import { originOf, plan, positionsAt } from '../../src/features/graph/glide.ts';
 import { GAP, NODE_SIZE, clearSpot, type Topic } from '../../src/features/graph/layout.ts';
-import { EMPTY_STAGE, advance, isBusy, settle } from '../../src/features/graph/stage.ts';
-import { mergePresent, type Present } from '../../src/shared/usePresence.ts';
+import { EMPTY_STAGE, advance } from '../../src/features/graph/stage.ts';
+import { REST, timeStage } from '../../src/features/graph/stageClock.ts';
+import { mergePresent, rowMotion, type Present } from '../../src/shared/usePresence.ts';
 
 const topic = (id: string, parentId: string | null = null, more: Partial<Topic> = {}): Topic => ({
   id, parentId, title: id, createdAt: '2026-01-01T00:00:00Z', sources: [],
@@ -28,16 +29,19 @@ test('新节点从它的来处出来：分支从父节点，抽象从孩子上�
 
 test('换了区域不算有人离场', () => {
   const first = advance(EMPTY_STAGE, cast(topic('r'), topic('a', 'r')), '甲');
-  assert.equal(isBusy(advance(first, cast(topic('r', null, { rounds: 3 }), topic('a', 'r')), '甲')), false);
+  const updated = advance(first, cast(topic('r', null, { rounds: 3 }), topic('a', 'r')), '甲');
+  assert.equal(timeStage(updated, REST, 0, timing.move).next, Infinity);
   assert.deepEqual(advance(first, cast(topic('x')), '乙').leaving, {});
 });
 
 test('镜头移走又移回来，既有节点不会重放登场动画', () => {
   const first = advance(EMPTY_STAGE, cast(topic('r')), '甲');
   const next = advance(first, cast(topic('r'), topic('a', 'r')), '甲');
-  assert.ok(isBusy(next));
-  const done = settle(next);
-  assert.equal(isBusy(done), false);
+  const playing = timeStage(next, REST, 0, timing.move);
+  assert.equal(playing.next, timing.move);
+  const done = timeStage(playing, playing, playing.next, timing.move);
+  assert.equal(done.next, Infinity);
+  assert.equal(done.births.size, 0);
   assert.equal(advance(done, next.nodes, '甲').births.get('a'), 'still');
 });
 
@@ -46,7 +50,13 @@ test('删掉的先退场，由虚转实的记一下，放完就都清掉', () =>
   const after = advance(before, cast(topic('r'), topic('v', 'r')), '区域');
   assert.deepEqual(Object.keys(after.leaving), ['a']);
   assert.deepEqual([...after.solid], ['v']);
-  assert.ok(isBusy(after) && !isBusy(settle(after)));
+  const playing = timeStage(after, REST, 0, timing.move);
+  const closed = timeStage(playing, playing, timing.quick, timing.move);
+  assert.deepEqual(closed.leaving, {});
+  assert.ok(closed.solid.has('v'));
+  const done = timeStage(closed, closed, timing.move, timing.move);
+  assert.equal(done.solid.size, 0);
+  assert.equal(done.next, Infinity);
   assert.deepEqual(advance(after, cast(topic('r'), topic('a', 'r'), topic('v', 'r')), '区域').leaving, {}, '又回来的不再算离场');
 });
 
@@ -68,17 +78,31 @@ test('分支从父节点下沿出发，走完正好停在自己的位置；中�
   assert.deepEqual(plan(flights, middle.points, target, 1100, options).get('a'), flights.get('a'), '目的地没变就不打断');
 });
 
-test('拖动跟得上手，不冲过头，掉帧也不会飞出去', () => {
-  let body: Body = { at: at(0, 0), speed: at(0, 0) };
-  let furthest = 0;
-  for (let frame = 0; frame < 60; frame += 1) {
-    body = pull(body, at(300, 100), 1 / 60);
-    furthest = Math.max(furthest, body.at.x);
+test('连续拖动只预览最后一个落点，取消后不回放旧帧', () => {
+  const raf = globalThis.requestAnimationFrame, cancel = globalThis.cancelAnimationFrame;
+  const pending = new Map<number, FrameRequestCallback>();
+  let issued = 0;
+  globalThis.requestAnimationFrame = fn => { pending.set(++issued, fn); return issued; };
+  globalThis.cancelAnimationFrame = id => { pending.delete(id); };
+  try {
+    const seen: number[] = [];
+    const preview = perFrame((x: number) => seen.push(x));
+    for (let x = 0; x <= 300; x++) preview(x);
+    assert.equal(issued, 1);
+    const first = pending.get(1)!;
+    pending.delete(1);
+    first(3000);
+    assert.deepEqual(seen, [300]);
+    preview(350);
+    preview.cancel();
+    assert.equal(pending.size, 0);
+    preview(12);
+    preview.flush();
+    assert.deepEqual(seen, [300, 12]);
+  } finally {
+    globalThis.requestAnimationFrame = raf;
+    globalThis.cancelAnimationFrame = cancel;
   }
-  assert.ok(resting(body, at(300, 100)), JSON.stringify(body));
-  assert.ok(furthest <= 300.5, `冲过头了：${furthest}`);
-  const jump = pull({ at: at(0, 0), speed: at(0, 0) }, at(300, 0), 3);
-  assert.ok(jump.at.x > 100 && jump.at.x < 330, `卡了三秒之后跑到了 ${jump.at.x}`);
 });
 
 test('胶囊落在离手最近的空位，不压着别的节点', () => {
@@ -92,11 +116,23 @@ test('胶囊落在离手最近的空位，不压着别的节点', () => {
 });
 
 test('离场的留在原来的位置，新来的才登场', () => {
-  const list = (...ids: string[]): Present<string>[] => ids.map((item) => ({ item, leaving: false, entering: false }));
-  const say = (entries: Present<string>[]) => entries.map((entry) => `${entry.item}${entry.leaving ? '-' : ''}${entry.entering ? '+' : ''}`);
+  const list = (...ids: string[]): Present<string>[] => ids.map((item) => ({ item, leaving: false }));
+  const say = (entries: Present<string>[]) => entries.map((entry) => `${entry.item}${entry.leaving ? '-' : ''}${entry.enterBy ? '+' : ''}`);
   const same = (item: string) => item;
   assert.deepEqual(say(mergePresent(list('a', 'b', 'c'), ['a', 'c'], same)), ['a', 'b-', 'c']);
   assert.deepEqual(say(mergePresent(list('a', 'b'), ['n', 'a', 'b'], same)), ['n+', 'a', 'b']);
   assert.deepEqual(say(mergePresent(list('a', 'b'), ['b'], same)), ['a-', 'b']);
   assert.deepEqual(say(mergePresent([], ['a', 'b'], same)), ['a', 'b'], '一打开就有的不用挨个登场');
+  const first = mergePresent(list('a', 'b', 'c'), ['b', 'c'], same, 140);
+  const second = mergePresent(first, ['c'], same, 225);
+  assert.deepEqual(second.map(item => item.until), [140, 225, undefined], '连续移除按各自的剩余时间收尾');
+  const back = mergePresent(second, ['a', 'c'], same, 300);
+  assert.deepEqual(back.map(item => item.until), [undefined, 225, undefined], '中途撤销不受旧定时器影响');
+  assert.equal(rowMotion(false, performance.now() - 5), '', '旧行滚回视图不重复登场');
+  assert.equal(rowMotion(true, performance.now() + 500), 'leaving');
+  assert.equal(rowMotion(false, performance.now() + 500), 'entering');
+  const ids = Array.from({length: 1000}, (_, i) => String(i));
+  const replaced = mergePresent(list(...ids), ids.map(id => 'new-' + id), same, 200);
+  assert.equal(replaced.length, ids.length);
+  assert.ok(replaced.every(row => !row.leaving && !row.enterBy), '等量整体换批也不逐行做动画');
 });

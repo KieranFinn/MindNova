@@ -63,7 +63,6 @@ button.dock-toggle:hover { background: var(--accent-soft); }
 .interaction-marker {
   display: flex;
   min-width: 0;
-  gap: var(--s-4);
   padding: var(--s-8);
   background: var(--soft);
   color: var(--ink-soft);
@@ -101,7 +100,6 @@ button.dock-toggle:hover { background: var(--accent-soft); }
   height: var(--s-32);
   border-radius: var(--r-full);
   background: var(--line-strong);
-  transition: background-color var(--t-quick), height var(--t-quick);
 }
 :is(.interaction-divider:hover, .interaction-divider:focus-visible, [data-sizing] .interaction-divider)::after {
   height: var(--s-48);
@@ -112,14 +110,12 @@ button.dock-toggle:hover { background: var(--accent-soft); }
 .app-shell[data-sizing] :is(iframe, canvas) { pointer-events: none; }
 @media (min-width: 1100px) {
   .app-shell[data-dock] { grid-template-columns: var(--dock-left) minmax(0,1fr) var(--dock-width); }
-  .app-shell[data-dock] :is(.region-section, .capsule-section) { padding-inline: var(--s-12); }
-  .app-shell[data-dock] .settings-button { padding-inline: var(--s-12); }
+  .app-shell[data-dock] :is(.region-section, .capsule-section), .app-shell[data-dock] .settings-button { padding-inline: var(--s-12); }
   .app-shell[data-dock] .left-sidebar .section-heading { flex: none; flex-wrap: wrap; gap: var(--s-4); }
-  .app-shell[data-dock] .tree-section .section-heading { padding-inline: var(--s-4); }
+  .app-shell[data-dock] .tree-section .section-heading,
   .app-shell[data-dock] .left-sidebar .section-heading :is(.text-button,.small-button) { padding-inline: var(--s-4); }
   .app-shell[data-dock] .left-sidebar .create-region-form { grid-template-columns: minmax(0, 1fr); }
-  .app-shell[data-dock] .left-sidebar .create-region-form input { min-width: 0; }
-  .app-shell[data-dock] .capsule-input { min-width: 0; }
+  .app-shell[data-dock] .left-sidebar .create-region-form input, .app-shell[data-dock] .capsule-input { min-width: 0; }
 }
 @media (min-width: 720px) {
   .app-shell[data-dock] .conversation-header,
@@ -135,12 +131,9 @@ button.dock-toggle:hover { background: var(--accent-soft); }
     position: static; inset: auto; visibility: visible; width: auto; transform: none;
     z-index: auto; box-shadow: none; transition: none;
   }
-  .app-shell[data-dock] .left-sidebar {
-    position: fixed; z-index: var(--z-drawer); inset: 0 auto 0 0; width: min(330px, 86vw);
-    visibility: hidden; transform: translateX(-105%); transition: transform .2s ease, visibility 0s .2s;
-  }
-  .app-shell[data-dock] .left-sidebar.drawer-open {
-    visibility: visible; transform: none; box-shadow: 0 0 45px var(--shadow); transition: transform .2s ease;
+  :where(.app-shell[data-dock]) .left-sidebar {
+    position: fixed; z-index: var(--z-drawer); inset: 0 auto 0 0; width: min(330px, 90vw);
+    visibility: hidden; transform: translateX(-105%);
   }
   .app-shell[data-dock] .left-sidebar .drawer-close, .app-shell[data-dock] .regions-button { display: inline-block; }
   .app-shell[data-dock] .right-sidebar .drawer-close, .app-shell[data-dock] .tools-button,
@@ -155,6 +148,7 @@ button.dock-toggle:hover { background: var(--accent-soft); }
     top: calc(-1 * var(--s-12));
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .interaction-divider::after { transition: none; }
+/* 保持原来的画布与网页实例，转场只作用于停靠层。 */
+@media (prefers-reduced-motion: no-preference) {
+  .interaction-divider::after { transition: background-color var(--t-quick), height var(--t-quick) var(--ease); }
 }

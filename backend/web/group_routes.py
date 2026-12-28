@@ -7,12 +7,12 @@ from pydantic import Field
 
 from app.deps import get_discovery_service, get_graph_views, get_model_profiles, get_relation_client
 from domain.model_profiles import ModelProfiles
-from domain.ports import LLMClient, LLMError
+from domain.ports import LLMClient
 from services.discovery_service import DiscoveryService
 from services.drafts import Drafts
 from services.graph_views import GraphViews
 from services.grouping import GroupDraft, Grouping, Method
-from web.errors import http_error
+from web.errors import api_errors
 from web.schemas.base import KnownId, UUID_TEXT
 from web.view_routes import Ledger, Mutation, Strict, _store
 
@@ -78,11 +78,9 @@ def show(draft: GroupDraft, profiles: ModelProfiles):
 
 @router.post("/preview")
 async def preview(region_id: str, body: Preview, service: Service, profiles: Models):
-    try:
+    with api_errors(model_errors=True):
         draft = await service.preview(region_id, body.node_ids, body.method, body.threshold, body.depth, profiles)
         return show(draft, profiles)
-    except (ValueError, LLMError) as error:
-        raise http_error(error) from error
 
 
 @router.post("/name")
@@ -101,10 +99,8 @@ async def name(
     async def recall(result_id):
         return show(drafts.recall(region_id, result_id), profiles)
 
-    try:
+    with api_errors(model_errors=True):
         return await operations.run(body.request_id, region_id, "group_name", body.model_dump(), work, recall)
-    except (ValueError, LLMError) as error:
-        raise http_error(error) from error
 
 
 @router.post("/apply")

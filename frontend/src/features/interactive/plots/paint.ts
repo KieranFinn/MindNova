@@ -1,12 +1,10 @@
 import type { Frame, Params, Control } from '../contract.ts';
+import { clamp, smoothStep, tau } from '../scalar.ts';
+export { clamp, mix, tau } from '../scalar.ts';
 
 export type Pen = CanvasRenderingContext2D;
 export interface Point { x: number; y: number }
 export interface Hit extends Point { i: number; rx: number; ry: number }
-export type Target = (x: number, y: number) => number;
-export const tau = 2 * Math.PI;
-export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
 export function resolve(controls: Control[], params: Params): Params {
   const next: Params = {};
@@ -17,8 +15,7 @@ export function resolve(controls: Control[], params: Params): Params {
 }
 
 export function fraction(frame: Frame, rate: number) {
-  const f = clamp(frame.time * rate - frame.step, 0, 1);
-  return f * f * (3 - 2 * f);
+  return smoothStep(frame.time * rate - frame.step);
 }
 
 export function fmt(n: number, places = 3): string {
@@ -109,12 +106,6 @@ export function disc(c: Pen, x: number, y: number, radius: number, color: string
   fill(c, color, opacity);
 }
 
-export function marker(c: Pen, x: number, y: number, color: string, bg: string) {
-  disc(c, x, y, 11, color, .14);
-  disc(c, x, y, 6.5, bg);
-  disc(c, x, y, 4.5, color);
-}
-
 export function arrow(c: Pen, x: number, y: number, angle: number, color: string, size = 6) {
   const dx = Math.cos(angle) * size, dy = Math.sin(angle) * size;
   c.beginPath();
@@ -130,28 +121,47 @@ export function font(c: Pen, size: number, bold = false) {
   c.font = (bold ? '600 ' : '400 ') + size + 'px ' + family;
 }
 
-export function fit(c: Pen, text: string, available: number) {
-  if (available <= 0) return '';
-  if (c.measureText(text).width <= available) return text;
-  const chars = Array.from(text);
+/** 换行与截断共用溢出标签的前缀长度。 */
+function prefixLength(c: Pen, chars: string[], space: number) {
   let lo = 0, hi = chars.length;
   while (hi - lo > 1) {
     const mid = (lo + hi) >> 1;
-    if (c.measureText(chars.slice(0, mid).join('') + '…').width <= available) lo = mid;
+    if (c.measureText(chars.slice(0, mid).join('') + '…').width <= space) lo = mid;
     else hi = mid;
   }
-  return lo > 0 ? chars.slice(0, lo).join('') + '…' : '…';
+  return lo;
+}
+
+export function fit(c: Pen, text: string, space: number) {
+  if (space <= 0) return '';
+  if (c.measureText(text).width <= space) return text;
+  const chars = Array.from(text);
+  return chars.slice(0, prefixLength(c, chars, space)).join('') + '…';
 }
 
 export function label(
   c: Pen, text: string, x: number, y: number, color: string, size = 12,
-  align: CanvasTextAlign = 'center', bold = false, width?: number,
+  align: CanvasTextAlign = 'center', bold = false, width?: number, wrap?: 'guide' | 'graph',
 ) {
   font(c, size, bold);
+  if (wrap && width !== undefined && c.measureText(text).width > width) {
+    const chars = Array.from(text), room = prefixLength(c, chars, width);
+    const guide = wrap === 'guide';
+    const limit = guide ? Math.max(1, room) : room + 1;
+    let n = Math.min(limit, Math.ceil(chars.length / 2));
+    if (guide) {
+      const gap = chars.slice(0, limit + 1).lastIndexOf(' ');
+      if (gap > 0 && gap >= n - 5) n = gap;
+    }
+    const dy = guide ? (size + 3) / 2 : 7, face = guide ? size : 12;
+    label(c, chars.slice(0, n).join('').trim(), x, y - dy, color, face, align, bold, width);
+    label(c, chars.slice(n).join('').trim(), x, y + dy, color, face, align, bold, width);
+    return;
+  }
   c.fillStyle = color;
   c.textAlign = align;
   c.textBaseline = 'middle';
-  c.fillText(width === undefined ? text : fit(c, text, width), x, y);
+  c.fillText(wrap || width === undefined ? text : fit(c, text, width), x, y);
 }
 
 /** 每列独立截断，缩窄时不让两段文字相互覆盖。 */

@@ -1,13 +1,13 @@
 import { expect, test } from '@playwright/test';
-import { artifact, composer, createRegion, currentTitle, nodeId, openRegions, regionId, send } from './helpers';
+import { artifact, composer, createRegion, currentTitle, nodeId, openRegions, regionId, send, rootAction } from './helpers';
 
 test('起点刚抽象完就能看见父节点和全部三个同级节点', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto('/');
   await createRegion(page, '梯度下降全图');
-  await page.locator('.graph-section').getByRole('button', { name: '抽象', exact: true }).click();
-  await page.getByRole('button', { name: '开始抽象' }).click();
-  await page.getByRole('button', { name: '采用抽象' }).click();
+  await rootAction(page, '向上归纳');
+  await page.getByRole('button', { name: '开始归纳' }).click();
+  await page.getByRole('button', { name: '采用归纳' }).click();
   const cards = page.locator('.graph-canvas .react-flow__node');
   await expect(cards).toHaveCount(4);
   await expect.poll(async () => cards.evaluateAll(items => {
@@ -25,7 +25,7 @@ test('跨明暗和连续点击切色都保持正文清晰，深层文字不滞�
   await page.goto('/');
   await createRegion(page, '逐帧检查');
   await page.getByRole('button', { name: /^设置/ }).click();
-  await expect(page.getByRole('dialog')).toHaveCSS('opacity', '1');
+  await expect(page.getByRole('dialog', { name: '设置', exact: true })).toHaveCSS('opacity', '1');
   const samples = await page.evaluate(async () => {
     const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
     function luminance(value: string) {
@@ -86,7 +86,8 @@ test('深路径保留当前标题，键盘能逐级查看与搜索，窄屏也�
       if (windowShell) document.documentElement.dataset.shell = 'window';
       else delete document.documentElement.dataset.shell;
     }, width === 1024);
-    await expect(page.locator('.diagram-trigger')).toBeVisible();
+    await expect(page.locator('.conversation-header .depth-label')).toContainText('第 13 层分支');
+    await expect(page.locator('.conversation-header .diagram-trigger')).toHaveCount(0);
     await expect.poll(() => currentTitle(page).evaluate((button) => {
       const nav = button.closest('nav')!.getBoundingClientRect();
       const box = button.getBoundingClientRect();
@@ -201,7 +202,7 @@ test.describe('触屏抽屉', () => {
 test.describe('触屏图谱', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 796 } });
 
-  test('抽屉里同级和抽象可操作，换页与全屏往返后控件仍在图上', async ({ page }) => {
+  test('抽屉里新思路和向上归纳可操作，换页与全屏往返后控件仍在图上', async ({ page }) => {
     await page.goto('/');
     await createRegion(page, '图谱遮挡检查');
     const drawer = page.getByRole('complementary', { name: '探索工具' });
@@ -210,7 +211,8 @@ test.describe('触屏图谱', () => {
     const actions = drawer.locator('.graph-actions');
     const inspect = async () => {
       await expect(actions).toBeVisible();
-      await expect(actions.getByRole('button', { name: /抽象/ })).toBeVisible();
+      await expect(actions.getByRole('button', { name: '新思路', exact: true })).toBeVisible();
+      await expect(actions.getByRole('button', { name: /向上归纳/ })).toBeVisible();
       await expect.poll(() => actions.locator('button').evaluateAll(buttons => buttons.every(button => {
         const box = button.getBoundingClientRect();
         return button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
@@ -230,8 +232,8 @@ test.describe('触屏图谱', () => {
     await expect(drawer).toBeHidden();
     await open.tap();
     await inspect();
-    await actions.getByRole('button', { name: /抽象/ }).tap();
-    await expect(page.getByRole('button', { name: '开始抽象' })).toBeVisible();
+    await actions.getByRole('button', { name: /向上归纳/ }).tap();
+    await expect(page.getByRole('button', { name: '开始归纳' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
@@ -245,9 +247,9 @@ test('四套外观下，选中虚节点到答完都保持虚线，确认时才�
   const candidate = graph.locator('.react-flow__node').filter({ hasText: '牛顿法' });
   const outline = candidate.locator('.node-outline rect');
   const wire = graph.locator('.react-flow__edge.virtual.active-path .react-flow__edge-path');
-  await graph.getByRole('button', { name: '抽象', exact: true }).click();
-  await page.getByRole('button', { name: '开始抽象' }).click();
-  await page.getByRole('button', { name: '采用抽象' }).click();
+  await rootAction(page, '向上归纳');
+  await page.getByRole('button', { name: '开始归纳' }).click();
+  await page.getByRole('button', { name: '采用归纳' }).click();
   await candidate.click();
   await expect(candidate).toHaveClass(/selected/);
   await expect(candidate).toContainText('待探索');

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useFeedback } from './useFeedback';
 
 interface CopyButtonProps {
   text: () => string;
@@ -7,13 +7,7 @@ interface CopyButtonProps {
 }
 
 export function CopyButton({ text, label = '复制', className = 'text-button' }: CopyButtonProps) {
-  const [result, setResult] = useState<'done' | 'failed' | null>(null);
-
-  useEffect(() => {
-    if (!result) return;
-    const timer = setTimeout(() => setResult(null), 1600);
-    return () => clearTimeout(timer);
-  }, [result]);
+  const [result, setResult] = useFeedback<'done' | 'failed'>();
 
   return (
     <button

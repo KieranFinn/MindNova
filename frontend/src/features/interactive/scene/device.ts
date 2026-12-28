@@ -1,6 +1,8 @@
 import type { Instance } from './model.ts';
 import type { Mesh } from './mesh.ts';
 import type { Camera } from './space.ts';
+import type { Palette } from '../contract.ts';
+import { studio } from './appearance.ts';
 
 const vertex=`#version 300 es
 precision highp float;
@@ -34,6 +36,13 @@ in vec4 coat;
 in vec2 surface;
 in vec3 localPoint;
 uniform float dark;
+uniform vec3 keyLight;
+uniform vec3 fillLight;
+uniform vec3 paper;
+uniform vec3 shade;
+uniform vec3 ink;
+uniform vec3 focusTone;
+uniform vec3 quietTone;
 out vec4 outColor;
 float sat(float x){return clamp(x,0.,1.);}
 void main() {
@@ -50,28 +59,31 @@ void main() {
   bool glass=abs(finish-3.)<.2;
   float lit=.37+.14*sky+.53*sat(dot(n,key))+.15*sat(dot(n,fill));
   vec3 base=coat.rgb*(lit+.06*dark);
-  vec3 warm=vec3(1.,.951,.882);
-  vec3 cold=vec3(.65,.856,1.);
   float shine=pow(sat(dot(n,normalize(view+key))),metal?68.:32.);
   float sheen=pow(sat(dot(n,normalize(view+fill))),metal?28.:14.);
   vec3 reflected=reflect(-view,n);
   if (metal) {
     float strip=pow(sat(1.-abs(reflected.y-.43)),8.);
-    base+=warm*(strip*.30+shine*.40)+cold*.1*smoothstep(-.18,.16,reflected.y);
+    base+=keyLight*(strip*.30+shine*.40)+fillLight*.1*smoothstep(-.18,.16,reflected.y);
   }
-  base+=warm*shine*(glass?.56:.19)+cold*(sheen*.16+rim*(glass?.52:.22));
+  base+=keyLight*shine*(glass?.56:.19)+fillLight*(sheen*.16+rim*(glass?.52:.22));
   base+=coat.rgb*rim*.10;
-  if(glow)base=mix(base,coat.rgb,.72)+vec3(.065)+warm*shine*.32;
+  if(glow)base=mix(base,coat.rgb,.72)+keyLight*(.065+shine*.32);
+  // 浅底的浅材质和深底的深材质都保留边缘，不重写物体固有色。
+  base=mix(base,ink,rim*mix(.23,.11,dark));
   if(surface.x>=4.){
     // 局部参考线随物体转动。对称截面的自转也可辨认。
     vec3 p=localPoint;
     float edge=abs(p.y-.17*p.z-.085*p.x);
     float w=max(.0015,fwidth(edge));
     float mask=(1.-smoothstep(.012,.012+w,edge))*smoothstep(.12,.24,p.x);
-    base=mix(base,mix(vec3(.95,.97,.99),vec3(.13,.2,.29),step(.63,dot(base,vec3(.21,.72,.07)))),mask*.82);
+    base=mix(base,mix(paper,shade,step(.58,dot(base,vec3(.21,.72,.07)))),mask*.82);
   }
-  if(surface.y>0.)base=mix(base,1.12*base+vec3(.11,.09,.025),surface.y);
-  if(surface.y<0.)base=mix(base,vec3(dot(base,vec3(.22,.69,.09))),.58);
+  if(surface.y>0.)base=mix(base,1.08*base+focusTone*(.08+rim*.12),surface.y);
+  if(surface.y<0.){
+    vec3 quiet=mix(vec3(dot(base,vec3(.21,.72,.07))),quietTone,.38);
+    base=mix(base,quiet,-surface.y*.63);
+  }
   float alpha=coat.a;
   if(glass)alpha=mix(alpha,min(1.,alpha+.38),rim);
   outColor=vec4(clamp(base,0.,1.),alpha);
@@ -104,12 +116,15 @@ export class Device {
   private resources=new Map<Mesh,Resource>();
   private data=new Float32Array(stride*768);
   private frame=0;
+  private palette?: Palette;
   constructor(canvas: HTMLCanvasElement) {
     const gl=canvas.getContext('webgl2',{antialias:true,depth:true,alpha:true,premultipliedAlpha:true,
       preserveDrawingBuffer:false,powerPreference:'default'});
     if(!gl || gl.isContextLost()) throw Error('三维画布不可用');
     this.gl=gl;this.program=link(gl);
-    for(const k of ['projection','lens','dark'])this.uniforms[k]=gl.getUniformLocation(this.program,k);
+    for(const k of ['projection','lens','dark','keyLight','fillLight','paper','shade','ink','focusTone','quietTone']) {
+      this.uniforms[k]=gl.getUniformLocation(this.program,k);
+    }
     gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
     gl.clearColor(0,0,0,0);
     gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
@@ -117,7 +132,11 @@ export class Device {
   private allocate() {
     const gl=this.gl;
     const vao=gl.createVertexArray(),vertices=gl.createBuffer(),indices=gl.createBuffer(),stream=gl.createBuffer();
-    if(!vao||!vertices||!indices||!stream)throw Error('图形资源不足');
+    if(!vao||!vertices||!indices||!stream) {
+      gl.deleteVertexArray(vao);
+      gl.deleteBuffer(vertices);gl.deleteBuffer(indices);gl.deleteBuffer(stream);
+      throw Error('图形资源不足');
+    }
     gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,vertices);
     for(let k=0;k<2;k++){
       gl.enableVertexAttribArray(k);gl.vertexAttribPointer(k,3,gl.FLOAT,false,24,k*12);
@@ -161,7 +180,7 @@ export class Device {
     const gl=this.gl;
     gl.deleteVertexArray(r.vao);gl.deleteBuffer(r.vertex);gl.deleteBuffer(r.index);gl.deleteBuffer(r.stream);
   }
-  draw(items:DrawItem[],camera:Camera,dark:boolean) {
+  draw(items:DrawItem[],camera:Camera,palette:Palette) {
     const gl=this.gl,u=this.uniforms;
     if (gl.isContextLost())throw Error('图形资源暂时释放');
     ++this.frame;
@@ -170,7 +189,19 @@ export class Device {
     gl.useProgram(this.program);
     const {width,height,center,scale,depth,perspective}=camera;
     gl.uniform4f(u.projection,2*scale/width,2*scale/height,2*center[0]/width-1,1-2*center[1]/height);
-    gl.uniform2f(u.lens,depth,perspective);gl.uniform1f(u.dark,dark?1:0);
+    gl.uniform2f(u.lens,depth,perspective);
+    if (this.palette!==palette) {
+      const room=studio(palette);
+      gl.uniform1f(u.dark,palette.dark?1:0);
+      gl.uniform3f(u.keyLight,...room.key);
+      gl.uniform3f(u.fillLight,...room.bounce);
+      gl.uniform3f(u.paper,...room.light);
+      gl.uniform3f(u.shade,...room.shade);
+      gl.uniform3f(u.ink,...room.ink);
+      gl.uniform3f(u.focusTone,...room.focus);
+      gl.uniform3f(u.quietTone,...room.muted);
+      this.palette=palette;
+    }
     const solid=new Map<Mesh,DrawItem[]>(),transparent:DrawItem[]=[];
     for(const item of items) {
       if (item.opacity<.995) {transparent.push(item);continue;}

@@ -1,7 +1,7 @@
 import type { LayoutPosition, RelationKind, SavedView, TopicGroup } from '../../shared/types';
 import type { Topic } from '../graph/layout.ts';
 import { relationLabels, symmetric } from '../relations/kinds.ts';
-import { networkLayout, studyLevels, visiblePairs, type Connection, type Direction, type Pair } from './network.ts';
+import { networkPlan, visiblePairs, type Connection, type Direction, type Pair } from './network.ts';
 
 export interface Wire {
   id: string;
@@ -74,17 +74,15 @@ export function project(
     return { nodes: projected(items, parents), positions: state.positions, pairs: [], conflicts: [], total: all.size };
   }
   const pairs = visiblePairs(known, state.template, filter.kind, filter.direction, filter.anchor);
-  const study = state.template === 'study';
-  const layout = networkLayout([...all], pairs, state.positions, study);
-  const conflicts = study ? studyLevels([...all], pairs).conflicts : [];
+  const { positions, conflicts } = networkPlan([...all], pairs, state.positions, state.template === 'study');
   const anchor = filter.anchor;
   // 邻近模式只改变显示范围，坐标保留全网排版。缩放、点选不会让其他点突然跳动。
   const nearby = filter.nearby && anchor && all.has(anchor);
   const shown = nearby ? pairs.filter(p => p.a === anchor || p.b === anchor) : pairs;
-  const include = new Set([anchor, ...shown.flatMap(p => [p.a, p.b])]);
-  const visible = items.filter(n => !nearby || include.has(n.id));
+  const include = nearby && new Set([anchor, ...shown.flatMap(p => [p.a, p.b])]);
   return {
-    nodes: projected(visible, new Map()), positions: layout.filter(p => !nearby || include.has(p.nodeId)),
+    nodes: projected(include ? items.filter(n => include.has(n.id)) : items, new Map()),
+    positions: include ? positions.filter(p => include.has(p.nodeId)) : positions,
     wires: shown.map(wire), pairs: shown, conflicts, total: items.length,
   };
 }

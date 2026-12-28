@@ -2,13 +2,56 @@
 export type FigureMode = 'auto' | 'off' | 'prefer';
 export interface FigureIntent { figures: FigureMode; figure?: { id: string; revision: number } }
 
+export interface ContextSource {
+  kind: 'turn' | 'excerpt' | 'study' | 'card' | 'opening' | 'figure' | 'reference';
+  nodeId?: string;
+  messageId?: string;
+  questionId?: string;
+  revision?: string;
+  seq?: number;
+  cardId?: string;
+  cardVersion?: number;
+  figureVersion?: number;
+  evidenceSeq?: number;
+  ranges?: [number, number, number][];
+  compact?: boolean;
+}
+
+export interface ContextAudit {
+  strategy: string;
+  task: string;
+  receiver: string;
+  modelVersion: number;
+  outputLimit?: number | null;
+  items: ContextSource[];
+  summaryCalls: number;
+  chatCalls?: number;
+  localHits: number;
+  localMisses: number;
+  prepareMs: number;
+  firstTokenMs?: number;
+  elapsedMs?: number;
+  modelWaitMs?: number;
+  outputEstimate?: number;
+  filteredTurns: number;
+  omittedSources: number;
+  omittedItems: number;
+  protocolTokens: number;
+  status?: 'completed' | 'partial' | 'unknown' | 'notSent';
+}
+
 export interface ContextTrace {
+  audit?: ContextAudit;
   figureId?: string;
   figureRevision?: number;
   ownMessages: number;
   inheritedMessages: number;
   summarizedNodes: string[];
   knowledgeIds: string[];
+  knowledgeVersions?: number[];
+  studySeqs?: number[];
+  studyCutoff?: number;
+  studyPolicy?: number;
   referenceIds?: string[];
   mergeIds: string[];
   /** 估算占了多少、上限多少。以前的回答没有记，是空的。 */
@@ -20,7 +63,9 @@ export interface ContextTrace {
 
 /** 这一问会带上的一部分。 */
 export interface ContextPart {
-  kind: 'question' | 'opening' | 'own' | 'source' | 'knowledge' | 'summary' | 'left_out' | 'reference' | 'figure';
+  kind: 'question' | 'opening' | 'own' | 'source' | 'knowledge' | 'summary' | 'left_out' | 'reference' | 'figure' | 'study';
+  studySeqs?: number[];
+  studyDetails?: string[];
   tokens: number;
   count: number;
   nodeId: string | null;
@@ -33,6 +78,7 @@ export interface ContextPart {
 }
 
 export interface ContextEstimate {
+  audit?: ContextAudit;
   used: number;
   limit: number;
   /** 一定要带的都放不下，还差多少。 */
@@ -55,6 +101,10 @@ export interface Message {
 }
 
 export interface StreamState {
+  /** 当前这一条回答单独订阅读取。停止时把正文存进 content，供本轮核对和重试。 */
+  output?: Pick<import('zustand').StoreApi<string>, 'subscribe' | 'getState'>;
+  /** 只在本机保留同一请求重试所需的范围和标识。 */
+  inspiration?: { token: string; regionId: string; adoptionVersion: number | null };
   figureIntent?: FigureIntent;
   nodeId: string;
   requestId: string;

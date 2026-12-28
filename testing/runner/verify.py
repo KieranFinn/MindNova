@@ -63,7 +63,9 @@ def _calls(run: Run, step: Step, expected: dict[str, int]) -> list[Mismatch]:
         rows = read(run.box.database)["messages"]
         texts = {run.b.names[row["id"]]: row["content"] for row in rows if row["id"] in run.b.names}
         asked = {run.b.names.get(row["id"]): row["request_id"] for row in rows}
-        receipts = {row["request_id"]: json.loads(row["context_trace"]) for row in rows if row["context_trace"]}
+        # 首字前中断的用户消息只有审计信息。用量核对需要回答本身的回执。
+        receipts = {row["request_id"]: json.loads(row["context_trace"]) for row in rows
+                    if row["role"] == "assistant" and row["context_trace"]}
         merges = {run.b.names[row["id"]]: row["content"] for row in read(run.box.database).get("merges", []) if row["id"] in run.b.names}
         for node, question, text, whole in run.talks:
             call = next((item for item in run.waiting if item["messages"][-1]["content"].endswith(text)), None)

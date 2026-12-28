@@ -1,92 +1,95 @@
-import { useEffect, useId, useState, type ReactNode } from 'react';
-import type { Anchor, NodeDensity, Region, ReportSource } from '../../shared/types';
-import { Hint } from '../../shared/Hint';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import type { NodeDensity, Region, ReportSource } from '../../shared/types';
+import { calm, timing } from '../../shared/motion';
+import { clockTime, dayLabel } from '../../shared/time';
 import { BigBang } from './BigBang';
-import { Disclosure, useTarget, type Target } from './AnalysisAccess';
 import { EMPTY_REPORT, type ReportState } from './useReports';
-
-/** 聊得太少看不出是怎么走过来的。和引擎里的 MIN_REPORT_ROUNDS 是同一个数。 */
-const MIN_ROUNDS = 3;
-/** 圆散开要这么久，放完就拿掉。 */
-const OPEN_MS = 700;
 
 interface ReportProps {
   region: Region;
-  /** 整个区域一共聊了几轮。 */
-  rounds: number;
-  nodeCount: number;
   state?: ReportState;
-  onLoad: (regionId: string) => void;
-  onGenerate: (regionId: string, target: Target) => void;
+  onLoad: (regionId: string, reportId?: string) => void;
   onCancel: (regionId: string) => void;
   onNavigate: (nodeId: string, messageId?: string) => void;
-  onAsk: (anchor: Anchor, question: string) => Promise<void>;
   onDraft: (question: string) => void;
   onClose: () => void;
 }
 
 export function Report({
-  region, rounds, nodeCount, state = EMPTY_REPORT, onLoad, onGenerate, onCancel, onNavigate, onAsk, onDraft, onClose,
+  region, state = EMPTY_REPORT, onLoad, onCancel, onNavigate, onDraft, onClose,
 }: ReportProps) {
   const { report, loading, generating, progress, stage, error } = state;
-  const current = useTarget('report');
-  const target = state.target ?? current;
-  const description = useId();
-  // 眼看着它写好的那一刻才散开；停止、出错、切回来看旧报告都不算
-  const [watching, setWatching] = useState<string | null | false>(false);
-  const [bornId, setBornId] = useState<string | null>(null);
-  if (generating && watching === false) setWatching(report?.id ?? null);
-  if (!generating && watching !== false) {
-    setWatching(false);
-    if (report && report.id !== watching) setBornId(report.id);
-  }
+  const [selected, setSelected] = useState<string>();
+  const [bornId, setBornId] = useState<string>();
+  const previous = useRef<string | null>();
+  // 另一窗口可能刚刚写入更新的报告。保留正在看的版本，目录排序不代替用户选择。
+  const current = selected ?? report?.id;
+  const edition = state.history.find(item => item.id === current) ?? state.history[0];
+  const id = edition?.id, hidden = edition?.hidden;
+  useLayoutEffect(() => {
+    if (generating) {
+      if (previous.current === undefined) previous.current = report?.id ?? null;
+      setSelected(undefined);
+      setBornId(undefined);
+      return;
+    }
+    const before = previous.current;
+    previous.current = undefined;
+    if (before !== undefined && id && id !== before && id === report?.id) {
+      // 本次回执已包含完整报告。无需立刻再取一次，也不重放切换旧报告的入场动画。
+      setSelected(id);
+      if (!calm()) setBornId(id);
+    } else if (id) onLoad(region.id, id);
+  }, [id, region.id, region.lastActiveAt, onLoad, generating, hidden]);
   useEffect(() => {
     if (!bornId) return;
-    const timer = setTimeout(() => setBornId(null), OPEN_MS);
+    const timer = setTimeout(() => setBornId(undefined), timing.travel);
     return () => clearTimeout(timer);
   }, [bornId]);
-
-  // 区域里有了新对话就重读一次，“新增了几轮”才是准的
-  useEffect(() => { onLoad(region.id); }, [onLoad, region.id, region.lastActiveAt, region.rootNodeId, nodeCount]);
 
   return (
     <section className="report-section">
       <div className="section-heading">
-        <span>BigBang 报告</span>
-        <button className="icon-button" onClick={onClose} aria-label="关闭报告">×</button>
+        <span>Big Bang</span>
+        {state.history.length > 1 && (
+          <select aria-label="回看历次 Big Bang" className="insight-archive" value={id}
+            onChange={(event) => { setBornId(undefined); setSelected(event.currentTarget.value); }}>
+            {state.history.map((row, index) => (
+              <option key={row.id} value={row.id}>
+                {index === 0 && '最近 · '}{dayLabel(row.createdAt)} {clockTime(row.createdAt)}
+                {row.hidden ? ' · 依据失效' : ''}
+              </option>
+            ))}
+          </select>
+        )}
+        <button className="icon-button" onClick={onClose} aria-label="关闭 Big Bang">×</button>
       </div>
-      <Hint id="report.what" className="panel-description">不分析你知道了什么，而是看你是怎么一步步走到这里的。每条结论都能点回原话。</Hint>
-      <Disclosure id={description} target={target} />
-      {generating ? (
-        <button className="button secondary full-width" onClick={() => onCancel(region.id)}
-          disabled={state.stopping}>{state.stopping ? '正在确认结果…' : '停止生成'}</button>
-      ) : (
-        <button className="button primary full-width" disabled={rounds < MIN_ROUNDS || !target}
-          aria-describedby={target?.note ? description : undefined} onClick={() => target && onGenerate(region.id, target)}>
-          {report ? '重新生成报告' : '生成区域报告'}
-        </button>
+      {generating && (
+        <>
+          <p className="panel-description">{state.target?.note}</p>
+          <button className="button secondary full-width" onClick={() => onCancel(region.id)}
+            disabled={state.stopping}>{state.stopping ? '正在确认结果…' : '停止生成'}</button>
+        </>
       )}
       {(generating || bornId) && (
         <BigBang generating={generating} progress={progress} stage={stage} />
       )}
       {error && <div className="inline-error" role="alert"><span>{error}</span></div>}
+      {state.readError && <p className="error-text" role="alert">
+        {state.readError} <button className="text-button" onClick={() => onLoad(region.id, id)}>重试读取</button>
+      </p>}
+      {hidden && !report && !loading && <p className="muted">依据已变化或撤回，无法复核这次发现。</p>}
       {state.notice && <p role="status" className="muted">{state.notice}</p>}
-      {report?.stale && <div className="warning-banner">生成报告后，探索路径有了变化。可以重新生成报告来查看最新路径。</div>}
-      {report && report.newRounds > 0 && (
-        <div className="notice-banner">报告之后又多了 {report.newRounds} 轮对话，重新生成才会包含它们。</div>
+      {report?.stale && !report.content.unavailable && (
+        <p className="notice-banner">此后思维脉络有过调整。这里保留当时的发现。</p>
       )}
-      {!report && !generating && (
-        <div className="empty-panel">{loading ? '正在读取最近一份报告…' : rounds < MIN_ROUNDS ? (
-          <>聊满 {MIN_ROUNDS} 轮就能生成，还差 {MIN_ROUNDS - rounds} 轮。<Hint id="report.counting" inline>几个分支加起来算。</Hint></>
-        ) : '还没有报告。'}</div>
-      )}
+      {loading && !report && <p className="muted">正在读取…</p>}
       {report && (
         <ReportBody
           key={report.id}
           born={report.id === bornId}
           report={report}
           onNavigate={onNavigate}
-          onAsk={onAsk}
           onDraft={onDraft}
         />
       )}
@@ -94,15 +97,14 @@ export function Report({
   );
 }
 
-type BodyProps = Pick<ReportProps, 'onNavigate' | 'onAsk' | 'onDraft'> & {
+type BodyProps = Pick<ReportProps, 'onNavigate' | 'onDraft'> & {
   report: NonNullable<ReportState['report']>;
   /** 刚写好：淡入，不是啪一下换上。 */
   born: boolean;
 };
 
-function ReportBody({ report, born, onNavigate, onAsk, onDraft }: BodyProps) {
+function ReportBody({ report, born, onNavigate, onDraft }: BodyProps) {
   const { content } = report;
-  const [arriving] = useState(born);
   const sources = new Map(report.sources.map((source) => [source.messageId, source]));
 
   const cite = (ids: string[] = []) => {
@@ -119,25 +121,54 @@ function ReportBody({ report, born, onNavigate, onAsk, onDraft }: BodyProps) {
     );
   };
 
-  /** 有回答可以分叉就直接开分支提问，否则放进输入框，由人决定在哪里问。 */
-  const explore = (question: string, ids: string[] = []) => {
-    const answer = ids.map((id) => sources.get(id)).find((source) => source?.role === 'assistant');
-    return answer ? (
-      <button className="text-button branch-button" onClick={() => void onAsk(answer, question)}>从来源分支追问</button>
-    ) : (
-      <button className="text-button branch-button" onClick={() => onDraft(question)}>放进输入框</button>
-    );
-  };
-
+  const explore = (question: string) => (
+    <button className="text-button branch-button" onClick={() => onDraft(question)}>放进输入框</button>
+  );
+  const insight = content.insight;
+  const coverage = content.stats?.coverage;
   return (
-    <div className={`report-content ${arriving ? 'arriving' : ''}`} data-testid="bigbang-report">
+    <div className={`report-content ${born ? 'arriving' : ''}`} data-testid="bigbang-report">
+      <p className="muted">{dayLabel(report.createdAt)} · {clockTime(report.createdAt)}
+        {report.newRounds > 0 && !content.unavailable && ` · 此后多了 ${report.newRounds} 轮`}</p>
+      {insight && <h3 className="insight-title">{insight.discovery}</h3>}
       <p className="report-overview">{content.overview}</p>
-      {content.stats && <Stats stats={content.stats} onNavigate={onNavigate} />}
+      {insight && (
+        <>
+          <h3>对照依据</h3>
+          <div className="insight-sides">
+            {content.anchors?.map((anchor, index) => {
+              const source = sources.get(anchor.messageId);
+              if (!source) return null;
+              const replay = () => window.dispatchEvent(new CustomEvent('mindnova:replay', {
+                detail: { regionId: report.regionId, seq: anchor.seq },
+              }));
+              return (
+                <div key={index}>
+                  <strong>{index ? '第二处' : '第一处'} · {anchor.label}</strong>
+                  <button type="button" className="citation"
+                    onClick={() => onNavigate(source.nodeId, source.messageId)}>
+                    {source.nodeTitle} #{source.seq} ↗
+                  </button>
+                  {anchor.seq > 0 && <button type="button" className="text-button" onClick={replay}>回到当时</button>}
+                </div>
+              );
+            })}
+          </div>
+          <h3>原来分别知道的</h3><p>{insight.known}</p>
+          <h3>放在一起看</h3><p>{insight.added}</p>
+          {cite(insight.source_ids)}
+          <h3>什么情况下不成立</h3><p>{insight.limit}</p>
+          <h3>下一次验证</h3><p>{insight.verify}</p>
+          {explore(insight.verify)}
+          {coverage && <p className="muted">本次依据来自区域内 {coverage.included} 条消息的节选，未分析其余内容。</p>}
+        </>
+      )}
+      {!insight && content.stats && <Stats stats={content.stats} onNavigate={onNavigate} />}
 
       <Section title="走过的路" items={content.path} render={(item) => (
         <><p>{item.step}</p>{cite(item.source_ids)}</>
       )} ordered />
-      <Section title="你的思考习惯" items={content.patterns} render={(item) => (
+      <Section title="值得核对的解释" items={content.patterns} render={(item) => (
         <><h4>{item.title}</h4>{item.evidence && <p>{item.evidence}</p>}{cite(item.source_ids)}</>
       )} />
       <Section title="主题" items={content.themes} render={(item) => (
@@ -150,14 +181,14 @@ function ReportBody({ report, born, onNavigate, onAsk, onDraft }: BodyProps) {
           {cite(item.source_ids)}
         </>
       )} />
-      <Section title="盲点" items={content.blind_spots} render={(item) => (
+      <Section title="可能忽略的条件" items={content.blind_spots} render={(item) => (
         <><h4>{item.title}</h4>{item.why && <p>{item.why}</p>}{cite(item.source_ids)}</>
       )} />
       <Section title="还没解决的问题" items={content.unresolved_questions} render={(item) => (
-        <><p>{item.question}</p>{cite(item.source_ids)}{explore(item.question, item.source_ids)}</>
+        <><p>{item.question}</p>{cite(item.source_ids)}{explore(item.question)}</>
       )} />
       <Section title="下一步可以问" items={content.next_steps} render={(item) => (
-        <><h4>{item.question}</h4>{item.why && <p>{item.why}</p>}{cite(item.source_ids)}{explore(item.question, item.source_ids)}</>
+        <><h4>{item.question}</h4>{item.why && <p>{item.why}</p>}{cite(item.source_ids)}{explore(item.question)}</>
       )} />
     </div>
   );

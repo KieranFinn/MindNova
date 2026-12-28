@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { nativeShell, tellNative } from './transport.ts';
+import { androidDocument, nativeShell, send, tellNative } from './transport.ts';
 
 /**
  * 和应用外壳打交道的唯一地方。另一头：Mac 是 desktop/Sources/MainWindow.swift，
@@ -28,6 +28,20 @@ export type ShellCommand = 'settings' | 'check-update' | 'new-region' | 'export'
 /** 没有菜单栏的系统，备份和恢复放在设置里。 */
 export const noMenuBar = Boolean(tellNative);
 export const onPhone = nativeShell === 'android';
+export const inMacPreview = () => typeof document !== 'undefined' && document.documentElement.dataset.preview === 'true';
+export const inMacWindow = () => typeof document !== 'undefined' && document.documentElement.dataset.shell === 'window';
+export const canReadResearch = () => inMacWindow() || androidDocument;
+
+/** 只让受信任的 Android 主文档调起文件选择器。内嵌网页没有文件权限。 */
+export async function pickResearchFile(signal: AbortSignal): Promise<File | null> {
+  if (!androidDocument) throw new Error('当前窗口无法打开文件。');
+  const response = await send('/_inline/research-file', { method: 'POST', signal });
+  if (response.status === 204) return null;
+  if (!response.ok) throw new Error('请选择 512 KiB 以内、使用 UTF-8 编码的 JSON 文件。');
+  const { name, text } = await response.json();
+  if (typeof name !== 'string' || typeof text !== 'string') throw new Error('未读到完整文件。');
+  return new File([text], name, { type: 'application/json' });
+}
 
 export function tellShell(message: ShellMessage): void {
   if (tellNative) return tellNative(message);
@@ -95,9 +109,6 @@ export function downloadFigure(name: string, text: string) {
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
 }
-
-/** 同一棵图示组件在原文与全屏容器之间移动，保留画布、输入焦点和时钟。 */
-export const figureHost = () => document.createElement('div');
 
 /** 窗口正露着，没有最小化、也没有切到别的标签页。 */
 export const windowShown = (): boolean => !document.hidden;

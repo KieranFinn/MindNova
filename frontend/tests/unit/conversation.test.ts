@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { receiptText } from '../../src/features/conversation/receipt.ts';
 import { checkReply, threadItems } from '../../src/features/conversation/thread.ts';
+import { retainRows, without } from '../../src/shared/retain.ts';
+import { rememberPage, type ThreadPages } from '../../src/features/conversation/pages.ts';
 import type { Message, StreamState } from '../../src/shared/types/index.ts';
 
 const message = (id: string, role: Message['role'], requestId: string | null, status: Message['status'] = 'completed'): Message => ({
@@ -14,6 +16,50 @@ const shape = (messages: Message[], current?: StreamState) =>
   threadItems(messages, current).map((item) => [item.message.id, item.retryRequestId]);
 
 const done = [message('q1', 'user', 'r1'), message('a1', 'assistant', 'r1')];
+
+test('只淘汰可再读的闲置页，正在读、对话中和固定页不受影响，重访可续留', () => {
+  const ready = { messages: done, loading: false };
+  const protectedIds = new Set(['active', 'dock', 'writing', 'capsule']);
+  const keep = (key: string) => protectedIds.has(key);
+  let pages: ThreadPages = { reading: { messages: [], loading: true } };
+  for (const key of protectedIds) pages = rememberPage(pages, key, ready, keep);
+  for (let i = 0; i < 69; i++) pages = rememberPage(pages, 'node-' + i, ready, keep);
+  assert.equal(Object.keys(pages).length, 18);
+  assert.equal(pages['node-55'], undefined);
+  assert.equal(pages['node-56'], ready);
+  pages = rememberPage(pages, 'node-56', ready, keep);
+  pages = rememberPage(pages, 'new', ready, keep);
+  assert.equal(pages['node-56'], ready);
+  assert.equal(pages['node-57'], undefined);
+  const long = { ...done[0], content: '句'.repeat(1_200_001) };
+  pages = rememberPage(pages, 'long', { messages: [long], loading: false }, keep);
+  assert.equal(pages.long.messages[0], long);
+  pages = rememberPage(pages, 'next', ready, keep);
+  assert.equal(pages.long, undefined);
+  assert.equal(pages.reading.loading, true);
+  for (const id of protectedIds) assert.equal(pages[id], ready);
+  assert.equal(without(pages, new Set(['nothing'])), pages);
+  assert.equal(without(pages, protectedIds).active, undefined);
+  assert.equal(pages.active, ready);
+});
+
+test('重读同一轮保留消息身份，末尾追加、修改回执和旧版无版本正文都不能漏掉', () => {
+  const context = { ownMessages: 2, inheritedMessages: 0, summarizedNodes: [], knowledgeIds: [],
+    mergeIds: [], used: 79, limit: 256, shortened: [], referenceIds: ['a'] };
+  const before = [done[0], { ...done[1], context }];
+  assert.equal(retainRows(before, structuredClone(before)), before);
+  const added = message('q2', 'user', 'r2');
+  const after = retainRows(before, [...structuredClone(before), added]);
+  assert.equal(after[0], before[0]);
+  assert.equal(after[1], before[1]);
+  assert.equal(after[2], added);
+  const changed = structuredClone(before);
+  changed[1].context!.referenceIds![0] = 'b';
+  assert.equal(retainRows(before, changed)[1], changed[1]);
+  const updated = { ...before[0], content: '新提问' };
+  assert.deepEqual(retainRows(before, [updated]), [updated]);
+  assert.deepEqual(retainRows(before, []), []);
+});
 
 test('正常对话不出现重试；没有请求编号的旧消息也不出现', () => {
   assert.deepEqual(shape(done), [['q1', null], ['a1', null]]);

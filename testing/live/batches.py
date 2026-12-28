@@ -6,10 +6,9 @@ import re
 import sys
 import time
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Annotated, Literal
 
-import httpx
+import httpx2 as httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from testing.live.guard import MODEL, ORIGIN, Budget, guard
@@ -113,7 +112,7 @@ def evaluate(folder: Path, key: str, budget: Budget) -> int:
     def client(**kwargs):
         return httpx.AsyncClient(transport=guard(budget), timeout=kwargs["timeout"], follow_redirects=False, trust_env=False)
 
-    llm_client.httpx = SimpleNamespace(AsyncClient=client)
+    llm_client.AsyncClient = client
     model = llm_client.OpenAILLMClient(key, MODEL, ORIGIN, probe=True)
     return _run(folder, key, budget, frozen, model)
 

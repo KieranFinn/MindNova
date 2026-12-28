@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { Modal } from '../../shared/Modal';
+import { isSubmitKey } from '../../shared/keyboard';
 import type { RelationKind, SemanticRelation, Template } from '../../shared/types';
+import { Proof, type Comparison } from '../relations/RelationProof';
 import { kindChoices, relationLabels, symmetric } from '../relations/kinds';
 import type { Topic } from '../graph/layout';
 import type { Filter } from './projection';
 import type { Direction } from './network';
+import { ChoiceRows } from './ChoiceRows';
 
 export const templates: Record<Template, string> = {
   all: '全部联系', study: '学习路径', cause: '因果关系', debate: '争议观点', community: '主题群落', analogy: '跨领域类比',
@@ -44,7 +47,7 @@ export function Filters({ filter, onChange, onClose, template, focus }: {
 
 export function LinkList({ nodes, edges, onVisit, onClose }: {
   nodes: Titles; edges: SemanticRelation[]; onClose: () => void;
-  onVisit: (nodeId: string, messageId: string, quote: string) => void;
+  onVisit: Comparison['onVisit'];
 }) {
   return <Modal title="联系详情" onClose={onClose} wide>
     <div className="view-details">
@@ -53,24 +56,27 @@ export function LinkList({ nodes, edges, onVisit, onClose }: {
         <p><b>{relationLabels[edge.kind]}</b>　{edge.reason}</p>
         {(edge.fromCondition || edge.toCondition) && <p>条件　{[edge.fromCondition, edge.toCondition].filter(Boolean).join(' / ')}</p>}
         {edge.mechanism && <p>机制　{edge.mechanism}</p>}
-        {[...edge.evidence.from, ...edge.evidence.to].map((proof, index) =>
-          <button className="relation-quote" key={index} onClick={() => onVisit(proof.nodeId, proof.messageId, proof.quote)}>
-            {nodes[proof.nodeId]?.title} · {proof.quote}
-          </button>)}
+        <Proof item={edge} nodes={nodes} onVisit={onVisit} />
       </article>)}
       {!edges.length && <p>这个范围里还没有已确认的联系。</p>}
     </div>
   </Modal>;
 }
 
-export function FindNode({ nodes, onSelect, onClose }: { nodes: Titles; onSelect: (key: string) => void; onClose: () => void }) {
+export function FindNode({ nodes, onSelect, onClose }: { nodes: Topic[]; onSelect: (key: string) => void; onClose: () => void }) {
   const [q, setQ] = useState('');
-  const found = Object.values(nodes).filter(node => node.title.toLowerCase().includes(q.trim().toLowerCase()));
+  const query = q.trim().toLowerCase();
+  const found = query ? nodes.filter(node => node.title.toLowerCase().includes(query)) : nodes;
   return <Modal title="定位节点" onClose={onClose}>
-    <input data-modal-focus aria-label="按标题查找" value={q} onChange={e => setQ(e.target.value)} placeholder="按标题查找" />
-    <div className="view-choices">
-      {found.map(node => <button key={node.id} className="view-member" onClick={() => onSelect(node.id)}>{node.title}</button>)}
-      {!found.length && <p>没有找到这个标题。</p>}
-    </div>
+    <input data-modal-focus aria-label="按标题查找" value={q} onChange={e => setQ(e.target.value)} placeholder="按标题查找"
+      onKeyDown={event => {
+        if (found.length !== 1 || !isSubmitKey(event.nativeEvent)) return;
+        event.preventDefault();
+        onSelect(found[0].id);
+      }} />
+    <ChoiceRows rows={found} query={query}>{node =>
+      <button type="button" className="view-member" onClick={() => onSelect(node.id)}>{node.title}</button>}
+    </ChoiceRows>
+    {!found.length && <p role="status">没有找到这个标题。</p>}
   </Modal>;
 }

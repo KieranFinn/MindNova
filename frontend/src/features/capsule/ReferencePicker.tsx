@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { errorText, estimateContext, previewReferences } from '../../shared/api';
+import { estimateContext, previewReferences } from '../../shared/api';
 import { Hint, useTip } from '../../shared/Hint';
-import { Linger } from '../../shared/Linger';
+import { useRead } from '../../shared/useRead';
+import { Linger, useLeaving } from '../../shared/Linger';
 import { Modal } from '../../shared/Modal';
 import { useModelRevision } from '../../shared/modelRevision';
 import { Thinking } from '../../shared/Thinking';
-import type { ContextEstimate, FigureIntent, ReferenceChoice, ReferencePreview, Region } from '../../shared/types';
+import type { FigureIntent, ReferenceChoice, ReferencePreview, Region } from '../../shared/types';
 import { describeLoad } from '../conversation/receipt';
 
 interface Retry {
@@ -33,47 +34,29 @@ interface PickerProps extends Picker {
 /** 只展示本机匹配出的知识卡，确认之前不会把任何资料交给模型。 */
 function ReferencePicker({ nodeId, question, regions, starting, previous, retry, intent, onClose, onConfirm }: PickerProps) {
   const [regionId, setRegionId] = useState(previous ?? '');
-  const [preview, setPreview] = useState<ReferencePreview>();
-  const [picked, setPicked] = useState<string[]>([]);
-  const [load, setLoad] = useState<ContextEstimate>();
-  const [error, setError] = useState('');
-  const [refresh, setRefresh] = useState(0);
   const model = useModelRevision();
-
-  useEffect(() => {
-    setPreview(undefined);
-    setPicked([]);
-    setError('');
-    if (!regionId) return;
-    const controller = new AbortController();
-    previewReferences(nodeId, regionId, question, starting, controller.signal).then(
-      (value) => { if (!controller.signal.aborted) setPreview(value); },
-      (cause) => { if (!controller.signal.aborted) setError(errorText(cause, '无法读取知识卡')); },
-    );
-    return () => controller.abort();
-  }, [nodeId, regionId, question, starting, model, refresh]);
-
-  useEffect(() => {
-    setLoad(undefined);
-    if (!preview || !picked.length) return;
-    const controller = new AbortController();
-    const refs = { referenceDraftId: preview.draftId, selectedIds: picked };
-    estimateContext(nodeId, question, controller.signal, refs, starting, retry?.requestId, intent).then(
-      (value) => { if (!controller.signal.aborted) setLoad(value); },
-      (cause) => { if (!controller.signal.aborted) setError(errorText(cause, '无法核对参考资料，请重新选择')); },
-    );
-    return () => controller.abort();
-  }, [nodeId, question, starting, preview, picked, retry, intent]);
-
+  const leaving = useLeaving();
+  const { data: preview, error: readError, retry: refresh } = useRead(
+    [nodeId, regionId, question, starting, model], signal => previewReferences(nodeId, regionId, question, starting, signal),
+    '无法读取知识卡', leaving || !regionId);
+  // 区域、问题或模型改变时，旧卡与预算同时失效。即使同一张卡再次出现，也要重新选择。
+  const [selection, setSelection] = useState<{ source: ReferencePreview; ids: string[] }>();
+  const picked = selection && selection.source === preview ? selection.ids : [];
+  const refs = preview && { referenceDraftId: preview.draftId, selectedIds: picked };
+  const { data: load, error: loadError } = useRead(
+    [nodeId, question, starting, preview, selection, retry, intent],
+    signal => estimateContext(nodeId, question, signal, refs, starting, retry?.requestId, intent),
+    '无法核对参考资料，请重新选择', leaving || !refs || !picked.length);
+  const error = readError || loadError;
   function toggle(id: string) {
-    setLoad(undefined);
-    setError('');
-    setPicked((list) => list.includes(id) ? list.filter((item) => item !== id) : [...list, id]);
+    if (!preview) return;
+    const ids = picked.includes(id) ? picked.filter(key => key !== id) : [...picked, id];
+    setSelection({ source: preview, ids });
   }
   const ready = preview && load && !error && !load.missing && picked.length && (!retry || retry.ids.length === picked.length);
   const confirm = () => {
-    if (!preview || !ready) return;
-    onConfirm({ nodeId, regionId, question, regionName: preview.regionName, referenceDraftId: preview.draftId, selectedIds: picked });
+    if (!preview || !refs || !ready) return;
+    onConfirm({ nodeId, regionId, question, regionName: preview.regionName, ...refs });
   };
   return (
     <Modal title={retry ? '重新确认本次参考' : '参考研究区域'} onClose={onClose}>
@@ -84,11 +67,7 @@ function ReferencePicker({ nodeId, question, regions, starting, previous, retry,
           : <Hint id="capsule.references" className="panel-description">只在所选区域的知识卡里查找。最多勾选 3 张，下一问自动关闭。</Hint>}
         <label className="reference-region">
           研究区域
-          <select aria-label="本次参考的研究区域" value={regionId} onChange={(event) => {
-            if (event.target.value === regionId) return;
-            setPreview(undefined);
-            setRegionId(event.target.value);
-          }}>
+          <select aria-label="本次参考的研究区域" value={regionId} onChange={event => setRegionId(event.target.value)}>
             <option value="">选择一个区域</option>
             {regions.map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}
           </select>
@@ -128,7 +107,7 @@ function ReferencePicker({ nodeId, question, regions, starting, previous, retry,
           </>
         )}
         {error && <div className="inline-error" role="alert"><span>{error}</span>
-          <button type="button" onClick={() => setRefresh((v) => v + 1)}>重新查找</button>
+          <button type="button" onClick={refresh}>重新查找</button>
         </div>}
       </div>
       <div className="modal-actions">

@@ -5,9 +5,15 @@ import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.view.View
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -16,202 +22,326 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.edit
+import androidx.core.graphics.toColorInt
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.webkit.JavaScriptReplyProxy
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import org.json.JSONException
 import org.json.JSONObject
-import java.io.File
 import java.io.IOException
-import java.time.LocalDate
+import java.util.concurrent.Executors
 
-/** 唯一的界面。页面从应用包里读，请求转给引擎；存文件这类要系统帮忙的事在这里做。 */
+private const val HOST = "appassets.androidplatform.net"
+internal const val APP_ORIGIN = "https://$HOST"
+private const val HOME = "$APP_ORIGIN/"
+private fun Uri.local() = scheme == "https" && encodedAuthority == HOST
+
+/** 主页面来自应用包。模型提供的交互网页有独立来源和沙箱，不能调用本机接口。 */
 class MainActivity : ComponentActivity() {
     private val engine get() = (application as App).engine
     private lateinit var frame: FrameLayout
     private lateinit var web: WebView
-    private var page: JavaScriptReplyProxy? = null
-
-    /** 等你选好位置之后要写进去的内容。 */
-    private var pending: ((Uri) -> Unit)? = null
-    private fun chosen(uri: Uri?) {
-        val save = pending
-        pending = null
-        if (uri != null) save?.invoke(uri)
+    private val previews = PreviewPages()
+    private val documents = Documents(this, { tell(it) }) { if (active) web.reload() }
+    private val decoder = Executors.newSingleThreadExecutor()
+    private val preparing = HashMap<Int, Job>()
+    private var research: Int? = null
+    private var page: ((String) -> Unit)? = null
+    private var generation = 0L
+    private var active = false
+    private val checkPage = Runnable {
+        if (active && page == null && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            tell("界面未能载入。请更新「Android System WebView」后重新打开应用。") { finish() }
+        }
     }
-    private val create = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*"), ::chosen)
-    private val createHtml = registerForActivityResult(ActivityResultContracts.CreateDocument("text/html"), ::chosen)
-    private val open = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) restore(uri)
-    }
 
-    @SuppressLint("SetJavaScriptEnabled") // 页面全部来自应用包，外面的内容加载不进来
+    @SuppressLint("SetJavaScriptEnabled") // 仅应用包和经过隔离的本地页面可执行脚本
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            tell("系统自带的网页组件太旧了。请到应用商店更新「Android System WebView」，再打开一次。") { finish() }
-            return
-        }
-        // 只有自己做的调试版才能连上检查，正式版不行
         WebView.setWebContentsDebuggingEnabled(applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         web = WebView(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
+            // 不让网页中的表单触发系统自动填充或把私有正文交给系统的内容捕获服务。
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
+            }
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
+            settings.blockNetworkLoads = true
             webViewClient = Pages()
         }
+        active = true
         frame = FrameLayout(this).apply { addView(web) }
-        setContentView(frame)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        // 避开状态栏、底部手势条，打字时避开键盘
+        // 同一方向的键盘和系统栏取最大值，避免重复留白。
         ViewCompat.setOnApplyWindowInsetsListener(frame) { view, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             WindowInsetsCompat.CONSUMED
         }
+        setContentView(frame)
         val look = getSharedPreferences("window", MODE_PRIVATE)
-        paint(look.getString("background", "#F7FAF8")!!, look.getBoolean("dark", false))
-        onBackPressedDispatcher.addCallback(this) { tellPage("back") }
-
-        WebViewCompat.addWebMessageListener(web, "dmqBridge", setOf(ORIGIN)) { _, message, _, isMain, reply ->
-            if (isMain) {
-                page = reply
-                message.data?.let(::fromPage)
+        paint(look.getString("background", null), look.getBoolean("dark", false))
+        onBackPressedDispatcher.addCallback(this) {
+            val ime = WindowInsetsCompat.Type.ime()
+            when {
+                ViewCompat.getRootWindowInsets(frame)?.isVisible(ime) == true ->
+                    WindowCompat.getInsetsController(window, frame).hide(ime)
+                page == null -> moveTaskToBack(true)
+                else -> web.evaluateJavascript("window.dispatchEvent(new CustomEvent('shell', {detail:'back'}))", null)
             }
         }
-        engine.onReply = { page?.postMessage(it) }
-        web.loadUrl("$ORIGIN/")
+
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(web, "dmqBridge", setOf(APP_ORIGIN)) { _, message, origin, main, reply ->
+                if (active && main && origin.local() && message.type == WebMessageCompat.TYPE_STRING) {
+                    message.data?.let { receive(it, reply::postMessage) }
+                }
+            }
+            web.loadUrl(HOME)
+        } else {
+            dispose()
+            tell("系统自带的网页组件太旧了。请到应用商店更新「Android System WebView」，再打开一次。") { finish() }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (active) ViewCompat.requestApplyInsets(frame)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (active) {
+            web.onResume()
+            if (page == null) {
+                frame.removeCallbacks(checkPage)
+                frame.postDelayed(checkPage, 20_000)
+            }
+        }
+    }
+
+    override fun onStop() {
+        if (active) {
+            frame.removeCallbacks(checkPage)
+            web.onPause()
+        }
+        super.onStop()
+    }
+
+    private fun detachPage() {
+        generation++
+        frame.removeCallbacks(checkPage)
+        documents.discardPending()
+        engine.disconnect()
+        page = null
+        research = null
+        preparing.values.toList().forEach { it.cancel() }
+        preparing.clear()
+        previews.clear()
+    }
+
+    private fun dispose() {
+        if (!active) return
+        active = false
+        detachPage()
+        frame.removeView(web)
+        web.destroy()
     }
 
     override fun onDestroy() {
-        engine.onReply = null
-        if (::web.isInitialized) web.destroy()
+        dispose()
+        decoder.shutdownNow()
         super.onDestroy()
     }
 
-    private fun fromPage(text: String) {
-        if (!text.startsWith("{\"shell\"")) return engine.send(text)
-        val message = JSONObject(text).getJSONObject("shell")
-        when (message.getString("kind")) {
-            "theme" -> {
-                val background = message.getString("background")
-                val dark = message.getBoolean("dark")
-                getSharedPreferences("window", MODE_PRIVATE).edit()
-                    .putString("background", background).putBoolean("dark", dark).apply()
-                paint(background, dark)
+    /** 大型网页、图解和导出的 JSON 在后台按收到的顺序解包，停止消息不能抢到请求前。 */
+    private fun receive(text: String, reply: (String) -> Unit) {
+        val current = generation
+        if (page == null) frame.removeCallbacks(checkPage)
+        page = reply
+        decoder.execute {
+            val message = try { JSONObject(text) } catch (_: JSONException) { return@execute }
+            runOnUiThread {
+                if (active && current == generation) fromPage(message)
             }
-            "leave" -> moveTaskToBack(true)
-            "save" -> choose(message.getString("name"), message.optString("format") == "html") { uri ->
-                write(uri, message.getString("text").toByteArray(Charsets.UTF_8))
-            }
-            "backup" -> choose("MindNova 备份 ${LocalDate.now()}.db", then = ::backUp)
-            "restore" -> open.launch(arrayOf("*/*"))
         }
     }
 
-    private fun tellPage(command: String) {
-        web.evaluateJavascript("window.dispatchEvent(new CustomEvent('shell', { detail: '$command' }))", null)
+    private fun fromPage(message: JSONObject) {
+        message.optJSONObject("shell")?.let { return shell(it) }
+        val id = message.optInt("id")
+        if (id <= 0 || message.has("task")) return
+        if (message.optBoolean("cancel")) {
+            if (research == id) research = null
+            else preparing.remove(id)?.cancel() ?: engine.request(message)
+            return
+        }
+        val method = message.optString("method")
+        val path = message.optString("path")
+        when {
+            path.startsWith("/api/v1/") && method in METHODS -> engine.request(message)
+            path == PreviewPages.REGISTER && method == "POST" -> {
+                val job = lifecycleScope.launch(start = CoroutineStart.LAZY) {
+                    val url = previews.register(message.optString("body"))
+                    preparing.remove(id)
+                    respond(id, if (url == null) 422 else 200, url.orEmpty())
+                }
+                preparing[id] = job
+                job.start()
+            }
+            path == Documents.RESEARCH && method == "POST" && research == null -> {
+                val current = generation
+                research = id
+                documents.research { status, body ->
+                    if (generation == current && research == id) {
+                        research = null
+                        respond(id, status, body)
+                    }
+                }
+            }
+            else -> respond(id, 403)
+        }
     }
 
-    private fun paint(background: String, dark: Boolean) {
-        frame.setBackgroundColor(Color.parseColor(background))
+    private fun respond(id: Int, status: Int, text: String = "") {
+        val current = generation
+        decoder.execute {
+            val line = JSONObject().put("id", id).put("status", status).put("text", text).put("end", true).toString()
+            runOnUiThread { if (current == generation) page?.invoke(line) }
+        }
+    }
+
+    private fun shell(message: JSONObject) {
+        when (message.optString("kind")) {
+            "theme" -> {
+                val background = message.optString("background")
+                if (!COLOR.matches(background)) return
+                val dark = message.optBoolean("dark")
+                getSharedPreferences("window", MODE_PRIVATE).edit {
+                    putString("background", background)
+                    putBoolean("dark", dark)
+                }
+                paint(background, dark)
+            }
+            "leave" -> moveTaskToBack(true)
+            "save" -> {
+                val format = message.optString("format")
+                if (format == "html" || format == "md") {
+                    documents.save(message.optString("name"), format == "html", message.opt("text") as? String ?: return)
+                }
+            }
+            "backup" -> documents.backup()
+            "restore" -> documents.restore()
+        }
+    }
+
+    private fun paint(background: String?, dark: Boolean) {
+        frame.setBackgroundColor(if (background != null && COLOR.matches(background)) background.toColorInt() else getColor(R.color.paper))
         WindowCompat.getInsetsController(window, frame).run {
             isAppearanceLightStatusBars = !dark
             isAppearanceLightNavigationBars = !dark
         }
     }
 
-    // ── 存文件、备份、恢复：引擎写在应用自己的地方，再搬到你选的位置 ──
-
-    private fun choose(name: String, html: Boolean = false, then: (Uri) -> Unit) {
-        if (pending != null) return
-        pending = then
-        try {
-            (if (html) createHtml else create).launch(name.replace('/', '-'))
-        } catch (error: ActivityNotFoundException) {
-            pending = null
-            tell("没能打开保存窗口，请检查系统文件管理器")
-        }
-    }
-
-    private fun write(uri: Uri, bytes: ByteArray) {
-        try {
-            val output = contentResolver.openOutputStream(uri, "wt") ?: throw IOException("无法写入所选位置")
-            output.use { it.write(bytes) }
-            Toast.makeText(this, "已保存", Toast.LENGTH_SHORT).show()
-        } catch (error: SecurityException) {
-            tell("没有权限保存到这里，请换一个位置")
-        } catch (error: IOException) {
-            tell("没能保存：${error.message}")
-        }
-    }
-
-    private fun backUp(uri: Uri) {
-        val draft = File(cacheDir, "backup.db").apply { delete() }
-        engine.run("backup", draft.path) { error ->
-            if (error == null) write(uri, draft.readBytes()) else tell(error)
-            draft.delete()
-        }
-    }
-
-    private fun restore(uri: Uri) {
-        val copy = File(cacheDir, "restore.db")
-        try {
-            contentResolver.openInputStream(uri)!!.use { input -> copy.outputStream().use(input::copyTo) }
-        } catch (error: IOException) {
-            return tell("读不到这个文件：${error.message}")
-        }
-        engine.run("restore", copy.path) { error ->
-            copy.delete()
-            if (error == null) {
-                web.reload()
-                Toast.makeText(this, "已恢复", Toast.LENGTH_SHORT).show()
-            } else tell("没有成功，现在的对话没有变。\n$error")
-        }
-    }
-
     private fun tell(text: String, then: () -> Unit = {}) {
+        if (isFinishing || isDestroyed) return
         AlertDialog.Builder(this).setMessage(text).setPositiveButton("好") { _, _ -> then() }.setCancelable(false).show()
     }
 
-    /** 只加载应用包里的文件；回答里的网址交给浏览器。 */
     private inner class Pages : WebViewClient() {
-        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
-            val path = request.url.path.orEmpty().trimStart('/').ifEmpty { "index.html" }
-            val type = TYPES[path.substringAfterLast('.')]
-            return try {
-                if (request.url.host != HOST || type == null || ".." in path) throw IOException(path)
-                WebResourceResponse(type, "utf-8", assets.open("frontend/$path"))
-            } catch (_: IOException) {
-                WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArray(0).inputStream())
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            if (!active) return
+            detachPage()
+            if (url == HOME) {
+                engine.connect({ page?.invoke(it) }, { tell(it) })
+                // 主题是主脚本启动时的第一条消息。脚本无法执行时给出可操作的提示。
+                frame.postDelayed(checkPage, 20_000)
             }
         }
 
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+            val url = request.url
+            if (request.method != "GET") return denied()
+            if (!url.local()) {
+                if (request.isForMainFrame) return denied()
+                return previews.take(url.toString()) ?: denied()
+            }
+            val path = if (request.isForMainFrame && url.toString() == HOME) "index.html"
+                else url.encodedPath?.removePrefix("/")?.takeIf { !request.isForMainFrame && ASSET.matches(it) }
+                    ?: return denied()
+            val type = TYPES[path.substringAfterLast('.')] ?: return denied()
+            return try {
+                WebResourceResponse(type, "utf-8", 200, "OK", HEADERS, assets.open("frontend/$path"))
+            } catch (_: IOException) {
+                denied()
+            }
+        }
+
+        private fun denied() = WebResourceResponse(
+            "text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArray(0).inputStream())
+
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            if (request.url.host == HOST) return false
-            if (request.hasGesture() && request.url.scheme in setOf("http", "https", "mailto")) {
+            val url = request.url
+            if (!request.isForMainFrame) return request.method != "GET" || !previews.recognizes(url.toString())
+            if (url.toString() == HOME && !request.isRedirect) return false
+            if (url.host == HOST || url.host == "mindnova-preview.invalid") return true
+            if (request.hasGesture() && !request.isRedirect && url.scheme in setOf("http", "https", "mailto")) {
                 try {
-                    startActivity(Intent(Intent.ACTION_VIEW, request.url))
+                    startActivity(Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE))
                 } catch (_: ActivityNotFoundException) {
                     Toast.makeText(this@MainActivity, "没有能打开网址的应用", Toast.LENGTH_SHORT).show()
+                } catch (_: SecurityException) {
+                    tell("系统未允许打开这个链接。")
                 }
             }
+            return true
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (active && request.isForMainFrame) {
+                frame.removeCallbacks(checkPage)
+                tell("无法载入应用界面，请更新系统网页组件后重新打开。") { finish() }
+            }
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            dispose()
+            tell("系统已关闭页面。点「好」重新打开，未确认的操作不会自动重发。") { recreate() }
             return true
         }
     }
 
     private companion object {
-        const val HOST = "appassets.androidplatform.net" // 安卓专门留给应用自带页面用的网址，不会联网
-        const val ORIGIN = "https://$HOST"
+        val COLOR = Regex("#[a-fA-F0-9]{6}")
+        val ASSET = Regex("assets/[A-Za-z0-9_.-]+")
+        val METHODS = setOf("GET", "POST", "PUT", "PATCH", "DELETE")
         val TYPES = mapOf(
             "html" to "text/html", "js" to "text/javascript", "css" to "text/css", "svg" to "image/svg+xml",
             "png" to "image/png", "woff2" to "font/woff2", "woff" to "font/woff", "ttf" to "font/ttf",
+        )
+        val HEADERS = mapOf(
+            "Content-Security-Policy" to ("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+                "font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; " +
+                "worker-src blob:; frame-src ${PreviewPages.ORIGIN}"),
+            "Referrer-Policy" to "no-referrer",
+            "Cache-Control" to "no-store",
+            "X-Content-Type-Options" to "nosniff",
+            "X-DNS-Prefetch-Control" to "off",
+            "Cross-Origin-Resource-Policy" to "same-origin",
         )
     }
 }

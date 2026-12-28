@@ -1,49 +1,43 @@
 import { useEffect, type RefObject } from 'react';
-import { useEvent } from '../../shared/useEvent';
 
 const EDGE = 30;
-const SPEED = 7;
-/** 在边上停这么久才开始滚，只是路过不算。 */
+const SPEED = 420; // 每秒像素，刷新率不同也保持相同速度
 const DWELL_MS = 260;
 
-/**
- * 拿着东西停在列表的上下边缘时，列表自己滚，够得到被挡住的那几行。
- * 列表在动、手没动的时候，浏览器不会说“经过了谁”，所以每滚一下就自己看看手底下是哪一行。
- */
-export function useEdgeScroll(list: RefObject<HTMLElement | null>, active: boolean, onUnder: (row: HTMLElement) => void): void {
-  const under = useEvent(onUnder);
+/** 只有停在边缘且列表还能滚动时才申请下一帧。 */
+export function useEdgeScroll(list: RefObject<HTMLElement | null>, active: boolean): void {
   useEffect(() => {
     if (!active) return;
-    let [direction, since, y, frame] = [0, 0, 0, 0];
-    const watch = (event: PointerEvent) => {
-      const box = list.current?.getBoundingClientRect();
-      const inside = box && event.clientX > box.left && event.clientX < box.right
-        && event.clientY > box.top && event.clientY < box.bottom;
-      const next = !inside ? 0 : event.clientY < box.top + EDGE ? -1 : event.clientY > box.bottom - EDGE ? 1 : 0;
-      if (next !== direction) since = performance.now();
-      direction = next;
-      y = event.clientY;
+    let [direction, frame, last] = [0, 0, 0];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      last = 0;
     };
     const run = (now: number) => {
-      const element = list.current;
-      if (element && direction && now - since > DWELL_MS) {
-        const before = element.scrollTop;
-        element.scrollTop += direction * SPEED;
-        if (element.scrollTop !== before) {
-          const row = ([...element.children] as HTMLElement[]).find((child) => {
-            const rect = child.getBoundingClientRect();
-            return rect.top <= y && y < rect.bottom;
-          });
-          if (row) under(row);
-        }
-      }
+      const el = list.current;
+      if (!el || !direction) return;
+      const before = el.scrollTop;
+      el.scrollTop += direction * SPEED * (last ? Math.min(.05, (now - last) / 1000) : 1 / 60);
+      last = now;
+      if (before === el.scrollTop) return;
       frame = requestAnimationFrame(run);
     };
+    const watch = (event: PointerEvent) => {
+      const { clientX: x, clientY: y } = event;
+      const box = list.current?.getBoundingClientRect();
+      const inside = box && x > box.left && x < box.right && y > box.top && y < box.bottom;
+      const next = !inside ? 0 : y < box.top + EDGE ? -1 : y > box.bottom - EDGE ? 1 : 0;
+      if (direction === next) return;
+      stop();
+      direction = next;
+      if (next) timer = setTimeout(() => { frame = requestAnimationFrame(run); }, DWELL_MS);
+    };
     window.addEventListener('pointermove', watch);
-    frame = requestAnimationFrame(run);
     return () => {
       window.removeEventListener('pointermove', watch);
-      cancelAnimationFrame(frame);
+      stop();
     };
-  }, [list, active, under]);
+  }, [list, active]);
 }

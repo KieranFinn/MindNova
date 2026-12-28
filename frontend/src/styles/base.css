@@ -15,13 +15,13 @@ input, textarea {
   border: 1px solid var(--line-strong);
   border-radius: var(--r-10);
   background: var(--card);
-  transition: border-color .15s;
+  transition: border-color var(--t-quick);
 }
 input { padding: var(--s-8) var(--s-12); font-size: var(--f-13); }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 input:focus, textarea:focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 0; }
 
-.button { padding: var(--s-8) var(--s-16); border: 1px solid transparent; border-radius: var(--r-10); font-size: var(--f-13); font-weight: 600; white-space: nowrap; transition: background .15s; }
+.button { padding: var(--s-8) var(--s-16); border: 1px solid transparent; border-radius: var(--r-10); font-size: var(--f-13); font-weight: 600; white-space: nowrap; }
 .button.primary { background: var(--accent); color: var(--on-accent); }
 .button.primary:not(:disabled):hover { background: var(--accent-hover); }
 .button.secondary { border-color: var(--line-strong); background: var(--card); color: var(--ink-soft); }
@@ -47,6 +47,11 @@ input:focus, textarea:focus { border-color: var(--accent); outline: 1px solid va
 .center-state, .panel-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-12); padding: var(--s-24) var(--s-16); color: var(--muted); font-size: var(--f-13); text-align: center; }
 .center-state { margin: auto; }
 .error-text.center-state, .error-text.panel-state { color: var(--danger); }
+.deferred-dialog { padding: 0; border: 0; background: transparent; color: inherit; overflow: visible; }
+.deferred-dialog::backdrop { background: transparent; }
+.deferred-state { position: fixed; z-index: var(--z-toast); top: 50%; left: 50%; transform: translate(-50%, -50%); }
+.deferred-dialog .deferred-state { position: static; margin: 0; transform: none; }
+.deferred-state.error-text, .deferred-state .thinking { padding: var(--s-16); border-radius: var(--r-10); background: var(--card); box-shadow: 0 4px 24px var(--shadow); }
 .empty-panel { margin: var(--s-16) 0; padding: var(--s-24) var(--s-16); border: 1px dashed var(--line-strong); border-radius: var(--r-10); color: var(--muted); font-size: var(--f-13); line-height: 1.7; text-align: center; }
 
 .inline-error { display: flex; align-items: center; gap: var(--s-8); margin: 0 0 var(--s-8); padding: var(--s-8) var(--s-12); border-radius: var(--r-10); background: var(--danger-soft); color: var(--danger); font-size: var(--f-13); }
@@ -64,5 +69,5 @@ input:focus, textarea:focus { border-color: var(--accent); outline: 1px solid va
 .crash h1 { font-size: var(--f-24); font-weight: 700; }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  *, *::before, *::after, *::backdrop { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }

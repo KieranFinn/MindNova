@@ -16,10 +16,11 @@ from services.tokens import CharTokenEstimator
 _CHANGED = ("模型设置已经在别处改过，请重新打开设置", "profiles_changed")
 
 
-def require_model_version(current: int, expected: int | None) -> None:
+def require_model_version(current: int, expected: int | None, *, started: bool = False) -> None:
     """仅在真正要调用模型时校验。已有结果可以按原编号取回，旧客户端可不带版本。"""
     if expected is not None and current != expected:
-        raise ConflictError("模型设置已经变化，未发送。请在设置里重新加载并核对模板", "profiles_changed")
+        message = "本次生成未保存，已发出的请求可能计费" if started else "未发送"
+        raise ConflictError(f"模型设置已经变化，{message}。请在设置里重新加载并核对模板", "profiles_changed")
 
 
 class ProfileService:

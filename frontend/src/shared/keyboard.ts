@@ -18,6 +18,11 @@ export const isComposingKey = (event: KeyLike) => event.isComposing || event.key
 export const isSubmitKey = (event: KeyLike) =>
   event.key === 'Enter' && !event.shiftKey && !isComposingKey(event);
 
+/** 仅用于按钮。按住回车只切换或保存一次，逐步、缩放和方向键仍可长按。 */
+export function singlePress(event: Pick<KeyboardEvent, 'key' | 'repeat' | 'preventDefault'>) {
+  if (event.repeat && event.key === 'Enter') event.preventDefault();
+}
+
 /** 预设问题只接管单独的 Tab 和 Enter，保留 Shift+Tab 和 Shift+Enter。 */
 export const isCompletionKey = (event: KeyLike) =>
   !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey

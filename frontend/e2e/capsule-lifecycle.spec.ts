@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { answers, artifact, composer, createRegion, currentTitle, nodeId, openRegions, regionId, send } from './helpers';
+import { answers, artifact, composer, createRegion, currentTitle, nodeId, nodeMenu, branchLast, selectTreeNode, openRegions, regionId, send } from './helpers';
 
 test.describe.configure({ mode: 'default' });
 
@@ -8,8 +8,11 @@ const fresh = (page: Page) => page.getByRole('textbox', { name: '新的灵感' }
 const dialog = (page: Page, name = '参考研究区域') => page.getByRole('dialog', { name });
 const pill = (page: Page, name: string) => page.locator('.capsule-row:not(.leaving)').filter({ hasText: name });
 const adopt = (page: Page, region: string) => page.getByRole('button', { name: `放进「${region}」→` });
-const back = (page: Page) => page.getByRole('button', { name: '撤回收纳' });
-const withdraw = (page: Page) => dialog(page, '撤回到灵感胶囊');
+const back = async (page: Page, title: string) => {
+  const button = (await nodeMenu(page, title)).getByRole('button', { name: '退回灵感胶囊' });
+  await expect(button).toBeEnabled();
+  return button;
+};
 
 async function note(page: Page, question: string) {
   await fresh(page).fill(question);
@@ -86,15 +89,21 @@ test('C01 拖入后撤回，原对话与草稿跟着走，原区域回放不再�
   await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height * 0.65, { steps: 12 });
   await expect(page.locator('.capsule-ghost.as-node')).toBeVisible();
   await page.mouse.up();
-  await expect(back(page)).toBeEnabled();
   const id = await nodeId(page, title);
-  await back(page).click();
-  await withdraw(page).getByRole('button', { name: '取消' }).click();
+  const writes: string[] = [];
+  page.on('request', request => { if (request.url().endsWith('/return-to-capsules')) writes.push(request.method()); });
+  const cancel = await back(page, title);
+  await expect(cancel).toHaveAttribute('title', /临时保存，队列已满时不会移除已有胶囊/);
+  await page.keyboard.press('Escape');
+  await expect(cancel).toHaveCount(0);
   await expect(row).toHaveCount(0);
-  await back(page).click();
-  await expect(withdraw(page)).toContainText('最久没聊');
+  expect(writes).toEqual([]);
+  const confirm = await back(page, title);
   await page.screenshot({ path: artifact('C01-return.png'), animations: 'disabled' });
-  await withdraw(page).getByRole('button', { name: '确认撤回' }).click();
+  const returned = page.waitForResponse('**/return-to-capsules');
+  await confirm.click();
+  expect((await returned).ok()).toBe(true);
+  expect(writes).toEqual(['POST']);
   await expect(page.locator('.depth-label')).toContainText('灵感胶囊');
   await expect(row.locator('.capsule')).toHaveCSS('opacity', '1');
   await expect(answers(page)).toHaveCount(2);
@@ -118,19 +127,24 @@ test('C01 拖入后撤回，原对话与草稿跟着走，原区域回放不再�
   expect(leaks).toEqual([]);
 });
 
-test('C01 收纳后新增对话时保留起点，提供独立区', async ({ page }) => {
+test('C01 收纳后新增分支时保留起点和依赖，提供自由区', async ({ page }) => {
   const region = own('独立存放');
   const title = own('迎风的种子');
   await page.goto('/');
   await createRegion(page, region);
   await note(page, title);
   await adopt(page, region).click();
-  await expect(back(page)).toBeEnabled();
+  await expect(currentTitle(page)).toHaveText(title);
   await send(page, '收纳后的新问题');
-  await back(page).click();
-  await withdraw(page).getByRole('button', { name: '确认撤回' }).click();
-  await expect(withdraw(page).getByRole('alert')).toContainText('独立区');
-  await withdraw(page).getByRole('button', { name: '放到独立区' }).click();
+  await branchLast(page, '依赖这个来源');
+  await selectTreeNode(page, title);
+  await (await back(page, title)).click();
+  const blocked = dialog(page, '暂时无法退回灵感胶囊');
+  await expect(blocked).toContainText('分支或来源依赖这段对话');
+  await expect(blocked).toContainText('自由区');
+  await blocked.getByRole('button', { name: '暂存到自由区' }).click();
+  await expect(page.locator('.free-shelf .count-badge')).toHaveText('2');
+  await expect(page.locator('.tree-shelf')).toContainText('依赖这个来源');
   await expect(pill(page, title)).toHaveCount(0);
   await expect(answers(page)).toHaveCount(2);
   const r = await regionId(page, region);
@@ -175,7 +189,8 @@ test('C02 首问选卡只发一次，回答期间不可收纳，收纳前说明�
   await expect(pill(page, question)).toHaveCount(1);
   await adopt(page, region).click();
   await transfer.getByRole('button', { name: '确认放入' }).click();
-  await expect(back(page)).toBeVisible();
+  await expect(await back(page, question)).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(answers(page)).toHaveCount(2);
   await expect(page.getByRole('button', { name: '参考研究区域', exact: true })).toHaveCount(0);
 });
@@ -223,4 +238,25 @@ test('C02 手机首问在窄屏查看和取消参考，不创建空胶囊', asyn
   await dialog(page).getByRole('button', { name: '取消' }).click();
   await expect(fresh(page)).toHaveValue(question);
   await expect(pill(page, question)).toHaveCount(0);
+});
+
+test('C01 收纳后只续聊本节点可退回，撤销退回仍是同一份对话和未发草稿', async ({ page }) => {
+  const region = own('本节点续聊');
+  const title = own('未引用区域资料的灵感');
+  await page.goto('/');
+  await createRegion(page, region);
+  await note(page, title);
+  await adopt(page, region).click();
+  await send(page, '第二轮独立提问');
+  await composer(page).fill('未提交的续聊草稿');
+  const id = await nodeId(page, title);
+  await (await back(page, title)).click();
+  await expect(pill(page, title)).toHaveCount(1);
+  await expect(answers(page)).toHaveCount(2);
+  await expect(composer(page)).toHaveValue('未提交的续聊草稿');
+  await page.locator('.move-receipt').getByRole('button', { name: '撤销', exact: true }).click();
+  await expect(pill(page, title)).toHaveCount(0);
+  expect(await nodeId(page, title)).toBe(id);
+  await expect(answers(page)).toHaveCount(2);
+  await expect(composer(page)).toHaveValue('未提交的续聊草稿');
 });

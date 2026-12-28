@@ -1,3 +1,4 @@
+import { readEffect } from '../../shared/useRead';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { versions } from '../../shared/api/figures';
 import { errorText } from '../../shared/api/core';
@@ -20,15 +21,12 @@ export function History({ session, value, frozen, dismiss, pause }: {
   const panel = useRef<HTMLDivElement>(null);
   const shown = useRef(false);
   useEffect(() => {
-    const controller = new AbortController();
     setError('');
-    versions(record, controller.signal).then(list => {
-      if (controller.signal.aborted) return;
+    return readEffect(signal => versions(record, signal), list => {
       const sorted = list.slice().sort((a, b) => b.version - a.version);
       setArchive(sorted);
       setChoice(prev => prev ?? sorted.find(v => v.version < version)?.version ?? sorted[0]?.version);
-    }).catch(e => { if (!controller.signal.aborted) setError(errorText(e, '暂时读不到历史版本。')); });
-    return () => controller.abort();
+    }, e => setError(errorText(e, '暂时读不到历史版本。')));
   }, [id, version, tryAgain]);
   const chosen = archive.find(v => v.version === choice);
   const before = chosen && startingState(chosen.spec, chosen.state);

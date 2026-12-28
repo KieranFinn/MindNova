@@ -4,10 +4,8 @@
 .markdown p { margin: 0 0 var(--s-12); }
 .markdown .plain-text { white-space: pre-wrap; }
 .markdown h1, .markdown h2, .markdown h3, .markdown h4, .markdown h5, .markdown h6 { margin: var(--s-24) 0 var(--s-8); font-weight: 700; line-height: 1.45; }
-.markdown h1 { font-size: var(--f-18); }
-.markdown h2 { font-size: var(--f-18); }
-.markdown h3 { font-size: var(--f-15); }
-.markdown h4, .markdown h5, .markdown h6 { font-size: var(--f-15); }
+.markdown h1, .markdown h2 { font-size: var(--f-18); }
+.markdown h3, .markdown h4, .markdown h5, .markdown h6 { font-size: var(--f-15); }
 .markdown ul, .markdown ol { margin: 0 0 var(--s-12); padding-left: var(--s-24); }
 .markdown ul { list-style: disc; }
 .markdown ol { list-style: decimal; }
@@ -28,7 +26,7 @@
 .code-block { position: relative; margin: 0 0 var(--s-12); }
 .markdown .code-block pre { overflow-x: auto; margin: 0; padding: var(--s-16); border-radius: var(--r-10); background: var(--code-bg); color: var(--code-ink); font-size: var(--f-13); line-height: 1.65; }
 .markdown .code-block pre code { font-size: inherit; }
-.code-copy { position: absolute; top: 8px; right: 8px; padding: var(--s-4) var(--s-8); border-radius: var(--r-6); background: var(--code-bg); color: var(--code-comment); font-size: var(--f-12); opacity: 0; transition: opacity .15s; }
+.code-copy { position: absolute; top: 8px; right: 8px; padding: var(--s-4) var(--s-8); border-radius: var(--r-6); background: var(--code-bg); color: var(--code-comment); font-size: var(--f-12); opacity: 0; transition: opacity var(--t-quick) var(--ease); }
 .code-block:hover .code-copy, .code-copy:focus-visible { opacity: 1; }
 .code-copy:hover { color: var(--code-ink); }
 @media (hover: none) { .code-copy { opacity: 1; } }

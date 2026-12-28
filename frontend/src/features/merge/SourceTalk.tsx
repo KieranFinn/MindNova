@@ -1,38 +1,33 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { errorText, getMessages } from '../../shared/api';
+import { useRead } from '../../shared/useRead';
+import { memo, useLayoutEffect, useRef } from 'react';
+import { getMessages } from '../../shared/api';
+import { useLeaving } from '../../shared/Linger';
+import { evidenceSource } from '../relations/spans';
 import { Thinking } from '../../shared/Thinking';
-import type { Evidence, Message } from '../../shared/types';
+import type { Evidence } from '../../shared/types';
 import { markRange, rangeOf } from '../conversation/locate';
 import { HtmlContent } from '../interactive/html/HtmlContent';
 
-export interface Spot extends Evidence { at: number }
-
 /** 来源的对话，只能看。从草稿里点“第几条”过来的，停在那一句。 */
-export function SourceTalk({ nodeId, regionId, spot }: { nodeId: string; regionId: string; spot: Spot | null }) {
-  const [messages, setMessages] = useState<Message[] | null>(null);
-  const [error, setError] = useState('');
+export const SourceTalk = memo(function SourceTalk({ nodeId, regionId, spot }: { nodeId: string; regionId: string; spot: Evidence | null }) {
   const list = useRef<HTMLDivElement>(null);
+  const leaving = useLeaving();
+  const { data: messages, error } = useRead([nodeId, regionId], async signal => {
+    const found = await getMessages(nodeId, regionId, signal);
+    return found.filter(item => item.nodeId === nodeId && item.content.trim());
+  }, '原文读取失败', leaving);
 
-  useEffect(() => {
-    let active = true;
-    getMessages(nodeId, regionId).then(
-      (found) => { if (active) setMessages(found.filter((message) => message.content.trim())); },
-      (cause) => { if (active) setError(errorText(cause, '原文读取失败')); },
-    );
-    return () => { active = false; };
-  }, [nodeId, regionId]);
-
-  const original = messages?.find((message) => message.id === spot?.messageId)?.content;
-  const exact = Boolean(original && spot && Array.from(original).slice(spot.start, spot.end).join('') === spot.quote);
+  const original = messages && spot && spot.nodeId === nodeId
+    ? evidenceSource(messages, nodeId, spot.messageId, spot, spot.quote)?.content : undefined;
+  const exact = Boolean(original);
   useLayoutEffect(() => {
-    if (!spot || !original || !exact || !list.current) return;
-    const article = Array.from(list.current.querySelectorAll<HTMLElement>('[data-message-id]'))
-      .find((item) => item.dataset.messageId === spot.messageId);
+    if (leaving || !spot || !original || !list.current) return;
+    const article = list.current.querySelector<HTMLElement>(':scope > [aria-current="true"]');
     if (!article) return;
     const range = rangeOf(article, spot.quote, { original, start: spot.start, end: spot.end });
     (range?.startContainer.parentElement ?? article).scrollIntoView({ block: 'center' });
     return (range && markRange(range)) ?? undefined;
-  }, [spot, original, exact]);
+  }, [spot, original, leaving]);
 
   if (error) return <p role="alert" className="error-text">{error}</p>;
   if (!messages) return <Thinking late label="正在读取原文…" />;
@@ -48,4 +43,4 @@ export function SourceTalk({ nodeId, regionId, spot }: { nodeId: string; regionI
       ))}
     </div>
   );
-}
+});

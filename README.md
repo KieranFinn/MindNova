@@ -1,9 +1,10 @@
-<h1 align="center"><img src="docs/images/banner.png" width="100%" alt="MindNova：一个问题，两条独立路径。标志是一个朝右上开口的圆，一颗星从里面飞出去"></h1>
+<h1 align="center"><a href="docs/demo.mp4"><img src="docs/images/demo.webp" width="100%" alt="MindNova · 轨道与星点"></a></h1>
+
+<p align="center"><a href="docs/demo.mp4">观看 MindNova 4K 片头</a> · 7.6 秒 · 60 帧/秒</p>
 
 <p align="center">
   <a href="https://github.com/KieranFinn/MindNova/releases/latest/download/MindNova-Windows.exe"><img src="docs/images/button-windows.png" height="40" alt="下载 Windows 版"></a>&nbsp;
-  <a href="#安装"><img src="docs/images/button-mac.png" height="40" alt="Mac 版安装方法"></a>&nbsp;
-  <a href="docs/demo.mp4"><img src="docs/images/button-video.png" height="40" alt="看完整演示"></a>
+  <a href="#安装"><img src="docs/images/button-mac.png" height="40" alt="Mac 版安装方法"></a>
 </p>
 
 和 AI 对话的学习工具。对话可以从任意一句回答分叉，走过的路会画成图；走得够远之后，还能回头分析自己是怎么一步步想明白的。
@@ -15,11 +16,6 @@
 基础手册按 Mac 1.13.6 编写，收录 80 段视频，合计 13 分 30 秒。每项功能都配有案例、独立短片、操作步骤和结果核对。下载仓库后，打开 `docs/guide/index.html` 即可离线检索和播放。
 
 [提出第一问](docs/guide/lessons/region.md)　·　[沿原句分支](docs/guide/lessons/sentence.md)　·　[操作交互图解](docs/guide/lessons/figure-create.md)　·　[备份对话](docs/guide/lessons/backup.md)
-
-<p align="center">
-  <a href="docs/demo.mp4"><img src="docs/images/demo.webp" width="100%" alt="演示：提问，选中一句话分叉，从图谱回到起点再走一条路，生成报告"></a>
-  <br><sub>画面是真实界面，其中的回答是为演示写好的内容。点画面看高清版。</sub>
-</p>
 
 <table>
   <tr>

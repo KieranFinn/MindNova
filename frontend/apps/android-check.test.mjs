@@ -80,6 +80,13 @@ test('端口冲突在连接前终止，应用无法启动时清理本次安装�
   assert.ok(events.includes('shell settings put system accelerometer_rotation 1'));
   assert.match(events.at(-1), /^uninstall /);
   assert.ok(!events.some(cmd => cmd.includes('pm clear') || cmd.includes('settings put global')));
+  assert.ok(!events.some(cmd => cmd.includes('screen_off_timeout')));
+  events.length = 0;
+  await assert.rejects(openAndroid('example.apk', { ...env, GITHUB_ACTIONS: 'true' }, fake), /synthetic startup failure/);
+  assert.deepEqual(events.filter(cmd => cmd.includes('screen_off_timeout')), [
+    'shell settings get system screen_off_timeout', 'shell settings put system screen_off_timeout 600000',
+    'shell settings put system screen_off_timeout 1',
+  ]);
 });
 
 test('文件选择器拒绝非系统窗口、禁用按钮和空坐标', () => {

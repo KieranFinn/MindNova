@@ -164,6 +164,15 @@ export async function openAndroid(apk, env = process.env, run = callAdb) {
     const installed = adb('install', path.resolve(apk));
     if (!/\bSuccess\b/.test(installed)) throw Error('没有成功安装调试包');
     cleanup.push(() => adb('uninstall', PACKAGE));
+    if (env.GITHUB_ACTIONS === 'true') {
+      // 仅在已核对的临时模拟器里延长亮屏，任务提前退出也恢复原值。
+      const previous = adb('shell', 'settings', 'get', 'system', 'screen_off_timeout');
+      if (/^\d+$/.test(previous) && Number(previous) < 600_000) {
+        const timeout = ms => adb('shell', 'settings', 'put', 'system', 'screen_off_timeout', ms);
+        cleanup.push(() => timeout(previous));
+        timeout('600000');
+      }
+    }
     const rotate = rotation(adb, cleanup);
     const controls = nativeControls(adb, cleanup);
     cleanup.push(() => adb('shell', 'am', 'force-stop', PACKAGE));
@@ -177,8 +186,9 @@ export async function openAndroid(apk, env = process.env, run = callAdb) {
         await controls.back();
       },
       async picture(file) {
-        if (!controls.active()) throw Error('只记录应用自己的窗口');
+        await until('应用回到前台，只记录应用自己的窗口', controls.active, 10_000);
         const png = screen();
+        if (!controls.active()) throw Error('截图时应用已离开前台，已丢弃画面');
         if (png.toString('ascii', 1, 4) !== 'PNG') throw Error('没有取得设备画面');
         writeFileSync(file, png);
       },

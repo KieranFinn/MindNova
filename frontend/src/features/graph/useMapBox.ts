@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { play, timing } from '../../shared/motion';
+import { onPhone } from '../../shared/shell';
 
 /** 切换查看范围时整张画布轻淡入。已知节点重新可见不代表新增节点。 */
 export function useScopeMotion(box: RefObject<HTMLElement>, scope: string) {
@@ -25,8 +26,11 @@ export function useMapBox(enabled: boolean, full = false, stablePanel = false) {
     const section = element.closest<HTMLElement>('.graph-section');
     // 侧栏的对照提示是图谱的兄弟节点。展开时只改变可视范围，避免把临时高度记成另一种窗口布局。
     const panel = full ? section : section?.closest<HTMLElement>('.tool-body') ?? section;
+    const sidebar = onPhone && !full ? section?.closest<HTMLElement>('.right-sidebar') : null;
     let measured = '';
     const measure = () => {
+      // 软键盘会多次压缩整个 WebView。隐藏的抽屉沿用上一次可见尺寸，打开再量。
+      if (sidebar && !sidebar.classList.contains('drawer-open') && getComputedStyle(sidebar).position === 'fixed') return;
       const { clientWidth: width, clientHeight: height } = element;
       // 自由区、底部提示变高时，用户并没有调整窗宽或窗高。
       if (width && height && panel?.clientWidth && panel.clientHeight) {
@@ -42,7 +46,9 @@ export function useMapBox(enabled: boolean, full = false, stablePanel = false) {
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     if (panel) observer.observe(panel);
-    return () => observer.disconnect();
+    const reopen = sidebar && new MutationObserver(measure);
+    if (sidebar && reopen) reopen.observe(sidebar, { attributes: true, attributeFilter: ['class'] });
+    return () => { observer.disconnect(); reopen?.disconnect(); };
   }, [enabled, full, stablePanel]);
   return { box, size, frame, dock, setDock };
 }

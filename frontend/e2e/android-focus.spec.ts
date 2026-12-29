@@ -233,6 +233,43 @@ test.describe('手机图谱', () => {
       el.lastElementChild!.getBoundingClientRect().bottom <= el.nextElementSibling!.getBoundingClientRect().top)).toBe(true);
   });
 
+  test('抽屉合上后连续新建思路，键盘不会挤掉图谱两侧节点', async ({ page }) => {
+    await androidChannel(page);
+    const portrait = { width: 390, height: 796 };
+    await page.setViewportSize(portrait);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    await createRegion(page, '月球观测');
+    const id = await regionId(page, '月球观测');
+    const [root] = await (await page.request.get('/api/v1/regions/' + id + '/nodes')).json();
+    expect((await page.request.post('/api/v1/nodes/' + root.id + '/children', { data: { title: '月相变化' } })).ok()).toBe(true);
+    await page.reload();
+    const open = page.getByRole('button', { name: '打开探索工具' });
+    await open.tap();
+    const cards = board(page).locator('.react-flow__node .graph-node');
+    await expect(cards).toHaveCount(2);
+    await page.getByRole('button', { name: '关闭探索工具' }).tap();
+    for (let i = 1; i <= 4; i++) {
+      await page.locator('.regions-button').tap();
+      await page.locator('.left-sidebar').getByRole('button', { name: '新思路', exact: true }).tap();
+      await page.setViewportSize({ ...portrait, height: 517 });
+      const name = '观测记录 ' + i;
+      await page.locator('.add-root-form input').fill(name);
+      await page.getByRole('button', { name: '开始对话' }).tap();
+      await expect(currentTitle(page)).toHaveText(name);
+      await page.setViewportSize(portrait);
+    }
+    await open.tap();
+    await expect(cards).toHaveCount(6);
+    await expect.poll(() => board(page).evaluate(canvas => {
+      const r = canvas.getBoundingClientRect();
+      return [...canvas.querySelectorAll('.graph-node')].filter(node => {
+        const a = node.getBoundingClientRect();
+        return a.left >= r.left - 1 && a.right <= r.right + 1 && a.top >= r.top - 1 && a.bottom <= r.bottom + 1;
+      }).length;
+    })).toBe(6);
+  });
+
   test('长清单跳到末尾仍可操作，来回滚动不重复绘制全部节点', async ({ page }) => {
     await androidChannel(page);
     await openMany(page, '海岸样方', false, 200);

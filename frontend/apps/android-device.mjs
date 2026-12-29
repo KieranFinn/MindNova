@@ -71,7 +71,14 @@ function nativeControls(adb, cleanup) {
   cleanup.push(() => adb('shell', 'rm', '-f', scratch));
   const focus = () => adb('shell', 'dumpsys', 'window', 'windows').match(/mCurrentFocus=.*/)?.[0]
     ?? adb('shell', 'dumpsys', 'window').match(/mCurrentFocus=.*/)?.[0] ?? '';
-  const active = () => focus().includes(PACKAGE + '/');
+  const active = () => {
+    const window = focus();
+    if (window.includes(PACKAGE + '/')) return true;
+    // 不打印外部应用的包名、窗口标题或内容。
+    const reason = /not responding|ANR/i.test(window) ? '系统报告无响应'
+      : PICKER.test(window) ? '文件选择器' : !window || window.endsWith('=null') ? '暂无焦点' : '其他窗口';
+    throw Error(reason);
+  };
   const tap = async (label, test) => {
     const point = await until(label, () => {
       if (!PICKER.test(focus())) return;
@@ -161,6 +168,11 @@ export async function openAndroid(apk, env = process.env, run = callAdb) {
     if (errors.length) throw Error('模拟器清理未完成：' + errors.join('，'));
   }
   try {
+    if (env.GITHUB_ACTIONS === 'true') {
+      // 冷启动时 boot_completed 可能早于系统广播和窗口管理器就绪。
+      await until('模拟器启动完成', () => adb('shell', 'getprop', 'sys.boot_completed') === '1');
+      await until('系统处理开机广播', () => adb('shell', 'am', 'wait-for-broadcast-idle'), 60_000);
+    }
     const installed = adb('install', path.resolve(apk));
     if (!/\bSuccess\b/.test(installed)) throw Error('没有成功安装调试包');
     cleanup.push(() => adb('uninstall', PACKAGE));
@@ -188,7 +200,7 @@ export async function openAndroid(apk, env = process.env, run = callAdb) {
       async picture(file) {
         await until('应用回到前台，只记录应用自己的窗口', controls.active, 10_000);
         const png = screen();
-        if (!controls.active()) throw Error('截图时应用已离开前台，已丢弃画面');
+        controls.active(); // 窗口变化时抛错，不落盘。
         if (png.toString('ascii', 1, 4) !== 'PNG') throw Error('没有取得设备画面');
         writeFileSync(file, png);
       },

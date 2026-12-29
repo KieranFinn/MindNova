@@ -64,6 +64,10 @@ export async function androidHtml({ phone, device, drawer, press, picture, send,
   await soon(result).toHaveText('答对了，3 × 4 = 12，已核对 1 次');
   const original = await frame.elementHandle();
   const verify = async () => {
+    // 子页面内按钮的位置已经稳定时，父层仍可能在平移，点击坐标要等实际过渡结束。
+    await soon.poll(() => panel.evaluate(el => el.parentElement?.getAnimations().some(
+      animation => animation.id === 'travel' && animation.playState === 'running',
+    ))).toBe(false);
     expect(await frame.evaluate((el, first) => el === first, original)).toBe(true);
     await soon(input).toHaveValue('12');
     await soon(result).toHaveText('答对了，3 × 4 = 12，已核对 1 次');

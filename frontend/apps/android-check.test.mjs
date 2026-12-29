@@ -68,8 +68,10 @@ test('端口冲突在连接前终止，应用无法启动时清理本次安装�
   const fake = args => {
     assert.deepEqual(args.slice(0, 2), ['-s', serial]);
     const cmd = args.slice(2).join(' ');
-    if (/^(get-state|shell (getprop|pm list))/.test(cmd)) return run(args);
+    if (/^(get-state|shell (getprop ro\.|pm list))/.test(cmd)) return run(args);
     events.push(cmd);
+    if (cmd === 'shell getprop sys.boot_completed') return '1';
+    if (cmd === 'shell am wait-for-broadcast-idle') return 'All broadcast queues are idle!';
     if (cmd.startsWith('install ')) return 'Success';
     if (cmd.startsWith('shell settings get system ')) return cmd.endsWith('user_rotation') ? '2' : '1';
     if (cmd.startsWith('shell am start')) throw Error('synthetic startup failure');
@@ -83,6 +85,7 @@ test('端口冲突在连接前终止，应用无法启动时清理本次安装�
   assert.ok(!events.some(cmd => cmd.includes('screen_off_timeout')));
   events.length = 0;
   await assert.rejects(openAndroid('example.apk', { ...env, GITHUB_ACTIONS: 'true' }, fake), /synthetic startup failure/);
+  assert.deepEqual(events.slice(0, 2), ['shell getprop sys.boot_completed', 'shell am wait-for-broadcast-idle']);
   assert.deepEqual(events.filter(cmd => cmd.includes('screen_off_timeout')), [
     'shell settings get system screen_off_timeout', 'shell settings put system screen_off_timeout 600000',
     'shell settings put system screen_off_timeout 1',

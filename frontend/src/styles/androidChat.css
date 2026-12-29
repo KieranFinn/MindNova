@@ -1,0 +1,154 @@
+/* 问答页沿用同一个输入框和消息流。Android 以扣掉系统栏和软键盘后的空间排版。 */
+[data-shell="android"] .app-shell {
+  --header: 60px;
+  --phone-inset: clamp(var(--s-12), 4vw, var(--s-24));
+}
+[data-shell="android"] .conversation-header {
+  padding-inline: var(--phone-inset);
+  gap: var(--s-2);
+}
+[data-shell="android"] .conversation-header .conversation-title { margin-left: 0; }
+[data-shell="android"] .pane-switch {
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: var(--r-full);
+  color: var(--ink);
+}
+[data-shell="android"] .pane-switch svg { width: 21px; height: 21px; }
+[data-shell="android"] .pane-switch.tools-button { color: var(--accent); }
+[data-shell="android"] :is(.pane-switch, .message-actions button):active:not(:disabled) {
+  background: var(--accent-soft);
+}
+[data-shell="android"] .breadcrumbs button.current { font-size: var(--f-16); }
+[data-shell="android"] .phone-path {
+  display: flex; width: 100%; align-items: center; line-height: 1.4;
+  gap: var(--s-6);
+}
+[data-shell="android"] .phone-path span {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left;
+}
+[data-shell="android"] .phone-path::after {
+  content: ""; flex: none; width: var(--s-6); height: var(--s-6);
+  border-right: 1.6px solid var(--muted); border-bottom: 1.6px solid var(--muted);
+  transform: translateY(-2px) rotate(45deg);
+}
+[data-shell="android"] .conversation-title .depth-label {
+  pointer-events: none;
+  line-height: 1.3;
+  margin-top: calc(-1 * var(--s-8));
+  margin-bottom: var(--s-6);
+}
+
+[data-shell="android"] .phone-brand {
+  flex: 1; display: flex; align-items: center; justify-content: center;
+  gap: var(--s-8); color: var(--ink); font-size: var(--f-16); font-weight: 650;
+  letter-spacing: -.02em;
+}
+[data-shell="android"] .welcome-panel {
+  background: radial-gradient(ellipse 90% 62% at 50% 18%, color-mix(in srgb, var(--accent-soft) 70%, transparent), transparent), var(--bg);
+}
+[data-shell="android"] .welcome-content:not(.first-connection) { padding-inline: var(--phone-inset); }
+[data-shell="android"] .first-composer {
+  border-radius: var(--s-24);
+  box-shadow: 0 var(--s-8) var(--s-24) color-mix(in srgb, var(--shadow) 34%, transparent);
+}
+[data-shell="android"] .first-composer:focus-within { border-color: var(--accent); }
+[data-shell="android"] .first-composer textarea { resize: none; field-sizing: content; }
+[data-shell="android"] .first-composer .button { border-radius: var(--r-full); }
+[data-shell="android"] .first-info { margin-top: var(--s-4); padding-inline: var(--s-4); }
+[data-shell="android"] .message-column {
+  padding: var(--s-16) var(--phone-inset) var(--s-8);
+}
+[data-shell="android"] .message { margin-bottom: var(--s-24); }
+[data-shell="android"] .message:last-child { margin-bottom: var(--s-12); }
+[data-shell="android"] .message-meta { margin-bottom: var(--s-4); }
+[data-shell="android"] .message.assistant .message-meta > :first-child { color: var(--accent); }
+[data-shell="android"] .message .markdown { font-size: var(--f-16); line-height: 1.72; }
+[data-shell="android"] .message.user {
+  border-radius: var(--r-16) var(--r-16) var(--r-6) var(--r-16);
+  max-width: 91%;
+}
+[data-shell="android"] .message-actions { margin-top: var(--s-4); }
+[data-shell="android"] .message-actions .text-button {
+  font-size: var(--f-13);
+  min-width: var(--touch);
+  border-radius: var(--r-10);
+}
+[data-shell="android"] :is(.context-bar, .composer) { padding-inline: var(--phone-inset); }
+[data-shell="android"] .context-bar + .composer { padding-top: 0; }
+[data-shell="android"] .composer { padding-block: var(--s-8) var(--s-12); }
+[data-shell="android"] .composer-row {
+  gap: 0; background: var(--card); border: 1px solid var(--line-strong);
+  border-radius: var(--s-24); padding-left: var(--s-4);
+  transition: border-color var(--t-quick), box-shadow var(--t-quick);
+}
+[data-shell="android"] .composer-row:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+[data-shell="android"] .composer-row .composer-action { margin: 0; }
+[data-shell="android"] .composer-row .intent-field {
+  border: 0; border-radius: var(--r-16); background: transparent;
+}
+[data-shell="android"] .composer-row .draft-entry { align-self: center; }
+[data-shell="android"] .composer-row :is(textarea, .intent-stream) {
+  font-size: var(--f-16); line-height: 1.55; padding: calc(var(--s-8) + var(--s-2)) var(--s-12);
+  border: 0; outline: none; background: transparent;
+}
+[data-shell="android"] .composer-row .intent-stream { inset: 0; }
+[data-shell="android"] .composer-row .draft-entry:has(.intent-dismiss) :is(textarea, .intent-stream) {
+  padding-right: var(--touch);
+}
+[data-shell="android"] .composer-row textarea {
+  min-height: var(--touch); max-height: max(var(--touch), min(28dvh, 7.2lh));
+  overscroll-behavior: contain;
+}
+[data-shell="android"] .context-mode {
+  display: flex; align-items: center; gap: var(--s-8);
+}
+[data-shell="android"] .context-mode .context-line {
+  flex: 1; min-width: 0; column-gap: var(--s-8);
+}
+[data-shell="android"] .demo-mode {
+  flex: none; min-height: var(--touch);
+  font-size: var(--f-12); color: var(--ink-soft);
+}
+[data-shell="android"] .demo-mode::after {
+  content: "›"; margin-left: var(--s-4); color: var(--accent);
+}
+[data-shell="android"] .intent-head :is(input, button:last-child) {
+  min-height: var(--touch); min-width: var(--touch);
+}
+[data-shell="android"] .intent-head :is(input, button) { font-size: var(--f-13); }
+[data-shell="android"] .intent-head button:last-child { font-size: var(--f-20); }
+[data-shell="android"] .intent-head input {
+  margin-inline: 0; font-size: var(--f-15); border-radius: var(--r-10);
+}
+[data-shell="android"] .intent-head > span { overflow: hidden; text-overflow: ellipsis; }
+[data-shell="android"] .intent-head > button { flex: none; }
+[data-shell="android"] .intent-choices {
+  padding-top: var(--s-4); scroll-padding-inline: var(--s-8); gap: var(--s-6);
+}
+[data-shell="android"] .intent-choices > :is(button, select) {
+  font-size: var(--f-13); min-height: var(--touch); min-width: var(--touch);
+  max-width: 86%; overflow: hidden; text-overflow: ellipsis;
+}
+[data-shell="android"] .intent-tools { padding-inline: 1px; }
+[data-shell="android"] .intent-source summary { min-height: var(--touch); }
+[data-shell="android"] .intent-pad .reference-row { margin-bottom: var(--s-6); }
+[data-shell="android"] .intent-field .intent-source { margin-inline: var(--s-12) var(--s-4); }
+[data-shell="android"] .intent-pad details.intent-source { margin-top: var(--s-6); }
+[data-shell="android"] .intent-pad .intent-source summary > span:first-child { min-width: 0; }
+[data-shell="android"] .intent-pad .intent-source summary > span:not(:first-child) {
+  flex: none; color: var(--accent);
+}
+@media (max-height: 475px) {
+  [data-shell="android"] .app-shell { --header: var(--s-48); }
+  [data-shell="android"] .conversation-title .depth-label { display: none; }
+  [data-shell="android"] .welcome-content { padding-block: var(--s-12); }
+  [data-shell="android"] .welcome-content h1 { font-size: var(--f-24); margin-bottom: var(--s-12); }
+  [data-shell="android"] .composer { padding-block: var(--s-4); }
+  [data-shell="android"] .composer-row :is(textarea, .intent-stream) { padding-block: var(--s-6); }
+  [data-shell="android"] .composer-row textarea { max-height: max(calc(2lh + var(--s-12)), 23dvh); }
+}

@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useMemo, type ReactNode } from 'react';
 import { Hint } from '../../shared/Hint';
+import { onPhone } from '../../shared/shell';
 import { useReadingPosition } from './useReadingPosition';
 import { Thinking } from '../../shared/Thinking';
 import type { ConversationNode, DiagramSelection, EvidenceSpan, Message, StreamState } from '../../shared/types';
@@ -58,7 +59,13 @@ export const MessageList = memo(function MessageList({
     if (hasOpening && highlight?.messageId === 'merge-opening') scroller.current?.scrollTo({ top: 0 });
   }, [highlight, hasOpening, scroller]);
 
-  return (
+  // Android 的原生选字浮条就在选区上方。把应用操作放在滚动区外，手指和系统浮条都不会挡住它。
+  const selection = <SelectionToolbar
+    container={column} nodeId={node.id} messages={messages} onQuote={readOnly ? undefined : onQuote}
+    onBranch={canBranch && !answering ? actions.trigger?.open : undefined}
+    onDiagram={onDiagram}
+  />;
+  return (<>
     <div className="message-scroll" data-testid="message-list" ref={scroller}>
       <div className="message-column" ref={column}>
         {!ready && <Thinking late label="正在加载当前节点消息…" />}
@@ -93,12 +100,9 @@ export const MessageList = memo(function MessageList({
             {...actions}
           />
         ))}
-        <SelectionToolbar
-          container={column} nodeId={node.id} messages={messages} onQuote={readOnly ? undefined : onQuote}
-          onBranch={canBranch && !answering ? actions.trigger?.open : undefined}
-          onDiagram={onDiagram}
-        />
+        {!onPhone && selection}
       </div>
     </div>
-  );
+    {onPhone && selection}
+  </>);
 });

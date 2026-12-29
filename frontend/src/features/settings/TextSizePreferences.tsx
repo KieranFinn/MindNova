@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { onPhone } from '../../shared/shell';
 import { defaultSizes, increment, maximum, minimum, readSizes, saveSizes, zones } from '../../shared/textSizes';
 
 const rows = {
@@ -8,6 +9,7 @@ const rows = {
   study: ['图解和题目', '讲解与选项'],
 };
 const choices = Array.from({length: (maximum - minimum) / increment + 1}, (_, i) => minimum + i * increment);
+const phoneLabels = { left: '区域栏', chat: '对话', right: '图谱与记录', study: '图解和题目' };
 
 export function TextSizePreferences() {
   const [sizes, setSizes] = useState(readSizes);
@@ -21,7 +23,8 @@ export function TextSizePreferences() {
     <button className="text-button" type="button" disabled={zones.every(zone => sizes[zone] === 100)}
       onClick={() => update(defaultSizes)}>重置字号</button>
     {zones.map(zone => {
-      const [label, sample] = rows[zone];
+      const [name, sample] = rows[zone];
+      const label = onPhone ? phoneLabels[zone] : name;
       const value = sizes[zone];
       const change = (n: number) => update({...sizes, [zone]: n});
       return <div className="size-row" key={zone}>

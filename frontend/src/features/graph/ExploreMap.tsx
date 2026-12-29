@@ -1,9 +1,11 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { FindNode } from '../views/ViewLinks';
+import { onPhone } from '../../shared/shell';
 import { FOCUS_THRESHOLD, focusTree, wholeMove } from './focusTree';
 import { prepareOverview } from './mapOverview';
 import { readView, saveView, type MapScope } from './viewMemory';
 import { useMapBox, useScopeMotion } from './useMapBox';
+import { MapPages } from './MapPages';
 import { uncovered } from './viewport';
 import { GraphView } from './GraphView';
 import { matchesFrame } from './stableMap';
@@ -15,14 +17,18 @@ type Props = ComponentProps<typeof GraphView> & { transferring: boolean; full?: 
 export function ExploreMap({ transferring, full = false, tidy = 0, finalRegion, ...props }: Props) {
   const { activeNodeId: active, scene, nodes, positions, onMove, onSelect } = props;
   const count = useMemo(() => Object.keys(nodes).length, [nodes]);
-  const large = !props.wires && count >= FOCUS_THRESHOLD;
+  const mobileMap = onPhone && !!props.viewportKey && matchMedia('(max-width: 999px)').matches;
   const [scope, setScope] = useState<MapScope>(() => readView(props.viewportKey)?.scope ?? {});
   const [finding, find] = useState(false);
   const [target, refocus] = useState(0);
   const [camera, aim] = useState<{ active: typeof active; id: string }>();
   const [paging, browse] = useState<{ active: typeof active; page: number }>();
   const adapt = !props.wires && count >= 5;
-  const { box, size, frame, dock, setDock } = useMapBox(adapt || !!props.viewportKey || !!finalRegion, full);
+  // 空图没有工具行和下方提示。等节点到达再测首屏，避免以空图高度缓存镜头。
+  const { box, size, frame, dock, setDock } = useMapBox(count > 0 && (adapt || !!props.viewportKey || !!finalRegion), full);
+  // 手机上两列卡片挤满后先给当前路径留空间。大屏和手动选择的范围沿用原有规则。
+  const capacity = Math.max(12, Math.floor(size.width / 146) * Math.floor(size.height / 68));
+  const large = !props.wires && (count >= FOCUS_THRESHOLD || (mobileMap && count > capacity));
   // 分隔条在临界宽度附近来回移动时，留一个键盘步长的余量。明确选择跟随所在窗口。
   const wasWide = useRef(false);
   const wide = size.width >= (wasWide.current ? 744 : 760);
@@ -32,10 +38,11 @@ export function ExploreMap({ transferring, full = false, tidy = 0, finalRegion, 
   // 已在读的全图跨过自动聚焦阈值时保持原样。首次打开大图仍按宽度选择。
   const sameFrame = cached && cached.places.size > 0 && cached.frame === frame && frame.endsWith('/' + full);
   const lastTidy = useRef(tidy);
-  const whole = scope[mode] ?? (wide || !!sameFrame || lastTidy.current !== tidy);
+  const whole = scope[mode] ?? ((wide && (!mobileMap || size.height >= 400)) || !!sameFrame || lastTidy.current !== tidy);
   useLayoutEffect(() => { lastTidy.current = tidy; }, [tidy]);
   const compact = large && !whole && !transferring;
-  const docked = large && (compact || size.width >= 560);
+  // 手机上的缩放键需要更大的触控区，始终停靠在主图外，留出可点按的完整卡片。
+  const docked = mobileMap || (large && (compact || size.width >= 560));
   const currentPage = paging && paging.active === active ? paging.page : undefined;
   const resetFocus = () => {
     browse(undefined);
@@ -74,20 +81,14 @@ export function ExploreMap({ transferring, full = false, tidy = 0, finalRegion, 
     onSelect(id);
   };
   return <>
-    {large && <div className="map-scope" role="group" aria-label="星图显示范围">
-      <span>{tree ? '已收起 ' + tree.hidden + ' 项' : '全部 ' + count + ' 项'}</span>
+    {(large || (mobileMap && count > 0)) && <div className="map-scope" role="group" aria-label="星图显示范围">
+      <span>{tree ? mobileMap ? (count - tree.hidden) + ' / ' + count : '已收起 ' + tree.hidden + ' 项' : '全部 ' + count + ' 项'}</span>
       {docked && <div className="map-zoom" ref={setDock} />}
-      {tree && tree.pages > 1 && <div className="scope-pages">
-        <button type="button" aria-label="上一组" disabled={!tree.page}
-          onClick={() => browse({ active, page: tree.page - 1 })}>‹</button>
-        <span>{tree.page + 1}/{tree.pages}</span>
-        <button type="button" aria-label="下一组" disabled={tree.page === tree.pages - 1}
-          onClick={() => browse({ active, page: tree.page + 1 })}>›</button>
-      </div>}
-      <button type="button" onClick={() => find(true)}>定位</button>
-      <button type="button" onClick={() => { resetFocus(); choose(!whole); }} title={tree ? '按画布大小排列全部分支' : '查看当前路径附近的节点'}>
+      {tree && <MapPages page={tree.page} pages={tree.pages} onPick={page => browse({ active, page })} />}
+      {count > 1 && <button type="button" onClick={() => find(true)}>定位</button>}
+      {large && <button type="button" onClick={() => { resetFocus(); choose(!whole); }} title={tree ? '按画布大小排列全部分支' : '查看当前路径附近的节点'}>
         {tree ? '看全部' : '聚焦当前'}
-      </button>
+      </button>}
     </div>}
     {finding && <FindNode nodes={Object.values(nodes)} onSelect={show} onClose={() => find(false)} />}
     <div className="scope-canvas" ref={box}>

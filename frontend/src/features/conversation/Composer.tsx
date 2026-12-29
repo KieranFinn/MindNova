@@ -93,7 +93,8 @@ export const Composer = memo(function Composer({
     if (action === 'fill') return complete();
     if (composing.current || !canSend) return;
     onSend();
-    input.current?.focus();
+    if (onPhone) input.current?.blur();
+    else input.current?.focus();
   }
 
   useEffect(() => {
@@ -126,7 +127,7 @@ export const Composer = memo(function Composer({
           enterKeyHint={TOUCH ? 'enter' : undefined}
           className={partial ? 'intent-ghost streaming' : ghost ? intent ? 'intent-ghost' : 'question-preview' : undefined}
           value={value}
-          rows={2}
+          rows={onPhone && !ghost ? 1 : 2}
           placeholder={ghost || (intent?.busy && (branch || source) ? '' : branch ? '在新分支里提问'
             : generating ? '输入下一个问题'
             : TOUCH || !teachKeys ? '输入一个问题' : '输入一个问题，Enter 发送，Shift + Enter 换行')}
@@ -179,7 +180,7 @@ export const Composer = memo(function Composer({
       )}
       {!branch && <>
       <div className="composer-notes">
-      {modelWait || (offline ? (
+      {modelWait || (offline ? !onPhone && (
         <div className="composer-hint">
           现在是离线演示，回答只是占位内容。
           <button type="button" className="text-button" onClick={() => onOpenSettings('model')}>接入真正的模型</button>

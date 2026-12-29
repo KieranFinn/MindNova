@@ -1,6 +1,6 @@
 import { androidChannel } from './androidChannel';
 import { expect, type Page } from '@playwright/test';
-import { draw, test } from './graphics';
+import { draw, forward, test } from './graphics';
 import { composer, createRegion, send } from './helpers';
 
 // 仅模拟 WebView 的消息通道。每条测试的 HTTP 请求仍由 graphics 路由交给独立的离线引擎。
@@ -120,4 +120,107 @@ test('停靠图解可单步、展开、旋转和追问，保留同一画布与�
   await expect(composer(page)).toBeInViewport({ ratio: 1 });
   await page.getByRole('button', { name: '取消附带图示' }).tap();
   await expect(composer(page)).toHaveValue('这一步为什么变化？');
+});
+
+test('横屏收回常驻栏，键盘压缩后能读两行输入，折返保留草稿', async ({ page }) => {
+  await android(page);
+  const input = composer(page);
+  const draft = '第一行对照\n第二行条件';
+  await input.fill(draft);
+  await page.setViewportSize({ width: 840, height: 380 });
+  await expect(page.locator('.left-sidebar')).toBeHidden();
+  await page.getByRole('button', { name: '打开区域栏' }).tap();
+  await expect(page.locator('.left-sidebar')).toBeVisible();
+  await back(page);
+  await input.tap();
+  await page.setViewportSize({ width: 780, height: 218 });
+  await expect(input).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.send-button')).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => input.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 360, height: 720 });
+  await expect(input).toHaveValue(draft);
+  await expect(page.locator('.message.user')).toHaveCount(0);
+});
+
+test('设置在手机逐层返回，软键盘不挡输入，换字号再打开仍生效', async ({ page }) => {
+  await android(page);
+  const open = async () => {
+    await page.getByRole('button', { name: '打开区域栏' }).tap();
+    await page.locator('.settings-button').tap();
+  };
+  await open();
+  const modal = page.getByRole('dialog', { name: '设置', exact: true });
+  const section = (key: string) => modal.locator('button[data-page="' + key + '"]').tap();
+  await section('model');
+  await modal.locator('label.choice').filter({ hasText: '接入真正的模型' }).tap();
+  const field = modal.locator('.settings-panel input[placeholder]:visible').last();
+  await field.fill('mobile-model');
+  await page.setViewportSize({ width: 320, height: 332 });
+  await expect(field).toBeInViewport({ ratio: .99 });
+  await page.setViewportSize({ width: 320, height: 720 });
+  await back(page);
+  await expect(modal.getByRole('navigation')).toBeVisible();
+  await section('model');
+  await expect(field).toHaveValue('mobile-model');
+  await modal.getByRole('button', { name: '返回设置' }).tap();
+  await section('appearance');
+  await expect(modal.locator('.size-row')).toHaveCount(4);
+  for (const picker of await modal.locator('.size-row select').all()) await picker.selectOption('150');
+  await back(page);
+  await expect(modal.getByRole('navigation')).toBeVisible();
+  await back(page);
+  await expect(modal).toBeHidden();
+  await page.reload();
+  await expect(page.locator('body')).toHaveAttribute('data-large-map-text', '');
+  await page.getByRole('button', { name: '打开探索工具' }).tap();
+  const tabs = page.locator('.view-switch button');
+  await expect(tabs).toHaveCount(3);
+  await expect.poll(() => tabs.evaluateAll(items => items.every(item => item.scrollWidth <= item.clientWidth + 1))).toBe(true);
+  await back(page);
+  await open();
+  await section('appearance');
+  await expect(modal.locator('.size-row select').first()).toHaveValue('150');
+  await modal.getByRole('button', { name: '重置字号' }).tap();
+  await expect(page.locator('body')).not.toHaveAttribute('data-large-map-text', '');
+});
+
+test('窄屏宽表、公式和代码各自横滑，选句分支不复用整篇回答', async ({ page }) => {
+  await android(page);
+  await send(page, '潮汐观测要怎样记录？');
+  const phrase = '测量时保留水位基准。';
+  const text = [
+    '**' + phrase + '** 并记下采样位置。', '',
+    '| 站点 | 潮时 | 水位 | 风向 | 能见度 | 采样员 |', '|---|---|---|---|---|---|',
+    '| 北侧 | 07:25 | 3.15 | 北 | 2.5 km | 甲 |', '',
+    '```javascript', 'const samples = observations.map(row => row.height - baseline);', '```', '',
+    '$$', '1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12 + 13 + 14', '$$',
+  ].join('\n');
+  await page.route(/\/nodes\/[^/]+\/messages(?:\?|$)/, async route => {
+    const response = await forward(route);
+    const rows = await response.json();
+    for (const row of rows) if (row.role === 'assistant') row.content = text;
+    await route.fulfill({ response, json: rows });
+  });
+  await page.reload();
+  const message = page.locator('.message.assistant .markdown');
+  for (const selector of ['table', 'pre', '.katex-display']) {
+    const block = message.locator(selector);
+    await expect(block).toBeVisible();
+    await expect.poll(() => block.evaluate(el => { el.scrollLeft = 100; return el.scrollLeft; })).toBeGreaterThan(0);
+  }
+  await expect(message.locator('.code-block')).toHaveAttribute('data-language', 'javascript');
+  const selected = message.locator('strong').first();
+  await selected.scrollIntoViewIfNeeded();
+  await selected.evaluate(el => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+  });
+  const split = page.getByRole('button', { name: '就这句分支' });
+  await expect(split).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.message-scroll .selection-toolbar')).toHaveCount(0);
+  await split.tap();
+  await expect(page.locator('.intent-source')).toHaveText(phrase);
+  await expect(page.locator('.message.user')).toHaveCount(1);
 });

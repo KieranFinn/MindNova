@@ -5,7 +5,8 @@ import { PaneButton, type Panes } from '../shared/PaneButton';
 import { Thinking } from '../shared/Thinking';
 import { ModelPending } from '../features/settings/ModelPending';
 import { FirstConnection } from '../features/panels';
-import { realModelOnly } from '../shared/shell';
+import { onPhone, realModelOnly } from '../shared/shell';
+import { Logo } from './Logo';
 import { localAddress } from '../shared/profileTemplate';
 import type { AppModel } from './useApp';
 
@@ -34,10 +35,9 @@ export function Welcome({ loading, error, app, panes, onRetry }: WelcomeProps) {
   };
   return <main className="welcome-panel">
     <header className="conversation-header">
-      {!app.firstUse && <>
-        <PaneButton side="left" panes={panes} />
-        <PaneButton side="right" panes={panes} />
-      </>}
+      {!app.firstUse && <PaneButton side="left" panes={panes} />}
+      {onPhone && <div className="phone-brand"><Logo />MindNova</div>}
+      {!app.firstUse && <PaneButton side="right" panes={panes} />}
     </header>
     {loading ? <Thinking late label="正在打开…" /> : error ? (
       <div className="center-state error-text" role="alert">
@@ -56,17 +56,17 @@ export function Welcome({ loading, error, app, panes, onRetry }: WelcomeProps) {
       <form className="welcome-content" onSubmit={event => { event.preventDefault(); send(); }}>
         <h1><label htmlFor="first-question">想弄明白什么？</label></h1>
         <div className="first-composer">
-          <textarea id="first-question" rows={3} autoFocus value={draft}
+          <textarea id="first-question" rows={3} autoFocus={!onPhone} enterKeyHint={onPhone ? 'enter' : undefined} value={draft}
             placeholder="写下你的第一个问题…" onChange={e => composer.setDraft(FIRST, e.target.value)}
             onKeyDown={e => {
-              if (!isSubmitKey(e.nativeEvent)) return;
+              if (onPhone || !isSubmitKey(e.nativeEvent)) return;
               e.preventDefault();
               if (!e.repeat) send();
             }} />
           <button className="button primary" type="submit" disabled={!settings || !draft.trim()}>提问</button>
         </div>
         {!settings ? <ModelPending retry={app.retrySettings} /> : <div className="first-info">
-          <Hint id="welcome.about" inline>回车提问，自动创建研究区域。</Hint>
+          <Hint id="welcome.about" inline>{onPhone ? '提问后创建研究区域' : '回车提问，自动创建研究区域。'}</Hint>
           <button className="text-button" type="button" onClick={() => app.setSettingsOpen(realModelOnly ? 'model' : true)}>
             {app.offline ? '离线演示 · 占位回答' : settings.model + (local ? ' · 本机服务' : realModelOnly ? '' : ' · 可能收费')}
           </button>

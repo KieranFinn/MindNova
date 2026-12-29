@@ -201,4 +201,6 @@ node frontend/apps/check.mjs windows "$env:LOCALAPPDATA\Programs\MindNova\MindNo
 
 [Android 检查](features/android.md#在空白模拟器里核对)使用空白模拟器和调试包。调试签名不能覆盖正式版。正式包另查版本、签名、覆盖安装和既有数据。两个平台都用回环测试服务，不配置个人模型密钥。流式用例验证代码横向滚动位置、公式和代码元素在继续写入时得到保留。
 
+[移动端交互检查](../frontend/e2e/android-touch.spec.ts)覆盖系统返回、键盘可视区、选句分支、四区字号与横向阅读。[图谱与列表](../frontend/e2e/android-focus.spec.ts)覆盖窄屏分组、旋转和长清单定位。浏览器检查使用离线应用引擎。系统选区手柄、输入法遮挡与原生文件选择器另在 Android 上核对。
+
 推送源码时，提交标题含 `[no release]` 会照常构建和检查，跳过发布桌面自动更新。构建产物和正式发布包的区别见[安装说明](../README.md#安装)。

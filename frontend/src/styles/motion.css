@@ -39,7 +39,7 @@
 .thinking i { flex: 0 0 auto; width: 13px; height: 13px; border: 2px solid var(--accent); border-radius: 50%; animation: breathe var(--breath) ease-in-out infinite; }
 .welcome-panel > .thinking { margin: auto; }
 
-.button[aria-busy="true"]:not(.modal:has(.converge-core) *) { animation: breathe var(--breath) ease-in-out infinite; }
+.button[aria-busy="true"]:not([data-searching]) { animation: breathe var(--breath) ease-in-out infinite; }
 
 /* BigBang：圆随进度长大，写好了就散开，报告出来 */
 .bigbang { display: grid; justify-items: center; gap: var(--s-16); padding: var(--s-32) 0 var(--s-24); animation: fade-in var(--t-move) var(--ease); }

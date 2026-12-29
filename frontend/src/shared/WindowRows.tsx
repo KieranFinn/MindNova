@@ -8,14 +8,15 @@ type Props<T> = {
   rows: readonly T[];
   pitch: number;
   keep: number[];
+  threshold?: number;
   spacer?: 'li' | 'div';
   children: (item: T, position: number, total?: number) => ReactNode;
 };
 
 /** 只绘制视窗附近的普通行。当前、编辑和拖动中的行始终使用原 DOM，允许额外高度。 */
-export function WindowRows<T>({ list, rows, pitch, keep, spacer: Space = 'div', children }: Props<T>) {
+export function WindowRows<T>({ list, rows, pitch, keep, threshold = 320, spacer: Space = 'div', children }: Props<T>) {
   const count = rows.length;
-  const long = count > 320;
+  const long = count > threshold;
   const [view, set] = useState({ top: 0, end: 40, step: pitch });
   const [focus, pin] = useState(-1);
   // list 是父组件的 ref。等父节点挂好再订阅，首次打开对话框也能跟上滚动。

@@ -127,7 +127,7 @@
     scale:var(--counter); box-shadow:0 0 0 1px var(--accent),0 6px 22px -5px var(--shadow);
     transition-delay:105ms;
   }
-  .stellar:not(:has(.dragging)) .star-spot:hover .graph-node > * { opacity:1; transition:opacity .12s .22s; }
+  .stellar:not(:has(.dragging)) .star-spot:hover .graph-node > :is(strong, span, svg) { opacity:1; transition:opacity .12s .22s; }
   .stellar:not(:has(.dragging)) .star-spot:hover .intent-shortcut { display:block; }
 }
 @media (prefers-reduced-motion:no-preference) {

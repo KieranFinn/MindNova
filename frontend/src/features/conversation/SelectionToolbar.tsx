@@ -1,6 +1,7 @@
 import { completeMessages } from '../../shared/completeMessages';
 import { useEffect, useState, type RefObject } from 'react';
 import { CopyButton } from '../../shared/CopyButton';
+import { onPhone } from '../../shared/shell';
 import type { Anchor, DiagramSelection, Message } from '../../shared/types';
 
 interface SelectionToolbarProps {
@@ -41,6 +42,7 @@ function readSelection(container: HTMLElement): Selected | null {
     const prefix = before.toString();
     for (let at = prefix.indexOf(text); at !== -1; at = prefix.indexOf(text,at+text.length)) occurrence++;
   }
+  if (onPhone) return { text, occurrence, messageId, left: 0, top: 0 };
   const rect = range.getBoundingClientRect();
   const origin = container.getBoundingClientRect();
   const half = Math.min(134, origin.width / 2);
@@ -86,7 +88,7 @@ export function SelectionToolbar({ container, nodeId, messages, onQuote, onBranc
       className="selection-toolbar"
       role="toolbar"
       aria-label="选中文字的操作"
-      style={{ left: selected.left, top: selected.top }}
+      style={onPhone ? undefined : { left: selected.left, top: selected.top }}
       // 按钮不抢焦点，否则一点下去选区就没了
       onMouseDown={(event) => event.preventDefault()}
     >

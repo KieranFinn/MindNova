@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { WindowRows } from '../../shared/WindowRows';
+import { onPhone } from '../../shared/shell';
 import { isSubmitKey } from '../../shared/keyboard';
 import { Modal } from '../../shared/Modal';
 import type { ConversationNode } from '../../shared/types';
@@ -29,6 +30,7 @@ function follow(event: KeyboardEvent<HTMLElement>) {
 export const PathTrail = memo(function PathTrail({ path, onChoose, onOpen }: PathProps & { onOpen: () => void }) {
   const trail = useRef<HTMLElement>(null);
   const [limit, setLimit] = useState<number>();
+  const [compact, setCompact] = useState(false);
   const current = path[path.length - 1]?.id;
   // 宽度测量只需最近几级。更早的路径可从「完整路径」搜索、跳转。
   const recent = path.slice(-24);
@@ -39,6 +41,16 @@ export const PathTrail = memo(function PathTrail({ path, onChoose, onOpen }: Pat
     const row = nav?.parentElement;
     if (!nav || !row) return;
     const reveal = () => {
+      // 标题可用宽度受搜索、撤回和停靠影响。手机窄栏只展示当前节点，点标题查看完整路径。
+      if (onPhone) {
+        const short = row.clientWidth < 360;
+        setCompact(short);
+        if (short) {
+          setLimit(undefined);
+          nav.scrollLeft = nav.scrollWidth;
+          return;
+        }
+      }
       // 留下能完整放下的最近几级。避免左端只露半行，完整路径和键盘顺序仍保留。
       const widths = [...nav.querySelectorAll('button')].map(button =>
         button.parentElement!.getBoundingClientRect().width + button.scrollWidth - button.clientWidth);
@@ -58,7 +70,7 @@ export const PathTrail = memo(function PathTrail({ path, onChoose, onOpen }: Pat
     const observer = new ResizeObserver(reveal);
     observer.observe(row);
     return () => observer.disconnect();
-  }, [current, earlier, titles]);
+  }, [current, earlier, titles, compact]);
   useLayoutEffect(() => {
     if (trail.current) trail.current.scrollLeft = trail.current.scrollWidth;
   }, [limit]);
@@ -73,15 +85,19 @@ export const PathTrail = memo(function PathTrail({ path, onChoose, onOpen }: Pat
         onBlur={event => {
           if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.scrollLeft = event.currentTarget.scrollWidth;
         }}>
-        {recent.map(({ id, title }, index) => (
-          <span key={id}>
-            {index > 0 && <span className="breadcrumb-separator" aria-hidden="true">/</span>}
-            <button type="button" onClick={() => onChoose(id)} title={title}
-              className={id === current ? 'current' : ''} aria-current={id === current ? 'page' : undefined}>
-              {title}
+        {recent.map(({ id, title }, index) => {
+          const here = id === current;
+          const opens = compact && here;
+          return <span key={id} style={opens ? { flexBasis: '100%' } : undefined}>
+            {index > 0 && !opens && <span className="breadcrumb-separator" aria-hidden="true">/</span>}
+            <button type="button" onClick={opens ? onOpen : () => onChoose(id)} title={title}
+              className={opens ? 'current phone-path' : here ? 'current' : ''}
+              aria-label={opens ? title + '，查看完整路径' : undefined} aria-haspopup={opens ? 'dialog' : undefined}
+              aria-current={here ? 'page' : undefined}>
+              {opens ? <span>{title}</span> : title}
             </button>
-          </span>
-        ))}
+          </span>;
+        })}
       </nav>
     </div>
   );

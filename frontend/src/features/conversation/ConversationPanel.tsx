@@ -1,3 +1,4 @@
+import { onPhone } from '../../shared/shell';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Hint } from '../../shared/Hint';
 import { PaneButton, SearchButton, type Panes } from '../../shared/PaneButton';
@@ -193,6 +194,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
       {!branch && !held && merge?.kind !== 'writing' && (
         <Load key={`load-${node.regionId}-${node.id}-${node.adoptionVersion ?? 0}`}
           nodeId={node.id} question={props.draft} messages={props.messages} loading={props.loading}
+          demo={onPhone && props.offline && !props.modelWait ? () => props.onOpenSettings('model') : undefined}
           studyRegion={capsule || props.modelWait || props.parked || props.loadError ? undefined : node.regionId}
           intent={figures.intent} onNavigate={onNavigate} />
       )}
@@ -240,7 +242,8 @@ function ConfirmLink({ parentTitle, onConfirm }: { parentTitle: string; onConfir
 }
 
 /** 单独一块：算好了只重画这一行，不连累整段对话。 */
-function Load({ nodeId, question, messages, loading, onNavigate, intent, studyRegion }: {
+function Load({ nodeId, question, messages, loading, onNavigate, intent, studyRegion, demo }: {
+  demo?: () => void;
   loading: boolean;
   studyRegion?: string;
   intent: FigureIntent;
@@ -250,7 +253,9 @@ function Load({ nodeId, question, messages, loading, onNavigate, intent, studyRe
   const last = messages[messages.length - 1];
   const version = loading ? undefined : `${messages.length}:${last?.id}:${last?.revision}:${last?.status}`;
   const estimate = useEstimate(nodeId, question.trim(), version, intent, open);
-  if (estimate === undefined) return <div className="context-bar" aria-hidden="true" />;
-  return estimate && <ContextBar nodeId={nodeId} studyRegion={studyRegion} estimate={estimate} onNavigate={onNavigate}
+  const access = demo && <button type="button" className="demo-mode" aria-label="离线演示，回答为占位内容，接入真正的模型"
+    onClick={demo}>离线演示</button>;
+  if (!estimate) return (access || estimate === undefined) ? <div className="context-bar">{access}</div> : null;
+  return <ContextBar nodeId={nodeId} studyRegion={studyRegion} estimate={estimate} access={access} onNavigate={onNavigate}
     open={open} setOpen={setOpen} messages={messages} question={question.trim()} />;
 }

@@ -1,6 +1,6 @@
 import { readEffect } from '../../shared/useRead';
 import { TaskPanel } from './TaskAssignments';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import {
   ApiError, assignModelTasks, errorText, getModelProfiles, getModelSettings, removeModelProfile, saveModelProfile, testModelProfile,
 } from '../../shared/api';
@@ -21,19 +21,19 @@ interface Props {
   onManage: () => void;
   onSaved: (settings: ModelSettings) => void;
   onBack: () => void;
+  tab: RefObject<HTMLButtonElement>;
 }
 
 type Page = { kind: 'list' | 'import' }
   | { kind: 'edit'; previous?: ModelProfile; value: ProfileTemplate }
   | { kind: 'remove' | 'test'; id: string };
 
-export function ProfileManager({ settings, view, focusIntent, onManage, onSaved, onBack }: Props) {
+export function ProfileManager({ settings, view, focusIntent, onManage, onSaved, onBack, tab }: Props) {
   const [state, setState] = useState<ModelProfiles>();
   const [page, setPage] = useState<Page>({ kind: 'list' });
   const [issue, setIssue] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const tab = useRef<HTMLButtonElement | null>(null);
   const tasks = view === 'tasks';
   const stale = state && state.version !== settings.version;
 

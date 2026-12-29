@@ -49,6 +49,7 @@ export function SettingsDialog({ settings, retrySettings, onSaved, onClose, chil
   const view = page === 'tasks' ? 'tasks' : page === 'model' && jump === 'templates' ? 'templates' : undefined;
   const panel = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLElement>(null);
+  const templateBack = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (focus === 'storage') { select('storage'); point(undefined); }
   }, [focus]);
@@ -73,8 +74,19 @@ export function SettingsDialog({ settings, retrySettings, onSaved, onClose, chil
     onSaved(old => ({ ...next, localIntent: old?.localIntent ?? next.localIntent }));
   }
 
+  // 安卓的系统返回与页内返回走同一路径。模板编辑中仍遵守原先的保存锁。
+  const templates = view === 'templates';
+  const previous = jump === 'intent' ? 'intent' : jump === 'local' ? 'tasks' : undefined;
+  const label = (id?: Section) => pages.find(([key]) => key === id)?.[1] ?? '设置';
+  function back() {
+    if (templates && templateBack.current) templateBack.current.click();
+    else if (previous || matchMedia('(max-width: 680px)').matches) go(previous);
+    else onClose();
+  }
   return (
-    <Modal title="设置" wide onClose={onClose}>
+    <Modal title="设置" wide onClose={onClose} step={onPhone && selected ? {
+      title: templates ? '模型模板' : label(selected), back, label: templates ? undefined : '返回' + label(previous),
+    } : undefined}>
       <div className="settings-menu" data-index={!selected || undefined}>
         <nav ref={menu} aria-label="设置分类">
           {pages.filter(([id]) => id !== 'graphics' || window.location.protocol === 'dmq:').map(([id, label, path]) => <button key={id} type="button" data-page={id}
@@ -85,7 +97,7 @@ export function SettingsDialog({ settings, retrySettings, onSaved, onClose, chil
           </button>)}
         </nav>
         <div ref={panel} className="settings-panel" tabIndex={-1}>
-          {view !== 'templates' && <button className="settings-return text-button" type="button" onClick={() => go()}>
+          {!onPhone && !templates && <button className="settings-return text-button" type="button" onClick={() => go()}>
             <span aria-hidden="true">‹</span> 返回设置
           </button>}
           {/* 切页时保留未提交的表单。密钥不持久化，离开模型管理即停止状态轮询。 */}
@@ -100,7 +112,7 @@ export function SettingsDialog({ settings, retrySettings, onSaved, onClose, chil
               }} onProfiles={() => go('model', 'templates')} />
           </div>}
           {loaded && settings && <div hidden={!view}>
-            <ProfileManager settings={settings} view={view} focusIntent={jump === 'intent'}
+            <ProfileManager settings={settings} view={view} focusIntent={jump === 'intent'} tab={templateBack}
               onSaved={profilesSaved} onManage={() => go('model', 'local')} onBack={() => go('model')} />
           </div>}
           {page === 'intent' && <IntentPreferences settings={settings} onTasks={() => go('tasks', 'intent')} />}
@@ -164,7 +176,8 @@ function Preferences() {
     <Choices name="theme" title="外观 · 选择后立即生效" choices={APPEARANCES} current={theme} onPick={value => {
       applyTheme(value); setTheme(value);
     }} />
-    {!noMenuBar && <><FontPreferences /><TextSizePreferences /></>}
+    {!noMenuBar && <FontPreferences />}
+    <TextSizePreferences />
     <Choices name="hints" title="说明文字" choices={HINT_MODES} current={mode} onPick={setMode}>
       <button type="button" className="text-button branch-button" disabled={mode !== 'first' || !Object.keys(seen).length} onClick={forget}>
         重新显示初次说明

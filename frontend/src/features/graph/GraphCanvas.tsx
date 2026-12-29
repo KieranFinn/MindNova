@@ -85,7 +85,7 @@ export const GraphCanvas = memo(function GraphCanvas({
   const over = actions.drag.held?.over === 'graph' || (drop && drag.held?.over?.kind === 'graph');
   const visit: RelationsProps['onVisit'] = (...spot) => { setFull(false); onVisit(...spot); };
   const find = nodeCount > 1 && <button className="small-button" {...Relations.intent} title={tip('在这个区域里，找找谁和当前节点说到了同样的东西')}
-    onClick={() => onFindRelations(here)}>寻找联系</button>;
+    aria-label="寻找联系" onClick={() => onFindRelations(here)}>{onPhone ? '找联系' : '寻找联系'}</button>;
   const controls = useMemo<MeetRules>(() => ({
     ...meet,
     orders: (id, target) => dragOrders(drawn, id, target),
@@ -137,23 +137,28 @@ export const GraphCanvas = memo(function GraphCanvas({
         {nodeCount > 0 && view === 'explore' && (
           <div className="graph-actions">
             <span className="map-roots"><RootActions onOpen={onRootAction} /></span>
-            {nodeCount > 1 && <button className="small-button" disabled={!here} title={tip('把当前节点和另一个放在一起，长出新节点')} onClick={onPartner}>⋎ 融合</button>}
+            {nodeCount > 1 && <button className="small-button" disabled={!here} title={tip('把当前节点和另一个放在一起，长出新节点')} aria-label="⋎ 融合" onClick={onPartner}>{onPhone ? '融合' : '⋎ 融合'}</button>}
             {find}
-            {!preview && (nodeCount > 1 || positions.length > 0) && <button className="small-button" onClick={() => {
+            {!preview && (nodeCount > 1 || positions.length > 0) && <button className="small-button" aria-label="重新整理" onClick={() => {
               forgetMap(regionId);
               reset(count => count + 1);
               if (positions.length) void attempt(onTidy);
-            }}>重新整理</button>}
+            }}>{onPhone ? '整理' : '重新整理'}</button>}
           </div>
         )}
         </div>
         <div className="map-window">
-          {nodeCount > 0 && <button className="small-button" {...Replay.intent} title={tip('从头看这个区域是怎么一步步长成这样的')} onClick={onReplay}>回放</button>}
-          <button className="small-button" onKeyDown={singlePress} onClick={event => {
+          {nodeCount > 0 && <button className="small-button" {...Replay.intent} title={tip('从头看这个区域是怎么一步步长成这样的')} onClick={onReplay}
+            aria-label="回放">{onPhone ? <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M3.5 10a8.75 8.75 0 1 1 1.9 8M3.5 4.75v5.5H9M11 8.5l5 3.5-5 3.5z" />
+            </svg> : '回放'}</button>}
+          <button className="small-button" aria-label={full ? '退出全屏' : '全屏'} onKeyDown={singlePress} onClick={event => {
             // WebKit 点击按钮可能让光标仍停在被盖住的输入框里。
             event.currentTarget.focus({ preventScroll: true });
             setFull(!full);
-          }}>{full ? '退出全屏' : '全屏'}</button>
+          }}>{onPhone ? <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d={full ? 'M4 9h5V4m6 0v5h5m0 6h-5v5m-6 0v-5H4' : 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5'} />
+          </svg> : full ? '退出全屏' : '全屏'}</button>
         </div>
       </div>
       {error && <div className="inline-error" role="alert"><span>{error}</span></div>}

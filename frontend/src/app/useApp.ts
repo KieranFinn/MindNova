@@ -11,7 +11,7 @@ import { useUpdate } from '../features/update/useUpdate';
 import { errorText, exportRegion } from '../shared/api';
 import type { SearchTarget } from '../features/conversation/searchTarget';
 import { RECENT_COUNT } from '../shared/capsule';
-import { realModelOnly, tellShell, useWindowDrag } from '../shared/shell';
+import { onPhone, realModelOnly, tellShell, useWindowDrag } from '../shared/shell';
 import { rememberedNode, useAppStore } from '../shared/store';
 import type { ConversationNode, FigureIntent, Message, PanelSelection, SearchOrder } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
@@ -94,7 +94,7 @@ export function useApp() {
     if (!settings || needsModel || starting || !text.trim() || useAppStore.getState().activeNodeId) return;
     const { rootNodeId, ready } = workspace.addRegion(questionTitle(text));
     setStarting(rootNodeId);
-    composer.focus();
+    if (!onPhone) composer.focus();
     void ready.then(saved => {
       setStarting(undefined);
       if (!saved) return;

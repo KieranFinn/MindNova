@@ -1,4 +1,5 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
+import { onPhone } from '../../shared/shell';
 import { isComposingKey } from '../../shared/keyboard';
 import { quote, TITLE_LIMIT } from '../../shared/text';
 import { questionTitle } from '../../shared/words';
@@ -11,7 +12,7 @@ export const Original = memo(function Original({ text, selected }: { text: strin
   const [expanded, setExpanded] = useState(false);
   // 划词保持逐字一致。整条回答只在展开时解析 Markdown，永远不再次执行回答里的网页或图示。
   const body = selected ? text : <Markdown text={text} />;
-  if (text.length <= 92 && text.split('\n').length <= 3) {
+  if (onPhone ? text.length <= 28 && !text.includes('\n') : text.length <= 92 && text.split('\n').length <= 3) {
     return <blockquote className="intent-source">{body}</blockquote>;
   }
   const lead = text.trimStart().slice(0, 128).split('\n', 1)[0];

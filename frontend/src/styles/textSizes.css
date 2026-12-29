@@ -2,9 +2,11 @@
 body {
   --base-12: var(--f-12);
   --base-13: var(--f-13);
+  --base-14: var(--f-14);
   --base-15: var(--f-15);
   --base-16: var(--f-16);
   --base-18: var(--f-18);
+  --base-20: var(--f-20);
   --base-24: var(--f-24);
   --base-hero: var(--f-hero);
 }
@@ -18,9 +20,11 @@ body {
        .practice-origin, .practice-card, .diagram-stack, .diagram-reader, [data-size-sample]) {
   --f-12: max(10px, calc(var(--base-12) * var(--text-scale)));
   --f-13: calc(var(--base-13) * var(--text-scale));
+  --f-14: calc(var(--base-14) * var(--text-scale));
   --f-15: calc(var(--base-15) * var(--text-scale));
   --f-16: calc(var(--base-16) * var(--text-scale));
   --f-18: calc(var(--base-18) * var(--text-scale));
+  --f-20: calc(var(--base-20) * var(--text-scale));
   --f-24: calc(var(--base-24) * var(--text-scale));
   --f-hero: calc(var(--base-hero) * var(--text-scale));
   font-size: var(--f-15);

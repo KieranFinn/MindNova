@@ -1,0 +1,84 @@
+/* 保留系统选区手柄和复制菜单。引用及分支在消息滚动区外，选区不再挤掉操作。 */
+[data-shell="android"] .conversation-panel .selection-toolbar {
+  position: static;
+  flex: none;
+  transform: none;
+  justify-content: space-evenly;
+  padding: var(--s-4) var(--s-8);
+  background: var(--side);
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: none;
+  overscroll-behavior: contain;
+  overflow-x: auto;
+}
+[data-shell="android"] .selection-toolbar .text-button {
+  min-width: var(--touch); flex-shrink: 0;
+  font-size: var(--f-14);
+}
+[data-shell="android"] .selection-toolbar .branch-button {
+  color: var(--accent); background: var(--accent-soft);
+  border-radius: var(--r-10); padding-inline: var(--s-12);
+}
+[data-shell="android"] .message-scroll { overscroll-behavior-y: contain; }
+[data-shell="android"] .message .markdown :is(h1,h2) { font-size: var(--f-20); }
+[data-shell="android"] .message .markdown :is(h3,h4) { font-size: var(--f-16); }
+[data-shell="android"] .message .markdown :is(ol,ul) { padding-left: var(--s-24); }
+[data-shell="android"] .message .markdown blockquote { padding-left: var(--s-12); }
+
+/* 复制与代码分别占一行，横滑时按钮始终留在外层。语言标签不会进入复制的正文。 */
+[data-shell="android"] .code-block {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  overflow: hidden; background: var(--code-bg);
+  color: var(--code-comment); border-radius: var(--r-16);
+}
+[data-shell="android"] .code-block::before {
+  content: attr(data-language); font-family: var(--font-mono); font-size: var(--f-13);
+  padding-left: var(--s-12); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+[data-shell="android"] .markdown .code-block .code-copy {
+  position: static; opacity: 1; min-height: var(--touch); min-width: var(--touch);
+  padding-inline: var(--s-12); font-size: var(--f-13); color: var(--code-ink);
+}
+[data-shell="android"] .markdown .code-block .code-copy:active { opacity: .7; }
+[data-shell="android"] .markdown .code-block pre {
+  grid-column: 1 / -1; min-width: 0; padding: 0 var(--s-12) var(--s-12); border-radius: 0;
+  overscroll-behavior-x: contain;
+}
+
+/* 宽表格与公式只滚动自身。保留数值的小数部分，滑到两端时对应阴影随之消失。 */
+[data-shell="android"] .markdown :is(table, .katex-display) {
+  --paper: var(--bg);
+  --edge: color-mix(in srgb, var(--ink) 13%, transparent);
+  max-width: 100%; overscroll-behavior-x: contain;
+  background:
+    linear-gradient(to right, var(--paper) 40%, transparent) left / 28px 100% local no-repeat,
+    linear-gradient(to left, var(--paper) 40%, transparent) right / 28px 100% local no-repeat,
+    linear-gradient(to right, var(--edge), transparent) left / 12px 100% scroll no-repeat,
+    linear-gradient(to left, var(--edge), transparent) right / 12px 100% scroll no-repeat;
+}
+[data-shell="android"] .message.user .markdown :is(table,.katex-display) { --paper: var(--bubble); }
+[data-shell="android"] .markdown table {
+  font-size: var(--f-14); line-height: 1.55; font-variant-numeric: tabular-nums;
+}
+[data-shell="android"] .markdown :is(th, td) {
+  overflow-wrap: break-word; min-width: 5.6em; max-width: 18em; padding: var(--s-8);
+}
+[data-shell="android"] .markdown :is(th, td):first-child { min-width: 4.5em; }
+[data-shell="android"] .markdown th { text-wrap: balance; }
+[data-shell="android"] .receipt { margin-top: var(--s-4); }
+[data-shell="android"] .audit-receipt > summary {
+  padding-block: var(--s-12); min-height: var(--touch);
+}
+[data-shell="android"] .message .message-actions {
+  margin: 0; column-gap: var(--s-4); row-gap: var(--s-4);
+}
+[data-shell="android"] .message-actions > .branch-button {
+  background: var(--accent-soft); border-radius: var(--r-full); color: var(--accent);
+  padding-inline: var(--s-12);
+}
+[data-shell="android"] .message-actions > .text-button { padding-inline: var(--s-6); }
+[data-shell="android"] .message-actions > .illustration-cost { margin-left: 0; }
+[data-shell="android"] .message-actions > .suggestion-list { flex-basis: 100%; margin-left: 0; }
+[data-shell="android"] .suggestion-list > button { min-height: var(--touch); }

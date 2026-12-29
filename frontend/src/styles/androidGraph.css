@@ -1,0 +1,90 @@
+/* 窄屏为视图和图谱操作各留一行。改用图标的回放和全屏仍有完整的读屏名称。 */
+[data-shell="android"] .graph-section {
+  container: phone-graph / inline-size;
+  padding: var(--s-8) var(--s-8) var(--s-12);
+}
+[data-shell="android"] .graph-section .map-toolbar {
+  grid-template-rows: auto auto;
+  row-gap: 0;
+  margin-bottom: var(--s-4);
+}
+[data-shell="android"] .map-toolbar :is(.view-switch, strong) { grid-column: 1; }
+[data-shell="android"] .map-toolbar .view-switch { padding: var(--s-2); }
+[data-shell="android"] .map-toolbar .view-switch button {
+  min-height: var(--touch);
+  padding-inline: var(--s-2); font-size: min(var(--f-13), 5cqi);
+}
+[data-shell="android"] .map-window { grid-column: 2; grid-row: 1; }
+[data-shell="android"] .map-window svg {
+  display: block; margin: auto; width: 21px; height: 21px;
+  stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+}
+[data-shell="android"] .map-actions { grid-column: 1 / -1; }
+[data-shell="android"] .map-actions .graph-actions {
+  flex: 1; gap: 0;
+  justify-content: space-evenly;
+}
+[data-shell="android"] .graph-section .map-toolbar .small-button,
+[data-shell="android"] .graph-section .map-scope button {
+  min-height: var(--touch); min-width: var(--touch);
+  padding-inline: var(--s-4); font-size: min(var(--f-13), 5.2cqi);
+}
+[data-shell="android"] .map-toolbar button:active:not(:disabled) { background: var(--accent-soft); }
+[data-shell="android"] .map-scope {
+  order: 2; flex-wrap: nowrap;
+  gap: var(--s-2); padding-inline: var(--s-8) var(--s-4);
+  border-top: 1px solid var(--line); color: var(--ink-soft);
+}
+[data-shell="android"] .map-scope > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+[data-shell="android"] .map-scope .map-zoom { gap: 0; margin: 0; }
+[data-shell="android"] .map-zoom > span { display: none; }
+[data-shell="android"] select.scope-pages {
+  font: inherit; color: var(--accent); font-weight: 600;
+  background: var(--soft); border: none; border-radius: var(--r-10);
+  min-height: var(--touch); min-width: var(--touch); padding-inline: var(--s-4);
+}
+[data-shell="android"] .graph-section .graph-help {
+  padding-inline: var(--s-8); font-size: min(var(--f-12), var(--base-15));
+  max-height: 5.6em; overflow-y: auto;
+}
+[data-shell="android"] .graph-help p:first-child { margin-top: var(--s-8); }
+[data-shell="android"] .graph-help p { display: inline-block; margin-right: var(--s-8); }
+[data-shell="android"] .react-flow__node.selected:not(.dragging) .graph-node {
+  box-shadow: 0 0 0 3px var(--accent-soft), 0 6px 16px -8px var(--accent);
+}
+@media (max-width: 999px) {
+  [data-shell="android"] .graph-node { min-height: 64px; padding-block: var(--s-2); }
+  /* 连线按 64px 卡片定位。两行标题和状态要一起放得下。 */
+  [data-shell="android"] [data-large-map-text] .graph-node { padding-block: 1px; gap: 1px; }
+  [data-shell="android"] [data-large-map-text] .graph-node strong {
+    font-size: min(var(--f-16), var(--base-20)); line-height: 1.1;
+  }
+  [data-shell="android"] .graph-node:not(.root, .virtual) { border-radius: var(--r-10); }
+  [data-shell="android"] .graph-node strong {
+    font-size: var(--f-16); line-height: 1.2; -webkit-line-clamp: 2;
+  }
+  [data-shell="android"] .graph-node-meta { font-size: min(var(--f-13), var(--base-15)); }
+}
+[data-shell="android"] .graph-section .free-shelf { padding-inline: var(--s-12); }
+[data-shell="android"] .free-shelf .shelf-empty { font-size: min(var(--f-12), 5.1cqi); }
+[data-shell="android"] .free-shelf .shelf-caption { font-size: min(var(--f-13), 5.5cqi); }
+@container phone-graph (min-width: 600px) {
+  [data-shell="android"] .map-toolbar[data-view="explore"] {
+    grid-template-columns: 33% minmax(0, 1fr) auto; align-items: center;
+  }
+  [data-shell="android"] .map-toolbar[data-view="explore"] .map-actions { grid-column: 2; grid-row: 1; }
+  [data-shell="android"] .map-toolbar[data-view="explore"] .map-window { grid-column: 3; }
+}
+@container phone-graph (max-width: 410px) {
+  [data-shell="android"] .map-scope:has(.scope-pages) > span { display: none; }
+  [data-shell="android"] .map-scope:has(.scope-pages) {
+    justify-content: space-between;
+    padding-inline: var(--s-2);
+  }
+}
+@media (max-height: 520px) {
+  [data-shell="android"] .graph-section { padding-block: var(--s-4); }
+  [data-shell="android"] .graph-section:not(.receiving) .graph-help:not(:has(button)) { display: none; }
+  [data-shell="android"] .graph-section .graph-place { min-height: 140px; }
+  [data-shell="android"] .right-sidebar .tool-body { overflow-y: auto; }
+}

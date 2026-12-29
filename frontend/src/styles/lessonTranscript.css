@@ -52,7 +52,7 @@
     display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr);
     column-gap: var(--s-24); align-content: start;
   }
-  .figure-body.expanded:has(> .lesson-notes[data-transcript]) > :not(.lesson-notes) {
+  .figure-body.expanded > :not(.lesson-notes) {
     grid-column: 1; min-width: 0;
   }
   .figure-body.expanded > .lesson-notes[data-transcript] {

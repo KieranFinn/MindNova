@@ -30,6 +30,11 @@ import './styles/space.css';
 import './styles/splitters.css';
 import './styles/textSizes.css';
 import './styles/android.css';
+import './styles/androidChat.css';
+import './styles/androidPanels.css';
+import './styles/androidGraph.css';
+import './styles/androidReading.css';
+import './styles/androidSettings.css';
 
 // 画第一帧之前就换好主题，不会先闪一下白
 markShell();

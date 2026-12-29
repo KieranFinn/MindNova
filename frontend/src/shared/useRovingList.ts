@@ -16,9 +16,9 @@ function attach(root: HTMLElement) {
   };
   let tab: HTMLElement | undefined;
   const decide = (target?: HTMLElement) => {
-    if (tab && tab !== target) tab.tabIndex = -1;
+    if (tab && tab !== target && tab.tabIndex !== -1) tab.tabIndex = -1;
     tab = target;
-    if (tab) tab.tabIndex = 0;
+    if (tab && tab.getAttribute('tabindex') !== '0') tab.tabIndex = 0;
   };
   const refresh = () => {
     const list = items();
@@ -27,7 +27,7 @@ function attach(root: HTMLElement) {
       && focused.closest(row) && !focused.closest(unavailable) && !focused.matches(':disabled') ? focused : undefined;
     const target = active ?? primary(list.find(el => el.dataset.selected === 'true')) ?? primary(list[0]);
     for (const button of root.querySelectorAll<HTMLElement>(controls)) {
-      if (button.closest(row)) button.tabIndex = button === target ? 0 : -1;
+      if (button !== target && button.tabIndex !== -1 && button.closest(row)) button.tabIndex = -1;
     }
     decide(target);
   };

@@ -1,0 +1,73 @@
+/* 同一条规则决定抽屉与常驻栏，转屏只换布局，不重新挂载对话。 */
+@media (min-width: 700px) and (max-width: 999px) and (max-height: 540px) {
+  [data-shell="android"] .app-shell:not([data-dock]) { grid-template-columns: minmax(0, 1fr); }
+  [data-shell="android"] .app-shell:not([data-dock]) .left-sidebar {
+    position: fixed; z-index: var(--z-drawer); inset: 0 auto 0 0;
+    width: min(380px, 88vw); border: 0;
+  }
+  [data-shell="android"] .app-shell:not([data-dock]) .left-sidebar:not(.drawer-open) {
+    visibility: hidden; transform: translateX(-105%);
+  }
+  [data-shell="android"] .app-shell:not([data-dock]) .left-sidebar.drawer-open {
+    visibility: visible; overflow-y: auto;
+  }
+  [data-shell="android"] .left-sidebar .drawer-close { display: inline-block; }
+  [data-shell="android"] .app-shell:not([data-dock]) .right-sidebar { width: min(88vw, 680px); }
+  [data-shell="android"] .left-sidebar > .tree-section { min-height: 204px; }
+}
+@media (max-width: 699px) {
+  [data-shell="android"] .left-sidebar { width: min(388px, calc(100vw - var(--s-24))); }
+  [data-shell="android"] .right-sidebar { width: 100%; border: 0; }
+  [data-shell="android"] .app-shell[data-dock] { --dock-width: 100vw; }
+  [data-shell="android"] .app-shell[data-dock] .interaction-sheet { width: 100%; }
+}
+[data-shell="android"] .brand-row:has(.drawer-close) {
+  padding-inline: var(--s-16) var(--s-8);
+}
+[data-shell="android"] .brand-row > div { display: flex; margin-right: auto; }
+[data-shell="android"] .brand-row { min-height: 56px; justify-content: space-between; }
+[data-shell="android"] :is(.drawer-close, .settings-button) { min-height: var(--touch); }
+[data-shell="android"] .drawer-close {
+  flex: none; width: var(--touch); border-radius: var(--r-full); font-size: var(--f-24);
+}
+[data-shell="android"] .left-sidebar > .brand-row {
+  position: sticky; top: 0; background: var(--side); z-index: var(--z-popover);
+}
+[data-shell="android"] .left-sidebar .settings-button {
+  padding: var(--s-8) var(--s-16); min-height: 52px;
+  font-size: var(--f-14); column-gap: var(--s-12);
+}
+[data-shell="android"] .settings-button .settings-model {
+  min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+[data-shell="android"] .left-sidebar .region-section { padding-top: 0; padding-bottom: var(--s-12); }
+[data-shell="android"] .left-sidebar .section-heading { gap: var(--s-4); flex-wrap: wrap; }
+[data-shell="android"] .left-sidebar .text-button,
+[data-shell="android"] .left-sidebar .small-button { padding-inline: var(--s-4); }
+[data-shell="android"] .left-sidebar .section-heading button { font-size: var(--f-13); }
+[data-shell="android"] .region-select, [data-shell="android"] .tree-select,
+[data-shell="android"] .capsule-title { font-size: var(--f-14); }
+[data-shell="android"] :is(.tree-action, .region-more, .region-switch, .shelf-heading) {
+  min-width: var(--touch); min-height: var(--touch);
+}
+[data-shell="android"] :is(.region-more, .tree-row .tree-action, .capsule-row .tree-action) {
+  width: var(--touch); flex: none; justify-content: center; opacity: 1;
+}
+[data-shell="android"] :is(.tree-row, .capsule-row) { padding-right: 0; }
+[data-shell="android"] :is(.tree-select, .region-select) { text-align: start; }
+[data-shell="android"] .tree-row .collapse-button { flex: 0 0 var(--touch); min-height: var(--touch); }
+[data-shell="android"] .tree-row .collapse-button:disabled { flex-basis: 20px; }
+[data-shell="android"] .tree-row.active .tree-select { text-wrap: balance; }
+[data-shell="android"] .left-sidebar .tree-section { padding-top: var(--s-8); }
+[data-shell="android"] .tools-header { flex: none; min-height: var(--s-48); padding-inline: var(--s-8); }
+[data-shell="android"] .tool-tabs { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+[data-shell="android"] .tool-tabs button { flex: none; font-size: var(--f-14); }
+[data-shell="android"] .drawer-close:active, [data-shell="android"] .settings-button:active {
+  background: var(--accent-soft);
+}
+@media (max-height: 540px) {
+  [data-shell="android"] .left-sidebar > .brand-row { min-height: var(--s-48); }
+  [data-shell="android"] .left-sidebar .region-section { flex-shrink: 0; }
+  [data-shell="android"] .left-sidebar .region-list { max-height: max(88px, 32dvh); }
+  [data-shell="android"] .left-sidebar > .tree-section { min-height: 204px; }
+}

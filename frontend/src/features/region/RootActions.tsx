@@ -4,7 +4,7 @@ import { localAddress, originOf } from '../../shared/profileTemplate';
 import { ApiError, errorText, previewAbstraction } from '../../shared/api';
 import { Hint } from '../../shared/Hint';
 import { Modal } from '../../shared/Modal';
-import { realModelOnly } from '../../shared/shell';
+import { onPhone, realModelOnly } from '../../shared/shell';
 import type { AbstractionPreview, ConversationNode, ModelSettings, Region } from '../../shared/types';
 import { ModelPending } from '../settings/ModelPending';
 import { Converge } from './Converge';
@@ -24,14 +24,14 @@ export interface RegionNavigation extends SpaceViewProps {
 export function RootActions({ onOpen }: { onOpen: (action: RootAction) => void }) {
   return (
     <>
-      <button className="small-button" aria-label="新思路" title="新思路" onClick={() => onOpen('peer')}>＋ 新思路</button>
+      <button className="small-button" aria-label="新思路" title="新思路" onClick={() => onOpen('peer')}>{onPhone ? '＋新思路' : '＋ 新思路'}</button>
       <Induct onOpen={() => onOpen('abstract')} />
     </>
   );
 }
 
 export function Induct({ onOpen }: { onOpen: () => void }) {
-  return <button className="small-button" aria-label="向上归纳" title="归纳上层主题或整理已有层级" onClick={onOpen}>↑ 向上归纳</button>;
+  return <button className="small-button" aria-label="向上归纳" title="归纳上层主题或整理已有层级" onClick={onOpen}>{onPhone ? '↑ 归纳' : '↑ 向上归纳'}</button>;
 }
 
 interface RootDialogProps {
@@ -125,7 +125,7 @@ export function RootDialog({ action, region, nodes, model, retrySettings, onRefr
       <div className="modal-actions">
         <button className="button secondary" onClick={close}>{busy ? '停止归纳' : preview && !preview.parent ? '关闭' : '取消'}</button>
         {(!preview || preview.draftId) && (
-          <button className="button primary" data-modal-focus disabled={busy || !roots.length || !model || (realModelOnly && model.provider === 'fake' && !preview)} aria-busy={busy} onClick={() => void proceed()}>
+          <button className="button primary" data-modal-focus disabled={busy || !roots.length || !model || (realModelOnly && model.provider === 'fake' && !preview)} aria-busy={busy} data-searching={busy && !preview || undefined} onClick={() => void proceed()}>
             {preview ? '采用归纳' : busy ? '正在寻找联系…' : '开始归纳'}
           </button>
         )}

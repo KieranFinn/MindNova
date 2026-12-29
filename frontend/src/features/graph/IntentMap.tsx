@@ -5,6 +5,7 @@ import type { Topic } from './layout';
 import { predictionLayout } from './predictionLayout';
 import { GraphView } from './GraphView';
 import { useMapBox } from './useMapBox';
+import { MapPages } from './MapPages';
 
 /** 候选只参与预览。明确创建时由分支输入框共用的流程写入。 */
 export function IntentMap({ parent, pad, full, leaveFull, showAll }: {
@@ -48,13 +49,7 @@ export function IntentMap({ parent, pad, full, leaveFull, showAll }: {
     <div className="map-scope intent-map-bar" aria-label="预测分支">
       <span>#{answer.seq}{!!rows.length && ' · '+rows.length+' 个方向'}</span>
       <div className="map-zoom" ref={setDock} />
-      {tree.pages > 1 && <div className="scope-pages">
-        <button type="button" aria-label="上一组预测" disabled={!tree.page}
-          onClick={() => page({focus,index:tree.page-1})}>‹</button>
-        <span>{tree.page+1}/{tree.pages}</span>
-        <button type="button" aria-label="下一组预测" disabled={tree.page+1 === tree.pages}
-          onClick={() => page({focus,index:tree.page+1})}>›</button>
-      </div>}
+      <MapPages page={tree.page} pages={tree.pages} onPick={index => page({focus,index})} predicted />
       <button type="button" onClick={showAll}>看全图</button>
     </div>
     <div className="scope-canvas intent-map" ref={box} onPointerOver={point} onPointerLeave={hide}

@@ -1,10 +1,11 @@
 import { memo, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef } from 'react';
-import ReactMarkdown, { type Components } from 'react-markdown';
+import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { CopyButton } from '../../shared/CopyButton';
 import { ErrorBoundary } from '../../shared/ErrorBoundary';
 import { hardBreaks, normalizeMath } from '../../shared/text';
 import { MarkdownStream } from './markdownStream';
+import { onPhone } from '../../shared/shell';
 
 type Rich = typeof import('./richPlugins').richPlugins;
 
@@ -26,10 +27,13 @@ function useRichPlugins(needed: boolean): Rich | null {
   return needed ? rich : null;
 }
 
-function CodeBlock({ node: _node, ...props }: ComponentPropsWithoutRef<'pre'> & { node?: unknown }) {
+function CodeBlock({ node, ...props }: ComponentPropsWithoutRef<'pre'> & ExtraProps) {
   const block = useRef<HTMLPreElement>(null);
+  const code = node?.children[0];
+  const language = onPhone && code?.type === 'element'
+    ? String(code.properties.className).match(/(?:^|[,\s])language-([\w.+#-]{1,28})(?:$|[,\s])/)?.[1] : undefined;
   return (
-    <div className="code-block">
+    <div className="code-block" data-language={onPhone ? language || '代码' : undefined}>
       <CopyButton className="code-copy" text={() => block.current?.textContent ?? ''} />
       <pre ref={block} {...props} />
     </div>

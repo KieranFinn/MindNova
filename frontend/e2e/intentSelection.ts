@@ -27,6 +27,9 @@ export function registerPhoneIntent() {
       await expect(input).toHaveAttribute('placeholder', last.question);
       for (const [width,height] of [[320,305],[740,166],[844,118],[812,310]]) {
         await page.setViewportSize({ width, height });
+        if (height === 118) {
+          await expect.poll(() => page.locator('.intent-pad').evaluate(el => el.getBoundingClientRect().top)).toBe(0);
+        }
         await expect(choice).toBeInViewport({ ratio: 1 });
         await expect(buttons(page,'取消分支')).toBeInViewport({ ratio: 1 });
         await expect(buttons(page,'补全')).toBeInViewport({ ratio: 1 });

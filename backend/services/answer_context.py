@@ -11,7 +11,8 @@ from domain.model_json import read_object
 from domain.model_profiles import ModelProfile
 from domain.ports import GenerationRepository, LLMClient, MessageRepository, NodeRepository, RepositoryIntegrityError
 from services.visibility import visible_segments
-from services.errors import AnalysisValidationError, ConflictError, InvalidReferenceError, NotFoundError, assert_unlocked
+from services.inference_timing import first_chunk
+from services.errors import AnalysisValidationError, ConflictError, ContextBudgetExceeded, InvalidReferenceError, NotFoundError, assert_unlocked
 from services.tokens import CharTokenEstimator
 
 _MAX_OUTPUT = 65536
@@ -75,15 +76,25 @@ def model_input(material: Material, profile: ModelProfile, prompt: str, extra: d
         prompt += f"\n输出上限为 {profile.output_limit} tokens。用短句，省略非必需内容，保证 JSON 闭合。"
     budget = min(16000, profile.input_budget or 16000)
     estimator = CharTokenEstimator()
+    # 选区已经过全文核验。这里先去掉即使只有 ASCII 也装不下的部分，避免反复编码超长输入。
+    selection = extra.get("selection")
+    if isinstance(selection, str) and len(selection) > budget * 4:
+        extra = {**extra, "selection": shorten(selection, max(64, budget * 4))}
     q, a = material.question, material.answer
     history = [{"question": question, "answer": answer} for question, answer in material.history]
     while True:
         target = {"question": q, "answer": a}
         body = json.dumps({"history": history, "target": target, **extra}, ensure_ascii=False, separators=(",", ":"))
         messages = [LLMMessage(role="system", content=prompt), LLMMessage(role="user", content=body)]
-        if estimator.estimate_messages(messages) <= budget:
+        cost = estimator.estimate_messages(messages)
+        if cost <= budget:
             return messages
-        if len(history) > 2:
+        if "parts" in extra:
+            extra = {k: v for k, v in extra.items() if k != "parts"}
+        elif isinstance(node := extra.get("node"), dict) and len(node.get("分叉原文", "")) > 100:
+            text = node["分叉原文"]
+            extra = {**extra, "node": {**node, "分叉原文": shorten(text, max(100, len(text)//2))}}
+        elif len(history) > 2:
             history.pop(1)
         elif len(history) > 1:
             history.pop(0)
@@ -92,6 +103,13 @@ def model_input(material: Material, profile: ModelProfile, prompt: str, extra: d
             a = shorten(a, max(640, len(a)*2//3))
         elif history:
             history.clear()
+        elif isinstance(selected := extra.get("selection"), str):
+            # 先保选区，再为模板和本轮问题留出空间。估算 JSON 转义之后的大小，每轮重新核算。
+            if len(selected) <= 64:
+                raise ContextBudgetExceeded("当前模型的输入预算不足以容纳预测所需的最短选区。")
+            size = estimator.estimate(json.dumps(selected, ensure_ascii=False))
+            keep = len(selected) * (size - (cost - budget)) // max(size, 1)
+            extra = {**extra, "selection": shorten(selected, max(64, min(keep, len(selected) * 99 // 100)))}
         else:
             raise InvalidReferenceError(f"当前聊天模型的输入预算不足以容纳{purpose}模板和这条回答，请调整输入预算。")
 
@@ -103,18 +121,23 @@ class AnswerModel:
     client: LLMClient
     guard: Callable[[], None]
     progress: Callable[[str], None]
+    request_id: str | None = None
+    model_version: int | None = None
 
-    async def ask(self, messages: list[LLMMessage], purpose: str = "图解") -> dict:
+    async def ask(self, messages: list[LLMMessage], purpose: str = "图解", *, emit: Callable[[str], None] | None = None) -> dict:
         self.guard()
         structured = "structured" in self.profile.capabilities
         chunks: list[str] = []
         size = 0
         async with aclosing(self.client.chat_stream(messages, json_output=structured)) as stream:
             async for chunk in stream:
+                first_chunk(chunk)
                 size += len(chunk.encode("utf-8"))
                 if size > _MAX_OUTPUT:
                     raise AnalysisValidationError(f"模型返回的{purpose}过大，已停止接收。原回答不受影响。")
                 chunks.append(chunk)
+                if emit:
+                    emit(chunk)
         result = read_object("".join(chunks))
         if not result:
             raise AnalysisValidationError("模型返回的内容不完整，本次未修改已有内容。")

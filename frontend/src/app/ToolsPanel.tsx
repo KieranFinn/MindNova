@@ -1,13 +1,13 @@
 import { Rail } from '../shared/Rail';
 import { useDrawerSide } from './useDrawer';
-import { KnowledgeCards, Report } from '../features/panels';
+import { LearningRecords, Report } from '../features/panels';
 import type { ReactNode } from 'react';
 import type { InteractionDock } from '../features/interactive/Dock';
 import type { Drawer, PanelSelection } from '../shared/types';
 
 const TABS: Array<{ id: PanelSelection; label: string; intent?: typeof Report.intent }> = [
   { id: 'graph', label: '图谱' },
-  { id: 'knowledge', label: '知识', intent: KnowledgeCards.intent },
+  { id: 'knowledge', label: '学习记录', intent: LearningRecords.intent },
   { id: 'report', label: 'Big Bang', intent: Report.intent },
 ];
 

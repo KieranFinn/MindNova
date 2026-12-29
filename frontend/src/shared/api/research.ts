@@ -103,7 +103,7 @@ export interface Commit {
   receipt: string;
   replayed?: boolean;
 }
-export interface Query {
+interface Query {
   intent: string;
   at?: string;
   throughTurn?: number;
@@ -121,7 +121,7 @@ export interface Selection {
   clipped: boolean;
   notes: string[];
 }
-export interface Pair { alias: string; client: string; permissions: Permission[]; days: number }
+interface Pair { alias: string; client: string; permissions: Permission[]; days: number }
 
 const scope = (id: string) => '/research/' + encodeURIComponent(id);
 export const readDirectory = (signal: AbortSignal) => request<Directory>('/research', 'GET', undefined, signal);

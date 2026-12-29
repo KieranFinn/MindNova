@@ -1,0 +1,110 @@
+/* 分隔线覆盖在原有边界上。抓手只有 3px，实际命中范围贯穿边界，留出标题栏。 */
+.pane-edges:not([hidden]) { display: contents; }
+.pane-boundary {
+  position: fixed;
+  z-index: var(--z-scrim);
+  top: 0;
+  bottom: 0;
+  width: 0;
+}
+[data-shell="window"] .pane-boundary { top: var(--titlebar); }
+.boundary-left { left: var(--pane-left, 0px); }
+.boundary-right { right: var(--pane-right, 0px); }
+.pane-boundary[data-closed] .column-split, .app-shell:has(.graph-full) .pane-boundary { display: none; }
+.edge-toggle {
+  touch-action: none;
+  position: absolute;
+  top: 50%;
+  left: calc(-1 * var(--s-8));
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: var(--s-16);
+  height: var(--s-48);
+  padding: 0;
+  background: transparent;
+  border-radius: var(--r-full);
+}
+.edge-toggle::after {
+  content: "";
+  width: 3px;
+  height: var(--s-24);
+  border-radius: inherit;
+  background: var(--accent);
+  opacity: 0;
+  transform: scaleY(.7);
+  transition: transform var(--t-quick) var(--ease), opacity var(--t-quick);
+}
+.pane-boundary:hover .edge-toggle::after,
+.edge-toggle:focus-visible::after,
+.column-split:is(:focus-visible, [data-active]) + .edge-toggle::after {
+  opacity: .8;
+  transform: scaleY(1);
+}
+.column-split[data-active] + .edge-toggle { cursor: col-resize; }
+.boundary-left[data-closed] .edge-toggle { left: 0; }
+.boundary-right[data-closed] .edge-toggle { left: auto; right: 0; }
+.splitter { touch-action: none; -webkit-user-select: none; user-select: none; }
+.splitter:focus-visible { outline: none; }
+.column-split { position: absolute; inset: 0 -6px; cursor: col-resize; }
+.row-split {
+  position: relative;
+  z-index: var(--z-popover);
+  height: 12px;
+  flex: 0 0 12px;
+  margin-block: calc(var(--s-12) / -2);
+  cursor: row-resize;
+}
+.row-split::before, .row-split::after {
+  position: absolute;
+  pointer-events: none;
+  content: "";
+  border-radius: var(--r-full);
+  background: var(--accent);
+}
+.row-split::before { opacity: 0; transition: opacity var(--t-quick); }
+.row-split::after {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--line-strong);
+  transition: width var(--t-quick) var(--ease), height var(--t-quick) var(--ease), background-color var(--t-quick);
+}
+.row-split::before { inset: 5px 0; }
+.row-split::after { width: var(--s-32); height: 3px; }
+.row-split:is(:hover, :focus-visible, [data-active])::before { opacity: .52; }
+.row-split:is(:hover, :focus-visible, [data-active])::after { background: var(--accent); }
+.row-split:is(:hover, :focus-visible, [data-active])::after { width: var(--s-48); }
+.app-shell[data-sizing] { -webkit-user-select: none; user-select: none; }
+.app-shell[data-sizing="width"] { cursor: col-resize; }
+.app-shell[data-sizing="height"] { cursor: row-resize; }
+.app-shell[data-sizing] :is(iframe, canvas) { pointer-events: none; }
+.left-sidebar > :is(.region-section, .capsule-section)[data-height] {
+  flex: 0 0 var(--pane-height);
+  min-height: 0;
+  max-height: none;
+}
+.left-sidebar > [data-height] > :is(.region-list, .capsule-list) { flex: 1 1 0; max-height: none; }
+.left-sidebar:has(> [data-height]) .tree-section { min-height: var(--tree-floor, 160px); }
+.left-sidebar .region-section > .section-heading { flex: none; }
+.left-sidebar :is(.create-region-form,.search-input) { flex: none; }
+.left-sidebar .create-region-form { grid-template-columns: minmax(0, 1fr); }
+.left-sidebar .create-region-form input { min-width: 0; }
+.tree-section .shelf-split { top: var(--s-8); }
+.tree-shelf[data-sized] { flex-shrink: 0; max-height: none; }
+.tree-shelf[data-sized]:not(:has(.node-tree)) { justify-content: center; }
+.free-shelf[data-slim] { flex-direction: row; align-items: center; padding: var(--s-4) var(--s-8); }
+.free-shelf[data-slim] .shelf-item { height: 36px; }
+.free-shelf[data-slim] :is(.shelf-caption,.shelf-item) small { display: none; }
+.free-shelf[data-slim] .shelf-strip { height: 100%; }
+.app-shell.dragging :is(.splitter,.edge-toggle),
+.app-shell:has(.react-flow__node.dragging) :is(.splitter,.edge-toggle) { pointer-events: none; }
+@media (pointer: coarse) {
+  .column-split { inset-inline: -9px; }
+  .row-split { flex-basis: 16px; height: 16px; margin-block: calc(-1 * var(--s-8)); }
+  .row-split::before { inset-block: 7px; }
+  .edge-toggle::before { content: ""; position: absolute; inset: -6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .edge-toggle::after { transition: none; }
+}

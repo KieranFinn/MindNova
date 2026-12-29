@@ -10,7 +10,7 @@ function tree(parents: (number | null)[]) {
     const id = 'n' + i, parentId = p === null ? null : 'n' + p;
     all[id] = {
       id, title: '题目 ' + i, createdAt: new Date(i).toISOString(), parentId, placement: 'main',
-      rounds: 2, lockedBy: null, knowledgeCount: 0, virtual: false, abstractionReason: null,
+      rounds: 2, lockedBy: null, virtual: false, abstractionReason: null,
       sources: parentId ? [{ sourceId: parentId, kind: 'lift', through: null }] : [],
     };
   });

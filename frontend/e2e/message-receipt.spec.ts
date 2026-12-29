@@ -64,7 +64,7 @@ for (const issue of ['窗口断线', '网页断线', '缺少结束帧', '首次�
       await committed.promise;
       await composer(page).fill(next);
       if (issue === '首次读回也断开') {
-        await page.route('**/nodes/*/messages', route => route.abort('connectionreset'), { times: 1 });
+        await page.route(/\/nodes\/[^/]+\/messages(?:\?regionId=[^&]+)?$/, route => route.abort('connectionreset'), { times: 1 });
       }
     } finally { release.resolve(); }
     if (issue === '首次读回也断开') {
@@ -101,6 +101,8 @@ test('本次提问没有送达，不能用上轮回答消除错误，只在本�
   await composer(page).press('Enter');
   const retry = button(page, '重试原请求');
   await expect(retry).toBeEnabled({ timeout: 4000 });
+  await expect(page.getByRole('alert')).toContainText('重试可能再次计费');
+  await expect(button(page, '重新生成')).toHaveCount(0);
   await expect(page.locator('.message.user').last()).toContainText(question);
   await expect(answers(page)).toHaveCount(1);
   await composer(page).fill(next);
@@ -125,7 +127,7 @@ for (const stage of ['还在生成', '旧清单晚到', '已完成但读不回']
       const response = await route.fetch();
       expect(await response.text()).toContain('event: done');
       const path = new URL(route.request().url()).pathname;
-      await page.route('**' + path, async lookup => {
+      await page.route(url => url.pathname === path, async lookup => {
         const messages = await lookup.fetch();
         const rows = await messages.json();
         expect(rows).toHaveLength(2);
@@ -191,4 +193,31 @@ test('按停止前回答已经保存，重新核对后显示待确认，不再�
   } finally { release.resolve(); }
   await verify(page, question, region);
   expect(calls).toBe(1);
+});
+
+test('等待只有消息位置的一个状态和停止键，短问题按字数收窄，晚到的拒绝保留下一句', async ({ page }) => {
+  await page.goto('/');
+  await createRegion(page, '核对等待');
+  const held = Promise.withResolvers<Route>();
+  await page.route(channel, route => held.resolve(route));
+  await composer(page).fill('好？');
+  await composer(page).press('Enter');
+  const original = await held.promise;
+  const panel = page.locator('.conversation-panel');
+  await expect(panel.locator('.thinking, .waiting')).toHaveCount(1);
+  await expect(panel.locator('.thinking')).toContainText('正在准备回答');
+  await expect(panel).not.toContainText('还没有对话');
+  await expect(composer(page)).not.toHaveAttribute('placeholder', /正在|生成中/);
+  await expect(button(page, '停止')).toBeEnabled();
+  expect((await panel.locator('.message.user').boundingBox())!.width).toBeLessThan(140);
+  await composer(page).fill(next);
+  await original.fulfill({ status: 422, json: { detail: '请分开提问' } });
+  await expect(panel.getByRole('alert')).toHaveText(/请分开提问.*未发送的草稿/);
+  await expect(panel.locator('.message.user')).toContainText('好？');
+  await expect(composer(page)).toHaveValue(next);
+  await expect(button(page, '重新生成')).toHaveCount(0);
+  await page.reload();
+  await expect(composer(page)).toHaveValue(next);
+  await page.getByRole('button', { name: /^未发送的草稿/ }).click();
+  await expect(page.getByRole('textbox', { name: '未发送的草稿 1' })).toHaveValue('好？');
 });

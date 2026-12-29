@@ -1,5 +1,6 @@
 // 区域、对话、分支、知识和报告：在界面上怎么做。找东西靠编号和看得见的名字，不靠第几个。
 import { rootDialog, spot } from './ui_graph.mjs';
+import { createField, expandRegions, openLeft } from './ui_regions.mjs';
 
 const row = (page, id) => page.locator(`[data-testid="tree-node-${id}"]`);
 const region = (page, id) => page.locator(`[data-testid="region-${id}"]`);
@@ -7,9 +8,19 @@ const said = (page, id) => page.locator(`[data-message-id="${id}"]`);
 const composer = (page) => page.getByRole('textbox', { name: '输入消息' });
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 
-async function openLeft({ page }) {
-  const box = await page.locator('.left-sidebar').boundingBox();
-  if (!box || box.x < 0) await page.getByRole('button', { name: /打开区域栏|创建第一个研究区域|选择研究区域/ }).first().click();
+async function regionMenu(page, id) {
+  await openLeft(page);
+  const item = region(page, id);
+  if (!await item.count()) await expandRegions(page);
+  const more = item.locator('.region-more');
+  if (await more.getAttribute('aria-expanded') === 'false') await more.click();
+  return item;
+}
+
+async function nodeMenu(page, id) {
+  await openLeft(page);
+  await row(page, id).getByRole('button', { name: /^节点操作 / }).click();
+  return page.getByRole('group', { name: '整理思路' });
 }
 
 /** 发出去的是哪个请求编号，从请求本身读，不从页面猜。 */
@@ -62,31 +73,23 @@ async function select(ui, messageId, quote) {
 
 export const talk = {
   async 'region.create'(ui, { name }) {
-    await openLeft(ui);
-    const input = ui.page.getByRole('textbox', { name: '区域名称' });
-    if (!(await input.isVisible())) await button(ui.page, '＋ 新建').click();
+    const input = await createField(ui.page);
     await input.fill(name);
     const { body } = await ui.saved('POST', /^\/regions$/, () => button(ui.page, '创建区域').click());
     return { regionId: body.id, rootNodeId: body.rootNodeId };
   },
   async 'region.select'(ui, _, id) {
-    await openLeft(ui);
-    await ui.until('区域打开', async () => {
-      await region(ui.page, id).locator('.region-select').click();
-      return (await region(ui.page, id).getAttribute('class')).includes('active');
-    });
+    await expandRegions(ui.page);
+    await region(ui.page, id).locator('.region-select').click();
+    await ui.until('区域打开', async () => (await region(ui.page, id).getAttribute('data-selected')) === 'true');
   },
   async 'region.rename'(ui, { name }, id) {
-    await openLeft(ui);
-    await region(ui.page, id).hover();
-    await region(ui.page, id).getByRole('button', { name: /^重命名区域/ }).click();
+    await (await regionMenu(ui.page, id)).getByRole('button', { name: /^重命名区域/ }).click();
     await ui.page.getByRole('textbox', { name: '重命名区域' }).fill(name);
     await ui.saved('PATCH', /^\/regions\/[^/]+$/, () => button(ui.page, '保存').click());
   },
   async 'region.delete'(ui, { confirm = true }, id) {
-    await openLeft(ui);
-    await region(ui.page, id).hover();
-    await region(ui.page, id).getByRole('button', { name: /^删除区域/ }).click();
+    await (await regionMenu(ui.page, id)).getByRole('button', { name: /^删除区域/ }).click();
     const dialog = ui.page.getByRole('alertdialog');
     if (!confirm) return button(dialog, '取消').click().then(() => dialog.waitFor({ state: 'detached' }));
     await ui.saved('DELETE', /^\/regions\/[^/]+$/, () => button(dialog, '确认删除').click());
@@ -102,23 +105,19 @@ export const talk = {
     if (from === 'graph') {
       await ui.page.mouse.click(...await spot(ui, id));
     } else {
-      await openLeft(ui);
+      await openLeft(ui.page);
       await row(ui.page, id).locator('.tree-select').click();
     }
     await ui.until('节点打开', async () => (await row(ui.page, id).getAttribute('data-selected')) === 'true');
     await ui.until('对话读出来', async () => !(await ui.page.locator('.message-list .thinking, .center-state .thinking').count()));
   },
   async 'node.rename'(ui, { title }, id) {
-    await openLeft(ui);
-    await row(ui.page, id).hover(); // 这几个小按钮，指过去才出现
-    await row(ui.page, id).getByRole('button', { name: /^重命名节点/ }).click();
+    await (await nodeMenu(ui.page, id)).getByRole('button', { name: /^重命名节点/ }).click();
     await ui.page.getByRole('textbox', { name: '重命名节点' }).fill(title);
     await ui.saved('PATCH', /^\/nodes\/[^/]+$/, () => button(ui.page, '保存').click());
   },
   async 'node.delete'(ui, { confirm = true }, id) {
-    await openLeft(ui);
-    await row(ui.page, id).hover();
-    await row(ui.page, id).getByRole('button', { name: /^删除节点/ }).click();
+    await (await nodeMenu(ui.page, id)).getByRole('button', { name: /^删除节点/ }).click();
     const dialog = ui.page.getByRole('alertdialog');
     if (!confirm) return button(dialog, '取消').click().then(() => dialog.waitFor({ state: 'detached' }));
     await ui.saved('DELETE', /^\/nodes\/[^/]+$/, () => button(dialog, '确认删除').click());
@@ -146,17 +145,19 @@ export const talk = {
   async 'branch.create'(ui, { title, anchorId, how = 'button', quote }) {
     if (how === 'selection') {
       const toolbar = await select(ui, anchorId, quote);
-      const { body } = await ui.saved('POST', /\/children$/, () => button(toolbar, '就这句分支').click());
-      return { nodeId: body.id, title: body.title };
-    }
-    await button(said(ui.page, anchorId), '从这里分支').click();
-    await ui.page.getByRole('textbox', { name: '分支标题' }).fill(title);
+      await button(toolbar, '就这句分支').click();
+      await ui.page.locator('.intent-source').waitFor();
+    } else await button(said(ui.page, anchorId), '从这里分支').click();
+    await ui.page.getByRole('textbox', { name: '分支标题' }).fill(how === 'selection' ? [...quote].slice(0, 20).join('') : title);
     const { body } = await ui.saved('POST', /\/children$/, () => button(ui.page, '创建分支').click());
     return { nodeId: body.id, title: body.title };
   },
   async 'followup.suggest'(ui, _, messageId) {
-    const { body } = await ui.saved('POST', /\/follow-ups$/, () => button(said(ui.page, messageId), '追问建议').click());
-    return { questions: body.questions };
+    const answer = said(ui.page, messageId);
+    await button(answer, '追问建议').click();
+    const questions = answer.locator('.suggestion-list > button');
+    await questions.first().waitFor();
+    return { questions: await questions.allTextContents() };
   },
   async 'virtual.fill'(ui, { key = 'Tab' }) {
     await ui.until('虚影出来', async () => (await ui.look()).ghost);
@@ -166,21 +167,6 @@ export const talk = {
   },
   async 'virtual.confirm'(ui) {
     await ui.saved('POST', /\/confirm$/, () => button(ui.page, '确认关联').click());
-  },
-  async 'knowledge.extract'(ui, _, messageId) {
-    await button(said(ui.page, messageId), '知识卡').click();
-    const { body } = await ui.saved('POST', /\/knowledge$/, () => button(ui.page, '从所选回答提取 / 刷新').click());
-    return { cards: body.map((card) => card.id) };
-  },
-  async 'knowledge.delete'(ui, { text, card: cardId }, nodeId) {
-    const card = ui.page.locator('.knowledge-card[data-flip="' + cardId + '"]:not(.leaving)').filter({ hasText: text });
-    await button(card, '管理').click();
-    await button(card, '删除').click();
-    const { response } = await ui.saved('DELETE', /\/knowledge\/[^/]+$/, () => button(card, '确定删除').click());
-    const url = new URL(response.url());
-    if (url.pathname !== '/api/v1/nodes/' + nodeId + '/knowledge/' + cardId || !url.searchParams.get('version')) {
-      throw new Error('没有按来源节点、知识卡和版本删除');
-    }
   },
   async 'report.generate'(ui, consent, id) {
     // 与前端 report-session 一样，只替换隔离页的一次报告模型标签。引擎设置始终是 fake。
@@ -195,8 +181,9 @@ export const talk = {
       return route.fulfill({ response, json: { ...model, taskModels: { ...model.taskModels, report } } });
     }, { times: 1 });
     await page.reload();
-    await region(page, id).waitFor();
-    if (!(await region(page, id).getAttribute('class')).includes('active')) await talk['region.select'](ui, {}, id);
+    await page.locator('.region-row.active').waitFor({ state: 'attached' });
+    if (!await region(page, id).locator('.region-select').count()
+      || await region(page, id).getAttribute('data-selected') !== 'true') await talk['region.select'](ui, {}, id);
     await button(page.locator('.tool-tabs'), '图谱').click();
     const { response, sent } = await ui.saved('POST', /\/analysis\/bigbang$/, () => button(page, '✦ 生成 Big Bang').click());
     if (new URL(response.url()).pathname !== '/api/v1/regions/' + id + '/analysis/bigbang'

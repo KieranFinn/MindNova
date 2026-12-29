@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { askedBy, buildFrames, stayOn, toneOf } from '../../src/features/replay/frames.ts';
+import { askedBy, buildFrames, splitOwners, stayOn, toneOf } from '../../src/features/replay/frames.ts';
 import { markers } from '../../src/features/replay/markers.ts';
 import { dayLabel } from '../../src/shared/time.ts';
 import type { TimelineStep } from '../../src/shared/types/index.ts';
@@ -16,6 +16,23 @@ const ask = (nodeId: string, question: string, status: 'completed' | 'interrupte
   step('ask', nodeId, { question, answer: `${question}-答`, status });
 
 const start = step('start', 'r', { title: '梯度下降', name: '梯度下降' });
+test('分离和撤销保留原提问顺序，原文按当前归属读取', () => {
+  const frames = buildFrames([start, ask('r','a'), ask('r','b'), ask('r','c'), ask('r','d'),
+    step('root','x',{title:'分出',splitFrom:'r',splitQuestions:['b','d']}),
+    step('delete','x',{title:'分出',nodes:['x'],splitBack:'r'})]);
+  const at = (i:number, id:string) => askedBy(frames,i,id).map(q => q.question).join('');
+  assert.equal(at(4,'r'), 'abcd');
+  assert.equal(at(5,'r'), 'ac');
+  assert.equal(at(5,'x'), 'bd');
+  assert.equal(frames[5].nodes.x.rounds,2);
+  assert.equal(frames[5].nodes.x.placement,'independent');
+  assert.equal(frames[5].nodes.r.rounds,2);
+  assert.equal(splitOwners(frames.slice(0,6)).get('b'),'x');
+  assert.equal(at(6,'r'),'abcd');
+  assert.equal(frames[6].nodes.r.rounds,4);
+  assert.equal(splitOwners(frames).get('b'),'r');
+});
+
 const story = [
   start,
   ask('r', 'q1'),
@@ -41,7 +58,7 @@ test('每一步都还原成当时的样子，之前的画面不会被后来的�
   assert.deepEqual(tree(10), { GD: 't', 优化方法: null, 牛顿法: 't' });
   assert.equal(frames[1].nodes.r.rounds, 1);
   assert.equal(frames[0].nodes.r.rounds, 0);
-  assert.equal(frames[3].nodes.a.knowledgeCount, 2);
+  assert.match(frames[3].headline, /记下 2 条知识/);
   assert.equal(frames[6].nodes.s.virtual, true);
   assert.equal(frames[7].nodes.s.virtual, false);
   assert.deepEqual(frames[5].positions, [{ nodeId: 'b', x: 1, y: 2 }]);

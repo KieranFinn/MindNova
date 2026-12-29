@@ -36,31 +36,49 @@
 }
 .graph-canvas .react-flow__node.selected .graph-node .folded-count { color: inherit; }
 
-/* 全屏复用同一工具栏，按宽度换行。空自由区仍是随手可用的落点。 */
+/* 三个视图共享两行。切换与延迟载入只替换第二行左侧的工具，不改变标签、回放或全屏的点击位置。 */
 .map-toolbar {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto 32px;
   align-items: center;
-  gap: var(--s-4) var(--s-8);
+  gap: var(--s-4);
   margin-bottom: var(--s-8);
 }
-.map-toolbar > strong { color: var(--ink); font-size: var(--f-15); }
-.map-toolbar .view-switch { flex: 1 1 260px; max-width: none; min-width: 0; margin: 0; }
-/* 工具栏已有当前视图。直接按视图分栏，避免 WebKit 在每次布局时重新查找后代按钮。 */
-.graph-section:not(.graph-full) .map-toolbar:not([data-view="explore"]) .view-switch { flex-basis: 222px; }
-.map-window, .graph-actions { display: flex; flex-wrap: wrap; }
-.map-window { margin-left: auto; }
+.map-toolbar > strong { grid-column: 1 / -1; color: var(--ink); font-size: var(--f-15); }
+.map-toolbar .view-switch {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: none;
+  min-width: 0;
+  margin: 0;
+}
+.map-toolbar .view-switch button { min-width: 0; padding-inline: var(--s-4); }
+.map-actions {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+}
+.map-actions::-webkit-scrollbar { display: none; }
+.map-window, .map-toolbar .graph-actions { display: flex; align-items: center; flex: none; margin: 0; white-space: nowrap; }
+.map-toolbar .small-button { min-height: 28px; padding-inline: var(--s-4); }
+.map-toolbar .view-tools select { flex: none; margin-inline: var(--s-2) var(--s-4); }
+.map-toolbar .graph-actions :focus-visible { outline-offset: -2px; }
+@media (pointer: coarse) {
+  .map-toolbar { grid-template-rows: auto var(--touch); }
+  .map-toolbar .small-button { min-height: var(--touch); }
+}
 @media (min-width: 740px) {
-  .graph-full .map-toolbar { gap: var(--s-8) var(--s-16); margin-bottom: var(--s-12); }
-  .graph-full .map-toolbar .view-switch { flex: none; width: clamp(276px, 24vw, 408px); }
-  .graph-full .map-toolbar .small-button { min-height: 32px; font-size: var(--f-13); }
+  .graph-full .map-toolbar { margin-bottom: var(--s-12); }
+  .graph-full .map-toolbar .small-button { min-height: 32px; padding-inline: var(--s-8); font-size: var(--f-13); }
   .graph-full .map-toolbar .graph-actions .small-button { color: var(--ink-soft); }
   .graph-full .map-toolbar .small-button:hover { color: var(--accent); }
-}
-@media (min-width: 740px) and (max-width: 920px) {
-  .graph-full .map-toolbar { column-gap: var(--s-8); }
-  .graph-full .map-toolbar .view-switch { width: 228px; }
-  .graph-full .map-toolbar .small-button { padding-inline: var(--s-4); }
 }
 @media (min-width: 740px) {
   .graph-full .graph-help { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
@@ -102,20 +120,6 @@
 .overview-map .branch-heading:not(.selected) .graph-node-meta { color: var(--ink-soft); }
 .overview-map .graph-node:not(.root) { border-radius: var(--r-10); }
 .overview-map .branch-heading .graph-node strong { font-weight: 700; }
-/* 字号依据画布的物理宽度。用户手动放大时，标题和卡片一起变大，文字不跳行。 */
-.graph-canvas.overview-map .graph-node { padding-inline: var(--s-8); gap: 0; }
-.graph-canvas.overview-map .graph-node.root { padding-left: calc(var(--s-24) + var(--s-12)); }
-.graph-canvas.overview-map .graph-node.root::before { left: 12px; }
-.graph-canvas.overview-map .graph-node:not(.long-title) strong {
-  font-size: clamp(var(--f-15), calc(var(--f-24) - .36cqw), calc(var(--f-18) + 1px));
-  line-height: 1.08;
-}
-.graph-canvas.overview-map .graph-node-meta {
-  font-size: clamp(var(--f-12), calc(var(--f-18) - .24cqw), var(--f-15));
-  line-height: 1.1;
-}
-.graph-canvas.overview-map .graph-node.long-title strong { font-size: var(--f-15); line-height: 1.18; }
-.graph-canvas.overview-map .graph-node.root.long-title strong { font-size: var(--f-12); }
 .overview-map .react-flow__edge-branch:not(.active-path):not(.virtual) .react-flow__edge-path {
   stroke: color-mix(in srgb, var(--muted) 45%, var(--line-strong));
   stroke-width: 1.35;

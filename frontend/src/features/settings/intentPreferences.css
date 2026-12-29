@@ -1,0 +1,80 @@
+.intent-settings {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-8);
+  margin-bottom: var(--s-16);
+  color: var(--ink-soft);
+}
+.intent-field-setting, .intent-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-8);
+}
+.intent-settings .choice-group { min-inline-size: 0; margin: var(--s-12) 0 0; }
+.intent-settings .choice { flex: 1; min-width: max-content; justify-content: center; }
+.intent-assignment {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s-12);
+  color: var(--ink-soft); background: var(--soft); border-radius: var(--r-10); padding: var(--s-12);
+  min-height: var(--touch); font-size: var(--f-13); text-align: left;
+}
+.intent-assignment:hover { background: var(--accent-soft); }
+.intent-assignment strong { color: var(--accent); text-align: right; overflow-wrap: anywhere; font-weight: 600; }
+.intent-assignment span:last-child { font-size: var(--f-18); color: var(--accent); }
+.intent-field-setting { min-height: 38px; font-size: var(--f-13); flex-wrap: wrap; }
+.intent-field-setting select {
+  border-radius: var(--r-6); color: var(--ink); background-color: var(--card);
+  max-width: 100%; min-width: 116px; padding: var(--s-4) var(--s-8); font: inherit; border: 1px solid var(--line);
+}
+.intent-options-body h4 { font-size: var(--f-13); margin: var(--s-8) 0; }
+.intent-options-body h4:not(:first-child) {
+  padding-top: var(--s-12); margin-top: var(--s-12); border-top: 1px solid var(--line);
+}
+.intent-settings .panel-description { font-size: var(--f-12); overflow-wrap: anywhere; }
+.intent-switch { font-size: var(--f-13); min-height: 32px; border-radius: var(--r-6); }
+.intent-switch span {
+  width: 34px;
+  height: 20px;
+  padding: var(--s-2);
+  border-radius: var(--r-full);
+  background: var(--muted);
+  transition: background-color var(--t-quick);
+}
+.intent-switch span::before {
+  content: "";
+  display: block;
+  border-radius: inherit;
+  width: 16px;
+  height: 16px;
+  background: var(--card);
+  transition: transform var(--t-move) var(--ease-settle), background-color var(--t-quick);
+}
+.intent-switch[aria-checked="true"] span { background: var(--accent); }
+.intent-switch[aria-checked="true"] span::before {
+  background: var(--on-accent);
+  transform: translateX(14px);
+}
+.intent-options > summary {
+  width: fit-content;
+  font-weight: 600;
+  font-size: var(--f-12);
+  color: var(--accent);
+  cursor: pointer;
+  padding-block: var(--s-12);
+}
+.intent-options-body {
+  display: grid;
+  padding: var(--s-8) var(--s-12);
+  margin-top: var(--s-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-10);
+}
+.intent-options-body p {
+  font-size: var(--f-12);
+  margin-block: var(--s-4);
+  color: var(--muted);
+}
+@media (pointer: coarse) {
+  .intent-switch, .intent-options > summary { min-height: var(--touch); }
+}

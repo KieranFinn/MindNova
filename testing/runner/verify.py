@@ -84,7 +84,7 @@ def _page(run: Run, allowed: list[str]) -> list[Mismatch]:
     assert run.page
     deadline = time.monotonic() + 4
     while True:
-        look = run.page.look()
+        look = run.page.send("inspectRegions") if len(run.world.regions) > 1 else run.page.look()
         found = _compare_page(run, look)
         if not found or time.monotonic() > deadline:
             break
@@ -103,8 +103,20 @@ def _compare_page(run: Run, look: dict[str, Any]) -> list[Mismatch]:
         shape = {real: {"title": item["title"], "virtual": item["virtual"]} for real, item in inside.items()}
         for part in ("tree", "graph") if look["graph"] is not None else ("tree",):
             found += differences(f"ui.{part}", shape, {item["id"]: {"title": item["title"], "virtual": item["virtual"]} for item in look[part]}, "节点")
-    found += differences("ui.regions", sorted(run.b.of(key) for key in world.regions), sorted(item["id"] for item in look["regions"]), "区域")
-    found += differences("ui.capsules", [run.b.of(key) for key in world.queue], [item["id"] for item in look["capsules"]], "灵感胶囊")
+    regions = {run.b.of(key): value["name"] for key, value in world.regions.items()}
+    if look.get("collapsed") and regions:
+        active = [row["id"] for row in look["regions"] if row["active"]]
+        expected = [run.b.of(run.region)] if run.region in world.regions else active
+        found += differences("ui.regions", expected, active, "当前区域")
+        found += differences("ui.regions", 1, len(look["regions"]), "收起时只显示当前区域")
+        # 弹窗、移动端抽屉遮住开关时只核对可见行。可操作时驱动还会真实展开并检查全部区域。
+        if "expandedRegions" not in look:
+            regions = {key: regions[key] for key in active if key in regions}
+    items = look.get("expandedRegions", look["regions"])
+    found += differences("ui.regions", sorted(regions.items()), sorted((item["id"], item["name"]) for item in items), "区域与名称")
+    if not world.regions and not run.focused:
+        found += differences("ui.welcome", True, look.get("welcome"), "首问入口")
+    found += differences("ui.capsules", [run.b.of(key) for key in world.queue[:20]], [item["id"] for item in look["capsules"]], "最近的灵感胶囊")
     if run.focused:
         found += differences("ui.title", world.nodes[run.focused]["title"], look["title"], "标题")
         wanted = [[run.b.of(item["id"]), item["status"]] for item in world.messages.get(run.focused, [])]

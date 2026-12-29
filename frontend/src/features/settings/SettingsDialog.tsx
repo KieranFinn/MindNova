@@ -1,42 +1,114 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction, type ReactNode } from 'react';
 import { ApiError, errorText, getModelSettings, getStorage, saveModelSettings, testModelSettings } from '../../shared/api';
 import { CopyButton } from '../../shared/CopyButton';
 import { Hint } from '../../shared/Hint';
 import { useHints, type HintMode } from '../../shared/hints';
 import { Modal } from '../../shared/Modal';
 import { modelChanged } from '../../shared/modelRevision';
-import { originOf, TASKS } from '../../shared/profileTemplate';
-import { noMenuBar, onPhone, tellShell } from '../../shared/shell';
-import { THEMES, applyTheme, readTheme } from '../../shared/theme';
+import { localAddress, originOf, TASKS, usesLocalIntent } from '../../shared/profileTemplate';
+import { noMenuBar, onPhone, realModelOnly, tellShell } from '../../shared/shell';
+import { APPEARANCES, applyTheme, readAppearance } from '../../shared/theme';
 import type { ModelSettings, ModelSettingsInput, ModelTask } from '../../shared/types';
+import { localResources } from '../intent/preferences';
+import { LocalIntentPanel } from './LocalIntentPanel';
+import { GraphicPacks } from './GraphicPacks';
 import { ModelPending } from './ModelPending';
 import { ProfileManager } from './ProfileManager';
 import { ConnectionFields } from './ConnectionFields';
-import { PRESETS } from './presets';
+import { IntentPreferences } from './IntentPreferences';
+import { FontPreferences } from './FontPreferences';
+import { TextSizePreferences } from './TextSizePreferences';
+import { DEFAULT_PRESET } from './presets';
+import './settingsMenu.css';
 
 interface SettingsDialogProps {
+  focus?: 'secret' | 'model' | 'intent' | 'storage';
   retrySettings?: () => void;
   settings: ModelSettings | null;
-  onSaved: (settings: ModelSettings) => void;
+  onSaved: Dispatch<SetStateAction<ModelSettings | null>>;
   onClose: () => void;
   children?: ReactNode;
 }
 
-export function SettingsDialog({ settings, retrySettings, onSaved, onClose, children }: SettingsDialogProps) {
-  const [profiles, setProfiles] = useState(false);
-  if (profiles) return (
-    <Modal title="模型模板与任务分配" wide onClose={onClose}>
-      <ProfileManager onSaved={onSaved} onBack={() => setProfiles(false)} />
-    </Modal>
-  );
+const pages = [
+  ['model', '模型管理', 'M12 2 3 7v10l9 5 9-5V7l-9-5ZM3 7l9 5 9-5M12 12v10'],
+  ['tasks', '任务分配', 'M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M10 4a2 2 0 1 1 0 4 2 2 0 0 1 0-4ZM16 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4ZM8 16a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z'],
+  ['intent', '意图识别', 'M3 10v4M7.5 6v12M12 3v18M16.5 7v10M21 10v4'],
+  ['graphics', '图形库', 'M12 2 2 7l10 5 10-5L12 2ZM2 12l10 5 10-5M2 17l10 5 10-5'],
+  ['appearance', '外观与提示', 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18ZM12 3v18M16 6v12'],
+  ['storage', '数据与版本', 'M3 6c0-4 18-4 18 0S3 10 3 6ZM3 6v12c0 4 18 4 18 0V6M3 12c0 4 18 4 18 0'],
+] as const;
+type Section = typeof pages[number][0];
+
+export function SettingsDialog({ settings, retrySettings, onSaved, onClose, children, focus }: SettingsDialogProps) {
+  const [selected, select] = useState<Section | undefined>(focus === 'secret' ? 'model' : focus);
+  const [jump, point] = useState<'intent' | 'local' | 'templates'>();
+  const [loaded, setLoaded] = useState(false);
+  const [connection, resetConnection] = useState(0);
+  const page = selected ?? 'model';
+  const view = page === 'tasks' ? 'tasks' : page === 'model' && jump === 'templates' ? 'templates' : undefined;
+  const panel = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (focus === 'storage') { select('storage'); point(undefined); }
+  }, [focus]);
+
+  function go(to?: Section, target?: typeof jump) {
+    select(to);
+    point(target);
+    if (to === 'tasks' || target === 'templates') setLoaded(true);
+    requestAnimationFrame(() => {
+      if (to && panel.current) {
+        panel.current.scrollTop = 0;
+        if (!target || target === 'local') panel.current.focus({ preventScroll: true });
+      } else menu.current?.querySelector<HTMLButtonElement>('[data-page="' + page + '"]')?.focus();
+    });
+  }
+
+  function profilesSaved(next: ModelSettings) {
+    if (settings && (settings.provider !== next.provider || settings.model !== next.model
+        || settings.baseUrl !== next.baseUrl || settings.profileName !== next.profileName)) {
+      resetConnection(n => n + 1);
+    }
+    onSaved(old => ({ ...next, localIntent: old?.localIntent ?? next.localIntent }));
+  }
+
   return (
-    <Modal title="设置" onClose={onClose}>
-      <Preferences />
-      {settings
-        ? <ModelForm settings={settings} onSaved={onSaved} onProfiles={() => setProfiles(true)} />
-        : <ModelPending retry={retrySettings} />}
-      <StorageNote />
-      {children}
+    <Modal title="设置" wide onClose={onClose}>
+      <div className="settings-menu" data-index={!selected || undefined}>
+        <nav ref={menu} aria-label="设置分类">
+          {pages.filter(([id]) => id !== 'graphics' || window.location.protocol === 'dmq:').map(([id, label, path]) => <button key={id} type="button" data-page={id}
+            aria-current={id === page ? 'page' : undefined} onClick={() => go(id)}>
+            <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none"
+              stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>
+            {label}<span aria-hidden="true">›</span>
+          </button>)}
+        </nav>
+        <div ref={panel} className="settings-panel" tabIndex={-1}>
+          {view !== 'templates' && <button className="settings-return text-button" type="button" onClick={() => go()}>
+            <span aria-hidden="true">‹</span> 返回设置
+          </button>}
+          {/* 切页时保留未提交的表单。密钥不持久化，离开模型管理即停止状态轮询。 */}
+          {!settings && (page === 'model' || page === 'tasks') && <ModelPending retry={retrySettings} />}
+          {settings && <div hidden={page !== 'model' || !!view}>
+            {page === 'model' && !view && settings.localIntent && <LocalIntentPanel state={settings.localIntent}
+              legacy={!settings.intentSource} minutes={localResources(settings).idleSeconds / 60} onSaved={onSaved} open={jump === 'local'} />}
+            <ModelForm key={connection} settings={settings} focus={focus === 'model' || focus === 'secret' ? focus : undefined}
+              onSaved={next => {
+                if (next.version !== settings.version) setLoaded(false);
+                onSaved(next);
+              }} onProfiles={() => go('model', 'templates')} />
+          </div>}
+          {loaded && settings && <div hidden={!view}>
+            <ProfileManager settings={settings} view={view} focusIntent={jump === 'intent'}
+              onSaved={profilesSaved} onManage={() => go('model', 'local')} onBack={() => go('model')} />
+          </div>}
+          {page === 'intent' && <IntentPreferences settings={settings} onTasks={() => go('tasks', 'intent')} />}
+          {page === 'graphics' && <GraphicPacks />}
+          {page === 'appearance' && <Preferences />}
+          {page === 'storage' && <><StorageNote />{children}</>}
+        </div>
+      </div>
     </Modal>
   );
 }
@@ -86,12 +158,13 @@ function Choices<T extends string>({ title, name, choices, current, disabled, ch
 }
 
 function Preferences() {
-  const [theme, setTheme] = useState(readTheme);
+  const [theme, setTheme] = useState(readAppearance);
   const { mode, seen, setMode, forget } = useHints();
   return <>
-    <Choices name="theme" title="外观" choices={THEMES} current={theme} onPick={value => {
+    <Choices name="theme" title="外观 · 选择后立即生效" choices={APPEARANCES} current={theme} onPick={value => {
       applyTheme(value); setTheme(value);
     }} />
+    {!noMenuBar && <><FontPreferences /><TextSizePreferences /></>}
     <Choices name="hints" title="说明文字" choices={HINT_MODES} current={mode} onPick={setMode}>
       <button type="button" className="text-button branch-button" disabled={mode !== 'first' || !Object.keys(seen).length} onClick={forget}>
         重新显示初次说明
@@ -101,30 +174,46 @@ function Preferences() {
 }
 
 interface ModelFormProps {
+  focus?: 'secret' | 'model';
   settings: ModelSettings;
   onSaved: (settings: ModelSettings) => void;
-  onProfiles: () => void;
+  onProfiles?: () => void;
+  first?: boolean;
 }
 
-function ModelForm({ settings, onSaved, onProfiles }: ModelFormProps) {
-  const [provider, setProvider] = useState(settings.provider);
-  const [model, setModel] = useState(settings.model || PRESETS[0].model);
-  const [baseUrl, setBaseUrl] = useState(settings.baseUrl || PRESETS[0].baseUrl);
+type ModelResult = { ok: boolean; message: string; code?: string; latencyMs?: number | null };
+
+function fieldIssue(result: ModelResult | null) {
+  if (!result || result.ok) return;
+  switch (result.code) {
+    case 'llm_auth_failed': return { field: 'secret' as const, message: '服务商提示 API 密钥无效。请重新粘贴这个地址对应的密钥。' };
+    case 'llm_not_configured': return { field: 'secret' as const, message: '请填写这个地址对应的 API 密钥。' };
+    case 'llm_forbidden': return { field: 'secret' as const, message: '当前账号没有访问此模型的权限。请换用有权限的密钥。' };
+    case 'llm_model_not_found': return { field: 'model' as const, message: '当前接口找不到这个模型。请核对模型名称和接口地址。' };
+  }
+}
+
+export function ModelForm({ settings, onSaved, onProfiles, focus, first }: ModelFormProps) {
+  const [provider, setProvider] = useState<ModelSettings['provider']>(realModelOnly ? 'openai' : settings.provider);
+  const [model, setModel] = useState(settings.model || DEFAULT_PRESET.model);
+  const [baseUrl, setBaseUrl] = useState(settings.baseUrl || DEFAULT_PRESET.baseUrl);
   const [apiKey, setApiKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [stale, setStale] = useState(false);
-  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [result, setResult] = useState<ModelResult | null>(null);
+  const issue = fieldIssue(result);
   const locked = settings.locked || busy || stale;
   const keyKnown = settings.keyOrigins.includes(originOf(baseUrl));
   const testing = useRef<AbortController | null>(null);
   useEffect(() => () => testing.current?.abort(), []);
-  const assigned = (Object.keys(settings.taskModels ?? {}) as ModelTask[]).map((task) => {
+  const assigned = (Object.keys(settings.taskModels ?? {}) as ModelTask[])
+    .filter(task => task !== 'intent' || !usesLocalIntent(settings)).map((task) => {
     const profile = settings.taskModels?.[task]?.profileName;
     return profile ? `${TASKS[task]}「${profile}」` : TASKS[task];
   });
 
-  async function run(work: (input: ModelSettingsInput) => Promise<{ ok: boolean; message: string }>) {
-    if (busy || stale) return;
+  async function run(work: (input: ModelSettingsInput) => Promise<ModelResult>) {
+    if (locked) return;
     setBusy(true);
     setResult(null);
     try {
@@ -132,7 +221,8 @@ function ModelForm({ settings, onSaved, onProfiles }: ModelFormProps) {
     } catch (error) {
       if (error instanceof ApiError && error.code === 'profiles_changed') setStale(true);
       const stopped = error instanceof ApiError && error.code === 'operation_cancelled';
-      setResult({ ok: false, message: stopped ? '已停止测试' : errorText(error, '操作失败') });
+      setResult({ ok: false, message: stopped ? '已停止测试' : errorText(error, '操作失败'),
+        code: error instanceof ApiError ? error.code : undefined });
     } finally {
       testing.current = null;
       setBusy(false);
@@ -144,9 +234,9 @@ function ModelForm({ settings, onSaved, onProfiles }: ModelFormProps) {
     try {
       const fresh = await getModelSettings();
       onSaved(fresh);
-      setProvider(fresh.provider);
-      setBaseUrl(fresh.baseUrl || PRESETS[0].baseUrl);
-      setModel(fresh.model || PRESETS[0].model);
+      setProvider(realModelOnly ? 'openai' : fresh.provider);
+      setBaseUrl(fresh.baseUrl || DEFAULT_PRESET.baseUrl);
+      setModel(fresh.model || DEFAULT_PRESET.model);
       setApiKey('');
       setStale(false);
       modelChanged();
@@ -159,7 +249,7 @@ function ModelForm({ settings, onSaved, onProfiles }: ModelFormProps) {
   }
 
   return (
-    <form onSubmit={(event) => {
+    <form className="model-form" onSubmit={(event) => {
       event.preventDefault();
       void run(async (input) => {
         onSaved(await saveModelSettings(input));
@@ -168,13 +258,19 @@ function ModelForm({ settings, onSaved, onProfiles }: ModelFormProps) {
         return { ok: true, message: input.provider === 'fake' ? '已切换到离线演示' : '已保存，下一次提问就会用它' };
       });
     }}>
-      {settings.profileName && <div className="profile-tools">
+      {onProfiles && <div className="profile-tools model-heading">
+        <h3>API 连接</h3>
+        <button type="button" className="text-button" disabled={busy} onClick={onProfiles}>
+          模型模板 <span aria-hidden="true">›</span>
+        </button>
+      </div>}
+      {!first && settings.profileName && <div className="profile-tools">
         <span className="panel-description">当前对话模板「{settings.profileName}」</span>
         {!stale && !settings.locked && <button type="button" className="text-button" disabled={busy}
           onClick={() => void reload()}>重新加载设置</button>}
       </div>}
-      <Choices title="模型" name="provider" choices={PROVIDERS} current={provider} disabled={locked}
-        onPick={next => { setApiKey(''); setProvider(next); setResult(null); }} />
+      {!realModelOnly && <Choices title="模型" name="provider" choices={PROVIDERS} current={provider} disabled={locked}
+        onPick={next => { setApiKey(''); setProvider(next); setResult(null); }} />}
       {settings.locked && (
         <p className="warning-banner">{settings.problem ?? '模型由启动时的环境变量 LLM_PROVIDER 指定，这里改不了。去掉那个变量再启动，就能在这里设置。'}</p>
       )}
@@ -182,14 +278,16 @@ function ModelForm({ settings, onSaved, onProfiles }: ModelFormProps) {
         <p className="panel-description">对话使用固定的占位回答，不调用在线模型。<Hint id="settings.offline" inline>适合先熟悉怎么分支、怎么用图谱。</Hint></p>
       ) : (
         <fieldset className="field-group" disabled={locked}>
-          <ConnectionFields baseUrl={baseUrl} model={model} secret={apiKey} saved={keyKnown}
+          <ConnectionFields version={settings.version} locked={locked} first={first}
+            baseUrl={baseUrl} model={model} secret={apiKey} saved={keyKnown} focus={focus} issue={issue}
             onAddress={(url, item) => { setBaseUrl(url); if (item) setModel(item.model); setResult(null); }}
             onModel={value => { setModel(value); setResult(null); }}
             onSecret={value => { setApiKey(value); setResult(null); }} />
           <p className="panel-description">
-            密钥只存在{onPhone ? '这台手机的应用里' : '这台电脑你的用户目录里'}，不会再显示出来。
-            提问、相关的上文和知识卡会发给上面这个地址，费用由那家服务商收取。
-            测试连接只发一句“只回复两个字：正常”，调用一次，输出上限 256 token。
+            {localAddress(baseUrl)
+              ? '请确认服务实际在本机推理。云端型号或中转服务可能转发内容并收费。'
+              : <>密钥保存在{onPhone ? '这台手机的应用里' : '本机用户目录'}。提问和所需上下文将发给该服务，可能收费。</>}
+            {!first && '测试连接只发一次“只回复两个字：正常”，最多输出 256 token。'}
           </p>
         </fieldset>
       )}
@@ -197,13 +295,18 @@ function ModelForm({ settings, onSaved, onProfiles }: ModelFormProps) {
         {assigned.join('、')} 另有分配，可能调用其他模型。
         {provider === 'fake' && '保存离线演示会同时取消这些分配。'}
       </p>}
-      {result && <p role="status" className={result.ok ? 'result-ok' : 'error-text'}>{result.message}</p>}
+      {!issue && result && <p role="status" className={result.ok ? 'result-ok' : 'error-text'}>{result.message}
+        {result.ok && result.latencyMs != null && ` · ${result.latencyMs} ms`}
+      </p>}
+      {!first && !stale && !settings.locked && <p className="panel-description model-save-note">
+        {provider === 'openai' && '测试连接不会保存。'}修改后请点「保存模型设置」使更改生效。
+      </p>}
       {stale ? <div className="modal-actions">
         <button type="button" className="button secondary" disabled={busy} onClick={() => void reload()}>放弃本次输入，重新加载设置</button>
       </div> : <div className="modal-actions">
         {busy && testing.current ? (
           <button type="button" className="button secondary" onClick={() => testing.current?.abort()}>停止测试</button>
-        ) : provider === 'openai' && (
+        ) : !first && provider === 'openai' && (
           <button type="button" className="button secondary" disabled={busy || settings.locked} aria-busy={busy} onClick={() => {
             if (testing.current) return;
             const controller = new AbortController();
@@ -213,11 +316,8 @@ function ModelForm({ settings, onSaved, onProfiles }: ModelFormProps) {
             {busy ? '请稍等…' : '测试连接'}
           </button>
         )}
-        <button className="button primary" disabled={busy || settings.locked}>保存模型设置</button>
+        <button className="button primary" disabled={locked}>{first ? '保存并继续' : '保存模型设置'}</button>
       </div>}
-      <button type="button" className="model-profile-link" disabled={busy} onClick={onProfiles}>
-        模型模板与任务分配 <span aria-hidden="true">›</span>
-      </button>
     </form>
   );
 }

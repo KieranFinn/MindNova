@@ -26,19 +26,30 @@ extension AppCheck {
                 window.figure = () => [...document.querySelectorAll('figure[data-figure-id]')].at(-1);
                 window.board = () => figure()?.querySelector('.figure-body');
                 window.prepareChart = async (title, content, kind) => {
-                  if (!$('[aria-label="区域名称"]')) await press('＋ 新建');
-                  fill(await until(() => $('[aria-label="区域名称"]')), title);
+                  fill(await regionInput(), title);
                   await press('创建区域');
-                  await until(() => $('.breadcrumbs .current').textContent === title);
+                  await until(() => $('.breadcrumbs .current')?.textContent === title);
                   await until(() => !figure());
                   await send(content); await answered(1);
+                  const answer = $('.message.assistant[data-status="completed"]');
+                  if (!figure()) {
+                    const draw = await until(() => byText('图解', answer));
+                    await until(() => !draw.disabled || answer.querySelector('.illustration-cost')?.textContent.includes('接入'));
+                    if (draw.disabled) throw Error('当前离线模型无法生成图解，需使用隔离的图解夹具');
+                    draw.click();
+                    await until(() => {
+                      const issue = answer.querySelector('.answer-scene-error');
+                      if (issue) throw Error(issue.innerText);
+                      return figure();
+                    });
+                  }
                   await until(board); board().scrollIntoView({block:'center'});
                   await until(() => board()?.dataset.ready === 'true' || board()?.querySelector('[role="alert"]'));
                   const status = board().querySelector('[role="alert"]');
                   if (status) throw Error(status.textContent);
                   if (board().dataset.kind !== kind) throw Error('类型不符');
-                  if (!figure().previousElementSibling.matches('.markdown') || !figure().nextElementSibling.matches('.markdown'))
-                    throw Error('未嵌在正文中');
+                  if (!answer.contains(figure()) || !answer.querySelector('.markdown')) throw Error('未嵌在对应回答中');
+                  await figureExtras(board());
                   window.initialFigureId = figure().dataset.figureId;
                 };
                 window.field = () => {
@@ -46,13 +57,17 @@ extension AppCheck {
                   return options[['solar','neural'].includes(board().dataset.kind) ? 1 : 0];
                 };
                 window.positionOfFigure = () => board().querySelector('[aria-label="演示进度"]').value;
+                window.stepFigure = async () => {
+                  const next = await until(() => byText('下一帧', board()) || byText('下一步', board()));
+                  next.click(); await until(() => positionOfFigure() === '1');
+                };
                 """)
         }
         for (kind, title, question, follow, initial, target) in samples {
             await step("\(title) · 内嵌、单步与全屏操作") {
                 let renderer = try await page("""
                     await prepareChart('\(title)', '\(question)', '\(kind)');
-                    await press('单步', board()); await until(() => positionOfFigure() === '1');
+                    await stepFigure();
                     await press('全屏查看', board()); await until(() => $('dialog.figure-sheet[open]'));
                     await press('播放', board()); await until(() => byText('暂停', board()));
                     await new Promise(done => setTimeout(done, 700));
@@ -67,7 +82,7 @@ extension AppCheck {
                 try await shot("全屏-" + kind)
                 try await page("""
                     await press('重置', board()); await until(() => positionOfFigure() === '0');
-                    await press('单步', board()); await until(() => positionOfFigure() === '1');
+                    await stepFigure();
                     await press('退出全屏', board()); await until(() => !$('dialog.figure-sheet'));
                     await until(() => positionOfFigure() === '1' && field()?.value === '\(initial)');
                     board().scrollIntoView({block:'center'});
@@ -80,14 +95,14 @@ extension AppCheck {
                 main.exportFailure = { title, detail in problem = title + detail }
                 main.chooseWhereToSave = { name, save in proposed = name; save(file) }
                 try await page("""
-                    await press('保存版本', board()); await until(() => figure().dataset.version === '2');
+                    await figureExtras(board());
                     await press('问这张图', board()); await until(() => $('.figure-attachment'));
                     await send('\(follow)'); await answered(2);
-                    await until(() => figure()?.dataset.version === '3' && field()?.value === '\(target)');
+                    await until(() => figure()?.dataset.version === '2' && field()?.value === '\(target)');
                     if (figure().dataset.figureId !== initialFigureId || positionOfFigure() !== '1') throw Error('追问丢失图示现场');
                     board().scrollIntoView({block:'center'});
                     await until(() => board()?.dataset.ready === 'true');
-                    await press('导出交互图', board());
+                    await figureExtras(board()); await press('导出交互图', board());
                     """)
                 try await wait("外壳导出交互图", until: { !proposed.isEmpty || !problem.isEmpty })
                 expect(problem.isEmpty && proposed.hasSuffix(".html"), "导出位置 \(problem)")
@@ -96,26 +111,13 @@ extension AppCheck {
                 expect(!html.contains(question) && !html.contains("messageHandlers"), "不含问题或原生桥接")
                 try await shot("追问-" + kind)
             }
-            await step("\(title) · 版本对比并恢复") {
-                try await page("""
-                    await press('版本对比', board()); await until(() => $('.figure-history td.changed'));
-                    $('.figure-history').scrollIntoView({block:'center'});
-                    await until(() => $('.figure-history .figure-body')?.dataset.ready === 'true');
-                    """)
-                try await shot("对比-" + kind)
-                try await page("""
-                    await press('恢复这个版本', board());
-                    await until(() => figure()?.dataset.version === '4' && field()?.value === '\(initial)');
-                    if (problems.length) throw Error(problems.join(' '));
-                    """)
-            }
         }
         await step("重开后从本地恢复最后一张图") {
             main.load()
             try await opened()
             try await page("""
-                await until(() => $('figure[data-version="4"]'));
-                const graph = [...document.querySelectorAll('figure[data-version="4"]')].at(-1);
+                await until(() => $('figure[data-version="2"]'));
+                const graph = [...document.querySelectorAll('figure[data-version="2"]')].at(-1);
                 graph.scrollIntoView({block:'center'});
                 await until(() => !!graph.querySelector('[data-kind="custom"][data-ready="true"]'));
                 if (problems.length) throw Error(problems.join(' '));

@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Rail } from '../../shared/Rail';
 import { Hint } from '../../shared/Hint';
+import { realModelOnly } from '../../shared/shell';
 import { Modal } from '../../shared/Modal';
 import { Thinking } from '../../shared/Thinking';
 import type { ConversationNode, Evidence, MergeOption, MergePreview } from '../../shared/types';
@@ -21,7 +22,7 @@ export interface MergeSession {
 }
 
 const KINDS: Record<MergeOption['kind'], string> = {
-  excerpt: '', knowledge: '知识', question: '问题', conclusion: '结论', method: '方法', limit: '限制', open: '没定论',
+  excerpt: '', question: '问题', conclusion: '结论', method: '方法', limit: '限制', open: '没定论',
 };
 const DRAFT = 'draft';
 
@@ -37,6 +38,7 @@ interface MergeDialogProps {
 /** 融合：两边各挑几条，写成一个新节点的开头。勾选不发请求，只有“生成融合节点”和“请模型提炼”会用到模型。 */
 export function MergeDialog({ session, onPick, onQuestion, onLoad, onGenerate, onClose }: MergeDialogProps) {
   const { sources, recipient, options, turns, distilled, loading, error, picked, question } = session;
+  const disconnected = realModelOnly && recipient?.offline;
   const [tab, setTab] = useState(DRAFT);
   const [spot, setSpot] = useState<Evidence | null>(null);
   const [counts, setCounts] = useState<Record<string, string>>({});
@@ -91,7 +93,7 @@ export function MergeDialog({ session, onPick, onQuestion, onLoad, onGenerate, o
               ))}
               {invalid && <span role="alert" className="error-text">请选择 1 轮到总轮数之间的整数</span>}
             </fieldset>}
-            {!loading && options.length > 0 && (
+            {!loading && !disconnected && options.length > 0 && (
               <div className="merge-ask">
                 <button className="text-button branch-button" disabled={!recipient?.ready || invalid} onClick={() => onLoad(limits)}>请模型提炼要点</button>
                 {distilled && <button className="text-button" onClick={() => onLoad()}>改用本地摘录</button>}
@@ -127,14 +129,14 @@ export function MergeDialog({ session, onPick, onQuestion, onLoad, onGenerate, o
       />
       <div className="modal-actions merge-actions">
         <p className="muted" aria-live="polite">
-          {recipient && <span className="merge-recipient">
+          {recipient && !disconnected && <span className="merge-recipient">
             模板「{recipient.profileName}」 · {recipient.label}{recipient.remote && ' · 会外发，可能收费'}
           </span>}
-          {recipient && !recipient.ready ? '请先设置可用的结构化模型。' : missing.length
+          {disconnected || (recipient && !recipient.ready) ? '请先设置可用的结构化模型。' : missing.length
           ? `还要从${missing.map(({ node }) => `「${node.title}」`).join('和')}里挑至少一条。`
           : `${recipient?.offline ? '本机演示使用' : '调用一次，发送'}标题、所选 ${picked.length} 条和填写的问题。来源会变为只读，消解后可继续。`}</p>
         <button className="button secondary" onClick={onClose}>取消</button>
-        <button className="button primary" disabled={!recipient?.ready || Boolean(loading) || missing.length > 0} onClick={onGenerate}>生成融合节点</button>
+        <button className="button primary" disabled={disconnected || !recipient?.ready || Boolean(loading) || missing.length > 0} onClick={onGenerate}>生成融合节点</button>
       </div>
     </Modal>
   );

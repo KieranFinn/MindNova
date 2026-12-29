@@ -5,7 +5,6 @@ import pytest
 
 from domain.context_policy import Restrictions, ordinal, task_kind
 from domain.figures import Instruction
-from domain.references import Grant, Reference
 from domain.study import StudyChoice
 from services.context_manager import ContextWindowConfig
 from services.study_context import Material
@@ -53,11 +52,10 @@ async def test_mandatory_materials_and_study_share_one_budget(db, root, make, mo
     opening = "已确认的融合摘要"
     monkeypatch.setattr(ctx, "_openings", AsyncMock(return_value={root: (opening, "merge")}))
     figure = Instruction("只解释图示", "示意", readings="当前读数")
-    ref = Reference("选中的卡", ("a",), "材料", Grant(None, "r", "", {"a": "v"}))
     mandatory = sum(ctx.cost_text(role, text) for role, text in (
         ("user", prompt), ("system", opening), ("system", figure.text),
-        ("user", figure.readings), ("system", ref.text)))
-    kwargs = dict(reference=ref, instruction=figure, study=StudyChoice())
+        ("user", figure.readings)))
+    kwargs = dict(instruction=figure, study=StudyChoice())
     ctx.config = ContextWindowConfig(10, mandatory - 1)
     short = await ctx.plan(root, prompt, **kwargs)
     assert short.missing == 1 and not short.study.text and not any(short.recent)

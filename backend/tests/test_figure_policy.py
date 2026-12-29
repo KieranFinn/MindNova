@@ -153,12 +153,11 @@ async def test_never_resend_unapproved_history_to_automatic_tools(client):
     assert original["content"] == raw
     msg = {"messageId": original["id"]}
     watcher = watch()
-    for method in ("follow-ups", "knowledge"):
-        result = await client.post(route(node) + "/" + method, json=msg)
-        assert result.status_code == 200
+    result = await client.post(route(node) + "/follow-ups", json=msg)
+    assert result.status_code == 200
     await chat(client, node, "继续", figures="off")
     await chat(client, node, "继续下一步", figures="prefer")
-    assert len(watcher.seen) == 4
+    assert len(watcher.seen) == 3
     assert all(sensitive not in prompt and "circle(1,2,3,1)" not in prompt for prompt in watcher.seen)
     assert all("观察这个例子。" in prompt and "示例结束。" in prompt for prompt in watcher.seen)
     assert all(HEADER not in prompt for prompt in watcher.seen)

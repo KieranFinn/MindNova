@@ -11,7 +11,7 @@ import type { ConversationNode, Source } from '../../src/shared/types/index.ts';
 const from = (sourceId: string, kind: Source['kind'] = 'lift', through: string | null = null): Source[] => [{ sourceId, kind, through }];
 const node = (id: string, parentId: string | null = null, order = 0): ConversationNode => ({
   id, parentId, regionId: 'r', sources: parentId ? from(parentId) : [], legacyUnanchored: false, title: id, depth: 0,
-  createdAt: `2026-01-01T00:00:${String(order).padStart(2, '0')}Z`, lastActiveAt: null, rounds: 0, knowledgeCount: 0,
+  createdAt: `2026-01-01T00:00:${String(order).padStart(2, '0')}Z`, lastActiveAt: null, rounds: 0,
   mergeId: null, lockedBy: null, placement: 'main',
 });
 

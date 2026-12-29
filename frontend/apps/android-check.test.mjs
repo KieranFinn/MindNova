@@ -130,14 +130,13 @@ test('本机服务依次核对报告、HTML、三维讲解和练习，拒绝错�
     const figure = JSON.parse(await task('DIAGRAM_JSON'));
     assert.equal(figure.kind, 'scene');
     assert.equal(await task('DIAGRAM_CASE_JSON', { figure: { ...figure, objects: [] } }), 400);
-    const lesson = JSON.parse(await task('DIAGRAM_CASE_JSON', { figure }));
-    assert.deepEqual(lesson.steps.map(step => step.at), [0, 1, 2]);
+    assert.deepEqual(figure.mel.steps.map(step => step.at), [0, 1, 2]);
     const views = [{ view: 0, ...figure }];
     const [item] = JSON.parse(await task('PRACTICE_JSON', { views })).items;
     const exercises = [{ q: 1, question: item.prompt, answer: item.answer }];
     const [route] = JSON.parse(await task('PRACTICE_PATHS_JSON', { views, exercises })).routes;
     assert.deepEqual([route.q, route.view, route.answer], [1, 0, item.answer.text]);
     assert.equal(await task('PRACTICE_PATHS_JSON', { views, exercises }), 400);
-    assert.deepEqual(model.counts, { denied: 1, accepted: 10, unexpected: 6 });
+    assert.deepEqual(model.counts, { denied: 1, accepted: 9, unexpected: 6 });
   } finally { await model.close(); }
 });

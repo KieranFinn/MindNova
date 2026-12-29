@@ -9,6 +9,7 @@ final class Engine {
     private(set) var state = State.stopped
     private(set) var socket = ""
     let log: URL
+    let realModelOnly: Bool
     private let program: URL
     private var process: Process?
     /// 连着引擎的标准输入。这一头断开，引擎就会退出，所以应用崩溃时也不会留下后台程序。
@@ -17,9 +18,10 @@ final class Engine {
     private var readyAt = Date.distantFuture
     private var whenStopped: (() -> Void)?
 
-    init(program: URL, log: URL) {
+    init(program: URL, log: URL, realModelOnly: Bool = !Edition.preview) {
         self.program = program
         self.log = log
+        self.realModelOnly = realModelOnly
     }
 
     /// 引擎能接请求时回调 true；启动不起来回调 false。
@@ -38,7 +40,9 @@ final class Engine {
         let process = Process(), lifeline = Pipe(), output = Pipe()
         process.executableURL = program
         process.arguments = ["app.desktop", socket]
-        process.environment = Edition.environment(ProcessInfo.processInfo.environment, serving: true)
+        var environment = Edition.environment(ProcessInfo.processInfo.environment, serving: true)
+        environment["MINDNOVA_REAL_MODEL_ONLY"] = realModelOnly ? "1" : "0"
+        process.environment = environment
         process.standardInput = lifeline
         process.standardOutput = output
         process.standardError = openLog()

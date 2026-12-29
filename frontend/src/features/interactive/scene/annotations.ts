@@ -2,6 +2,7 @@ import type { Frame, Model } from '../contract.ts';
 import type { DrawItem } from './device.ts';
 import type { Director } from './director.ts';
 import { visiblePin } from '../cameraMotion.ts';
+import { canvasFamily, canvasScale } from '../canvasFont.ts';
 import type { Instance } from './model.ts';
 import { point, clamp, compose, type Basis, type Camera, type Projection } from './space.ts';
 import { pickSolid } from './projection.ts';
@@ -10,7 +11,6 @@ import { bodyTone } from './appearance.ts';
 type Hit = { index:number; left:number; right:number; top:number; bottom:number };
 type Label = { index:number; pt:Projection; name:string; selected:boolean; hue:string };
 
-const font='-apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif';
 function trim(ctx: CanvasRenderingContext2D,name:string,space:number) {
   const width=ctx.measureText(name).width;
   if (width<=space) return {name,width};
@@ -77,6 +77,7 @@ export class Annotations {
   }
   draw(ctx:CanvasRenderingContext2D,frame:Frame,items:DrawItem[],cam:Camera,focus:number[] = [],framing?:Director['framing']) {
     const {width,height,palette,view}=frame;
+    const font=canvasFamily(ctx), scale=canvasScale(ctx);
     this.hits.length=0;
     const labels=view.labels!==0 && width>=155;
     this.pin=this.project(items,cam,view.selected,labels);
@@ -98,9 +99,11 @@ export class Annotations {
         : Number(pt.x>center);
       columns[side].push({index,pt,name:obj.name,hue:bodyTone(obj,index,palette),selected});
     }
-    const margin=compact?7:12,gap=compact?27:32;
+    const extra=Math.max(0,scale-1)*12;
+    const margin=compact?7:12,gap=(compact?27:32)+extra;
+    const half=(21+extra)/2;
     const cap=Math.max(1,Math.min(thin?2:compact?3:5,Math.floor((height-42)/gap)));
-    const space=clamp(width*(thin?.20:.185)-margin-8,28,150);
+    const space=clamp(width*(thin?.20:.185)*Math.max(1,Math.sqrt(scale))-margin-8,28,150*scale);
     ctx.save();
     ctx.lineJoin=ctx.lineCap='round';ctx.textBaseline='middle';
     columns.forEach((all,side)=>{
@@ -119,7 +122,7 @@ export class Annotations {
         }
         y=clamp(y,min,max-gap*(labels.length-i-1));
         min=y+gap;
-        const face=(selected?'600 ':'500 ')+(compact?11:12)+'px '+font;
+        const face=(selected?'600 ':'500 ')+(compact?11:12)*scale+'px '+font;
         ctx.font=face;
         let fit=this.names.get(l.index);
         if (!fit || fit.font!==face || fit.space!==space) {
@@ -144,17 +147,17 @@ export class Annotations {
           ctx.beginPath();ctx.arc(pt.x,pt.y,5.4,0,2*Math.PI);
           ctx.lineWidth=1;ctx.strokeStyle=palette.accent;ctx.stroke();
         }
-        ctx.beginPath();ctx.roundRect(left,y-10.5,w,21,6);
+        ctx.beginPath();ctx.roundRect(left,y-half,w,2*half,6);
         ctx.fillStyle=palette.bg;ctx.globalAlpha=selected?.99:.9;ctx.fill();
         if(selected) {ctx.strokeStyle=palette.accent;ctx.lineWidth=1.1;ctx.stroke();}
         ctx.globalAlpha=1;ctx.fillStyle=palette.ink;ctx.textAlign='center';ctx.fillText(name,left+w/2,y+.3);
-        this.hits.push({index:l.index,left:left-4,right:right+4,top:y-13,bottom:y+13});
+        this.hits.push({index:l.index,left:left-4,right:right+4,top:y-half-2.5,bottom:y+half+2.5});
       }
     });
     if(width>=490 && height>190) {
       const x=28,y=height-28;
       const axes=[cam.matrix.x,cam.matrix.y,cam.matrix.z];
-      ctx.lineWidth=1.4;ctx.font='500 9px '+font;ctx.textAlign='center';
+      ctx.lineWidth=1.4;ctx.font='500 '+9*scale+'px '+font;ctx.textAlign='center';
       const colors=[palette.danger,palette.accent,palette.secondary];
       axes.forEach((v,i)=>{
         const tx=x+v[0]*20,ty=y-v[1]*20;

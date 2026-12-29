@@ -38,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if main.bridge.isGenerating {
             let alert = NSAlert()
             alert.messageText = "还在生成，现在退出吗？"
-            alert.informativeText = "已经写出来的回答会保存，下次可以重新生成。正在做的报告不会保存。"
+            alert.informativeText = "退出会中断生成。已经写出来的回答会保存，未完成的图解、练习和报告不会自动继续。"
             alert.addButton(withTitle: "继续等")
             alert.addButton(withTitle: "退出")
             guard alert.runModal() == .alertSecondButtonReturn else {

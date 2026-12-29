@@ -1,6 +1,5 @@
 import uuid
 
-from domain.analysis import NodeStats
 from domain.datetime_utils import utc_now
 from domain.events import RegionCreated
 from domain.node import Node
@@ -80,12 +79,8 @@ class RegionService:
     async def list_nodes_by_region(self, region_id: str) -> list[Node]:
         return await self.node_repo.get_by_region(region_id)
 
-    async def node_stats(self, region_id: str, nodes: list[Node]) -> dict[str, NodeStats]:
-        rounds = await self.message_repo.count_rounds([node.id for node in nodes])
-        knowledge = await self.knowledge_repo.count_by_region(region_id)
-        return {
-            node.id: NodeStats(rounds.get(node.id, 0), knowledge.get(node.id, 0)) for node in nodes
-        }
+    async def node_rounds(self, nodes: list[Node]) -> dict[str, int]:
+        return await self.message_repo.count_rounds([node.id for node in nodes])
 
     async def get_region(self, region_id: str) -> Region | None:
         return await self.region_repo.get_by_id(region_id)

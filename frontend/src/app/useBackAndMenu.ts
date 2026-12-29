@@ -3,7 +3,9 @@ import type { PanelSelection } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
 
 interface MenuActions {
-  openSettings: () => void;
+  search: (all: boolean) => void;
+  focusComposer: () => void;
+  openSettings: (section?: 'storage') => void;
   checkUpdate: () => void;
   newRegion: () => void;
   exportRegion: () => void;
@@ -29,8 +31,11 @@ export function useBackAndMenu(actions: MenuActions): void {
   useShellCommands(useEvent((command: ShellCommand) => {
     switch (command) {
       case 'settings': return actions.openSettings();
+      case 'find': return actions.search(false);
+      case 'search': return actions.search(true);
+      case 'focus-composer': return actions.focusComposer();
       case 'check-update':
-        actions.openSettings();
+        actions.openSettings('storage');
         return actions.checkUpdate();
       case 'new-region': return actions.newRegion();
       case 'export': return actions.exportRegion();

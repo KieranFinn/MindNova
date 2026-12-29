@@ -55,7 +55,3 @@ class Region:
     def update_description(self, description: str | None) -> "Region":
         """更新 Region 描述，返回新的 Region 对象。"""
         return replace(self, description=description)
-
-    def update_root_node(self, root_node_id: str) -> "Region":
-        """更新 Region 的 root_node_id，返回新的 Region 对象。"""
-        return replace(self, root_node_id=root_node_id)

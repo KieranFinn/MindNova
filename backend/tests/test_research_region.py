@@ -109,7 +109,7 @@ async def test_read_scope_and_graph(client):
     assert [n["researchCount"] for n in nodes] == [1, 1, 2]
     for node in nodes[1:]:
         assert node["sources"] == [{"sourceId": first["rootId"], "kind": "lift", "through": None}]
-        assert node["rounds"] == node["knowledgeCount"] == 0 and not node["virtual"]
+        assert node["rounds"] == 0 and "knowledgeCount" not in node and not node["virtual"]
     another = await new_region(client, "其他")
     assert (await client.get(url(first, another["rootNodeId"]))).json() == {"linked": False}
     assert (await client.get(url({"regionId": another["id"], "rootId": first["rootId"]}))).json() == {"linked": False}

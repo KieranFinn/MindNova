@@ -1,4 +1,4 @@
-import { test as base, expect, type Page, type Route } from '@playwright/test';
+import { test as base, expect, type Locator, type Page, type Route } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
@@ -35,12 +35,19 @@ export const test=base.extend<{ example:string }>({
   },
 });
 
+export async function more(box:Locator) {
+  const button=box.locator('.figure-more').first();
+  await expect(button).toBeVisible();
+  if (await button.getAttribute('aria-expanded') !== 'true') await button.click();
+  await expect(button).toHaveAttribute('aria-expanded','true');
+}
+
 export async function illustrate(page:Page) {
   const answer=answers(page).last();
   await expect(answer.locator('figure[data-figure-id]')).toHaveCount(0);
   const request=page.waitForResponse(r=>r.url().endsWith('/illustrations') && r.request().method()==='POST');
   const button=answer.getByRole('button',{name:'图解',exact:true});
-  await expect(button).toHaveAccessibleDescription(/这轮问答.+最多 2 次.+本机/);
+  await expect(button).toHaveAccessibleDescription(/这轮问答.+最多 1 次.+本机/);
   await button.click();
   const reply=await request;
   const row=await reply.json();

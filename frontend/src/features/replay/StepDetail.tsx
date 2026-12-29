@@ -6,7 +6,7 @@ import type { Asked, Message, TimelineStep } from '../../shared/types';
 import { Markdown } from '../conversation/Markdown';
 import { StudyDetail, type Activity } from './StudyDetail';
 import { RecordedDiagram } from '../diagrams/DiagramReader';
-import { askedBy, type Frame } from './frames';
+import { askedBy, splitOwners, type Frame } from './frames';
 
 type Loaded = Map<string, Message> | 'gone' | { error: string };
 
@@ -25,27 +25,39 @@ interface StepDetailProps {
 }
 
 /** 同一节点的连续步骤共用一次索引。跨区卸载，快速拖动不排队读整段历史。 */
-function useOriginals(regionId: string, nodeId: string | null) {
+function useOriginals(regionId: string, ids: string[]) {
+  const key = ids.length ? JSON.stringify([...new Set(ids)]) : null;
   const [cache, set] = useState(() => new Map<string, Loaded>());
-  const known = nodeId ? cache.get(nodeId) : undefined;
+  const known = key ? cache.get(key) : undefined;
   useEffect(() => {
-    if (!nodeId || known) return;
+    if (!key || known) return;
     const keep = (value: Loaded) => {
       set(old => {
         const next = new Map(old);
         if (next.size >= 6) next.delete(next.keys().next().value!);
-        return next.set(nodeId, value);
+        return next.set(key, value);
       });
     };
-    return readEffect(signal => getMessages(nodeId, regionId, signal),
-      messages => keep(new Map(messages.map(m => [m.id, m]))),
-      error => keep(error instanceof ApiError && error.status === 404 ? 'gone'
-        : { error: errorText(error, '原文读取失败') }));
-  }, [regionId, nodeId, known]);
+    return readEffect(async signal => {
+      const messages = new Map<string, Message>();
+      let found = false;
+      for (const nodeId of JSON.parse(key) as string[]) {
+        try {
+          const rows = await getMessages(nodeId, regionId, signal);
+          found = true;
+          for (const row of rows) messages.set(row.id, row);
+        } catch (error) {
+          // 分出的节点已删除时，原节点仍可读。
+          if (!(error instanceof ApiError && error.status === 404)) throw error;
+        }
+      }
+      return found ? messages : 'gone' as const;
+    }, keep, error => keep({ error: errorText(error, '原文读取失败') }));
+  }, [regionId, key, known]);
   const retry = () => {
-    if (!nodeId) return;
+    if (!key) return;
     const next = new Map(cache);
-    next.delete(nodeId);
+    next.delete(key);
     set(next);
   };
   return { originals: known, retry };
@@ -71,7 +83,12 @@ export function StepDetail({ regionId, frames, index, pickedId, onBack, onOpen, 
   }, [frames]);
   const withdrawn = (!picked && (step.kind === 'ask' || step.kind === 'sent') && step.data.withdrawn)
     || (source && (lastReturn.get(source) ?? -1) > index);
-  const { originals, retry } = useOriginals(regionId, withdrawn ? null : source);
+  const owners = useMemo(() => splitOwners(frames), [frames]);
+  const asked = useMemo(() => picked ? askedBy(frames, index, picked.id) : [], [frames, index, picked]);
+  const items = picked ? asked : step.kind === 'capsule' ? step.data.asked
+    : step.kind === 'ask' || step.kind === 'sent' ? [step.data] : [];
+  const ids = !source || withdrawn ? [] : items.length ? items.map(q => owners.get(q.question) ?? source) : [source];
+  const { originals, retry } = useOriginals(regionId, ids);
 
   const original = (show: (messages: Map<string, Message>) => ReactNode) => {
     if (withdrawn) return <p className="empty-note">这条胶囊后来已撤回，原区域只保留标题。</p>;
@@ -83,7 +100,6 @@ export function StepDetail({ regionId, frames, index, pickedId, onBack, onOpen, 
   };
 
   if (picked) {
-    const asked = askedBy(frames, index, picked.id);
     return (
       <section key={picked.id} className="replay-detail" aria-label="当时的对话">
         <button className="text-button replay-back" onClick={onBack}>‹ 回到这一步</button>
@@ -97,7 +113,7 @@ export function StepDetail({ regionId, frames, index, pickedId, onBack, onOpen, 
 
   const target = (step.kind === 'branch' || step.kind === 'extend') && step.data.fork
     ? { nodeId: step.data.parent, messageId: step.data.fork }
-    : step.kind === 'ask' ? { nodeId: step.nodeId, messageId: step.data.answer ?? step.data.question } : null;
+    : step.kind === 'ask' ? { nodeId: owners.get(step.data.question) ?? step.nodeId, messageId: step.data.answer ?? step.data.question } : null;
   const present = originals instanceof Map && target && originals.has(target.messageId);
 
   return (

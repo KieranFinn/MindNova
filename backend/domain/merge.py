@@ -12,7 +12,6 @@ from datetime import datetime
 from math import sqrt
 from typing import Any, Sequence
 
-from domain.analysis import KnowledgeCard
 from domain.evidence import Fragment, Turn, content_revision, fragments_of
 from domain.message import Message
 from domain.node import TITLE_LIMIT
@@ -40,7 +39,7 @@ class Quote:
 
 @dataclass(frozen=True)
 class Option:
-    """给人勾选的一条。excerpt 是原话，knowledge 是知识卡，其余是模型提炼的。"""
+    """给人勾选的一条。excerpt 是原话，其余是模型提炼的。"""
 
     id: str
     node_id: str
@@ -76,14 +75,11 @@ class Merge:
         return self.dissolved_at is None
 
 
-def local_options(node_id: str, side: str, turns: Sequence[Turn], cards: Sequence[KnowledgeCard]) -> list[Option]:
-    """不用模型就能给的：先是已经提取过的知识卡，再是最能代表这段对话的原句。"""
+def local_options(node_id: str, side: str, turns: Sequence[Turn]) -> list[Option]:
+    """按轮次挑选具有代表性的对话原句。"""
     contents = {message.id: message for turn in turns for message in (turn.question, turn.answer)}
-    found = [
-        ("knowledge", card.content, _whole(contents[card.source_message_id]))
-        for card in cards if card.source_message_id in contents
-    ][:PER_SIDE]
-    for piece in _typical(node_id, turns, PER_SIDE - len(found)):
+    found = []
+    for piece in _typical(node_id, turns, PER_SIDE):
         message = contents[piece.message_id]
         found.append(("excerpt", plain(message.content[piece.start:piece.end]), _quote(piece, message)))
     if not found:

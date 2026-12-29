@@ -33,7 +33,7 @@ def planned(result: Spec, material: str) -> Spec:
                     connected.update((left, right))
         if len(connected) != len(nodes) or len(nodes) != len(set(nodes)):
             raise ValueError("模型给出的结构图包含重复或没有关联的节点")
-    elif figure["kind"] == "chart":
+    elif figure["kind"] == "chart" and not figure.get("logic"):
         numbers = {float(x) for x in _NUMBER.findall(material.replace("−", "-"))}
         if not figure.get("labels") or any(value not in numbers for value in figure["values"]):
             raise ValueError("图表数值无法对应原文")

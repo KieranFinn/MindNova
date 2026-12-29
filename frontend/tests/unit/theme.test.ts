@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { THEMES } from '../../src/shared/theme.ts';
+import { THEMES, resolveTheme, readAppearance } from '../../src/shared/theme.ts';
 
 const css = readFileSync(new URL('../../src/styles/tokens.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 
@@ -31,12 +31,25 @@ const PAIRS: Array<[text: string, backgrounds: string[]]> = [
   ['ink-soft', ['bg', 'side', 'card', 'soft', 'bubble']],
   ['muted', ['bg', 'side', 'card', 'soft', 'bubble']],
   ['accent', ['bg', 'side', 'card', 'soft', 'bubble', 'accent-soft']],
+  ['drift', ['bg', 'card']],
   ['on-accent', ['accent', 'accent-hover']],
   ['danger', ['bg', 'side', 'card', 'danger-soft']],
   ['on-danger', ['danger']],
   ['warn', ['warn-soft', 'bg', 'card']],
   ...['ink', 'comment', 'keyword', 'string', 'number', 'title'].map((name): [string, string[]] => [`code-${name}`, ['code-bg']]),
 ];
+
+test('跟随系统默认匹配深浅色，固定主题不受系统切换影响', () => {
+  assert.equal(readAppearance(),'system');
+  assert.equal(resolveTheme('system',true),'workshop');
+  assert.equal(resolveTheme('system',false),'light');
+  for (const {id} of THEMES) assert.equal(resolveTheme(id,true),resolveTheme(id,false));
+  for (const id of ['workshop','hologram']) {
+    const t = tokens(id);
+    assert.ok(luminance(t.get('raised')!) > luminance(t.get('soft')!));
+    assert.ok(contrast(t.get('accent')!,t.get('raised')!) >= 4.5);
+  }
+});
 
 for (const { id, label } of THEMES) {
   test(`主题「${label}」的文字都看得清（对比度至少 4.5）`, () => {

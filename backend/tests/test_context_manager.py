@@ -6,12 +6,11 @@ import uuid
 import pytest
 import pytest_asyncio
 
-from domain.analysis import KnowledgeCard
 from domain.datetime_utils import utc_now
 from domain.message import Message
 from domain.node import Node
 from domain.node_summary import NodeSummary
-from infra.repositories import KnowledgeRepository, MessageRepository, NodeRepository, NodeSummaryRepository
+from infra.repositories import MessageRepository, NodeRepository, NodeSummaryRepository
 from infra.unit_of_work import SQLAlchemyUnitOfWork
 from services.context_manager import ContextManager, ContextWindowConfig
 from services.errors import ContextBudgetExceeded
@@ -47,7 +46,6 @@ def manager(db, llm=None, max_messages=10, max_tokens=4000):
         SQLAlchemyUnitOfWork(db),
         NodeRepository(db),
         config=ContextWindowConfig(max_messages, max_tokens),
-        knowledge_repo=KnowledgeRepository(db),
     )
 
 
@@ -177,32 +175,6 @@ async def test_summary_beyond_the_anchor_is_never_used(db, message_repo, summary
     everything = text + "\n".join(llm.prompts)
     for hidden in range(14, 20):
         assert f"message-{hidden}" not in everything
-
-
-async def test_relevant_knowledge_is_carried_into_the_question(db, message_repo, root):
-    messages = await save_messages(message_repo, root, count=20)
-    stored = [await message_repo.get_by_id(message.id) for message in messages]
-    child = await branch(db, None, root, stored[13], "分支")
-    region_id = child.region_id
-
-    async def card(name: str, source: Message, content: str) -> None:
-        await KnowledgeRepository(db).save(
-            KnowledgeCard(name, region_id, source.node_id, source.id, content, content, utc_now())
-        )
-
-    await card("relevant", stored[1], "光合作用把光能转成化学能")
-    await card("unrelated", stored[3], "唐朝定都长安")
-    await card("in-window", stored[13], "光合作用在叶绿体里进行")
-    await card("after-anchor", stored[17], "光合作用需要二氧化碳")
-    question = await say(db, child.id, "user", "光合作用的能量去哪了")
-
-    built = await manager(db, max_messages=4).build(child.id, question.id)
-    knowledge = built.messages[-2]
-    assert built.trace.knowledge_ids == ("relevant",)
-    assert knowledge["role"] == "system" and "光合作用把光能转成化学能" in knowledge["content"]
-    assert built.messages[-1] == {"role": "user", "content": "光合作用的能量去哪了"}
-    text = "\n".join(item["content"] for item in built.messages)
-    assert "唐朝" not in text and "二氧化碳" not in text
 
 
 async def test_retrying_an_old_question_does_not_see_later_messages(db, root):

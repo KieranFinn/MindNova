@@ -36,10 +36,14 @@ enum AppMenu {
             item("拷贝", #selector(NSText.copy(_:)), "c"),
             item("粘贴", #selector(NSText.paste), "v"),
             item("全选", #selector(NSText.selectAll), "a"),
+            .separator(),
+            item("查找当前对话…", page, "f", target, command: "find"),
+            item("搜索全部对话…", page, "k", target, command: "search"),
+            item("回到输入框", page, "l", target, command: "focus-composer"),
         ])
         add("显示", to: bar, items: [
             item("图谱", page, "1", target, command: "panel-graph"),
-            item("知识", page, "2", target, command: "panel-knowledge"),
+            item("学习记录", page, "2", target, command: "panel-knowledge"),
             .separator(),
             item("放大", #selector(AppDelegate.zoomIn), "=", target),
             item("缩小", #selector(AppDelegate.zoomOut), "-", target),

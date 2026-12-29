@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { SpaceActions } from '../../app/useSpaceActions';
+import { useRovingList } from '../../shared/useRovingList';
 import { useFlip } from '../../shared/useFlip';
 import type { CapsuleDrag } from '../capsule/useCapsuleDrag';
 
@@ -17,7 +18,7 @@ export function FreeShelf({ actions, drag, active, onSelect }: Props) {
   const held = drag.held?.phase === 'held';
   const over = actions.drag.held?.over === 'shelf' || (held && drag.held?.over?.kind === 'shelf');
   const current = useRef<HTMLButtonElement>(null);
-  const strip = useRef<HTMLDivElement>(null);
+  const strip = useRovingList();
   useLayoutEffect(() => {
     const item = current.current, list = strip.current;
     if (!item || !list) return;
@@ -52,7 +53,8 @@ export function FreeShelf({ actions, drag, active, onSelect }: Props) {
             const selected = here === node.id;
             const below = (sizes.get(node.id) ?? 1) - 1;
             return (
-              <button type="button" className="shelf-item" key={node.id} data-flip={node.id} ref={selected ? current : undefined}
+              <div className="shelf-row" key={node.id} data-roving-item data-selected={selected} data-flip={node.id}>
+              <button type="button" className="shelf-item" data-roving-primary ref={selected ? current : undefined}
                 title={node.title} aria-current={selected ? 'page' : undefined} data-space-node={node.id}
                 data-grabbed={actions.drag.held?.node.id === node.id || undefined}
                 onContextMenu={event => {
@@ -66,6 +68,7 @@ export function FreeShelf({ actions, drag, active, onSelect }: Props) {
                   below ? `${below} 个分支` : node.rounds ? `${node.rounds} 轮对话` :
                     node.researchCount ? `${node.researchCount} 条资料` : '新思路'}</small>
               </button>
+              </div>
             );
           })}
         </div>}

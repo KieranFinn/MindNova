@@ -1,13 +1,16 @@
-"""灵感胶囊：不属于任何区域，最多留二十条，放进区域就是一个独立的起点。"""
+"""灵感胶囊：显示最近二十条，完整保留对话，放进区域成为独立起点。"""
 
 import asyncio
+import sqlite3
+from contextlib import closing
 
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.deps import get_llm_client
+from app.backup import back_up, restore
 from app.main import app
-from domain.capsule import CAPSULE_LIMIT
-from infra.db import get_db
+from infra.db import get_db, init_db
 from infra.llm_client import FakeLLMClient
 from tests.http_helpers import ask, new_region
 from tests.test_history import kinds, steps_of
@@ -39,25 +42,74 @@ async def test_capsule_is_a_conversation_outside_every_region(client):
     assert [item["name"] for item in (await client.get("/api/v1/regions")).json()["regions"]] == ["梯度下降"]
     assert len((await client.get(f"/api/v1/regions/{region['id']}/nodes")).json()) == 1
     assert (await client.get(f"/api/v1/regions/{capsule['regionId']}/nodes")).status_code == 404
-    # 分支和知识都属于区域，先放进去才有
+    # 分支属于区域，先放进去才有
     branch = await client.post(f"/api/v1/nodes/{capsule['id']}/children", json={"title": "分支"})
-    card = await client.post(f"/api/v1/nodes/{capsule['id']}/knowledge", json={"messageId": answer["id"]})
-    assert branch.status_code == card.status_code == 409 and "放进一个区域" in branch.json()["detail"]
+    assert branch.status_code == 409 and "放进一个区域" in branch.json()["detail"]
 
 
-async def test_the_twenty_first_pushes_out_the_one_idle_the_longest(client):
-    made = [await new_capsule(client, f"灵感{index}") for index in range(CAPSULE_LIMIT)]
-    await ask(client, made[1]["id"], "会消失的问题")
-    await ask(client, made[0]["id"], "又聊了一句，就回到最前面")
-    assert (await titles(client))[:2] == ["灵感0", "灵感1"]
-    for index in range(CAPSULE_LIMIT - 2):
+async def test_the_twenty_first_keeps_every_conversation_and_recall_only_touches_the_chosen_one(client):
+    first = await new_capsule(client, "最早一条")
+    key = first["id"]
+    await ask(client, key, "问题只有这里有")
+    before = (await client.get(f"/api/v1/nodes/{key}/messages")).json()
+    for index in range(20):
         await new_capsule(client, f"新的{index}")
-    assert len(await titles(client)) == CAPSULE_LIMIT and {"灵感0", "灵感1"} <= set(await titles(client))
-    await new_capsule(client, "再来一条")
-    assert "灵感1" not in await titles(client) and "灵感0" in await titles(client)
-    # 对话跟着一起消失，不在数据库里留下没人要的内容
-    assert (await client.get(f"/api/v1/nodes/{made[1]['id']}/messages")).status_code == 404
-    assert await count("messages") == 2 and await count("nodes") == CAPSULE_LIMIT
+    recent = [f"新的{i}" for i in reversed(range(20))]
+    assert await titles(client) == [*recent, first["title"]]
+    assert await count("messages") == 2 and await count("nodes") == 21
+    recalled = (await client.post(f"{URL}/{key}/recall")).json()
+    assert recalled["createdAt"] == first["createdAt"] and recalled["rounds"] == 1
+    assert await titles(client) == [first["title"], *recent]
+    assert (await client.get(f"/api/v1/nodes/{key}/messages")).json() == before
+    assert (await client.delete(f"{URL}/{key}")).status_code == 200
+    assert (await client.post(f"{URL}/{key}/recall")).status_code == 404
+    assert await titles(client) == recent and await count("messages") == 0
+
+
+async def test_search_is_literal_local_and_excludes_adopted_and_region_conversations(client):
+    region = await new_region(client, "区域内的标题")
+    await ask(client, region["rootNodeId"], "只在区域里 27%_X")
+    key = (await new_capsule(client, "胶囊的独特标题"))["id"]
+    app.dependency_overrides[get_llm_client] = lambda: FakeLLMClient(response="另一个内容只在回答里", chunk_delay=0)
+    await ask(client, key, "前" * 300 + "27%_X" + "后" * 300)
+    await new_capsule(client, "不相关")
+    async def find(query):
+        return (await client.post(f"{URL}/search", json={"query": query})).json()
+    assert await find("独特标题") == [{"id": key, "excerpt": None}]
+    assert await find("只在回答里") == [{"id": key, "excerpt": "另一个内容只在回答里"}]
+    hit, = await find(" 27%_x ")
+    assert hit["id"] == key and "27%_X" in hit["excerpt"] and len(hit["excerpt"]) <= 65
+    assert await find("%_") == [hit | {"excerpt": "前" * 22 + "27%_X" + "后" * 35}]
+    assert await find("区域内") == []
+    for invalid in ["", " ", "\x00", "超" * 121]:
+        assert (await client.post(f"{URL}/search", json={"query": invalid})).status_code == 422
+    assert (await client.post(f"{URL}/{key}/adopt", json={"regionId": region["id"]})).status_code == 200
+    assert await find("27%_X") == [] and await find("独特标题") == []
+    assert (await client.post(f"{URL}/{key}/recall")).status_code == 409
+    assert (await client.post(f"{URL}/{region['rootNodeId']}/recall")).status_code == 409
+    assert await titles(client) == ["不相关"]
+
+
+async def test_old_capsules_survive_backup_restore_and_reopening(client, tmp_path):
+    key = (await new_capsule(client, "旧的灵感"))["id"]
+    answer = await ask(client, key, "备份里的提问")
+    for i in range(21):
+        await new_capsule(client, f"后来的灵感{i}")
+    snapshot = back_up(tmp_path / "api.db", tmp_path / "capsules.db")
+    assert (await client.delete(f"{URL}/{key}")).status_code == 200
+    copy = tmp_path / "reopened.db"
+    restore(copy, snapshot)
+    engine = create_async_engine(f"sqlite+aiosqlite:///{copy}")
+    try:
+        await init_db(engine)
+        await init_db(engine)
+    finally:
+        await engine.dispose()
+    with closing(sqlite3.connect(copy)) as db:
+        assert db.execute("SELECT COUNT(*) FROM nodes WHERE region_id='capsules'").fetchone() == (22,)
+        assert db.execute("SELECT content FROM messages WHERE node_id=? ORDER BY seq", (key,)).fetchall() == [
+            ("备份里的提问",), (answer["content"],),
+        ]
 
 
 async def test_a_capsule_still_answering_is_not_pushed_out(client):
@@ -68,14 +120,14 @@ async def test_a_capsule_still_answering_is_not_pushed_out(client):
     )
     while len((await client.get(f"/api/v1/nodes/{first['id']}/messages")).json()) < 2:
         await asyncio.sleep(0.005)
-    for index in range(CAPSULE_LIMIT):
+    for index in range(20):
         await new_capsule(client, f"灵感{index}")
     assert "还在回答" in await titles(client)
     assert "event: done" in (await answering).text
-    # 刚答完就成了最近的一条，轮到别人消失
+    # 刚答完就成了最近的一条，其他对话也都保留。
     await new_capsule(client, "再来一条")
-    assert "还在回答" in await titles(client) and "灵感0" not in await titles(client)
-    assert len(await titles(client)) == CAPSULE_LIMIT
+    assert "还在回答" in await titles(client) and "灵感0" in await titles(client)
+    assert len(await titles(client)) == 22
 
 
 async def test_dropping_into_a_region_makes_an_isolated_start_that_keeps_its_conversation(client):
@@ -103,11 +155,10 @@ async def test_dropping_into_a_region_makes_an_isolated_start_that_keeps_its_con
     # 之后和普通节点一样
     child = await client.post(f"/api/v1/nodes/{node['id']}/children", json={"title": "拟牛顿", "forkMessageId": before["id"]})
     assert child.json()["depth"] == 1
-    assert (await client.post(f"/api/v1/nodes/{node['id']}/knowledge", json={"messageId": before["id"]})).status_code == 200
     assert (await client.post(f"{URL}/{capsule['id']}/adopt", json={"regionId": region["id"]})).status_code == 409
 
     steps = await steps_of(client, region["id"])
-    assert kinds(steps) == ["start", "sent", "ask", "capsule", "branch", "knowledge"]
+    assert kinds(steps) == ["start", "sent", "ask", "capsule", "branch"]
     assert steps[1]["data"]["question"] == steps[2]["data"]["question"]
     assert not any(step["inferred"] for step in steps)
     dropped = steps[3]

@@ -6,11 +6,27 @@ export const CAPABILITIES: Record<Capability, string> = {
 };
 export const TASKS: Record<ModelTask, string> = {
   chat: '对话', summary: '早期对话摘要', merge: '融合', diagram: '静态图示', relation: '关系判断', embedding: '向量',
-  abstract: '向上归纳', followUps: '追问', knowledge: '知识卡', report: '区域报告',
+  intent: '意图识别', nodeContext: '节点整理', coach: '练习分析', illustration: '交互图解与讲解', practice: '出题与补题',
+  abstract: '向上归纳', followUps: '追问', report: '区域报告',
 };
 
+export function modelLabel(model: Pick<ModelSettings, 'profileName' | 'model'>) {
+  return model.profileName ? `${model.profileName} · ${model.model}` : model.model;
+}
+
+/** 兼容旧版启用本机权重的选择。明确分配后只看任务来源，缺文件也不能自动外发。 */
+export function usesLocalIntent(settings: ModelSettings | null) {
+  return settings?.intentSource ? settings.intentSource === 'local' : !!settings?.localIntent?.selected;
+}
+
+/** 只核对当前选择与安装状态，是否允许发起任务由调用方判断。 */
+export function installedRevision(local: ModelSettings['localIntent']) {
+  if (!local?.selected || local.invalid || !local.revision) return;
+  if (local.choices.some(file => file.variant === local.selected && file.installed)) return local.revision;
+}
+
 export function profileFor(state: ModelProfiles, task: ModelTask) {
-  const id = state.tasks[task] ?? (task === 'embedding' ? undefined : state.tasks.chat ?? state.defaultId);
+  const id = state.tasks[task] ?? (['embedding','nodeContext','coach'].includes(task) ? undefined : state.tasks.chat ?? state.defaultId);
   return state.profiles.find((profile) => profile.id === id);
 }
 
@@ -27,12 +43,13 @@ export function settingsFrom(state: ModelProfiles): ModelSettings {
   return {
     provider: chat.provider, model: chat.model, baseUrl: chat.baseUrl, keyOrigins: chat.hasKey ? [originOf(chat.baseUrl)] : [],
     version: state.version, profileName: chat.name, problem: state.problem ?? undefined, locked: state.locked, taskModels,
+    intentSource: state.intentSource,
   };
 }
 
 export function required(task: ModelTask): Capability {
   if (task === 'embedding') return 'embedding';
-  return task === 'chat' || task === 'summary' ? 'chat' : 'structured';
+  return task === 'chat' || task === 'summary' || task === 'intent' ? 'chat' : 'structured';
 }
 
 export function originOf(url: string): string {

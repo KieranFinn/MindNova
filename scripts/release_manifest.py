@@ -15,12 +15,12 @@ PACKAGES = {"mac": "MindNova-Mac.zip", "windows": "MindNova-Windows.exe"}
 
 
 def notes_for(version: str) -> str:
-    text = (PROJECT / "docs" / "release-notes.md").read_text(encoding="utf-8")
+    text = (PROJECT / "docs" / "changelog.md").read_text(encoding="utf-8")
     for section in re.split(r"^## ", text, flags=re.MULTILINE)[1:]:
         title, _, body = section.partition("\n")
         if title.strip() == version and body.strip():
             return body.strip()
-    raise SystemExit(f"docs/release-notes.md 里还没写 {version} 改了什么")
+    raise SystemExit(f"docs/changelog.md 里还没写 {version} 改了什么")
 
 
 def make(folder: Path, version: str) -> str:

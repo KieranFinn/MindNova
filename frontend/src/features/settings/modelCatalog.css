@@ -1,0 +1,67 @@
+.preset-row.connection-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.connection-presets .preset {
+  min-width: 0;
+  min-height: 34px;
+  padding-inline: var(--s-4);
+  border-radius: var(--r-10);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 429px) {
+  .preset-row.connection-presets { gap: var(--s-4); }
+  .connection-presets .preset { font-size: var(--f-12); }
+}
+.model-form fieldset.field-group, .catalog, .catalog-choices {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.catalog, .catalog-choices { display: grid; gap: var(--s-8); overflow-wrap: anywhere; }
+.catalog p { margin: 0; }
+.catalog-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--s-8);
+}
+.catalog-tools label, .catalog-tools input { width: 100%; min-width: 0; }
+.catalog-tools .button { min-height: 38px; padding-inline: var(--s-12); }
+.catalog-tools .text-button { align-self: center; }
+.catalog-choices {
+  padding: var(--s-12);
+  border-radius: var(--r-10);
+  background: var(--side);
+  border: 1px solid var(--line);
+}
+.catalog-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-y: auto;
+  max-height: min(32dvh, 17rem);
+  overscroll-behavior: contain;
+}
+.catalog-options:empty { display: none; }
+.catalog-options button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-2) var(--s-8);
+  padding: var(--s-8);
+  border-radius: var(--r-6);
+  font-size: var(--f-12);
+  text-align: left;
+  color: var(--ink-soft);
+}
+.catalog-options .catalog-name { color: var(--ink); font-size: var(--f-13); font-weight: 600; }
+.catalog-options .catalog-caution { color: var(--warn); }
+.catalog-options button:disabled { opacity: 1; }
+.catalog-options button:disabled .catalog-name { color: var(--muted); }
+.catalog-options button[aria-selected="true"], .catalog-options button:not(:disabled):hover { background: var(--accent-soft); }
+.catalog-options button[data-current] { outline: 2px solid var(--accent); outline-offset: -2px; }
+.catalog-reopen { justify-self: start; color: var(--accent); }
+@media (max-width: 559px), (pointer: coarse) {
+  .catalog-options button, .catalog-tools input, .catalog-tools button, .catalog-reopen { min-height: var(--touch); }
+  .catalog-choices { padding: var(--s-8); }
+  .catalog-tools .button { padding-inline: var(--s-8); }
+}

@@ -11,7 +11,7 @@ from domain.report_content import SECTIONS
 from domain.evidence import content_revision
 from domain.message import Message, OFFLINE_NOTE
 from infra.db import (
-    DBCapsuleAdoption, DBFigure, DBKnowledgeCard, DBMessage, DBNode, DBSemanticRelation as Edge, DBStep,
+    DBCapsuleAdoption, DBFigure, DBMessage, DBNode, DBSemanticRelation as Edge, DBStep,
 )
 from infra.repositories.base import SQLiteRepository
 from infra.repositories.study import practice_disputed
@@ -204,9 +204,6 @@ class BigBangInputs(SQLiteRepository):
                 .where(Edge.region_id == region_id, Edge.status == "active")):
             links.add(frozenset((left, right)))
             snippets.append(reason + " " + mechanism)
-        snippets.extend(await self.db.scalars(
-            select(func.substr(DBKnowledgeCard.content, 1, 600)).where(DBKnowledgeCard.region_id == region_id)
-            .order_by(DBKnowledgeCard.created_at.desc()).limit(120)))
         # 对照只在本地去重。仅从可见的当前图里读取案例讲解。
         figures = await self.db.scalars(
             select(DBFigure.spec).join(DBNode, DBFigure.node_id == DBNode.id)

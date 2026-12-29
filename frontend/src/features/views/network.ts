@@ -110,7 +110,7 @@ function circles(keys: string[], pairs: Pair[]): LayoutPosition[] {
 }
 
 /** 固定点不挪动。用网格查找附近的卡片，散点很多时无需和整个区域逐一比较。 */
-export function spaceApart(positions: LayoutPosition[], saved: LayoutPosition[]): LayoutPosition[] {
+function spaceApart(positions: LayoutPosition[], saved: LayoutPosition[]): LayoutPosition[] {
   const { add, occupied } = nodeSlots();
   const result = new Map<string, LayoutPosition>();
   function put(at: LayoutPosition) {

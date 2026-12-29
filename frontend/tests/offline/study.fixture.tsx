@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom';
 import { createStore, useStore } from 'zustand';
 import { useAppStore } from '../../src/shared/store';
 import { watchMotion } from '../../src/shared/motion';
-import { KnowledgeCards } from '../../src/features/analysis/KnowledgeCards';
+import { LearningRecords } from '../../src/features/analysis/KnowledgeChanges';
 import { PracticeBook } from '../../src/features/practice/book';
 import { usePractice } from '../../src/features/practice/usePractice';
 import { AnalysisSettings } from '../../src/features/analysis/AnalysisAccess';
@@ -34,12 +34,11 @@ const deck = {id:'p',nodeId:'n',messageId:'m',sourceRevision:'rev',number:1,revi
   correct:1,options:['再减两箱','再加两箱','数量不变'].map((text,j)=>({id:'opt'+i+j,version:1,text,
     why:['货物入库，库存应当增加。','新到的两箱要加入原先的数量。','忽略了新入库的数量。'][j]})),
 }))};
-const cards = Array.from({length:50},(_,i)=>({
-  id:'c'+i,nodeId:'n',sourceMessageId:'m',content:(samples[i%5]+' · 记录 '+(i+1))+'，先核对范围，再做计算。',version:1,
+const units = Array.from({length:50},(_,i)=>({
+  id:'u'+i,nodeId:'n',kind:'练习考点',claim:samples[i%5]+' · 记录 '+(i+1),
+  examples:[],
+  sources:[{nodeId:'n',messageId:'m'}],links:[],evidenceSeqs:[],
 }));
-const units = cards.map(c=>({id:c.id,version:1,nodeId:'n',kind:'规则',claim:c.content,cardIds:[c.id],locked:false,
-  conditions:['计量单位一致'],boundaries:[],examples:[],change:'从当前回答整理',
-  sources:[{nodeId:'n',messageId:'m',cardVersion:1}],relations:[],links:[],evidenceSeqs:[]}));
 const evidence = [{seq:1,label:'第 1 题 · 首次独立答对'},{seq:2,label:'第 2 题 · 首次独立答对'}];
 const observation = {token:'a'.repeat(32),topic:'合并增量',messageId:'m',state:'transfer',rejected:false,
   observed:'两道新题都首次独立答对。',inference:'可以试一种新情境。',check:'先预测，再核对。',evidence,counter:[]};
@@ -48,7 +47,6 @@ const candidate = {token:observation.token,title:'换个条件还成立吗？',p
 const node = {id:'n',title:'库存与变化',regionId:'r',rounds:2};
 const log = [], replay = [];
 const drafts = createStore<Record<string,string>>(()=>({}));
-const proposals = [];
 const walk = {given:'原有两箱，增加一箱',aim:'求总数',review:'已核对',changes:[],
   steps:['两箱','增加'].map((clue,node)=>({clue,node,why:'核对信息',result:'三箱',reject:[{label:'忽略',reason:'信息有用'}]}))};
 const book = new FigureLibrary('n','r');
@@ -81,18 +79,10 @@ window.fetch = async (path,init={}) => {
   log.push([path,init.method,init.body && JSON.parse(init.body)]);
   const url = path.split('?')[0];
   let body;
-  if (url.endsWith('/study')) body={regionId:'r',modelVersion:1,suggestCards:true,hasStudy:true,chat:true,receiver:'离线测试'};
+  if (url.endsWith('/study')) body={regionId:'r',modelVersion:1,hasStudy:true,chat:true,receiver:'离线测试'};
   else if (url.endsWith('/reflection')) body={enabled:true,observe:true,through:2,observations:[observation]};
   else if (url.endsWith('/inspiration')) body={enabled:true,through:2,candidate};
   else if (url.endsWith('/units')) body={schemaVersion:1,units};
-  else if (url.endsWith('/proposals')) body=proposals;
-  else if (url.includes('/proposals/')) {
-    const index=proposals.findIndex(p=>url.endsWith('/'+p.id));
-    if (index<0 || init.method!=='POST') throw new Error('候选已处理');
-    proposals.splice(index,1);
-    body={status:'ok'};
-  }
-  else if (url.endsWith('/knowledge')) body=path.includes('?')?cards.slice(5,7):cards;
   else if (url.endsWith('/coverage')) body=[{
     practiceId:row.id,number:1,answered:[],pendingLinked:row.disputed.length?0:2,pendingGaps:row.disputed.length?0:3,
   }];
@@ -100,7 +90,6 @@ window.fetch = async (path,init={}) => {
   else if (url.endsWith('/cases')) body=links;
   else if (url.endsWith('/open')) body={status:'ok'};
   else if (url.includes('/cases/')) body={revision:JSON.parse(init.body).revision+1};
-  else if (url.endsWith('/editions')) body=[{...cards[0],origin:'edit'}];
   else throw new Error('未预期的接口');
   return Response.json(body);
 };
@@ -123,7 +112,7 @@ function Preview({count=1}) {
   return <div className="app-shell">
     <aside className="left-sidebar" style={{width:260,height:'calc(100dvh - 120px)'}}>
       <CapsuleList regions={[]} capsules={capsules} activeNodeId={null} generating={new Set()} inspiration={current}
-        drag={{guard:empty,justDragged:()=>false}} actions={{drag:{}}} waiting={false} onAsk={empty} onOpen={empty} onDelete={empty} />
+        drag={{guard:empty,justDragged:()=>false}} actions={{drag:{}}} waiting={false} onAsk={empty} onOpen={empty} onRecall={empty} onDelete={empty} />
     </aside>
     <div className="conversation-seat">
       {current.preview && <IdeaNote preview={current.preview}/>}
@@ -154,7 +143,6 @@ Object.assign(window,{ui:{
   },
   replayRow:action=>receive(action==='disputed'?{disputed:row.orders[0]}:apply(row.items,row,{type:action})),
   more(){
-    proposals.push(...['一','二'].map(n=>({id:'p'+n.charCodeAt(0),kind:'new',content:'待确认内容'+n,messageId:'m'})));
     const shared = {practiceId:'p',messageId:'m',figureVersion:1,status:'available',caseStep:0};
     units[0].links=[
       {...shared,questionId:'item-0',number:1,answerSeq:1,evidenceSeq:1},
@@ -163,9 +151,7 @@ Object.assign(window,{ui:{
   },
   replaceDraft:text=>drafts.setState({n:text}),
   duplicateEvidence:()=>{candidate.evidence = [evidence[0],evidence[0]];},
-  knowledge:()=>mount.render(<AnalysisSettings.Provider value={{version:1,provider:'fake',model:'offline'}}>
-    <KnowledgeCards nodeId="n" nodes={{n:node}} sourceMessageId={null} onNavigate={empty} onChanged={empty}/>
-  </AnalysisSettings.Provider>),
+  records:()=>mount.render(<LearningRecords node={node} onNavigate={empty}/>),
   preview:(count=1)=>{useAppStore.setState({activeNodeId:'n',activeRegionId:'r'});mount.render(<Preview count={count}/>);},
   async views(){
     const row={...deck,...progress}; await cases.load(row);

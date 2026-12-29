@@ -4,6 +4,7 @@ import re
 from typing import Any
 
 from domain.scene_math import Compiler, Number, Scalar, number, symbol
+from domain.scene_series import bind_legacy, check_binding, collection
 
 Spec = dict[str, Any]
 SHAPES = {"box", "sphere", "cone", "cylinder", "torus", "group", "tube", "arrow", "surface"}
@@ -49,7 +50,13 @@ def _color(value: object) -> str:
 
 
 def _control(item: object) -> Spec:
-    raw = _fields(item, {"key", "label", "unit", "min", "max", "initial", "value", "step", "hint", "default"})
+    raw = _fields(item, {"key", "label", "unit", "min", "max", "initial", "value", "step", "hint", "default", "options", "range"})
+    if "options" in raw:
+        options = [plain(v, 32) for v in _items(raw["options"], 16, 2)]
+        if len(options) != len(set(options)):
+            raise ValueError("参数选项重复")
+        raw = {**raw, "min": 0, "max": len(options)-1, "step": 1,
+               "initial": number(raw.get("initial", 0), 0, len(options)-1, integer=True)}
     lo, hi = number(raw.get("min")), number(raw.get("max"))
     if hi-lo < .000001:
         raise ValueError("参数上下界过窄")
@@ -59,6 +66,12 @@ def _control(item: object) -> Spec:
     for name, limit in (("unit", 20), ("hint", 100)):
         if raw.get(name):
             control[name] = plain(raw[name], limit)
+    if "range" in raw:
+        if raw["range"] != "series" or "options" in raw:
+            raise ValueError("动态范围只适用于数值控件")
+        control["range"] = "series"
+    if "options" in raw:
+        control["options"] = options
     return control
 
 
@@ -157,11 +170,15 @@ def _motion_fields(item: Spec):
 
 
 def _check_motion(items: list[Spec], controls: list[Spec], formulas: dict[str, Scalar], c: Compiler, duration: Number,
-                  *, stored: bool):
+                  *, stored: bool, logic=None):
     """确认默认值下存在随时间变化的几何量，并且滑杆能改变模型。拒绝仅相机、字幕、空组或恒定 t*0。"""
     keys = {control["key"] for control in controls}
     defaults = {control["key"]: control["initial"] for control in controls}
     deps = {k: {k} for k in keys | _TIME}
+    if logic:
+        from domain.machine import execute, signals
+        live = set(signals(logic))
+        deps.update({k: {k} for k in live})
     for name, value in formulas.items():
         deps[name] = set().union(*(deps[k] for k in c.references([value])))
     used = set()
@@ -193,13 +210,22 @@ def _check_motion(items: list[Spec], controls: list[Spec], formulas: dict[str, S
             linked = set().union(*(deps.get(k, set()) for k in refs))
             if field != "opacity":
                 used.update(keys & linked)
-                if linked & (_TIME | keys):
+                if linked & (_TIME | keys) or logic and linked & live:
                     geometry.append((field, values, it))
     if not named or shapes < 1:
         raise ValueError("场景缺少可点选的实体或标注")
     if operations > 100000:
         raise ValueError("单帧计算超出预算")
-    if not keys & used or not geometry:
+    if logic:
+        visual = c.references([v for _, values, _ in geometry for v in values])
+        connected = set().union(*(deps.get(k, set()) for k in visual))
+        if logic.get("probes") and not stored:
+            # 由真实几何的依赖反查，不能拿一对和画面无关的量判分。
+            from domain.probes import check_geometry
+            check_geometry(logic, connected)
+        if not any(deps.get(k, set()) & live for k in visual):
+            raise ValueError("模型没有把运行状态绑定到画面")
+    elif not keys & used or not geometry:
         raise ValueError("模型没有把调节器连到三维结构或运动")
 
     def environment(t: float, params: dict):
@@ -267,8 +293,17 @@ def _check_motion(items: list[Spec], controls: list[Spec], formulas: dict[str, S
         return snapshot
 
     try:
-        times = (0., .031, .113, .271, .453, .692, .898)
-        samples = [sample(t*duration, defaults) for t in times]
+        # 分步动画可能到最后一步才分叉。调参和播放共用同一组采样时刻，覆盖末帧。
+        if logic:
+            events = execute(logic, defaults)
+            if not stored and logic.get("series"):
+                check_binding(items, c, environment, events[0][1], _motion_fields)
+            for index, (_, start, end) in enumerate(events):
+                sample(duration * index / len(events), start)
+                sample(duration * (index + 1) / len(events), end)
+            return keys
+        times = [p * duration for p in (0., .031, .113, .271, .453, .692, .898, .98, 1.)]
+        samples = [sample(t, defaults) for t in times]
         if not any(s and s != samples[0] for s in samples[1:]):
             raise ValueError("模型返回了静态结构，无法播放运动")
         active = set()
@@ -277,9 +312,12 @@ def _check_motion(items: list[Spec], controls: list[Spec], formulas: dict[str, S
             if key not in used:
                 continue
             for val in (control["min"], control["max"], (control["min"]+control["max"])/2):
-                for j in (0, 2, 4):
-                    other = sample(times[j]*duration, {**defaults, key: val})
-                    if other and other != samples[j]:
+                if val == defaults[key]:
+                    continue
+                changed = {**defaults, key: val}
+                for t, baseline in zip(times, samples):
+                    other = sample(t, changed)
+                    if other and other != baseline:
                         active.add(key)
                         break
                 if key in active:
@@ -291,25 +329,38 @@ def _check_motion(items: list[Spec], controls: list[Spec], formulas: dict[str, S
         raise ValueError("图解在工作范围内无法计算") from error
 
 
-def normalize_scene(raw: Spec, *, stored: bool = False) -> Spec:
+def normalize_scene(raw: Spec, *, stored: bool = False, logic=None) -> Spec:
     if stored:
         # 从数据库恢复时重新编译。任何持久化的指令表都不直接采用。
         raw = {key: value for key, value in raw.items() if key != "programs"}
     _fields(raw, _TOP)
     duration = number(raw.get("duration", 12), 1, 180)
     camera = [number(angle, -360, 360) for angle in _items(raw.get("camera", [-16, 12]), 2, 2)]
-    controls = [_control(obj) for obj in _items(raw.get("controls"), 6, 1)]
+    minimum = 0 if logic and logic.get("series") else 1
+    controls = [_control(obj) for obj in _items(raw.get("controls", []), 6, minimum)]
+    if minimum and any("range" in c for c in controls):
+        raise ValueError("动态范围需要可编辑数列")
     keys = {control["key"] for control in controls}
     if len(keys) != len(controls):
         raise ValueError("调节器名称重复")
-    c = Compiler()
+    if logic:
+        from domain.machine import signals
+        keys.update(signals(logic))
+    c = Compiler(series=bool(logic and logic.get("series")))
     variables = raw.get("vars", {})
     if not isinstance(variables, dict) or len(variables) > (38 if stored else 32) or variables.keys() & keys:
         raise ValueError("变量表不正确")
     expressions = {symbol(key): c.scalar(val) for key, val in variables.items()}
     order = _order(expressions, {k: c.references([v]) for k, v in expressions.items()}, keys | _TIME)
     formulas = {key: expressions[key] for key in order}
-    items = [_shape(c, value, i) for i, value in enumerate(_items(raw.get("objects"), 72, 1))]
+    items = []
+    for i, value in enumerate(_items(raw.get("objects"), 72, 1)):
+        try:
+            items.append(_shape(c, collection(value, c.series), i))
+        except ValueError as error:
+            raise ValueError(f"objects[{i}] · {error}") from error
+    if c.series:
+        bind_legacy(items, logic["series"], c)
     by_id = {it["id"]: it for it in items}
     if len(by_id) != len(items):
         raise ValueError("部件编号重复")
@@ -331,7 +382,7 @@ def normalize_scene(raw: Spec, *, stored: bool = False) -> Spec:
         _fields(row, {"at", "text"})
         cues.append(dict(at=number(row.get("at"), 0, duration), text=plain(row.get("text"), 128)))
     cues.sort(key=lambda x: x["at"])
-    active = _check_motion(items, controls, formulas, c, duration, stored=stored)
+    active = _check_motion(items, controls, formulas, c, duration, stored=stored, logic=logic)
     # 无效滑杆不显示，作为常数保留，确保其他表达式引用仍有效。
     constants = {it["key"]: it["initial"] for it in controls if it["key"] not in active}
     return dict(kind="scene", title=plain(raw.get("title") or raw.get("goal"), 80),

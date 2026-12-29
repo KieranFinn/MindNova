@@ -8,7 +8,7 @@ import tomllib
 
 import pytest
 
-from app import research, sync_probe
+from app import research
 from domain.mtl import canonical
 
 THREAD = "159cf64f-2781-41ce-81eb-2afbeae45c0b"

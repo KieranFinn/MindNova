@@ -53,6 +53,17 @@ export function whyParent(nodes: Nodes, childId: string, parentId: string) {
   return '';
 }
 
+/** 回答分支的拖放只影响位置。调整层级必须由可改归属的起点发起。 */
+export function fromAnswer(node?: Pick<ConversationNode, 'parentId' | 'sources'>) {
+  return Boolean(node?.parentId && node.sources.some(s => s.sourceId === node.parentId && s.kind === 'branch'));
+}
+
+export const FIXED_BRANCH = '从回答分出的分支，层级固定';
+export function dragOrders(nodes: Nodes, id: string, target: string) {
+  if (fromAnswer(nodes[id])) return { above: FIXED_BRANCH, below: FIXED_BRANCH };
+  return { above: whyParent(nodes, target, id), below: whyParent(nodes, id, target) };
+}
+
 export function entryAfter(nodes: Nodes, region: Region, change: SpaceMove) {
   const { nodeId, before, after } = change;
   if (before.parent === after.parent) return region.rootNodeId;

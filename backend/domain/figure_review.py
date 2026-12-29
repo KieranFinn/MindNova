@@ -46,6 +46,9 @@ def original_decisions(spec: Spec) -> list[Spec]:
 def outline(spec: Spec) -> Spec:
     """保留核对空间关系所需的尺寸、坐标、路径和表达式。省去默认量和程序缓存。"""
     result = {k: v for k, v in spec.items() if k not in ("lesson", "walk", "programs", "objects", "params")}
+    if "logic" in spec:
+        result.pop("narration", None)
+        result["logic"] = {k:v for k,v in spec["logic"].items() if k != "code"}
     if "objects" in spec:
         result["objects"] = [{k: v for k, v in item.items() if v != _DEFAULTS.get(k)}
                              for item in spec["objects"]]
@@ -55,7 +58,7 @@ def outline(spec: Spec) -> Spec:
 def parameters(spec: Spec, state: Spec) -> Spec:
     values = {**spec.get("params", {}), **state.get("params", {})}
     return {key: values[key] if key in values and lo <= values[key] <= hi else default
-            for key, (lo, hi, default) in limits_for(spec).items()}
+            for key, (lo, hi, default) in limits_for(spec, state.get("series")).items()}
 
 
 def _reach(start: set[int], edges: list, both: bool = False) -> set[int]:
@@ -216,4 +219,6 @@ def initial(result: Spec, material: str) -> Reviewed:
     note = plain(result.get("review"), 240)
     if len(note) < 5:
         raise WalkError("模型没有说明图解的核对依据")
+    if spec.get("logic"):
+        return Reviewed(spec, note, [], parameters(spec, {}), [])
     return Reviewed(spec, note, [], parameters(spec, {}), decisions_for(spec, result.get("decisions", [])))

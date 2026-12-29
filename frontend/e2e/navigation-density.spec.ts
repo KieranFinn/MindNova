@@ -151,13 +151,20 @@ test('深层路径的首尾与相邻项都可达，展开时留在用户正在�
     sources: [{ sourceId: key(i - 1), kind: 'lift', through: null }],
   } : root);
   await page.route('**' + url, route => route.fulfill({ json: nodes }));
-  await page.route('**/nodes/sample-*/messages', route => route.fulfill({ json: [] }));
+  await page.route(/\/nodes\/sample-[^/]+\/messages(?:\?regionId=[^&]+)?$/, route => route.fulfill({ json: [] }));
   await page.route('**/nodes/sample-*/context/estimate', route => route.fulfill({ json: { total: 0, limit: 16000, parts: [] } }));
   await page.reload();
   const tree = page.getByRole('list', { name: '思维脉络' });
   const start = tree.getByRole('button', { name: '折叠 海岛样方' });
   await expect(start).toBeVisible();
-  await tree.evaluate(el => el.scrollTop = el.scrollHeight);
+  await start.press('End');
+  await expect(tree.getByRole('button', { name: '样方 999', exact: true })).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(tree.getByRole('button', { name: '样方 998', exact: true })).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(tree.getByRole('button', { name: '海岛样方', exact: true })).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(tree.getByRole('button', { name: '样方 999', exact: true })).toBeInViewport();
   await tree.getByRole('button', { name: '样方 999', exact: true }).click();
   await page.getByRole('button', { name: '查看完整路径' }).click();
   const path = page.getByRole('dialog', { name: '完整路径' }).getByRole('list');

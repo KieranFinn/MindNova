@@ -14,10 +14,10 @@ export async function openRegions(page: Page) {
   // 退场首帧还在原位置，但已经不能接收输入。按应用里的开关判断，不等动画或测坐标。
   const sidebar = page.locator('.left-sidebar');
   const open = await sidebar.evaluate(element =>
-    getComputedStyle(element).position !== 'fixed' || element.classList.contains('drawer-open'));
+    getComputedStyle(element).position !== 'fixed' ? getComputedStyle(element).visibility === 'visible' : element.classList.contains('drawer-open'));
   if (!open) {
     await page.getByRole('button', { name: /打开区域栏|创建第一个研究区域|选择研究区域/ }).first().click();
-    await expect(sidebar).toHaveClass(/drawer-open/);
+    await expect(sidebar).toBeVisible();
   }
 }
 
@@ -55,6 +55,12 @@ export async function selectTreeNode(page: Page, title: string) {
   await expect(currentTitle(page)).toHaveText(title);
 }
 
+export async function nodeActions(page: Page, title: string) {
+  await openRegions(page);
+  await page.getByRole('button', { name: '节点操作 ' + title, exact:true }).click();
+  await expect(page.getByRole('group', { name: '整理思路' })).toBeVisible();
+}
+
 export async function nodeId(page: Page, title: string) {
   const row = page.locator('.node-tree').getByRole('button', { name: title, exact: true }).locator('..');
   return (await row.getAttribute('data-testid'))!.replace('tree-node-', '');
@@ -80,11 +86,23 @@ export async function regionId(page: Page, name: string) {
 
 export async function selectRegion(page: Page, name: string) {
   await openRegions(page);
+  await expandRegions(page);
   // 列表按最近活动排序，别的区域刚好回答完时会换位置，点空了就再点一次
   await expect(async () => {
     await page.locator('.region-select').filter({ hasText: name }).click();
     await expect(page.locator('.region-row.active')).toContainText(name, { timeout: 1500 });
   }).toPass();
+}
+
+export async function expandRegions(page: Page) {
+  const button = page.getByRole('button', { name: '切换研究区域' });
+  if (await button.getAttribute('aria-expanded') === 'false') await button.click();
+}
+
+export async function regionActions(page: Page) {
+  await openRegions(page);
+  const button = page.locator('.region-row.active .region-more');
+  if (await button.getAttribute('aria-expanded') === 'false') await button.click();
 }
 
 /** 用鼠标拖选一段正文，和人手操作一样。 */

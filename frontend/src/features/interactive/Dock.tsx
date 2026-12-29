@@ -12,21 +12,23 @@ type State = { item: Item; selected: boolean };
 
 /** 右栏只记录哪一个实例在展示，不保留 HTML、模型输入、表单内容或场景副本。 */
 export function useInteractionDock(nodeId: string | null, regionId: string | null, drawer: Drawer, open: (side: Drawer) => void,
-  graphOverride: boolean, reopen: (id: string) => void) {
+  graphOverride: boolean, reopen: (id: string) => void, folded = false, expand?: () => void) {
   const [state, setState] = useState<State>();
   const [narrow, setNarrow] = useState(() => matchMedia('(max-width: 719px)').matches);
   const saved = state?.item.regionId === regionId ? state.item : undefined;
   const item = saved?.nodeId === nodeId ? saved : undefined;
   const selected = !!item && !!state?.selected && !graphOverride;
-  const visible = selected && (!narrow || drawer === 'right');
+  const visible = selected && (narrow ? drawer === 'right' : !folded);
   const show = useEvent(() => {
     if (!saved) return;
+    if (!narrow) expand?.();
     if (!item) reopen(saved.nodeId);
     setState({ item: saved, selected: true });
     open(narrow ? 'right' : null);
   });
   const pin = useEvent((id: string, label: string, kind: Item['kind']) => {
     if (!nodeId) return;
+    if (!narrow) expand?.();
     setState({ item: { id, label, kind, nodeId, regionId }, selected: true });
     open(narrow ? 'right' : null);
   });

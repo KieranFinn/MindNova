@@ -38,7 +38,7 @@ export const toneOf = (step: TimelineStep): StepTone => TONES[step.kind] ?? 'min
 
 const topic = (id: string, title: string, createdAt: string, more: Partial<Topic> = {}): Topic => ({
   id, title, createdAt, parentId: null, sources: [],
-  virtual: false, abstractionReason: null, rounds: 0, knowledgeCount: 0, lockedBy: null, placement: 'main', ...more,
+  virtual: false, abstractionReason: null, rounds: 0, lockedBy: null, placement: 'main', ...more,
 });
 
 /** 从第一步开始依次重做，得到每一步之后的样子。和现在的区域无关，所以删掉的分支也会再长出来。 */
@@ -70,6 +70,12 @@ export function buildFrames(steps: TimelineStep[]): Frame[] {
         add(topic(step.nodeId, step.data.title, step.at));
         return `建立区域「${step.data.name}」，从这里出发`;
       case 'root':
+        if (step.data.splitFrom) {
+          const origin = step.data.splitFrom;
+          change(origin, { rounds:Math.max(0, (nodes[origin]?.rounds ?? 0) - 2) });
+          add(topic(step.nodeId, step.data.title, step.at, { rounds:2, placement:'independent' }));
+          return `从${named(origin)}分出两轮对话，暂存为「${step.data.title}」`;
+        }
         add(topic(step.nodeId, step.data.title, step.at));
         return `开启新思路「${step.data.title}」`;
       case 'capsule': {
@@ -144,6 +150,11 @@ export function buildFrames(steps: TimelineStep[]): Frame[] {
         gone.forEach((id) => history.remove(id));
         positions = positions.filter((item) => !gone.has(item.nodeId));
         if (step.kind === 'capsule_return') return `把「${step.data.title}」撤回到灵感胶囊`;
+        if (step.data.splitBack) {
+          const origin = step.data.splitBack;
+          change(origin, { rounds:(nodes[origin]?.rounds ?? 0) + 2 });
+          return `撤销分离，将两轮对话放回${named(origin)}`;
+        }
         return gone.size > 1
           ? `删掉「${step.data.title}」和它下面的 ${gone.size - 1} 个节点` : `删掉「${step.data.title}」`;
       }
@@ -162,8 +173,6 @@ export function buildFrames(steps: TimelineStep[]): Frame[] {
       case 'knowledge':
       case 'forget': {
         const count = step.data.cards.length;
-        const total = (nodes[step.nodeId]?.knowledgeCount ?? 0) + (step.kind === 'knowledge' ? count : -count);
-        change(step.nodeId, { knowledgeCount: Math.max(0, total) });
         return step.kind === 'knowledge'
           ? `从${named(step.nodeId)}里记下 ${count} 条知识` : `删掉${named(step.nodeId)}里的 ${count} 条知识`;
       }
@@ -242,15 +251,33 @@ export function buildFrames(steps: TimelineStep[]): Frame[] {
   return frames;
 }
 
+/** 展示归属以当时为准，查找原文以最后一步为准。两者都使用原提问编号。 */
+export function splitOwners(frames: Frame[], index = frames.length - 1) {
+  const owners = new Map<string, string>();
+  const moved = new Map<string, string[]>();
+  for (let i = 0; i <= index && i < frames.length; i++) {
+    const { step } = frames[i];
+    if (step.kind === 'root' && step.data.splitQuestions) {
+      moved.set(step.nodeId, step.data.splitQuestions);
+      for (const q of step.data.splitQuestions) owners.set(q, step.nodeId);
+    } else if (step.kind === 'delete' && step.data.splitBack) {
+      for (const q of moved.get(step.nodeId) ?? []) owners.set(q, step.data.splitBack);
+    }
+  }
+  return owners;
+}
+
 /** 到某一步为止，这个节点里聊过的问题；重新生成过的只算一次，以最后那次为准。 */
 export function askedBy(frames: Frame[], index: number, nodeId: string) {
   const asked = new Map<string, Asked>();
+  const owners = splitOwners(frames, index);
   for (let i = 0; i <= index && i < frames.length; i += 1) {
     const { step } = frames[i];
-    if (step.nodeId !== nodeId) continue;
-    if (step.kind === 'ask') asked.set(step.data.question, step.data);
-    else if (step.kind === 'capsule_return') asked.clear();
-    else if (step.kind === 'capsule') step.data.asked.forEach((item) => asked.set(item.question, item));
+    if (step.kind === 'capsule_return' && step.nodeId === nodeId) asked.clear();
+    if (step.kind !== 'ask' && step.kind !== 'capsule') continue;
+    for (const item of step.kind === 'ask' ? [step.data] : step.data.asked) {
+      if ((owners.get(item.question) ?? step.nodeId) === nodeId) asked.set(item.question, item);
+    }
   }
   return [...asked.values()];
 }

@@ -1,7 +1,8 @@
 import { SpaceOverlay } from '../features/space/SpaceOverlay';
+import { MessageSearch } from '../features/conversation/MessageSearch';
 import { ConfirmTransfer } from '../features/capsule/CapsuleActions';
 import { RootDialog } from '../features/region/RootActions';
-import { Replay, SettingsDialog } from '../features/panels';
+import { HierarchyDialog, Replay, SettingsDialog } from '../features/panels';
 import { useEffect, useState } from 'react';
 import { VersionNote } from '../features/update/UpdateNotice';
 import { Linger } from '../shared/Linger';
@@ -33,6 +34,8 @@ export function Dialogs({ app }: { app: AppModel }) {
   return (
     <>
       <SpaceOverlay app={app} />
+      {app.search && <MessageSearch scope={app.search} current={app.activeNode} search={app.openSearch}
+        close={() => app.setSearch(undefined)} choose={app.jumpToHit} />}
       <Linger>{app.drawer && <Scrim onClose={() => app.setDrawer(null)} />}</Linger>
       <Linger>{notice && <Notice text={notice} onClose={() => app.setNotice('')}
         onFind={app.composer.unsentCount ? () => { app.setNotice(''); app.composer.setFinding(true); } : undefined} />}</Linger>
@@ -47,22 +50,31 @@ export function Dialogs({ app }: { app: AppModel }) {
       </Linger>
       <Linger>
         {app.settingsOpen && (
-          <SettingsDialog settings={app.settings} retrySettings={app.retrySettings} onSaved={app.setSettings} onClose={() => app.setSettingsOpen(false)}>
+          <SettingsDialog settings={app.settings} retrySettings={app.retrySettings} onSaved={app.setSettings}
+            focus={typeof app.settingsOpen === 'string' ? app.settingsOpen : undefined} onClose={() => app.setSettingsOpen(false)}>
             <VersionNote update={app.update} />
           </SettingsDialog>
         )}
       </Linger>
       <Linger>
-        {rootAction && activeRegion && (
-          <RootDialog
+        {rootAction && activeRegion && (rootAction === 'organize' ?
+          <HierarchyDialog key={'organize:' + activeRegion.id} regionId={activeRegion.id} nodes={app.nodes}
+            onChange={app.relations.onChange} onClose={() => app.setRootAction(null)}
+            onAbstract={() => app.setRootAction('abstract')} />
+          : <RootDialog
             key={activeRegion.id}
             action={rootAction}
+            onOrganize={() => app.setRootAction('organize')}
             region={activeRegion}
             nodes={app.nodes}
             model={abstract}
             retrySettings={app.retrySettings}
             onRefresh={workspace.refresh}
-            onAdd={workspace.addRoot}
+            hint={app.intentEngine.nameHint}
+            onAdd={(region,title) => {
+              const {root,ready} = workspace.addRoot(region,title);
+              app.intentEngine.startThought(root,ready);
+            }}
             onAdopt={workspace.adopt}
             onClose={() => app.setRootAction(null)}
           />

@@ -1,17 +1,14 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
-from app.deps import get_capsule_service, get_context_estimator, get_reference_service
+from app.deps import get_capsule_service
 from domain.node import Node
-from services.capsule_references import ReferenceService
 from services.capsule_service import CapsuleService
-from services.context_estimate import ContextEstimator
 from web.errors import api_errors
-from web.schemas.base import ApiModel, KnownId, UUID_TEXT
+from web.schemas.base import ApiModel, UUID_TEXT
 from web.schemas.structure import AdoptCapsuleRequest, NewNodeRequest, NodeResponse
-from web.schemas.talk import ReferenceRequest
 
 router = APIRouter(prefix="/api/v1")
 
@@ -22,29 +19,17 @@ class ReturnRequest(ApiModel):
     request_id: Annotated[str, Field(pattern=UUID_TEXT)]
 
 
-class CreateCapsuleRequest(NewNodeRequest, ReferenceRequest):
-    question: str | None = Field(default=None, max_length=200_000)
+class CreateCapsuleRequest(NewNodeRequest):
+    model_config = ConfigDict(extra="forbid")
 
 
-class PreviewRequest(ApiModel):
-    region_id: KnownId
-    question: str = Field(min_length=1, max_length=200_000)
-    starting: bool = False
+class SearchRequest(ApiModel):
+    query: str = Field(min_length=1, max_length=120)
 
 
-class CandidateResponse(ApiModel):
+class SearchHit(ApiModel):
     id: str
-    node_title: str
-    content: str
-
-
-class PreviewResponse(ApiModel):
-    draft_id: str
-    region_name: str
-    items: list[CandidateResponse]
-    recipient: str
-    remote: bool
-    profile_name: str
+    excerpt: str | None
 
 
 def _response(node: Node, rounds: int) -> NodeResponse:
@@ -56,30 +41,24 @@ async def list_capsules(service: CapsuleService = Depends(get_capsule_service)):
     return [_response(node, rounds) for node, rounds in await service.queue()]
 
 
+@router.post("/capsules/search", response_model=list[SearchHit])
+async def search_capsules(req: SearchRequest, service: CapsuleService = Depends(get_capsule_service)):
+    with api_errors():
+        return [SearchHit(id=key, excerpt=excerpt) for key, excerpt in await service.search(req.query)]
+
+
+@router.post("/capsules/{capsule_id}/recall", response_model=NodeResponse)
+async def recall_capsule(capsule_id: str, service: CapsuleService = Depends(get_capsule_service)):
+    with api_errors():
+        return _response(*await service.recall(capsule_id))
+
+
 @router.post("/capsules", response_model=NodeResponse)
 async def create_capsule(
     req: CreateCapsuleRequest, service: CapsuleService = Depends(get_capsule_service),
-    references: ReferenceService = Depends(get_reference_service), estimate: ContextEstimator = Depends(get_context_estimator),
 ):
     with api_errors():
-        selection = req.selection()
-        if not selection:
-            return await service.create(req.title, req.id)
-        if not req.id or not req.question:
-            raise ValueError("请先确认新胶囊的问题和参考资料")
-        material = await references.material(req.id, req.question, selection, starting=True, for_update=True)
-        estimate.contexts.assert_fits(req.question.strip(), reference=material)
-        node = await service.create(req.title, req.id)
-        references.activate(node, selection, material)
-        return node
-
-
-@router.post("/capsules/{capsule_id}/references/preview", response_model=PreviewResponse)
-async def preview_references(
-    capsule_id: str, req: PreviewRequest, service: ReferenceService = Depends(get_reference_service),
-):
-    with api_errors():
-        return await service.preview(capsule_id, req.region_id, req.question, req.starting)
+        return await service.create(req.title, req.id)
 
 
 @router.delete("/capsules/{capsule_id}")

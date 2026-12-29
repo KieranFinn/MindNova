@@ -30,8 +30,13 @@ async function holdFirst(page: Page, region: string) {
     if (sent.length === 1) return held.resolve(route);
     return route.continue();
   });
+  const bounds = await button(page, '追问建议').boundingBox();
   await button(page, '追问建议').click();
   const original = await held.promise;
+  await expect(button(page, '追问建议')).toHaveCount(0);
+  const stop = await button(page, '停止追问').boundingBox();
+  expect(stop?.width).toBe(bounds?.width);
+  expect(stop?.x).toBe(bounds?.x);
   const status = '/api/v1/operations/' + sent[0];
   const stopped = page.waitForResponse(response => response.url().endsWith(status + '/cancel'));
   const verified = page.waitForResponse(response => response.url().endsWith(status));
@@ -179,7 +184,7 @@ test('连接和模板测试核对真实结局，回执丢失或已经完成都�
   await expect.poll(() => calls.length).toBe(1);
   await button(page, '停止测试').click();
   await expect(dialog.getByRole('status')).toContainText('无法确认停止结果');
-  await button(page, '模型模板与任务分配').click();
+  await button(page, '模型模板').click();
   await button(page, '测试能力').click();
   await button(page, '测试对话').click();
   await expect.poll(() => calls.length).toBe(2);

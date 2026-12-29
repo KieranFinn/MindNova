@@ -23,7 +23,7 @@ extension AppCheck {
         await step("Mac 安装候选 · 临时库与离线模型") {
             try await opened()
             try await page("""
-                await until(() => $('[aria-label="区域名称"]') && !document.hidden);
+                await until(() => $('#first-question') && !document.hidden);
                 if (document.documentElement.dataset.preview === 'true') throw Error('预览包');
                 const read = async path => (await fetch('/api/v1/' + path)).json();
                 const settings = await read('settings/model');

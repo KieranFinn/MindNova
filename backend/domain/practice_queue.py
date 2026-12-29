@@ -2,7 +2,7 @@
 from dataclasses import dataclass, replace
 
 from domain.operation import fingerprint_of
-from domain.practice import INITIAL, LOW_WATER, MAX_ITEMS, MAX_ROUNDS, REFILL, Practice, legacy_order
+from domain.practice import COACH_DIRECTIONS, INITIAL, LOW_WATER, MAX_ITEMS, MAX_ROUNDS, REFILL, Practice, legacy_order
 
 _ASSISTANCE = frozenset(("unknown", "hint", "revealed"))
 
@@ -46,6 +46,13 @@ def validate(row: Practice) -> None:
             raise ValueError("练习顺序无效")
     if len(set(row.disputed)) != len(row.disputed) or row.cursor != len(row.rounds[-1]):
         raise ValueError("进度不连续")
+    advice = row.advice
+    if (type(row.supplied_at) is not int or not 0 <= row.supplied_at <= len(row.rounds[0])
+            or not isinstance(advice, list) or advice and (
+                len(advice) != 3 or type(advice[0]) is not int or not 1 <= advice[0] <= len(row.rounds[0])
+                or type(advice[1]) is not int or advice[1] not in row.orders[0][:advice[0]]
+                or not isinstance(advice[2], str) or advice[2] not in COACH_DIRECTIONS)):
+        raise ValueError("练习建议无效")
 
 
 def assistance(row: Practice, position: int, round_number: int = -1) -> str:
@@ -166,8 +173,18 @@ def can_extend(row: Practice, *, automatic: bool) -> bool:
     if not offer_preload(row):
         return False
     # 连续受挫时不再自动加量。先留出澄清机会。
+    return not struggling(row)
+
+
+def struggling(row: Practice) -> bool:
     recent = list(zip(row.order, row.rounds[0]))[-3:]
-    return not (len(recent) == 3 and all(row.items[q]["correct"] != p for q, p in recent))
+    return len(recent) == 3 and all(q not in row.disputed and row.items[q]["correct"] != p for q, p in recent)
+
+
+def can_supply(row: Practice, lead: int) -> bool:
+    return (not row.legacy and len(row.rounds) == 1 and row.cursor > row.supplied_at
+            and 1 <= lead <= 8 and len(row.order)-row.cursor <= lead
+            and row.order[row.cursor-1] not in row.disputed and not struggling(row))
 
 
 def guidance(row: Practice) -> list[dict]:

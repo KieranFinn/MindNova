@@ -2,8 +2,8 @@ import type { Frame } from '../contract.ts';
 import { clamp, fmt, font, project, tau, type Pen } from './paint.ts';
 
 type Limits = [number, number];
-export type Curve = (x: number) => number;
-export type GraphSpace = ReturnType<typeof graphSpace>;
+type Curve = (x: number) => number;
+type GraphSpace = ReturnType<typeof graphSpace>;
 
 export function extent(fn: Curve): Limits {
   // 用中央分位估计常见取值，防止正切函数单个接近极点的样本把整幅图压平。
@@ -41,7 +41,7 @@ export function ticks(lo: number, hi: number, divisions: number) {
   return result;
 }
 
-export function graphBounds(f: Frame, peak: number) {
+function graphBounds(f: Frame, peak: number) {
   return { left: peak >= 100 || peak < 1 ? 64 : 42, top: 38, right: f.width - 16, bottom: f.height - 26 };
 }
 

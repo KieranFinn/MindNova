@@ -5,6 +5,7 @@ extension AppCheck {
     func checkTheme() async {
         await step("四种外观切换逐帧核对对比度，原生窗口同步变色") {
             let summary = try await page("""
+                (await until(() => $('dialog nav [data-page=appearance]'))).click();
                 const ctx = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
                 const lum = value => {
                   ctx.fillStyle = value; ctx.fillRect(0,0,1,1);

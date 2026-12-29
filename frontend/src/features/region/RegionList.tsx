@@ -5,13 +5,16 @@ import { relativeTime } from '../../shared/time';
 import type { Region } from '../../shared/types';
 import { useFlip } from '../../shared/useFlip';
 import { useFrozen } from '../../shared/useFrozen';
+import { useRovingList } from '../../shared/useRovingList';
+import { isComposingKey } from '../../shared/keyboard';
 import { rowMotion, usePresence } from '../../shared/usePresence';
 import type { CapsuleDrag } from '../capsule/useCapsuleDrag';
 import { useEdgeScroll } from '../capsule/useEdgeScroll';
+import { SectionDivider, useListOpen } from '../../shared/SectionDivider';
 import { NameForm } from '../../shared/NameForm';
 import { ResearchEntry } from '../research/ResearchEntry';
 
-export interface RegionListProps {
+interface RegionListProps {
   regions: Region[];
   activeRegionId: string | null;
   loading: boolean;
@@ -36,27 +39,63 @@ export function RegionList({
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  useEffect(() => { if (createRequest) setCreating(true); }, [createRequest]);
-  const list = useRef<HTMLDivElement>(null);
+  const [expanded, expand] = useListOpen('region');
+  const [managing, manage] = useState<string | null>(null);
+  const root = useRef<HTMLElement>(null);
+  const list = useRovingList();
+  const close = () => { expand(false); manage(null); setQuery(''); };
+  useEffect(() => {
+    if (!createRequest) return;
+    close();
+    setCreating(true);
+    root.current?.querySelector<HTMLInputElement>('.create-region-form input')?.focus();
+  }, [createRequest]);
+  useEffect(() => {
+    if (!expanded && !managing) return;
+    const outside = (e: PointerEvent) => {
+      if (e.target instanceof Element && e.target.closest('.splitter,.pane-boundary')) return;
+      if (e.target instanceof Node && !root.current?.contains(e.target)) close();
+    };
+    window.addEventListener('pointerdown', outside, true);
+    return () => window.removeEventListener('pointerdown', outside, true);
+  }, [expanded, managing]);
   const holding = drag.held?.phase === 'held';
   const over = drag.held?.over;
   // 拿着胶囊时列表不换顺序：后台刚好有回答完成，对准的那一行也不会从手底下跑掉
   const order = useFrozen(regions, Boolean(drag.held));
   const present = usePresence(order, idOf);
-  const needle = regions.length > 5 ? query.trim().toLocaleLowerCase() : '';
-  const shown = useMemo(() => needle
-    ? present.filter(({ item }) => item.name.toLocaleLowerCase().includes(needle)) : present, [present, needle]);
+  const all = expanded || !!drag.held || !!drag.receipt || !activeRegionId;
+  const needle = expanded && !drag.held && regions.length > 5 ? query.trim().toLocaleLowerCase() : '';
+  const shown = useMemo(() => !all ? present.filter(({item}) => item.id === activeRegionId)
+    : needle ? present.filter(({ item }) => item.name.toLocaleLowerCase().includes(needle)) : present,
+  [present, needle, activeRegionId, all]);
   useFlip(list, shown);
   useEdgeScroll(list, holding);
 
-  return (
-    <section className="region-section">
+  return (<>
+    <section className="region-section" id="region-section" ref={root} onKeyDown={event => {
+      if (event.key !== 'Escape' || event.defaultPrevented || isComposingKey(event.nativeEvent)
+        || editingId || creating || (!expanded && !managing)) return;
+      event.stopPropagation();
+      event.preventDefault();
+      if (managing) {
+        root.current?.querySelector<HTMLButtonElement>('.region-more[aria-expanded="true"]')?.focus();
+        manage(null);
+        return;
+      }
+      close();
+      root.current?.querySelector<HTMLButtonElement>('.region-switch')?.focus();
+    }}>
       <div className="section-heading" style={{ flexWrap: 'wrap', gap: 'var(--s-4)' }}>
-        <span>研究区域</span>
+        {regions.length ? <button type="button" className="region-switch" aria-expanded={all} aria-label="切换研究区域"
+          onClick={() => { close(); expand(!expanded); }}>
+          研究区域 <span aria-hidden="true">{all ? '▴' : '▾'}</span>
+        </button> : <span>研究区域</span>}
         <ResearchEntry />
-        <button className="small-button" onClick={() => setCreating(!creating)}>＋ 新建</button>
+        <button className="small-button" aria-expanded={creating} disabled={!!error || loading && !regions.length}
+          onClick={() => { close(); setCreating(!creating); }}>＋ 新建</button>
       </div>
-      {(creating || !regions.length) && !loading && !error && (
+      {creating && !error && (
         <NameForm
           className="create-region-form"
           label="区域名称"
@@ -67,7 +106,7 @@ export function RegionList({
           onDone={() => setCreating(false)}
         />
       )}
-      {regions.length > 5 && (
+      {all && !drag.held && regions.length > 5 && (
         <input
           className="search-input" aria-label="搜索区域" placeholder="搜索区域…"
           value={query} onChange={(event) => setQuery(event.target.value)}
@@ -75,8 +114,8 @@ export function RegionList({
       )}
       {loading && !regions.length && <div className="panel-state">正在加载区域…</div>}
       {error && <div className="panel-state error-text">{error}<button className="text-button" onClick={onRetry}>重试</button></div>}
-      {!loading && !error && !regions.length && (
-        <Hint id="region.what" className="empty-note">一个区域就是一个研究主题。建好之后，直接在里面提问。</Hint>
+      {!loading && !error && !regions.length && !creating && (
+        <Hint id="region.what" className="empty-note">每个研究主题都可以单独保存。</Hint>
       )}
       <div className={`region-list ${holding ? 'receiving' : ''}`} ref={list} onScroll={holding ? drag.refresh : undefined}>
         {shown.map(({ item: region, leaving, enterBy }) => (
@@ -87,6 +126,7 @@ export function RegionList({
             ].filter(Boolean).join(' ')}
             key={region.id}
             data-flip={region.id}
+            data-roving-item="" data-selected={region.id === activeRegionId}
             aria-hidden={leaving || undefined}
             data-testid={`region-${region.id}`}
           >
@@ -97,19 +137,33 @@ export function RegionList({
               />
             ) : (
               <>
-                <button className="region-select" onClick={() => onSelect(region)}>
+                <button className="region-select" title={region.name} data-roving-primary="" onClick={() => {
+                  close();
+                  if (!all && regions.length > 1) { expand(true); return; }
+                  onSelect(region);
+                }}>
                   <span className="region-dot" style={{ background: regionColor(region) }} />
                   <span className="region-name">{region.name}</span>
-                  <span className="region-time">
+                  <span className="region-time" aria-hidden="true">
                     {over?.kind === 'region' && over.id === region.id ? '放进这里'
-                      : drag.receipt?.regionId === region.id ? (drag.receipt.saved ? '收下了' : '收纳中…') : relativeTime(region.lastActiveAt ?? region.createdAt)}
+                      : drag.receipt?.regionId === region.id ? (drag.receipt.saved ? '收下了' : '收纳中…')
+                        : !all && regions.length > 1 ? '切换' : relativeTime(region.lastActiveAt ?? region.createdAt)}
                   </span>
                 </button>
-                <div className="row-actions">
-                  <button aria-label={`重命名区域 ${region.name}`} onClick={() => setEditingId(region.id)}>改名</button>
+                <button type="button" className="region-more" title="区域操作" aria-label={`区域操作 ${region.name}`}
+                  aria-expanded={managing === region.id} onClick={event => {
+                    const trigger = event.currentTarget;
+                    const opening = managing !== region.id;
+                    manage(opening ? region.id : null);
+                    if (opening && !event.detail) requestAnimationFrame(() => {
+                      if (trigger.matches(':focus')) trigger.parentElement?.querySelector<HTMLButtonElement>('.row-actions button')?.focus();
+                    });
+                  }}>⋯</button>
+                {managing === region.id && <div className="row-actions">
+                  <button aria-label={`重命名区域 ${region.name}`} onClick={() => { manage(null); setEditingId(region.id); }}>改名</button>
                   <button aria-label={`导出区域 ${region.name}`} title="导出成 Markdown 文件" onClick={() => onExport(region)}>导出</button>
-                  <button aria-label={`删除区域 ${region.name}`} onClick={() => onDelete(region)}>删除</button>
-                </div>
+                  <button aria-label={`删除区域 ${region.name}`} onClick={() => { manage(null); onDelete(region); }}>删除</button>
+                </div>}
               </>
             )}
           </div>
@@ -117,5 +171,6 @@ export function RegionList({
         {query && !shown.length && <p className="empty-note">没有名字里带「{query}」的区域。</p>}
       </div>
     </section>
-  );
+    <SectionDivider part="region" compact={!all && regions.length > 1} expand={expand} />
+  </>);
 }

@@ -12,7 +12,7 @@ _OP = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Div: "/", ast.Pow: "pow", 
        ast.Lt: "lt", ast.LtE: "le", ast.Gt: "gt", ast.GtE: "ge", ast.Eq: "eq", ast.NotEq: "ne"}
 FUNCS = {
     "sin": (1, math.sin), "cos": (1, math.cos), "tan": (1, math.tan), "abs": (1, abs),
-    "sqrt": (1, math.sqrt), "exp": (1, math.exp), "log": (1, math.log),
+    "sqrt": (1, math.sqrt), "exp": (1, math.exp), "log": (1, math.log), "tanh": (1, math.tanh),
     "floor": (1, math.floor), "ceil": (1, math.ceil), "round": (1, lambda x: math.floor(x + .5)),
     "fract": (1, lambda x: x - math.floor(x)), "atan2": (2, math.atan2),
     "asin": (1, math.asin), "acos": (1, math.acos), "atan": (1, math.atan),
@@ -74,10 +74,10 @@ def _emit(node: ast.AST, out: list[Scalar], depth: int = 0) -> None:
         out.append(_OP[type(node.ops[0])])
     elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.keywords:
         fn = {"mod": "%", "lerp": "mix", "frac": "fract", "ln": "log"}.get(node.func.id, node.func.id)
-        if not (fn in FUNCS or fn == "%") or not 1 <= len(node.args) <= 8:
+        if not (fn in FUNCS or fn in ("%", "at")) or not 1 <= len(node.args) <= 8:
             raise ValueError("不支持这种计算")
         fold = fn in ("min", "max") and len(node.args) >= 2
-        if not fold and len(node.args) != _OPS[fn][0]:
+        if not fold and len(node.args) != (1 if fn == "at" else _OPS[fn][0]):
             raise ValueError("函数参数不完整")
         for i, arg in enumerate(node.args):
             _emit(arg, out, depth+1)
@@ -94,6 +94,7 @@ def _compile(raw: str) -> list[Scalar]:
         raise ValueError("公式太长")
     expr = raw.strip().removeprefix("=").replace("π", "pi").replace("Math.", "").strip()
     expr = expr.replace("−", "-").replace("×", "*").replace("^", "**")
+    expr = expr.translate(str.maketrans({"÷": "/", "≤": "<=", "≥": ">=", "≠": "!=", "²": "**2", "³": "**3"}))
     if not _CODE.fullmatch(expr):
         raise ValueError("数学式包含不支持的字符")
     out: list[Scalar] = []
@@ -111,6 +112,7 @@ class Compiler:
     programs: dict[str, list[Scalar]] = field(default_factory=dict)
     dependencies: dict[str, set[str]] = field(default_factory=dict)
     cost: int = 0
+    series: bool = False
 
     def scalar(self, raw: object) -> Scalar:
         if not isinstance(raw, str):
@@ -118,6 +120,8 @@ class Compiler:
         source = raw.strip()
         if source not in self.programs:
             tokens = _compile(source)
+            if "at" in tokens and not self.series:
+                raise ValueError("当前没有可索引的数列")
             if len(tokens) == 1 and not isinstance(tokens[0], str):
                 return tokens[0]
             self.programs[source] = tokens
@@ -144,8 +148,15 @@ class Compiler:
             elif op.startswith("$"):
                 stack.append(env[op[1:]])
             else:
-                count, fn = _OPS[op]
-                result = float(fn(*stack[-count:]))
+                if op == "at":
+                    count = 1
+                    index, data = stack[-1], env.get("@", ())
+                    if not 0 <= index < len(data) or index != int(index):
+                        raise ValueError("数列索引越界")
+                    result = data[int(index)]
+                else:
+                    count, fn = _OPS[op]
+                    result = float(fn(*stack[-count:]))
                 if not math.isfinite(result) or abs(result) > 1e12:
                     raise ValueError("图解公式数值过大")
                 del stack[-count:]

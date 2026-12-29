@@ -12,11 +12,9 @@ from infra.event_bus import InMemoryEventBus
 from infra.llm_client import FakeLLMClient
 from infra.repositories import (
     GenerationRepository,
-    KnowledgeRepository,
     MessageRepository,
     NodeRepository,
     NodeSummaryRepository,
-    RegionRepository,
     ReportRepository,
 )
 from infra.unit_of_work import SQLAlchemyUnitOfWork
@@ -79,7 +77,7 @@ def analysis(db, message_repo, llm):
         node_repo=nodes,
     )
     return AnalysisService(
-        nodes, message_repo, KnowledgeRepository(db), ReportRepository(db), llm,
+        nodes, message_repo, ReportRepository(db), llm,
         manager, history_for(db), unit_of_work,
     )
 
@@ -111,8 +109,6 @@ async def test_answer_uses_only_its_immediately_preceding_message(region_service
     service = analysis(db, message_repo, model)
     await service.follow_ups(first, reply.id)
     assert len(model.seen) == 1 and "相邻问题" in model.seen[0]
-    assert (await service.extract_knowledge(first, reply.id))[0].source_message_id == reply.id
-    assert len(model.seen) == 2 and "相邻问题" in model.seen[1]
     assert not any(value in sent for sent in model.seen for value in ("不能带走", "未来问题", "无提问"))
 
 
@@ -300,16 +296,13 @@ async def test_t4_interruption_persistence_failure_and_deduplication(region_serv
 
 
 @pytest.mark.asyncio
-async def test_t7_analysis_dedup_report_recovery_and_isolation(region_service, message_repo, db):
+async def test_t7_followups_report_recovery_and_isolation(region_service, message_repo, db):
     region = await region_service.create_region("T7")
     source = await roundtrip(message_repo, region.root_node_id, "分析问题", "分析回答")
     llm = FakeLLMClient(chunk_delay=0)
     service = analysis(db, message_repo, llm)
     questions = await service.follow_ups(region.root_node_id, source.id)
     assert len(questions) == 3
-    first = await service.extract_knowledge(region.root_node_id, source.id)
-    second = await service.extract_knowledge(region.root_node_id, source.id)
-    assert len(first) == len(second) == 1
     ids = await recorded_pair(message_repo, region.id, region.root_node_id)
     service = analysis(db, message_repo, ReportModel())
     offer = (await service.bigbang.inspect(region.id))["opportunity"]
@@ -317,7 +310,7 @@ async def test_t7_analysis_dedup_report_recovery_and_isolation(region_service, m
     assert report.content["insight"]["source_ids"] == ids
 
     other = await region_service.create_region("OTHER")
-    assert await service.list_knowledge(other.root_node_id) == []
+    assert await service.latest_bigbang(other.id) is None
 
     await recorded_pair(message_repo, region.id, region.root_node_id, second=True)
     current = (await service.bigbang.inspect(region.id))["opportunity"]["token"]

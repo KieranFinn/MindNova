@@ -1,37 +1,48 @@
-/* 灵感胶囊：左栏里的临时对话，拖出去就变成节点 */
+/* 灵感胶囊收起时只留一行输入框，虚影单独显示。 */
 /* 软键盘收窄可视区时，让侧栏滚动。表单、错误和说明保留实际高度，列表单独滚动。 */
 /* 两份清单都很长时，先给标题、设置和路径留出空间，再分配其余高度。 */
-.left-sidebar { --path-min: 168px; }
+.left-sidebar { --path-min: max(168px, 40dvh); }
 .left-sidebar:has(.tree-section) { --list-space: calc(100% - var(--header) - var(--s-48) - var(--path-min)); }
-.region-section { flex-shrink: 0; max-height: clamp(216px, calc(var(--list-space, 100%) * .56), 40%); }
+.left-sidebar:has(.tree-section):has(.region-switch[aria-expanded="true"]):has(.capsule-toolbar) {
+  --region-min: 176px;
+  --capsule-min: 138px;
+}
+.region-section { flex-shrink: 0; max-height: clamp(var(--region-min, 216px), calc(var(--list-space, 100%) * .56), 40%); }
 .region-section:has(.create-region-form, .panel-state) { max-height: none; }
 .region-section:has(.create-region-form) .region-list { max-height: clamp(80px, 18dvh, 144px); }
 .region-list:empty { min-height: 0; }
-/* 窗口再矮，也给探索路径留三行 */
+/* 短窗中标题操作可能换行，仍给当前路径留出三行。 */
 .tree-section { min-height: var(--path-min); }
-.capsule-section { display: flex; flex: 0 0 auto; flex-direction: column; min-height: 120px; max-height: clamp(168px, calc(var(--list-space, 100%) * .44), 32%); padding: var(--s-16) var(--s-16) var(--s-8); border-top: 1px solid var(--line); }
+@media (max-height: 510px) {
+  .left-sidebar .tree-section { min-height: max(202px, var(--path-min)); }
+}
+.capsule-section { display: flex; flex: 0 0 auto; flex-direction: column; max-height: clamp(var(--capsule-min, 168px), calc(var(--list-space, 100%) * .44), 32%); padding: var(--s-12) var(--s-16); border-top: 1px solid var(--line); }
+.left-sidebar .capsule-section:has(.capsule-list[hidden]) { min-height: 0; }
 .capsule-mark { flex: 0 0 auto; width: 16px; height: 16px; }
-.capsule-input { display: flex; flex: 0 0 auto; align-items: center; gap: var(--s-8); height: 36px; padding: 0 var(--s-4) 0 var(--s-12); border: 1px solid var(--line-strong); border-radius: var(--r-full); background: var(--card); color: var(--muted); transition: border-color var(--t-quick), box-shadow var(--t-move); }
+.capsule-input { display: flex; flex: 0 0 auto; align-items: center; gap: var(--s-4); height: 36px; padding: 0 var(--s-4); border: 1px solid var(--line-strong); border-radius: var(--r-full); background: var(--card); color: var(--muted); transition: border-color var(--t-quick), box-shadow var(--t-move); }
 .capsule-input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); color: var(--accent); }
 .capsule-input input { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; outline: none; color: var(--ink); }
 .capsule-input .text-button { border-radius: var(--r-full); color: var(--accent); }
+.capsule-toggle { display: flex; align-items: center; justify-content: center; width: 24px; height: 30px; border-radius: var(--r-full); color: var(--accent); font-size: var(--f-12); }
+.capsule-toggle:hover { background: var(--accent-soft); }
+.capsule-toolbar { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--s-4); min-height: 28px; margin-top: var(--s-4); color: var(--muted); font-size: var(--f-12); container-type: inline-size; }
+@container (max-width: 221px) { .capsule-earlier > span { display: none; } }
+.capsule-earlier { min-width: 0; padding: var(--s-4) 0; color: var(--accent); text-align: left; overflow-wrap: anywhere; }
+.capsule-earlier:hover { text-decoration: underline; }
+.capsule-list[hidden] { display: none; }
 .capsule-section:has(.empty-note) { max-height: none; }
-.capsule-section:has(.last-in-line) { max-height: max(208px, calc(var(--list-space, 100%) * .44)); }
-.capsule-section:has(.empty-note) .capsule-list { max-height: clamp(48px, 14dvh, 160px); }
-.capsule-section .empty-note { flex: 0 0 auto; margin: 0; padding: var(--s-8) 0 0; }
-.capsule-list { flex: 0 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; margin: var(--s-8) calc(-1 * var(--s-8)) 0; padding: 0; list-style: none; }
+.capsule-section .empty-note { flex: 0 0 auto; margin: 0; padding: var(--s-4) 0 0; }
+.capsule-list { flex: 0 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; margin: 0 calc(-1 * var(--s-8)); padding: 0; list-style: none; }
 
 .capsule-row { position: relative; display: flex; align-items: center; margin: 0 0 var(--s-2); padding-right: var(--s-4); border-radius: var(--r-full); transition: background-color var(--t-quick); }
 .capsule-row:hover { background: var(--soft); }
 .capsule-row.active { background: var(--accent-soft); color: var(--accent); }
 .capsule { display: flex; flex: 1; align-items: center; gap: var(--s-8); min-width: 0; height: 32px; padding: 0 var(--s-8); border-radius: var(--r-full); font-size: var(--f-13); text-align: left; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.capsule .capsule-mark { color: var(--accent); }
 .capsule-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .capsule-row.active .capsule-title { font-weight: 650; }
 .capsule-time { flex: 0 0 auto; color: var(--muted); font-size: var(--f-12); }
-.capsule-row:hover .tree-action, .capsule-row.active .tree-action { width: 22px; opacity: 1; }
-/* 排在队尾、再来一条就会消失的那条，先淡下去 */
-.capsule-row.last-in-line { opacity: .5; }
+.capsule-row .tree-action[aria-expanded="true"] { background: var(--card); color: var(--accent); }
+.capsule:focus-visible { outline-offset: -2px; }
 /* 拿走以后留个空位，没放成还飞回这里 */
 .capsule-row.held { outline: 1px dashed var(--line-strong); outline-offset: -1px; background: transparent; }
 .capsule-row.held > * { opacity: 0; }
@@ -62,26 +73,26 @@
 
 
 /* 一次只给当前问题带上自己勾选的卡。左栏首问和对话框共用同一个选择器。 */
-.reference-control { display: inline-flex; min-width: 0; max-width: 100%; align-items: center; font-weight: 500; }
-.reference-control.compact > button { padding-right: var(--s-4); padding-left: var(--s-4); }
-.reference-control button:not(:disabled) { color: var(--accent); }
-.capsule-section .section-heading > span:first-child { flex: none; white-space: nowrap; }
-.reference-picker { display: grid; min-width: 0; gap: var(--s-12); font-size: var(--f-13); }
-.reference-picker p { margin: 0; overflow-wrap: anywhere; }
-.reference-question { overflow: auto; max-height: 12dvh; padding: var(--s-8) var(--s-12); border-radius: var(--r-10); background: var(--soft); white-space: pre-wrap; }
-.reference-region { display: flex; align-items: center; gap: var(--s-12); }
-.reference-region select { flex: 1; min-width: 0; min-height: 36px; padding: var(--s-8); border: 1px solid var(--line-strong); border-radius: var(--r-10); background: var(--card); color: var(--ink); font: inherit; }
-.reference-options { display: grid; min-width: 0; max-height: 36dvh; overflow: auto; gap: var(--s-8); }
-.reference-options legend { margin-bottom: var(--s-8); color: var(--muted); font-size: var(--f-12); }
-.reference-options label { display: flex; align-items: flex-start; gap: var(--s-8); padding: var(--s-12); border: 1px solid var(--line); border-radius: var(--r-10); line-height: 1.6; overflow-wrap: anywhere; cursor: pointer; }
-.reference-options .chosen { border-color: var(--accent); background: var(--accent-soft); }
-.reference-options input { flex: none; width: 16px; height: 16px; margin-top: var(--s-2); padding: 0; accent-color: var(--accent); }
-.reference-options input:disabled + span { color: var(--muted); }
-.reference-options strong { display: block; margin-bottom: var(--s-4); color: var(--ink-soft); font-size: var(--f-12); }
 .composer > .reference-row { margin-bottom: var(--s-4); }
 @media (hover: none) {
-  .reference-region select { min-height: var(--touch); font-size: var(--f-16); }
-  .reference-control button { min-width: var(--touch); }
+  .left-sidebar .capsule-section { --capsule-min: 168px; }
+  .capsule-input { height: var(--s-48); }
+  .capsule-toggle, .capsule-earlier { min-width: var(--touch); min-height: var(--touch); }
 }
 .capsule-return { flex: none; white-space: nowrap; }
 .capsule-actions { flex-wrap: wrap; }
+
+.earlier-capsules { display: grid; gap: var(--s-8); min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.earlier-capsules p { margin: 0; }
+.earlier-list { overflow-y: auto; overscroll-behavior: contain; max-height: 48dvh; }
+.earlier-list li { display: flex; align-items: center; gap: var(--s-4); padding-block: var(--s-4); border-bottom: 1px solid var(--line); }
+.earlier-list button:focus-visible { outline-offset: -2px; }
+.earlier-list .text-button { flex: none; min-height: var(--touch); }
+.earlier-list .text-button:hover { color: var(--danger); }
+.earlier-recall { display: flex; flex: 1; align-items: center; min-width: 0; gap: var(--s-8); padding: var(--s-8); border-radius: var(--r-10); text-align: left; font-size: var(--f-13); }
+.earlier-recall:hover { background: var(--soft); }
+.earlier-recall > span:first-child { display: grid; gap: var(--s-2); flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.earlier-recall > span:last-child { flex: none; color: var(--accent); }
+.earlier-recall small, .earlier-pages { color: var(--muted); font-size: var(--f-12); }
+.earlier-excerpt { font-size: var(--f-12); color: var(--ink-soft); }
+.earlier-pages { display: flex; align-items: center; justify-content: space-between; }

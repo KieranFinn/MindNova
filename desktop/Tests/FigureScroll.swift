@@ -19,7 +19,7 @@ extension AppCheck {
                   '生成可交互知识关系网络','演示动态函数的参数变化','给我一个三维太阳系轨道时间模拟','自定义交互图示，画相位花环'];
                 const progress = document.createElement('p');
                 progress.className = 'hint';
-                const field = await until(() => $('[aria-label="区域名称"]'));
+                const field = await until(() => $('#first-question'));
                 field.parentElement.insertAdjacentElement('afterend',progress);
                 const began = performance.now();
                 for(let i=0;i<192;i++) {
@@ -43,11 +43,7 @@ extension AppCheck {
             try await page(#"""
                 window.report = JSON.parse(sessionStorage.getItem('scrollCheck'));
                 window.charts = () => [...document.querySelectorAll('figure[data-figure-id]')];
-                window.area = async key => {
-                  const target = await until(() => document.querySelector('[data-testid="region-'+key+'"]'));
-                  if (!target.classList.contains('active')) target.querySelector('.region-select').click();
-                  await until(() => target.classList.contains('active'));
-                };
+                window.area = pickRegion;
                 window.pauseFor = ms => new Promise(done => setTimeout(done,ms));
                 window.inspectReady = async () => {
                   await until(() => charts().length === report.count, 20000);

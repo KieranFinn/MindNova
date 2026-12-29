@@ -111,12 +111,10 @@ async function example(entry) {
   await button(chart, '单步').click();
   await button(chart, '单步').click();
   await shot(title + ' · 模型的图示', board);
-  await button(chart, '保存版本').click();
-  await expect(chart).toHaveAttribute('data-version', '2');
   await button(chart, '问这张图').click();
   row.followMs = await ask(follow);
   await expect(chart).toHaveAttribute('data-figure-id', original, { timeout: 4000 });
-  await expect(chart).toHaveAttribute('data-version', '3');
+  await expect(chart).toHaveAttribute('data-version', '2');
   await expect(field).toHaveValue(String(expected));
   await expect(chart.getByLabel('演示进度')).toHaveValue('2');
   await shot(title + ' · 追问调整', board);
@@ -127,12 +125,6 @@ async function example(entry) {
   row.bytes = (await stat(target)).size;
   await page.reload();
   await expect(field).toHaveValue(String(expected));
-  await button(chart, '版本对比').click();
-  await expect(chart.locator('td.changed')).toHaveText(String(expected));
-  await shot(title + ' · 比较并还原', chart.locator('.figure-history'));
-  await button(chart, '恢复这个版本').click();
-  await expect(chart).toHaveAttribute('data-version', '4');
-  await expect(field).toHaveValue(String(initial));
   row.ok = true;
   console.log(kind, '完整回答', row.answerMs, 'ms，追问', row.followMs, 'ms，文件', row.bytes, '字节', row.frames);
 }

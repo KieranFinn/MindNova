@@ -1,7 +1,7 @@
 import type { EvidenceSpan, Message } from '../../shared/types';
 
 const MAX = 400;
-export type Slice = { text: string; span: EvidenceSpan };
+type Slice = { text: string; span: EvidenceSpan };
 
 /** 从完整消息中挑原话。用码点计位置，与引擎一致，重复句子也有不同的起止点。 */
 export function choices(message: { content: string; revision?: string }, preferred?: EvidenceSpan): Slice[] {

@@ -91,6 +91,7 @@ try {
     await canvas.press('PageDown');
     await page.waitForFunction(value=>document.querySelector('[aria-label="演示进度"]').value!==value,start);
     assert.ok(await focused(canvas));
+    await btn('更多').click();
     await btn('返回导出时的状态').click();
     assert.equal(await seek.inputValue(),start);
     await btn('全屏查看').click();

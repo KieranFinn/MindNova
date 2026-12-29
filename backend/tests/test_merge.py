@@ -40,7 +40,7 @@ def test_excerpts_are_clean_and_not_all_the_same():
         Message(f"m{seq}", "n", role, content, AT, seq=seq, request_id="r")
         for seq, role, content in ((1, "user", "怎么调？"), (2, "assistant", f"{steps}。\n步长太大会反复越过最低点。\n先热身，再逐步衰减。"))
     )
-    options = local_options("n", "a", [Turn("m1", question, answer)], [])
+    options = local_options("n", "a", [Turn("m1", question, answer)])
     assert [option.text for option in options] == [
         "第 一 步：记下这一轮的数值，和上一轮比一比。", "步长太大会反复越过最低点。", "先热身，再逐步衰减。",
     ]
@@ -49,12 +49,10 @@ def test_excerpts_are_clean_and_not_all_the_same():
         assert plain(answer.content[quote.start:quote.end]) == option.text
 
 
-async def test_knowledge_cards_come_first(client):
+async def test_local_points_only_use_dialogue(client):
     region, a, b = await two(client)
-    answer = next(item for item in await call(client, "GET", f"/nodes/{a}/messages") if item["role"] == "assistant")
-    await call(client, "POST", f"/nodes/{a}/knowledge", message_id=answer["id"])
     options = [item for item in (await preview(client, region, a, b))["options"] if item["nodeId"] == a]
-    assert [item["kind"] for item in options][:2] == ["knowledge", "excerpt"]
+    assert options and all(item["kind"] == "excerpt" for item in options)
 
 
 async def test_the_model_only_picks_from_numbered_lines(client):

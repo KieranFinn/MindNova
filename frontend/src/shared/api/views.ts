@@ -1,11 +1,11 @@
-import type { GroupDraft, GroupMethod, LayoutPosition, Lens, SavedView, Template, TopicGroup, TreeDraft } from '../types';
+import type { GroupDraft, GroupMethod, LayoutPosition, Lens, SavedView, TopicGroup, TreeDraft } from '../types';
 import { paid, request } from './core';
 
 const path = (regionId: string, view: Lens) => `/regions/${regionId}/views/${view}`;
 export const getView = (regionId: string, view: Lens, signal?: AbortSignal) =>
   request<SavedView>(path(regionId, view), 'GET', undefined, signal);
 
-export type ViewEdit = { positions: LayoutPosition[] } | { groups: TopicGroup[] } | { template: Template } | { draftId: string } | { groupDraftId: string; names: Record<string, string>; members: Record<string, string[]> } | 'tidy';
+export type ViewEdit = { positions: LayoutPosition[] } | { groups: TopicGroup[] } | { draftId: string } | { groupDraftId: string; names: Record<string, string>; members: Record<string, string[]> } | 'tidy';
 export function editView(regionId: string, state: SavedView, change: ViewEdit) {
   const body = { requestId: crypto.randomUUID(), expectedVersion: state.version };
   const url = path(regionId, state.view);

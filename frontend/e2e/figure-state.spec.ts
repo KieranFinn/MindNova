@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { draw, forward, illustrate, test } from './graphics';
+import { draw, forward, illustrate, test, more } from './graphics';
 import { answers, artifact, composer, createRegion, send } from './helpers';
 
 const button = (target: Page | Locator, label: string) => target.getByRole('button', { name: label, exact: true });
@@ -24,7 +24,10 @@ test.describe('三维播放与图解回执',()=>{
     const figure = saved(page);
     const pause = button(figure, '暂停');
     await expect(pause).toBeVisible();
+    await expect(button(figure,'全屏查看')).toHaveCount(0);
+    await expect(figure.locator('.figure-more')).toHaveAttribute('aria-expanded','false');
     await pause.click();
+    await more(figure);
     const input = figure.getByLabel('地球初速数值');
     await input.fill('1.24');
     await input.blur();
@@ -45,6 +48,16 @@ test.describe('三维播放与图解回执',()=>{
     await button(figure,'移至右侧').click();
     await expect(button(page,'移回对话')).toHaveCount(1);
     await expect(page.locator('.interaction-sheet')).toBeInViewport();
+    await button(page,'收起探索工具').click();
+    const sheet=page.locator('.interaction-sheet');
+    await expect(sheet).toBeHidden();
+    await expect(sheet).toHaveCSS('pointer-events','none');
+    await expect(sheet.locator('.figure-body')).toHaveAttribute('data-in-view','false');
+    await button(page,'打开探索工具').click();
+    await expect(sheet).toBeVisible();
+    await expect(sheet.locator('.figure-body')).toHaveAttribute('data-in-view','true');
+    await expect(axis).toHaveValue('12');
+    await expect(input).toHaveValue('1.24');
     await button(figure,'全屏查看').click();
     const full = page.getByRole('dialog');
     await expect(button(full, '退出全屏')).toBeFocused();
@@ -57,8 +70,11 @@ test.describe('三维播放与图解回执',()=>{
       expand.click();
     });
     await expect(full).toBeVisible();
+    await button(full,'收起更多操作').click();
     await button(full,'退出全屏').evaluate((el: HTMLButtonElement) => el.click());
     await expect(full).toHaveCount(0);
+    await expect(button(figure,'更多')).toBeFocused();
+    await more(figure);
     await expect(axis).toHaveValue('12');
     await expect(input).toHaveValue('1.24');
     expect(await canvas.evaluate((el, first) => first === el, original)).toBe(true);
@@ -99,6 +115,7 @@ test.describe('三维播放与图解回执',()=>{
       await expect(figure.locator('.figure-body')).toHaveAttribute('data-ready','true');
       await expect.poll(()=>reading).toBe(true);
       const canvas=await figure.locator('canvas[role=img]').elementHandle();
+      await more(figure);
       await button(figure,'全屏查看').click();
       const dialog=page.getByRole('dialog');
       const speed=dialog.getByLabel('地球初速数值');
@@ -127,6 +144,7 @@ test.describe('三维播放与图解回执',()=>{
       expect(puts.length).toBeGreaterThan(0);
       expect(puts.every(v=>v===1.12)).toBe(true);
       await page.reload();
+      await more(figure);
       await expect(figure.getByLabel('地球初速数值')).toHaveValue('1.12');
       await expect(figure.getByLabel('演示进度')).toHaveValue(at);
     } finally { history.resume();ack.resume(); }
@@ -151,6 +169,7 @@ test('普通回答只在点图解后建图，附图追问限一轮，单纯解�
   expect(drawings).toBe(0);
   const first=await illustrate(page);
   const chart=saved(page);
+  await more(chart);
   const eta=chart.getByLabel('学习率 η数值');
   await eta.fill('2');await eta.blur();
   await button(chart,'问这张图').click();
@@ -172,7 +191,7 @@ test('普通回答只在点图解后建图，附图追问限一轮，单纯解�
 
 test.describe('参数曲线',()=>{
   test.use({example:'custom'});
-  test('模型生成的声明式花环在全屏切换中复用画布，改参后能另存并重新打开', async({page})=>{
+  test('模型生成的声明式花环在全屏切换中复用画布，改参后自动保存并重新打开', async({page})=>{
     await page.goto('/');
     await createRegion(page,'相位花环');
     const row=await draw(page,'用通用场景演示相位花环');
@@ -180,6 +199,7 @@ test.describe('参数曲线',()=>{
     await expect(body).toHaveAttribute('data-kind','scene');
     await expect(body).toHaveAttribute('data-renderer',/^(WebGL2|Canvas 3D)$/);
     const canvas=await body.locator('canvas[role=img]').elementHandle();
+    await more(figure);
     const peaks=figure.getByLabel('a数值',{exact:true});
     await peaks.fill('7');await peaks.blur();
     await button(figure,'全屏查看').click();
@@ -188,11 +208,57 @@ test.describe('参数曲线',()=>{
     await expect(figure).toHaveAttribute('data-revision','2');
     expect(await canvas!.evaluate(el=>el.isConnected)).toBe(true);
     await page.screenshot({path:artifact('隔离画布-已调参.png')});
-    await button(figure,'保存版本').click();
-    await expect(figure).toHaveAttribute('data-version','2');
+    await expect(figure).not.toContainText(/待保存|保存中/);
+    await expect(figure).toHaveAttribute('data-version','1');
     await page.reload();
     await expect(figure).toHaveAttribute('data-figure-id',row.id);
+    await more(figure);
     await expect(peaks).toHaveValue('7');
     await page.screenshot({path:artifact('隔离画布-重新打开.png')});
+  });
+});
+
+test.describe('同一规律上的预测与实测',()=>{
+  test.use({example:'probes'});
+  test('预测在对话、右栏和全屏间连续，实测单独记入个人知识',async({page})=>{
+    await page.goto('/');
+    await createRegion(page,'对照实验');
+    await send(page,'两个摆的质量和长度怎样影响周期？');
+    const reply=page.waitForResponse(r=>r.url().endsWith('/illustrations')&&r.request().method()==='POST');
+    await button(answers(page).last(),'图解').click();
+    expect((await reply).status()).toBe(200);
+    const figure=saved(page), choices=figure.locator('.probe-choices button');
+    await expect(choices).toHaveCount(3);
+    await expect(figure.locator('.lesson-notes')).toBeHidden();
+    const drag=async()=>{
+      const layer=figure.locator('.probe-layer');
+      await layer.scrollIntoViewIfNeeded();
+      const b=(await layer.boundingBox())!;
+      await page.mouse.move(b.x+b.width*.38,b.y+b.height*.52);
+      await page.mouse.down();
+      await page.mouse.move(b.x+b.width*.58,b.y+b.height*.52,{steps:5});
+      await page.mouse.up();
+    };
+    await drag();
+    await expect(figure.locator('.figure-body')).toHaveAttribute('data-playing','false');
+    await choices.nth(2).click();
+    await button(figure,'移至右侧').click();
+    await expect(choices.nth(2)).toHaveAttribute('aria-pressed','true');
+    await button(figure,'全屏查看').click();
+    await page.keyboard.press('Escape');
+    await expect(choices.nth(2)).toHaveAttribute('aria-pressed','true');
+    const record=page.waitForResponse(r=>r.url().endsWith('/predictions')&&r.request().method()==='POST');
+    await drag();
+    await expect(figure.locator('.probe-readings')).toContainText('计时中');
+    const response=await record;
+    expect(response.status()).toBe(200);
+    expect(await response.json()).toMatchObject({matched:false,observed:{relation:'eq'}});
+    await expect(figure.locator('.probe-status')).toContainText('已记入个人实验记录');
+    await expect(figure.locator('.probe-reflect')).toContainText('惯性');
+    await button(figure,'下一题').click();
+    await expect(figure.locator('.probe-header')).toContainText('乙的摆长减半');
+    await expect(figure.locator('.probe-readings')).toHaveCount(0);
+    await page.reload();
+    await expect(figure.locator('.probe-header')).toContainText('乙的摆长减半');
   });
 });

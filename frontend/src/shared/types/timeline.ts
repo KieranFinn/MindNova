@@ -26,7 +26,7 @@ export type TimelineStep = StepBase & (
   | { kind: 'sent'; nodeId: string; data: { question: string; withdrawn?: boolean } }
   | { kind: 'study'; nodeId: string; data: { activity: string; label?: string; number?: number; hint?: string } }
   | { kind: 'start'; nodeId: string; data: { title: string; name: string } }
-  | { kind: 'root'; nodeId: string; data: { title: string } }
+  | { kind: 'root'; nodeId: string; data: { title: string; splitFrom?: string; splitQuestions?: string[] } }
   | { kind: 'capsule'; nodeId: string; data: {
     title: string; asked: Asked[]; placement?: Placement; position: LayoutPosition | null; withdrawnRounds?: number;
   } }
@@ -43,7 +43,7 @@ export type TimelineStep = StepBase & (
   | { kind: 'extend'; nodeId: string; data: { title: string; parent: string; fork: string | null; reference: string } }
   | { kind: 'confirm'; nodeId: string; data: { title: string } }
   | { kind: 'rename'; nodeId: string; data: { before: string; title: string } }
-  | { kind: 'delete'; nodeId: string; data: { title: string; nodes: string[] } }
+  | { kind: 'delete'; nodeId: string; data: { title: string; nodes: string[]; splitBack?: string } }
   | { kind: 'ask'; nodeId: string; data: Asked }
   | { kind: 'knowledge' | 'forget'; nodeId: string; data: { cards: string[] } }
   | { kind: 'report'; nodeId: null; data: { report: string } }

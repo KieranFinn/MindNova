@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { FigureIntent, Message, SelectedReferences } from '../../shared/types';
+import type { FigureIntent, Message } from '../../shared/types';
 import { useEvent } from '../../shared/useEvent';
 import { FigureLibrary, type FigureSession } from './library';
 import { definition } from './state';
@@ -34,12 +34,11 @@ interface Panel {
   generating: boolean;
   parked?: boolean;
   locked?: string;
-  references?: SelectedReferences;
   onSend: (intent: FigureIntent) => boolean;
 }
 
 /** 明确点选“问这张图”才带这一次的参数。同一窗口切换节点不能带走图示或待发送的操作。 */
-export function useFigures({ nodeId, regionId, messages, held, generating, parked, locked, draft, references, onSend }: Panel) {
+export function useFigures({ nodeId, regionId, messages, held, generating, parked, locked, draft, onSend }: Panel) {
   const dock = useContext(DockContext);
   const book = useMemo(() => new FigureLibrary(nodeId, regionId), [nodeId, regionId]);
   const practice = useMemo(() => new PracticeBook(nodeId,regionId),[nodeId,regionId]);
@@ -99,7 +98,7 @@ export function useFigures({ nodeId, regionId, messages, held, generating, parke
     book, practice, cases, held, locked, ask: held || generating || parked ? undefined : ask,
   }), [book, practice, cases, held, locked, ask, generating, parked]);
 
-  const stillCurrent = useEvent(() => ({ active, book, nodeId, draft, references, generating, held }));
+  const stillCurrent = useEvent(() => ({ active, book, nodeId, draft, generating, held }));
   const send = useEvent(async () => {
     if (held || generating || parked || !draft.trim()) return;
     if (!active) { onSend(intent); return; }
@@ -113,7 +112,7 @@ export function useFigures({ nodeId, regionId, messages, held, generating, parke
       const now = stillCurrent();
       if (!alive.current || writing.current !== ticket || book !== now.book || active !== now.active
         || nodeId !== now.nodeId || now.generating || now.held) return;
-      if (draft !== now.draft || references !== now.references) {
+      if (draft !== now.draft) {
         warn('输入已经改变，请确认后重新发送。');
         return;
       }

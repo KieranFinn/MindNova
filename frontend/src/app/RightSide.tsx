@@ -1,5 +1,6 @@
-import { useMemo } from 'react';
-import { KnowledgeCards, Report } from '../features/panels';
+import { useEffect, useMemo, useState } from 'react';
+import { sidebarHidden } from '../shared/shell';
+import { LearningRecords, Report } from '../features/panels';
 import { ReportOffer } from '../features/analysis/ReportOffer';
 import { hasArchive, useOpportunity, useQuietOffer } from '../features/analysis/useReports';
 import { GraphCanvas } from '../features/graph/GraphCanvas';
@@ -8,16 +9,22 @@ import { ToolsPanel } from './ToolsPanel';
 import type { AppModel } from './useApp';
 import { useEvent } from '../shared/useEvent';
 
-/** 右栏：图谱、知识、报告，同一时间只看一样。 */
 export function RightSide({ app }: { app: AppModel }) {
-  const { activeNode, activeNodeId, activeRegion, capsule, capsuleFlow, drag, knowledgeSource, nodes, reporting, workspace } = app;
+  const { activeNode, activeNodeId, activeRegion, capsule, capsuleFlow, drag, nodes, reporting, workspace } = app;
   const revision = useMemo(() => [activeRegion?.lastActiveAt, app.settings?.version, ...Object.values(nodes).map(
-    (node) => [node.id, node.rounds, node.parentId, node.adoptionVersion, node.title, node.knowledgeCount, node.virtual].join('/'),
+    (node) => [node.id, node.rounds, node.parentId, node.adoptionVersion, node.title, node.virtual].join('/'),
   )].join('|'), [nodes, activeRegion?.lastActiveAt, app.settings?.version]);
   useOpportunity(reporting, workspace.nodesLoading ? undefined : activeRegion?.id, revision);
   const status = activeRegion && reporting.reports[activeRegion.id];
   const archive = !capsule && hasArchive(status);
   const panel = app.panel === 'report' && !archive ? 'graph' : app.panel;
+  const { mapNotice, reveal, pad } = app.intentEngine;
+  const [missed, setMissed] = useState<string>();
+  // 只为收起时到达的自动建议提供查看入口。已打开的分支直接展示在图谱上。
+  const pending = reveal && mapNotice;
+  useEffect(() => {
+    setMissed(pending && sidebarHidden('right') ? pending : undefined);
+  }, [pending]);
   const offer = useQuietOffer(capsule || status?.generating ? null : status?.opportunity,
     Boolean(activeNodeId && app.generating.has(activeNodeId)));
   const partner = useEvent(() => { if (activeNode) app.merging.setPartnerFor(activeNode); });
@@ -25,7 +32,10 @@ export function RightSide({ app }: { app: AppModel }) {
   return (
     <ToolsPanel dock={app.dock} archive={archive} drawer={app.drawer} panel={panel} onSelect={app.showPanel} onClose={() => app.setDrawer(null)}>
       {!activeRegion && (
-        <div className="empty-panel">还没有打开的区域。<Hint id="graph.empty" inline>打开以后，这里会显示图谱和知识卡。</Hint></div>
+        <div className="empty-panel empty-workspace">
+          <span>{panel === 'knowledge' ? '还没有学习记录' : '从一个问题开始'}</span>
+          <Hint id="graph.empty" inline>{panel === 'knowledge' ? '练习和图解实验的记录会出现在这里。' : '提问后，图谱会在这里展开。'}</Hint>
+        </div>
       )}
       {activeRegion && offer && panel !== 'knowledge' && (
         <ReportOffer key={offer.token} item={offer}
@@ -36,8 +46,11 @@ export function RightSide({ app }: { app: AppModel }) {
           }}
         />
       )}
+      {panel === 'graph' && activeRegion && missed && missed === mapNotice && reveal &&
+        <button className="text-button map-arrival" type="button" onClick={reveal}>查看分支建议</button>}
       {panel === 'graph' && activeRegion && (
         <GraphCanvas
+          prediction={pad}
           regionId={activeRegion.id}
           nodes={nodes}
           positions={workspace.positions}
@@ -62,18 +75,11 @@ export function RightSide({ app }: { app: AppModel }) {
           onTidy={workspace.tidy}
         />
       )}
-      {panel === 'knowledge' && capsule && (
-        <div className="empty-panel">灵感胶囊还没有知识卡。<Hint id="knowledge.capsule" inline>放进区域后，就能从回答里提取。</Hint></div>
+      {panel === 'knowledge' && activeRegion && capsule && (
+        <div className="empty-panel">独立灵感胶囊不记录区域学习进度。</div>
       )}
       {panel === 'knowledge' && activeNode && !capsule && (
-        <KnowledgeCards
-          key={activeNode.id}
-          nodeId={activeNode.id}
-          nodes={nodes}
-          sourceMessageId={knowledgeSource?.nodeId === activeNode.id ? knowledgeSource.id : null}
-          onNavigate={app.openNode}
-          onChanged={workspace.refresh}
-        />
+        <LearningRecords key={activeNode.id} node={activeNode} onNavigate={app.openNode} />
       )}
       {panel === 'report' && activeRegion && (
         <Report

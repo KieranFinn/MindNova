@@ -31,7 +31,7 @@ extension AppCheck {
         await step("预览版独立身份、空白库、无环境密钥、更新关闭") {
             try await opened()
             try await page("""
-                await until(() => $('[aria-label="区域名称"]'));
+                await until(() => $('#first-question'));
                 if (document.documentElement.dataset.preview !== 'true') throw Error('没有独立预览标识');
                 const read = async path => (await fetch('/api/v1/'+path)).json();
                 const models = await read('settings/model');
@@ -60,7 +60,7 @@ extension AppCheck {
         await checkSingleRoot()
         await step("预览切换三种视图后仍能返回原起点") {
             try await page("""
-                for (const view of ['知识层级', '关系网', '探索路径']) {
+                for (const view of ['知识层级', '关系网', '思维星图']) {
                     await press(view, $('.graph-section'));
                     await until(() => byText(view,$('.graph-section')).getAttribute('aria-pressed') === 'true');
                     await until(() => $('.react-flow__node'));

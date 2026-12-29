@@ -2,39 +2,67 @@ import { useEffect, useRef, useState } from 'react';
 import { estimateContext } from '../../shared/api';
 import { useModelRevision } from '../../shared/modelRevision';
 import { watchStudy } from '../../shared/studySelection';
-import type { ContextEstimate, FigureIntent, SelectedReferences } from '../../shared/types';
+import type { ContextEstimate, FigureIntent } from '../../shared/types';
 
-/** 停下来不打字这么久，才去算一次。 */
 const PAUSE_MS = 350;
 
-/**
- * 这一问会带上什么。只读，不调模型。
- * version 变了（答完一轮、换了节点）马上重算，打字时等停下来再算；迟到的旧结果丢掉。
- */
-export function useEstimate(nodeId: string, question: string, version?: string, picked?: SelectedReferences, intent?: FigureIntent) {
-  const [found, setFound] = useState<{ nodeId: string; model: number; picked?: SelectedReferences; intent?: FigureIntent; estimate: ContextEstimate } | null>();
+interface Readout {
+  nodeId:string; model:number; intent?:FigureIntent;
+  question:string; version:string; change:number; estimate:ContextEstimate;
+}
+
+/** 估算与正文共用一次只读请求。打字停下后合并更新，换节点、权限或模型时立即隔离旧结果。 */
+export function useEstimate(nodeId:string, question:string, version?:string, intent?:FigureIntent, open=false) {
+  const [found, setFound] = useState<Readout | null>();
   const [change, revise] = useState(0);
+  const [refresh, update] = useState(0);
   useEffect(() => watchStudy(() => revise(value => value + 1), 'mindnova:selection'), []);
+  useEffect(() => {
+    if (!open) return;
+    let pending:ReturnType<typeof setTimeout>;
+    const request = () => {
+      clearTimeout(pending);
+      pending = setTimeout(() => update(value => value + 1), 160);
+    };
+    const reviewed = (event:Event) => {
+      if ((event as CustomEvent).detail === nodeId) request();
+    };
+    window.addEventListener('mindnova:node-reviewed', reviewed);
+    window.addEventListener('mindnova:inference-changed', request);
+    return () => {
+      clearTimeout(pending);
+      window.removeEventListener('mindnova:node-reviewed', reviewed);
+      window.removeEventListener('mindnova:inference-changed', request);
+    };
+  }, [nodeId, open]);
   const computed = useRef('');
   const model = useModelRevision();
+  const same = found && found.nodeId === nodeId && found.model === model && found.intent === intent;
+  const current = same && found.change === change && found.version === version && found.question === question;
   useEffect(() => {
-    // 消息回读期间保留同一节点、同一授权范围的估算，沿用已打开的明细。
+    if (!open || !current || !found.estimate.preview?.runs?.some(run=>run.status === 'running')) return;
+    const timer = setTimeout(() => update(n => n + 1), 1500);
+    return () => clearTimeout(timer);
+  }, [found, current, open]);
+  useEffect(() => {
     if (!version) return;
-    const controller = new AbortController();
-    const key = `${nodeId}:${version}:${model}:${change}:${picked?.referenceDraftId ?? ''}:${intent?.figures}:${intent?.figure?.id}:${intent?.figure?.revision}`;
+    const key = JSON.stringify([nodeId,version,model,change,intent,open,refresh]);
     const typing = computed.current === key;
     computed.current = key;
+    if (!open && current) return;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      estimateContext(nodeId, question, controller.signal, picked, undefined, undefined, intent).then(
-        (estimate) => { if (!controller.signal.aborted) setFound({ nodeId, model, picked, intent, estimate }); },
-        () => { if (!controller.signal.aborted) setFound(null); }, // 算不出来就不显示，不耽误提问
+      estimateContext(nodeId, question, controller.signal, intent, open).then(
+        estimate => {
+          if (!controller.signal.aborted) setFound({nodeId,model,intent,question,version,change,estimate});
+        },
+        () => { if (!controller.signal.aborted) setFound(null); },
       );
     }, typing ? PAUSE_MS : 0);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [nodeId, question, version, model, picked, intent, change]);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [nodeId, question, version, model, intent, change, open, refresh]);
   if (!found) return found;
-  if (found.nodeId === nodeId && found.model === model && found.picked === picked && found.intent === intent) return found.estimate;
+  if (!same || change !== found.change) return;
+  if (current || !found.estimate.preview) return found.estimate;
+  return {...found.estimate, preview:undefined};
 }

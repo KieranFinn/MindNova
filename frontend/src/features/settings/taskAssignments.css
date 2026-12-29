@@ -1,0 +1,44 @@
+.task-assignments {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-12);
+  container-type: inline-size; color: var(--ink-soft); font-size: var(--f-13);
+}
+.task-heading, .task-save, .task-row .intent-switch {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s-8);
+}
+.task-heading .text-button { font: inherit; min-height: 24px; }
+.task-assignments > h3 { margin-top: var(--s-8); }
+.task-assignments .task-group {
+  min-inline-size: 0; padding: 0 var(--s-12); border-radius: var(--r-10);
+  border: 1px solid var(--line); background: var(--soft);
+}
+.task-row { display: grid; min-width: 0; padding-block: var(--s-8); gap: var(--s-4); }
+.task-row + .task-row { border-top: 1px solid var(--line); }
+.task-row > label {
+  display: grid; grid-template-columns: minmax(7em, 1fr) minmax(0, 1.7fr);
+  align-items: center; gap: var(--s-8); color: var(--ink);
+}
+.task-row select {
+  width: 100%; min-width: 0; min-height: 34px; font: inherit; text-overflow: ellipsis;
+  padding: var(--s-4) var(--s-8); color: var(--ink); cursor: pointer;
+  border-radius: var(--r-6); background: var(--card); border: 1px solid var(--line);
+}
+.task-row select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.task-row select:hover { border-color: var(--line-strong); }
+.task-row .intent-switch { width: 100%; color: var(--ink-soft); font-size: var(--f-12); }
+.task-row .intent-switch span { flex: none; }
+.task-effective, .task-warning, .task-permission p {
+  font-size: var(--f-12); color: var(--muted); line-height: 1.55; overflow-wrap: anywhere;
+}
+.task-effective { text-align: right; }
+.task-warning { color: var(--accent); }
+.task-save {
+  position: sticky; bottom: calc(-1 * var(--s-8)); justify-content: flex-end;
+  background: var(--card); border-top: 1px solid var(--line); padding-block: var(--s-8);
+}
+@container (max-width: 375px) {
+  .task-row > label { grid-template-columns: minmax(0,1fr); gap: var(--s-4); }
+  .task-effective { text-align: left; }
+}
+@media (pointer: coarse) {
+  .task-row select, .task-row .intent-switch { min-height: var(--touch); }
+}

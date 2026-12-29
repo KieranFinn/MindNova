@@ -111,7 +111,7 @@ async function playback(panel) {
 
 export async function run(data) {
   const { page, calls, opts, report, measure, shot, sample, button, collect } = data;
-  const { start, send, ready, figure, body } = ui(data);
+  const { start, send, ready, extras, figure, body } = ui(data);
   report.cases = [];
   await page.addInitScript(watch);
   await page.goto('/');
@@ -135,6 +135,7 @@ export async function run(data) {
         const { mounted, loaded, submitted, interactive, visible } = row.initial;
         assert.ok(0 <= mounted && mounted <= loaded && loaded <= submitted && submitted <= interactive && submitted <= visible);
       });
+      await extras();
       await body.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
       await page.waitForTimeout(240);
       const before = calls.length;

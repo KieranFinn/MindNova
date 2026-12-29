@@ -142,8 +142,8 @@ def capsules(run: Run, seed: int) -> list[str]:
         ids.append(item["id"])
         if len(ids) in (19, 20, 21):
             queue = run.api.call("GET", "/capsules")
-            require([item["id"] for item in queue] == ids[::-1][:20], "胶囊队列在 20 条边界丢失或误删")
-    return ids[1:]
+            require([item["id"] for item in queue] == ids[::-1], "胶囊队列在 20 条边界丢失或误删")
+    return ids
 
 
 def concurrent(run: Run, ids: list[str], seed: int, count: int) -> dict[str, float]:

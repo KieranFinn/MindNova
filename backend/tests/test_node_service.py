@@ -157,7 +157,7 @@ async def test_delete_node_subtree(
     assert await node_service.get_node(child.id) is None
     assert await node_service.get_node(grandchild.id) is None
     assert await message_repo.get_by_node(grandchild.id) == []
-    assert await summary_repo.get_latest_by_node(grandchild.id) is None
+    assert await summary_repo.list_by_node(grandchild.id) == []
 
     # root 节点应保留
     assert await node_service.get_node(root.id) is not None

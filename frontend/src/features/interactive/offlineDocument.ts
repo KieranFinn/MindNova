@@ -1,11 +1,12 @@
 import { staticJourney, type Journey } from '../replay/sharePacket.ts';
 
-export type Runtime = { js:string; css:string; jsHash:string; cssHash:string };
+export type Runtime = { js:string; css:string; jsHash:string; cssHash:string; playerHash?:string };
 /** 独立文件只执行构建时签入的渲染器，模型内容作为不可执行的数据写入。 */
 export type OfflineKind = 'figure' | 'practice' | 'journey';
 export function offlineDocument(theme:string, kind:OfflineKind, data:unknown, bundle:Runtime) {
   if (!/^[a-z]{1,24}$/.test(theme)) theme = 'light';
-  const {css, js, jsHash, cssHash} = bundle;
+  const {css, js, jsHash, cssHash, playerHash} = bundle;
+  const scripts = [jsHash,playerHash].filter(Boolean).map(hash=>"'sha256-"+hash+"'").join(' ');
   const main = kind==='figure' ? 'figure-body' : kind === 'practice' ? 'practice-card' : 'journey';
   const subtitle = kind==='figure' ? '交互图示' : kind === 'practice' ? '练习' : '离线跟学';
   const fallback = kind === 'journey' ? staticJourney(data as Journey) : '此文件需要启用 JavaScript。';
@@ -14,7 +15,7 @@ export function offlineDocument(theme:string, kind:OfflineKind, data:unknown, bu
     .replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
   const policy = "default-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; "
     + "connect-src 'none'; img-src data:; script-src-attr 'none'; style-src-attr 'none'; "
-    + "script-src 'sha256-" + jsHash + "'; style-src 'sha256-" + cssHash + "'"
+    + "script-src " + scripts + "; style-src 'sha256-" + cssHash + "'"
     + "; worker-src 'none'";
   return '<!doctype html><html lang="zh-CN" data-theme="' + theme + '"><head><meta charset="utf-8">'
     + '<meta http-equiv="Content-Security-Policy" content="' + policy + '">'

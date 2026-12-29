@@ -2,16 +2,14 @@ from collections.abc import Callable
 from typing import Any
 
 from domain.abstraction import Abstraction, clean_abstraction, root_examples
-from domain.analysis import BigBangReport, KnowledgeCard
+from domain.analysis import BigBangReport
 from domain.capsule import CAPSULES
-from domain.knowledge_search import KnowledgeMatch
 from domain.message import Message
 from domain.figure_blocks import prose
 from domain.model_profiles import Task
 from domain.node import Node
 from domain.ports import (
     History,
-    KnowledgeRepository,
     LLMClient,
     MessageRepository,
     NodeRepository,
@@ -21,8 +19,8 @@ from domain.ports import (
 from domain.study import StudyStore
 from services import prompts
 from services.visibility import require_node
+from services.inference_timing import measure
 from services.answer_context import completed_assistant
-from services.knowledge_cards import KnowledgeCards
 from services.ask_json import BAD_FORMAT, ask_json
 from services.context_manager import ContextManager
 from services.errors import (
@@ -42,7 +40,6 @@ class AnalysisService:
         self,
         node_repo: NodeRepository,
         message_repo: MessageRepository,
-        knowledge_repo: KnowledgeRepository,
         report_repo: ReportRepository,
         llm_client: LLMClient,
         context_manager: ContextManager,
@@ -56,19 +53,11 @@ class AnalysisService:
     ):
         self.node_repo = node_repo
         self.message_repo = message_repo
-        self.knowledge_repo = knowledge_repo
         self.report_repo = report_repo
         self.llm_client = llm_client
         self.context_manager = context_manager
-        self.history = history
-        self.unit_of_work = unit_of_work
-        self.max_report_tokens = max_report_tokens
         self.task_clients = task_clients or {}
-        self.report_input_budget = report_input_budget
         self.model_version = model_version
-        self.study = study
-        self.cards = KnowledgeCards(node_repo, message_repo, knowledge_repo,
-                                    self.task_clients.get("knowledge", llm_client), context_manager, history, unit_of_work)
         self.bigbang = BigBang(
             node_repo, message_repo, report_repo, study, history, unit_of_work,
             self.task_clients.get("report", llm_client), report_input_budget or max_report_tokens,
@@ -99,10 +88,10 @@ class AnalysisService:
         target = await require_node(self.node_repo, node_id)
         source = await completed_assistant(self.message_repo, node_id, message_id)
         path = [node.title for node in await self.context_manager.visible_path(target)]
-        answer = await self._ask(
-            "followUps", prompts.FOLLOW_UPS_SYSTEM,
-            prompts.follow_ups_user(path, await self.message_repo.question_of(source), prose(source.content)),
-        )
+        user = prompts.follow_ups_user(path, await self.message_repo.question_of(source), prose(source.content))
+        client = self.task_clients.get("followUps", self.llm_client)
+        with measure(node_id, message_id, "追问建议", profile=getattr(client, "profile", None)):
+            answer = await ask_json(client, prompts.FOLLOW_UPS_SYSTEM, user)
         questions = answer.get("questions")
         if not isinstance(questions, list):
             raise AnalysisValidationError(BAD_FORMAT)
@@ -110,18 +99,6 @@ class AnalysisService:
         if not cleaned:
             raise AnalysisValidationError(BAD_FORMAT)
         return list(dict.fromkeys(cleaned))[:5]
-
-    async def extract_knowledge(self, node_id: str, message_id: str, settle: Settle = unregistered) -> list[KnowledgeCard]:
-        return await self.cards.extract_knowledge(node_id, message_id, settle)
-
-    async def list_knowledge(self, node_id: str) -> list[KnowledgeCard]:
-        return await self.cards.list_knowledge(node_id)
-
-    async def search_knowledge(self, node_id: str, question: str, limit: int = 20) -> list[KnowledgeMatch]:
-        return await self.cards.search_knowledge(node_id, question, limit)
-
-    async def delete_knowledge(self, node_id: str, card_id: str, version: int | None = None) -> None:
-        await self.cards.delete_knowledge(node_id, card_id, version)
 
     async def _report_nodes(self, region_id: str) -> list[Node]:
         # 待探索的建议还不属于用户走过的路径。

@@ -1,62 +1,42 @@
 import uuid
-from datetime import datetime
 
 import pytest
 
-from domain.datetime_utils import utc_now
-
+from domain.datetime_utils import naive_utc, utc_now
 from domain.node_summary import NodeSummary
 from infra.repositories import NodeSummaryRepository
 from tests.conftest import create_region
 
 
 @pytest.mark.asyncio
-async def test_save_and_get_latest_summary(summary_repo: NodeSummaryRepository):
-    """保存摘要后应能查询到最新摘要，同一 node 保存新摘要会覆盖旧摘要。"""
+async def test_saving_at_the_same_position_replaces_only_that_summary(summary_repo: NodeSummaryRepository):
+    """同一位置只留一份摘要，其他分叉独立保留。"""
     region = await create_region(summary_repo.db)
     node_id = region.root_node_id
 
-    old_summary = NodeSummary(
-        id=str(uuid.uuid4()),
-        node_id=node_id,
-        content="旧摘要",
-        message_count=5,
-        created_at=utc_now(),
-    )
-    await summary_repo.save(old_summary)
+    def summary(text: str, through: int):
+        return NodeSummary(str(uuid.uuid4()), node_id, text, through, naive_utc(utc_now()), through_seq=through)
 
-    fetched = await summary_repo.get_latest_by_node(node_id)
-    assert fetched is not None
-    assert fetched.content == "旧摘要"
-    assert fetched.message_count == 5
-
-    new_summary = NodeSummary(
-        id=str(uuid.uuid4()),
-        node_id=node_id,
-        content="新摘要",
-        message_count=10,
-        created_at=utc_now(),
-    )
-    await summary_repo.save(new_summary)
-
-    fetched = await summary_repo.get_latest_by_node(node_id)
-    assert fetched is not None
-    assert fetched.content == "新摘要"
-    assert fetched.message_count == 10
+    prior = summary("旧摘要", 5)
+    later = summary("另一分叉", 10)
+    revised = summary("新摘要", 5)
+    await summary_repo.save(prior)
+    await summary_repo.save(later)
+    await summary_repo.save(revised)
+    assert await summary_repo.list_by_node(node_id) == [revised, later]
 
 
 @pytest.mark.asyncio
-async def test_get_latest_summary_returns_none_when_missing(
+async def test_list_returns_empty_when_missing(
     summary_repo: NodeSummaryRepository,
 ):
-    """没有摘要时应返回 None。"""
+    """没有摘要时应返回空列表。"""
     region = await create_region(summary_repo.db)
-    fetched = await summary_repo.get_latest_by_node(region.root_node_id)
-    assert fetched is None
+    assert await summary_repo.list_by_node(region.root_node_id) == []
 
 
 @pytest.mark.asyncio
-async def test_delete_by_node(summary_repo: NodeSummaryRepository):
+async def test_delete_by_nodes(summary_repo: NodeSummaryRepository):
     """按 node_id 删除摘要。"""
     region = await create_region(summary_repo.db)
     node_id = region.root_node_id
@@ -66,10 +46,10 @@ async def test_delete_by_node(summary_repo: NodeSummaryRepository):
         node_id=node_id,
         content="摘要",
         message_count=3,
-        created_at=utc_now(),
+        created_at=naive_utc(utc_now()),
     )
     await summary_repo.save(summary)
-    assert await summary_repo.get_latest_by_node(node_id) is not None
+    assert await summary_repo.list_by_node(node_id) == [summary]
 
-    await summary_repo.delete_by_node(node_id)
-    assert await summary_repo.get_latest_by_node(node_id) is None
+    await summary_repo.delete_by_nodes([node_id])
+    assert await summary_repo.list_by_node(node_id) == []

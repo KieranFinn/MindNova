@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { shortTitle } from '../shared/text';
+import { questionTitle } from '../shared/words';
 import type { Anchor, ConversationNode } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
 import type { Workspace } from './useWorkspace';
@@ -27,7 +27,7 @@ export function useAsk({ nodes, addChild, openNode, send, onFailed }: AskOptions
       void send(before.nodeId, question, before.requestId);
       return;
     }
-    const branch = addChild(anchor, shortTitle(question));
+    const branch = addChild(anchor, questionTitle(question));
     if (!branch) return;
     const target = { nodeId: branch.child.id, requestId: crypto.randomUUID() };
     asked.current.set(key, target);

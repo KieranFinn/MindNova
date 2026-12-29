@@ -8,12 +8,17 @@
 
   /* 层级从低到高。对话框用浏览器的 dialog，天然在最上面 */
   --z-under: -1;
+  --z-sky: -2;
+  --z-graph-hover: 1500;
   --z-popover: 10;
   --z-scrim: 20;
   --z-drawer: 30;
   --z-full: 40;
   --z-drag: 45;
   --z-toast: 50;
+  /* 仅在图谱视口内使用。React Flow 会把当前节点提升到 1000。 */
+  --z-graph-drag: 1001;
+  --z-graph-target: 1002;
 
   /*
    * 尺子：六套设计规范共有的台阶。名字就是像素数。
@@ -21,6 +26,7 @@
    */
   --s-2: 2px;
   --s-4: 4px;
+  --s-6: 6px;
   --s-8: 8px;
   --s-12: 12px;
   --s-16: 16px;
@@ -31,10 +37,18 @@
   /* 字号：辅助说明、界面、阅读、小标题、大标题 */
   --f-12: 12px;
   --f-13: 13px;
+  --f-14: 14px;
   --f-15: 15px;
   /* 只给手机的输入框：再小，iOS 会在聚焦时放大整个页面 */
   --f-16: 16px;
   --f-18: 18px;
+  --f-20: 20px;
+  --lamp-default: #ffb65d;
+  --lamp-gold: light-dark(#ab600b, var(--lamp-default));
+  --lamp-mint: light-dark(#087c66, #66daba);
+  --lamp-sky: light-dark(#2462b1, #86bcff);
+  --lamp-gold-haze: light-dark(#efa538, #ff922d);
+  --lamp-gold-core: light-dark(#ae5b00, #fff1cd);
   --f-24: 24px;
   --f-hero: clamp(32px, 4vw, 48px);
 
@@ -88,6 +102,7 @@
   --ink-soft: #455c62;
   --muted: #5b6d71;
   --accent: #0d6b5f;
+  --drift: #7025d5;
   --figure-second: #4667ab;
   --figure-warm: #ad5b22;
   --accent-hover: #09564c;
@@ -125,6 +140,7 @@
   --ink-soft: #5a4f44;
   --muted: #6b5e50;
   --accent: #80522a;
+  --drift: #7025d5;
   --figure-second: #356a77;
   --figure-warm: #a53f44;
   --accent-hover: #67411f;
@@ -154,6 +170,7 @@
   --side: #242019;
   --window-side: #242019;
   --card: #2e2820;
+  --raised: #493a2c;
   --soft: #3a3228;
   --bubble: #3a3125;
   --line: #3d352a;
@@ -162,6 +179,7 @@
   --ink-soft: #cbc4b8;
   --muted: #b3aca1;
   --accent: #d4a574;
+  --drift: #cd9bff;
   --figure-second: #78bec4;
   --figure-warm: #f2a39a;
   --accent-hover: #e0b88a;
@@ -191,6 +209,7 @@
   --side: #1a1824;
   --window-side: #1a1824;
   --card: #222030;
+  --raised: #393750;
   --soft: #2d2b43;
   --bubble: #2a2b40;
   --line: #302d48;
@@ -199,6 +218,7 @@
   --ink-soft: #c5c9d8;
   --muted: #abafc2;
   --accent: #a8b8d8;
+  --drift: #cd9bff;
   --figure-second: #7ccdc1;
   --figure-warm: #edb077;
   --accent-hover: #c0cce8;
@@ -244,3 +264,9 @@
 @property --mark { syntax: "<color>"; inherits: true; initial-value: transparent; }
 @property --shadow { syntax: "<color>"; inherits: true; initial-value: transparent; }
 @property --scrim { syntax: "<color>"; inherits: true; initial-value: transparent; }
+
+/* 星图的轨道与背景色随外观切换。 */
+.stellar { --cool:#7a99c5; --warm:#56897a; --flare:var(--accent); }
+[data-theme=archive] .stellar { --cool:#719291; --warm:#a17a55; }
+[data-theme=workshop] .stellar { --cool:#98bbae; --warm:#c7b298; --flare:#f0ba7b; }
+[data-theme=hologram] .stellar { --cool:#82bcb9; --warm:#adb6d3; --flare:#bbcbff; }

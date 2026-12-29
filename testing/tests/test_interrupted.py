@@ -14,7 +14,7 @@ MOMENTS = {"还在写": "unknown", "正要存": "unknown", "刚存好": "committ
 
 
 class Desk:
-    """一个区域、两个聊过的节点，和三种会花钱又会留下东西的请求。"""
+    """一个区域、两个聊过的节点，和三种需要防止重复收费的请求。"""
 
     def __init__(self, engine: Engine):
         self.engine = engine
@@ -46,8 +46,8 @@ class Desk:
             self.answers.append(answer["id"])
 
     def order(self, kind: str, number: str) -> tuple[str, dict]:
-        if kind == "knowledge":
-            return f"/nodes/{self.a}/knowledge", {"messageId": self.said, "requestId": number}
+        if kind == "follow-ups":
+            return f"/nodes/{self.a}/follow-ups", {"messageId": self.said, "requestId": number}
         if kind == "report":
             path = f"/regions/{self.region}/analysis/bigbang"
             consent = prepare_report(self.engine, lambda url: self.client.get(url).raise_for_status().json(), path, self.answers)
@@ -84,7 +84,7 @@ class Desk:
 
 
 @pytest.mark.parametrize("moment", MOMENTS)
-@pytest.mark.parametrize("kind", ["merge", "knowledge", "report"])
+@pytest.mark.parametrize("kind", ["merge", "follow-ups", "report"])
 def test_quitting_halfway_is_told_honestly_and_never_paid_twice(engines, kind, moment):
     desk = Desk(engines())
     if kind == "report":
@@ -97,14 +97,20 @@ def test_quitting_halfway_is_told_honestly_and_never_paid_twice(engines, kind, m
     assert found["state"] == MOMENTS[moment]
     now = read(desk.engine.sandbox.database)
     assert dangling(now) == [] and now["generations"] == []
-    made = {"merge": ("merges", "nodes", "merge_members", "links"), "knowledge": ("knowledge_cards",), "report": ("reports",)}[kind]
+    made = {"merge": ("merges", "nodes", "merge_members", "links"), "follow-ups": ("operation_requests",), "report": ("reports",)}[kind]
     for table in made:
+        if kind == "follow-ups":
+            assert len(now[table]) == len(before[table]) + 1
+            continue
         assert (len(now[table]) > len(before[table])) is done, table  # 要么全在，要么一点没有
-    assert len(now["region_steps"]) == len(before["region_steps"]) + done
+    assert len(now["region_steps"]) == len(before["region_steps"]) + (done and kind != "follow-ups")
 
     # 同一个编号再问：存好的还回来，说不清的如实说。都不碰模型
     again = desk.client.post(path, json=body)
-    if done:
+    if done and kind == "follow-ups":
+        # 预览只保存在进程内，重启后仍能查到凭据，不能把丢失的预览当成未执行。
+        assert again.status_code == 409 and "preview_expired" in again.text
+    elif done:
         assert again.status_code == 200 and "error" not in again.text.split("event:")[-1]
     else:
         assert "outcome_unknown" in again.text and "收费" in again.text
@@ -131,4 +137,4 @@ def test_quitting_halfway_is_told_honestly_and_never_paid_twice(engines, kind, m
             seen = desk.engine.control("GET", "seen")
             assert not seen["blocked"] and not seen["requests"]
             assert [call["task"] for call in seen["calls"]] == ["chat", "chat", "report"]
-        assert len(read(desk.engine.sandbox.database)[made[0]]) == len(before[made[0]]) + 1
+        assert len(read(desk.engine.sandbox.database)[made[0]]) == len(now[made[0]]) + 1

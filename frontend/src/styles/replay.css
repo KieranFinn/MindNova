@@ -76,7 +76,7 @@
 .timeline-where { min-width: 110px; font-variant-numeric: tabular-nums; margin: 0; color: var(--ink-soft); font-size: var(--f-13); text-align: right; }
 .timeline-where span { display: block; color: var(--muted); font-size: var(--f-12); }
 
-@media (max-width: 1099px) {
+@media (max-width: 999px) {
   .replay-body { grid-template: "graph detail" minmax(0, 1fr) "bar bar" auto / minmax(0, 1fr) 300px; }
   .replay-steps { display: none; }
   .replay-map { margin-left: var(--s-16); }

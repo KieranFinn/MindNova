@@ -18,19 +18,24 @@ _LIMITS = {
 }
 
 
-def limits_for(spec: Spec) -> dict[str, tuple[Number, Number, Number]]:
-    if spec["kind"] != "scene":
+def limits_for(spec: Spec, series=None) -> dict[str, tuple[Number, Number, Number]]:
+    if spec["kind"] != "scene" and not spec.get("logic"):
         return _LIMITS[spec["kind"]]
-    return {c["key"]: (c["min"], c["max"], c["initial"]) for c in spec["controls"]}
+    data = ()
+    if any("range" in c for c in spec["controls"]):
+        from domain.machine import series_for
+        data = series_for(spec["logic"], series)
+    return {c["key"]: (min(c["min"], min(data)), max(c["max"], max(data)), c["initial"])
+            if c.get("range") == "series" else (c["min"], c["max"], c["initial"]) for c in spec["controls"]}
 
 
-def params(spec: Spec, raw: object) -> Params:
-    limits = limits_for(spec)
+def params(spec: Spec, raw: object, series=None) -> Params:
+    limits = limits_for(spec, series)
     if not isinstance(raw, dict) or not raw.keys() <= limits.keys():
         raise ValueError("图解参数不适用")
     for name, value in raw.items():
         lo, hi, _ = limits[name]
-        number(value, lo, hi)
+        number(value, lo, hi, integer=any(c["key"] == name and "options" in c for c in spec.get("controls", [])))
     return raw
 
 
@@ -66,7 +71,49 @@ def normalize(raw: Spec, *, stored: bool = False) -> Spec:
         raise ValueError("讲解必须单独经过审核和校验")
     if "lesson" in raw or "walk" in raw:
         raw = {key: value for key, value in raw.items() if key not in ("lesson", "walk")}
-    if kind == "scene":
+    if "logic" in raw:
+        from domain.machine import bind_ranges, execute, make_walk, narration, normalize_logic
+        from domain.scene_spec import _control, _items
+        if kind not in ("scene", "chart", "flow") or script is not None or (not stored and "narration" in raw):
+            raise ValueError("运行规则仅供场景、流程图和序列图使用")
+        data_only = kind == "scene" and isinstance(raw["logic"], dict) and "series" in raw["logic"]
+        controls = [_control(v) for v in _items(raw.get("controls", []), 6, 0 if kind == "chart" or data_only else 1)]
+        trajectory = None
+        if kind == "chart" and isinstance(raw["logic"], dict) and "trace" in raw["logic"]:
+            from domain.iteration import compile_trace
+            logic, trajectory = compile_trace(raw["logic"], controls, stored=stored)
+        else:
+            logic = normalize_logic(raw["logic"], controls, stored=stored)
+        defaults = {v["key"]: v["initial"] for v in controls}
+        data = {k:v for k,v in raw.items() if k not in ("logic", "narration")}
+        if kind == "scene":
+            result = normalize_scene(data, stored=stored, logic=logic)
+        elif kind == "flow":
+            if data.keys() - {"kind","title","guide","goal","controls","nodes","edges"}:
+                raise ValueError("动态流程图字段有误")
+            _network(data)
+            if any(rule.get("node", 32) >= len(data["nodes"]) for rule in logic["rules"]):
+                raise ValueError("规则未绑定流程节点")
+            result = dict(kind=kind, controls=controls, nodes=data["nodes"], edges=data["edges"],
+                          **{k:plain(data.get(k), n) for k,n in (("title",80),("goal",160),("guide",200))})
+            execute(logic, defaults)
+        else:
+            values = trajectory or logic.get("series")
+            if not values or data.keys() - {"kind","title","guide","goal","controls","values","labels"}:
+                raise ValueError("序列图需要有限数列")
+            if trajectory is None:
+                execute(logic, defaults)
+            result = dict(kind="chart", controls=controls, values=values,
+                          labels=[str(j) for j in range(len(values))],
+                          **{k:plain(data.get(k), n) for k,n in (("title",80),("goal",160),("guide",200))})
+        bind_ranges(logic, result["controls"])
+        result["logic"] = logic
+        if walk is not None:
+            story = narration(result, raw.get("narration", {}))
+            result["narration"] = story
+            result["walk"] = make_walk(result, story, walk["review"], defaults, stored=True)
+            walk = None
+    elif kind == "scene":
         result = normalize_scene(raw, stored=stored)
     else:
         if kind not in _LIMITS:
@@ -122,13 +169,13 @@ def parse_body(body: str | None) -> Spec | None:
         return None
 
 
-def parse_patch(body: str | None, spec: Spec) -> Params | None:
+def parse_patch(body: str | None, spec: Spec, series=None) -> Params | None:
     if not body or len(body) > 1024:
         return None
     try:
         raw = json.loads(body, object_pairs_hook=_unique)
         if isinstance(raw, dict) and set(raw) == {"kind", "params"} and raw["kind"] == "patch":
-            return params(spec, raw["params"])
+            return params(spec, raw["params"], series)
     except (ValueError, TypeError, ArithmeticError, RecursionError):
         pass
     return None

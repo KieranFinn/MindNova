@@ -1,3 +1,4 @@
+import { TaskCenter } from './TaskCenter';
 import { CapsuleList } from '../features/capsule/CapsuleList';
 import { NodeTree } from '../features/region/NodeTree';
 import { RegionList } from '../features/region/RegionList';
@@ -11,12 +12,13 @@ export function LeftSide({ app }: { app: AppModel }) {
   return (
     <Sidebar
       drawer={app.drawer}
-      modelLabel={!settings ? (app.retrySettings ? '读取失败' : '正在读取…') : settings.provider !== 'fake' ? settings.model :
+      modelLabel={!settings ? (app.retrySettings ? '读取失败' : '正在读取…') : app.needsModel ? '连接模型' : settings.provider !== 'fake' ? settings.model :
         Object.values(settings.taskModels ?? {}).some((task) => task.provider === 'openai') ? '离线对话 · 任务另配' : '离线演示'}
       onOpenSettings={() => app.setSettingsOpen(true)}
       onClose={() => app.setDrawer(null)}
       notice={(
         <>
+          <TaskCenter app={app} />
           <UpdateNotice update={app.update} />
           {app.composer.unsentCount > 0 && (
             <button className="unsent-link" onClick={() => app.composer.setFinding(true)}>
@@ -44,7 +46,6 @@ export function LeftSide({ app }: { app: AppModel }) {
         onExport={(region) => void app.exportFile(region.id)}
       />
       <CapsuleList
-        regions={app.regions}
         capsules={app.capsules}
         inspiration={app.inspiration}
         actions={app.actions}
@@ -53,7 +54,8 @@ export function LeftSide({ app }: { app: AppModel }) {
         drag={drag}
         waiting={!settings}
         retrySettings={app.retrySettings}
-        onAsk={app.capsuleFlow.ask}
+        onAsk={app.needsModel ? async () => { app.setSettingsOpen('model'); return false; } : app.capsuleFlow.ask}
+        onRecall={app.capsuleFlow.recall}
         onOpen={app.openCapsule}
         onDelete={(capsule) => app.removal.setDeletion({ type: 'capsule', capsule })}
       />
@@ -69,8 +71,6 @@ export function LeftSide({ app }: { app: AppModel }) {
           generating={generating}
           onRootAction={app.setRootAction}
           onSelect={app.selectPath}
-          onRename={workspace.renameNode}
-          onDelete={app.removal.askNode}
         />
       )}
     </Sidebar>

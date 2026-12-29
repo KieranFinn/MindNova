@@ -12,20 +12,20 @@ PROJECT = Path(__file__).resolve().parent.parent
 PARTS = ("app", "domain", "infra", "services", "web")
 # 运行时要用的包。版本取自 requirements-lock.txt，和 Mac 版、测试用的一致
 PACKAGES = (
-    "aiosqlite", "anyio", "fastapi", "greenlet", "httpx2", "pydantic", "pydantic-settings",
+    "aiosqlite", "anyio", "fastapi", "greenlet", "httpx2", "markdown-it-py", "pydantic", "pydantic-settings",
     "sqlalchemy", "sse-starlette", "uvicorn",
 )
 # 界面只许用应用自己的文件，和 desktop/Sources/WebBridge.swift 里的规定一样
 POLICY = (
     "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; "
-    "object-src 'none'; base-uri 'none'; frame-src 'none'"
+    "object-src 'none'; base-uri 'none'; worker-src blob:; frame-src https://mindnova-preview.invalid"
 )
 
 
 def copy_frontend(target: Path, *, android: bool = False) -> None:
     shutil.copytree(PROJECT / "frontend" / "dist", target)
     if android:
-        # Android 在 WebView 拦截响应时设置策略，避免 frame-src 'none' 同时封锁隔离的预览。
+        # Android 由 WebView 的本机资源响应设置策略。
         return
     page = target / "index.html"
     html = page.read_text(encoding="utf-8")

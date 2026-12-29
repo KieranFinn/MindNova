@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { Hint } from '../../shared/Hint';
+import { realModelOnly } from '../../shared/shell';
 import { CAPABILITIES, localAddress, originOf, readTemplate, exportTemplate } from '../../shared/profileTemplate';
 import { ConnectionFields } from './ConnectionFields';
 import type { Capability, ModelProfile, ProfileTemplate } from '../../shared/types';
-import { PRESETS, type ModelPreset } from './presets';
+import { DEFAULT_PRESET, PRESETS, type ModelPreset } from './presets';
 
 interface EditorProps {
+  version: number;
   value: ProfileTemplate;
   previous?: ModelProfile;
   busy: boolean;
@@ -17,14 +19,16 @@ const defaults: Capability[] = ['chat', 'stream', 'structured'];
 
 export function newProfile(): ProfileTemplate {
   return {
-    name: '', provider: 'openai', model: PRESETS[0].model, baseUrl: PRESETS[0].baseUrl,
+    name: '', provider: 'openai', model: DEFAULT_PRESET.model, baseUrl: DEFAULT_PRESET.baseUrl,
     inputBudget: null, outputLimit: null, capabilities: [...defaults],
   };
 }
 
 /** 密钥只属于本次编辑的地址。复制、导入和切换服务时都清空输入框。 */
-export function ProfileEditor({ value, previous, busy, onCancel, onSave }: EditorProps) {
-  const [draft, setDraft] = useState(value);
+export function ProfileEditor({ version, value, previous, busy, onCancel, onSave }: EditorProps) {
+  const [draft, setDraft] = useState<ProfileTemplate>(() => realModelOnly && value.provider === 'fake'
+    ? { ...value, provider: 'openai', baseUrl: value.baseUrl || DEFAULT_PRESET.baseUrl, model: value.model || DEFAULT_PRESET.model }
+    : value);
   const [key, setKey] = useState('');
   const [invalid, setInvalid] = useState('');
   const local = localAddress(draft.baseUrl);
@@ -67,18 +71,19 @@ export function ProfileEditor({ value, previous, busy, onCancel, onSave }: Edito
         <div className="profile-columns">
           <label>模板名称<input required maxLength={64} value={draft.name} placeholder="为这套连接起个名字"
             onChange={(event) => patch({ name: event.target.value })} /></label>
-          <label>协议<select value={draft.provider} onChange={(event) => {
+          {!realModelOnly && <label>协议<select value={draft.provider} onChange={(event) => {
             setKey('');
             const provider = event.target.value === 'fake' ? 'fake' : 'openai';
             patch({ provider, capabilities: [...defaults], ...(provider === 'openai' && !draft.baseUrl && {
-              model: PRESETS[0].model, baseUrl: PRESETS[0].baseUrl,
+              model: DEFAULT_PRESET.model, baseUrl: DEFAULT_PRESET.baseUrl,
             }) });
           }}>
             <option value="openai">OpenAI 兼容</option>
             <option value="fake">离线演示</option>
-          </select></label>
+          </select></label>}
         </div>
-        {real && <ConnectionFields template baseUrl={draft.baseUrl} model={draft.model} secret={key}
+        {real && <ConnectionFields template version={version} profileId={previous?.id} locked={busy}
+          baseUrl={draft.baseUrl} model={draft.model} secret={key}
           saved={!!hasKey} onAddress={address} onModel={model => patch({ model })} onSecret={setKey} />}
         <div className="profile-columns">
           <label>输入预算（token）<input type="number" inputMode="numeric" min={128} max={2000000}

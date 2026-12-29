@@ -97,7 +97,7 @@ class DeleteNode:
 def answered(run: Run, step: Step, node: str, text: str, result: dict[str, Any], status: str) -> None:
     """把这一轮记进小账本，并登记：该有一次提问的调用，发出去的内容要逐句核对。"""
     question, answer = run.n(result["userId"]), run.n(result["answerId"])
-    run.world.ask(node, run.n(result["requestId"]), question, answer, text, status)
+    run.world.ask(node, run.n(result["requestId"]), question, answer, text, status, rejection=step.data.get("rejection"))
     run.expect_talk(node, question, text, whole=step.data.get("whole", True))
 
 

@@ -1,7 +1,7 @@
 import type { Diagram, DiagramOptions, DiagramPreview, DiagramScope } from '../types';
 import { ApiError, paid, request } from './core';
 import { exportAttachment } from './export';
-import { androidDocument } from '../transport';
+import { packagedDocument } from '../transport';
 
 const endpoint = (nodeId: string) => `/nodes/${nodeId}/diagrams`;
 
@@ -25,7 +25,7 @@ export const generateDiagram = (nodeId: string, options: DiagramOptions, signal:
 
 /** Mac 用原生下载窗口。只将绘图用的九个颜色交给本机静态模板，不复制样式表或应用设置。 */
 function diagramPalette(anchor: HTMLAnchorElement | null) {
-  if (!anchor?.isConnected || (!androidDocument && window.location.protocol !== 'dmq:')) return '';
+  if (!anchor?.isConnected || (!packagedDocument && window.location.protocol !== 'dmq:')) return '';
   const page = anchor.ownerDocument;
   const style = getComputedStyle(page.documentElement);
   const canvas = page.createElement('canvas');

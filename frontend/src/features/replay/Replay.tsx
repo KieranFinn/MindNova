@@ -135,6 +135,7 @@ function Player({ regionId, frames, target, present, onOpen, onClose }: Omit<Rep
             <ExploreMap
               scene={drawing || changed ? 'layout-' + frame.step.seq : 'history'}
               cast="replay"
+              finalRegion={!drawing && index === frames.length-1 ? regionId : undefined}
               transferring={false}
               nodes={drawing?.nodes ?? frame.nodes}
               positions={drawing?.positions ?? frame.positions}

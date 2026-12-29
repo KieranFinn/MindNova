@@ -15,7 +15,7 @@ from infra.llm_client import FakeLLMClient
 from infra.repositories.study import StudyRepository
 from services import history_service
 from tests.bigbang_helpers import report_body, watch_report
-from tests.http_helpers import ask, new_region, post_and_hang_up
+from tests.http_helpers import ask, legacy_card, new_region, post_and_hang_up, run_sql
 
 
 async def steps_of(client, region_id: str) -> list[dict]:
@@ -38,13 +38,6 @@ async def stop_midway(client, node_id: str, content: str, request_id: str) -> No
     app.dependency_overrides[get_llm_client] = fast
 
 
-async def run_sql(statement: str) -> None:
-    """模拟没有演化记录的旧版本：绕过应用，直接改数据库。"""
-    async for session in app.dependency_overrides[get_db]():
-        await session.execute(text(statement))
-        await session.commit()
-
-
 async def test_every_action_becomes_one_step_in_order(client):
     region = await new_region(client, "梯度下降")
     url, root = f"/api/v1/regions/{region['id']}", region["rootNodeId"]
@@ -52,9 +45,6 @@ async def test_every_action_becomes_one_step_in_order(client):
     child = (await client.post(f"/api/v1/nodes/{root}/children", json={"title": "学习率"})).json()
     await client.patch(f"/api/v1/nodes/{child['id']}", json={"title": "学习率衰减"})
     await client.patch(f"/api/v1/nodes/{child['id']}", json={"title": "学习率衰减"})
-    card = (await client.post(f"/api/v1/nodes/{root}/knowledge", json={"messageId": answer["id"]})).json()[0]
-    await client.post(f"/api/v1/nodes/{root}/knowledge", json={"messageId": answer["id"]})
-    await client.delete(f"/api/v1/nodes/{root}/knowledge/{card['id']}")
     draft = (await client.post(f"{url}/abstract")).json()
     parent = (await client.post(f"{url}/abstract/apply", json={"draftId": draft["draftId"]})).json()
     nodes = (await client.get(f"{url}/nodes")).json()
@@ -78,7 +68,7 @@ async def test_every_action_becomes_one_step_in_order(client):
     steps = await steps_of(client, region["id"])
 
     assert kinds(steps) == [
-        "start", "sent", "ask", "branch", "rename", "knowledge", "forget", "abstract", "sent", "ask",
+        "start", "sent", "ask", "branch", "rename", "abstract", "sent", "ask",
         "confirm", "root", "move", "tidy", "sent", "ask", "sent", "ask", "sent", "ask",
         "report", "rename_region", "delete",
     ]
@@ -93,7 +83,6 @@ async def test_every_action_becomes_one_step_in_order(client):
             assert sent["data"] == {"question": done["data"]["question"]}
     assert by_kind["branch"]["data"] == {"title": "学习率", "parent": root, "fork": answer["id"]}
     assert by_kind["rename"]["data"] == {"before": "学习率", "title": "学习率衰减"}
-    assert by_kind["knowledge"]["data"]["cards"] == [card["id"]] and by_kind["knowledge"]["texts"] == []
     assert by_kind["abstract"]["nodeId"] == parent["id"] and by_kind["abstract"]["data"]["children"] == [root]
     assert [item["title"] for item in by_kind["abstract"]["data"]["suggestions"]] == draft["siblings"]
     # 连着拖了两下，算一步
@@ -199,10 +188,9 @@ async def test_existing_study_anchor_is_not_a_region_start_and_keeps_its_number(
 async def test_region_from_before_recording_is_rebuilt_and_marked(client):
     region = await new_region(client, "梯度下降")
     url, root = f"/api/v1/regions/{region['id']}", region["rootNodeId"]
-    answer = await ask(client, root, "步长怎么选")
+    await ask(client, root, "步长怎么选")
     await client.post(f"{url}/roots", json={"title": "牛顿法"})
     await client.post(f"/api/v1/nodes/{root}/children", json={"title": "学习率"})
-    await client.post(f"/api/v1/nodes/{root}/knowledge", json={"messageId": answer["id"]})
     draft = (await client.post(f"{url}/abstract")).json()
     await client.post(f"{url}/abstract/apply", json={"draftId": draft["draftId"]})
     again = (await client.post(f"{url}/abstract")).json()
@@ -236,7 +224,7 @@ async def test_changes_made_by_an_older_version_show_up_at_the_end(client):
     region = await new_region(client, "旧名字")
     url, root = f"/api/v1/regions/{region['id']}", region["rootNodeId"]
     answer = await ask(client, root, "问题")
-    await client.post(f"/api/v1/nodes/{root}/knowledge", json={"messageId": answer["id"]})
+    await legacy_card(region["id"], root, answer["id"])
     gone = (await client.post(f"/api/v1/nodes/{root}/children", json={"title": "要删的"})).json()
     await client.put(f"{url}/layout", json={"positions": [{"nodeId": root, "x": 5, "y": 6}]})
     before = len(await steps_of(client, region["id"]))
@@ -285,7 +273,7 @@ async def test_random_use_never_drifts_from_the_real_tree(client, seed):
         nodes = (await client.get(f"{url}/nodes")).json()
         node = dice.choice(nodes)
         path = f"/api/v1/nodes/{node['id']}"
-        action = dice.choice(["ask", "ask", "child", "root", "rename", "delete", "abstract", "confirm", "card", "forget", "move", "tidy", "report", "stop", "capsule", "merge", "merge", "dissolve", "extend", "place", "place"])
+        action = dice.choice(["ask", "ask", "child", "root", "rename", "delete", "abstract", "confirm", "move", "tidy", "report", "stop", "capsule", "merge", "merge", "dissolve", "extend", "place", "place"])
         if action == "ask" and node["lockedBy"]:
             await client.post(f"{path}/messages?stream=v2", json={"content": "只能看的，问不进去"})
         elif action == "ask":
@@ -306,13 +294,6 @@ async def test_random_use_never_drifts_from_the_real_tree(client, seed):
                 await client.post(f"{url}/abstract/apply", json={"draftId": draft["draftId"]})
         elif action == "confirm":
             await client.post(f"{path}/confirm")
-        elif action == "card":
-            answers = [m for m in (await client.get(f"{path}/messages")).json() if m["role"] == "assistant"]
-            if answers:
-                await client.post(f"{path}/knowledge", json={"messageId": answers[-1]["id"]})
-        elif action == "forget":
-            for card in (await client.get(f"{path}/knowledge")).json()[:1]:
-                await client.delete(f"{path}/knowledge/{card['id']}")
         elif action == "move":
             await client.put(f"{url}/layout", json={"positions": [{"nodeId": node["id"], "x": turn, "y": 0.1 * turn}]})
         elif action == "tidy":

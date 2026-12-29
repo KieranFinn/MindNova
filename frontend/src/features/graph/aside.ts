@@ -2,11 +2,11 @@ import type { LayoutPosition } from '../../shared/types';
 import { GAP, NODE_SIZE, STEP, placeNodes, treeLayout, type Point, type Size, type Topic } from './layout.ts';
 
 /** 独立区：先放到一边的节点，画在主图右边的一个框里。只管画在哪，归属、连线、能看到什么都不变。 */
-export type Area = Point & Size;
+type Area = Point & Size;
 
 const PAD = 24;
 /** 框顶上写名字的那一行。 */
-export const AREA_HEAD = 48;
+const AREA_HEAD = 48;
 const AWAY = 72;
 /** 一行最多排这么多列，再多就换行，不拉成一长条。 */
 const COLUMNS = 3;

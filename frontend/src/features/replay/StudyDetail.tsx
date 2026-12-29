@@ -30,7 +30,7 @@ export function ArchiveBoard({ figure, pause }: {
   if (!copy) return <p>图解版本无法还原，请查看当时的文字与参数。</p>;
   return <section className="archive-board" onPointerDownCapture={pause} onKeyDownCapture={pause}>
     <ErrorBoundary fallback={<div className="muted">无法重现画面，仍可核对当时的记录。</div>}>
-      <Board spec={copy.spec} state={copy.state} prepaint badge={<span>历史副本 · 版本 {figure.version}</span>} />
+      <Board spec={copy.spec} state={copy.state} prepaint badge={<span>学习记录 · 当时的参数</span>} />
     </ErrorBoundary>
   </section>;
 }

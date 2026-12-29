@@ -19,7 +19,7 @@ export function prepareLens(drawing: Diagram, state: SavedView): (size: Size) =>
   if (keys.length !== drawing.total || keys.length - linked.size < 3) return () => null;
   const islands = Object.fromEntries(Object.entries(nodes).filter(([id]) => !linked.has(id)));
   const matrix = prepareOverview(islands);
-  const study = state.template === 'study';
+  const study = !!drawing.study;
   const standard = state.positions.length ? networkLayout(keys, pairs, [], study) : drawing.positions;
   const basis = new Map(standard.map(p => [p.nodeId, p]));
   const graph = networkLayout([...linked], pairs, [], study);

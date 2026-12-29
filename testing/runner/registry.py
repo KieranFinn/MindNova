@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 # 结果里的这些字段是新编号，没写 bind 也会自动起名：类别.步骤.字段
 KIND_OF = {
     "regionId": "region", "rootNodeId": "node", "nodeId": "node", "parentId": "node", "nodeIds": "node", "capsuleId": "node",
-    "userId": "message", "answerId": "message", "requestId": "request", "cards": "card", "reportId": "report", "mergeId": "merge",
+    "userId": "message", "answerId": "message", "requestId": "request", "reportId": "report", "mergeId": "merge",
     "draftId": "draft",
     "relationId": "relation", "dismissalId": "dismissal", "diagramId": "diagram", "groupId": "group",
 }

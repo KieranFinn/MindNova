@@ -56,6 +56,20 @@ export function bindTimeline(line:HTMLElement, getPlayer:()=>Player|undefined, t
   const home=icon('home','视角复位',()=>getPlayer()?.home());
   const plus=icon('plus','放大',()=>getPlayer()?.zoom(1.25));
   const expand=icon('expand','全屏查看',toggle);
+  const body=line.parentElement;
+  const more=button(line, '更多', () => reveal(more.getAttribute('aria-expanded')!=='true'), 'figure-more');
+  function reveal(open:boolean) {
+    if (body) body.dataset.extras=String(open);
+    more.setAttribute('aria-expanded',String(open));
+    more.setAttribute('aria-label',open ? '收起更多操作' : '更多');
+    more.textContent=open ? '收起' : '更多';
+  }
+  for (const action of [restart.el,forward.el,rates,minus.el,home.el,plus.el,expand.el]) action.classList.add('figure-extra');
+  more.title='倍速、视角、全屏和参数';
+  more.onkeydown=singlePress;
+  line.insertBefore(more,restart.el);
+  line.prepend(back.el,play.el,step.el,range,count);
+  reveal(body?.dataset.extras==='true');
   for (const key of [play,restart,home,expand]) key.el.onkeydown=singlePress;
   expand.el.dataset.expand='';
   const size=(full:boolean)=>{

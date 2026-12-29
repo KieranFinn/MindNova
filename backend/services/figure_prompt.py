@@ -68,7 +68,7 @@ def _fields(question: str, focus: Figure, keys: dict) -> frozenset[str]:
 
 def for_focus(question: str, focus: Figure) -> Instruction:
     spec = focus.spec
-    ranges = limits_for(spec)
+    ranges = limits_for(spec, focus.state.get("series"))
     values = parameters(spec, focus.state)
     selected = focus.state.get("view", {}).get("selected", -1)
     content = {k: v for k, v in spec.items() if k in
@@ -99,11 +99,21 @@ def for_focus(question: str, focus: Figure) -> Instruction:
         if current:
             content["currentLesson"] = current
     walk = spec.get("walk")
+    if walk and spec.get("logic"):
+        from domain.machine import execute, make_walk
+        data = focus.state.get("series", spec["logic"].get("series"))
+        walk = make_walk(spec, spec["narration"], walk["review"], values, data)
+        events = execute(spec["logic"], values, data)
+        rule, before, after = events[tour["index"] if tour else 0]
+        content["event"] = {"rule":rule, "before":before, "after":after}
+        if data:
+            content["values"] = data
+            content.pop("labels", None)
     if walk:
         index = tour["index"] if tour else 0
         steps = walk["steps"]
         step = steps[index]
-        route = [spec["nodes"][r["node"]] if "nodes" in spec else r["title"] for r in steps]
+        route = [spec["nodes"][r["node"]] if "node" in r else r["title"] for r in steps]
         content.update(given=walk["given"], aim=walk["aim"], visited=route[:index+1],
                        before=steps[index-1]["result"] if index else walk["given"],
                        currentLesson=step, next=route[index+1] if index+1 < len(route) else None)

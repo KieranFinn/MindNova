@@ -177,6 +177,8 @@ def _steps(spec: Spec, trace: object) -> list[Spec]:
 
 def _build(raw: dict, task: Task, figure: Figure, parent: Case | None, rank: int) -> Case:
     item, spec = task.item, figure.spec
+    if spec.get("logic"):
+        raise ValueError("动态模型的运行记录不能用固定题目路径覆盖")
     if not spec.get("walk") or not any(a.message_id == task.practice.message_id for a in figure.anchors):
         raise ValueError("不是这轮回答的框架")
     if (not isinstance(raw.get("answer"), str)

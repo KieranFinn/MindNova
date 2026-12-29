@@ -5,16 +5,20 @@ import { Timeline, Parameters } from './Controls';
 import { canvasHelp, canvasKeys } from './gesture';
 import type { FigureSpec } from './contract';
 import type { FigureSession } from './library';
+import LogicWorker from './run.worker.ts?worker&inline';
 import { Player, type Playback } from './player';
 import { loadScene } from './renderers';
 import { definition, type FigureState } from './state';
 import { useVisible } from './visibility';
 import { Viewport } from './Viewport';
 import { FigureContext } from './conversation';
+import { bindHeight } from './stageSize';
+import { bindPredictions } from './prediction';
+import { predictionStore } from '../../shared/api/figures';
 import { bindLesson } from './lessonPanel';
 import { DockToggle, type Placement } from './Dock';
 
-export interface BoardProps {
+interface BoardProps {
   spec: FigureSpec;
   framework?: FigureSpec;
   reuse?: boolean;
@@ -25,7 +29,6 @@ export interface BoardProps {
   validAt?: number;
   prepaint?: boolean;
   frozen?: boolean;
-  compare?: boolean;
   onChange?: (s: FigureState) => void;
   badge?: ReactNode;
   notice?: ReactNode;
@@ -42,7 +45,6 @@ function renderKey(spec:FigureSpec) {
 
 export function Board(props: BoardProps) {
   const label = props.spec.title ?? definition(props.spec).title;
-  if (props.compare) return <Experiment {...props} full={false} expand={() => {}} />;
   return <Viewport label={label}>
     {(full, expand) => <Experiment key={renderKey(props.framework ?? props.spec)} {...props} full={full} expand={expand} />}
   </Viewport>;
@@ -52,14 +54,22 @@ type Timing = {
   renderer: string; mount: number; loaded: number; submitted: number;
   ready: number; first: number;
 };
-function Experiment({ spec, framework, reuse, example, state, validAt, session, frozen, compare, onChange, badge, notice, actions, full, expand, prepaint, placement }:
+function Experiment({ spec, framework, reuse, example, state, validAt, session, frozen, onChange, badge, notice, actions, full, expand, prepaint, placement }:
   BoardProps & { full: boolean; expand: () => void }) {
   const structure = framework ?? spec;
   const canvas = useRef<HTMLCanvasElement>(null);
   const gpu = useRef<HTMLCanvasElement>(null);
   const target = useRef<HTMLDivElement>(null);
+  const grip = useRef<HTMLDivElement>(null);
+  const pane=full?'full':placement?.pinned?'right':'inline';
+  useLayoutEffect(()=>{
+    if(grip.current&&target.current)return bindHeight(grip.current,target.current,pane);
+  },[pane]);
   const body = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLDivElement>(null);
+  const probe=useRef<ReturnType<typeof bindPredictions>>();
+  const question=useRef<HTMLDivElement>(null);
+  const observation=useRef<HTMLDivElement>(null);
   const notes = useRef<HTMLDivElement>(null);
   const panel = useRef<ReturnType<typeof bindLesson>>();
   const presentedOnce = useRef(false);
@@ -68,7 +78,7 @@ function Experiment({ spec, framework, reuse, example, state, validAt, session, 
   const localScope = useRef({});
   const { visible, alive } = useVisible(target, body, spec.kind, validAt !== undefined);
   const [player, setPlayer] = useState<Player>();
-  const firstPlay = useRef(validAt !== undefined && spec.kind === 'scene' && !compare && !frozen
+  const firstPlay = useRef(validAt !== undefined && (spec.kind === 'scene'||!!spec.logic) && !frozen
     && state.time === 0 && session?.get().record.revision === 1);
   const [attempt, retry] = useState(0);
   const [sampled, setSample] = useState<{ spec:FigureSpec; value:Playback }>();
@@ -84,10 +94,10 @@ function Experiment({ spec, framework, reuse, example, state, validAt, session, 
   const current = useEvent(() => ({ state,spec,reuse }));
   const getPlayer = useEvent(() => player);
   const change = useEvent((next: FigureState) => {
-    if (!frozen && !compare) onChange?.(next);
+    if (!frozen) onChange?.(next);
   });
   const active = useEvent(() => shown);
-  const readOnly = !!(compare || frozen);
+  const readOnly = !!frozen;
   const unlocked = useEvent(() => !readOnly);
 
   useLayoutEffect(() => {
@@ -119,6 +129,7 @@ function Experiment({ spec, framework, reuse, example, state, validAt, session, 
       };
       const latest = current();
       const p = new Player(latest.spec, latest.state, front, back, create, {
+        worker:()=>new LogicWorker(),
         reuse:latest.reuse,
         cacheScope: book?.cacheScope ?? localScope.current,
         display: (next,source) => {
@@ -164,39 +175,49 @@ function Experiment({ spec, framework, reuse, example, state, validAt, session, 
   useEffect(() => {
     player?.show(shown);
     if (example) firstPlay.current = false;
-    if (!player || !shown || readOnly) return;
+    if (!player || !shown || readOnly || spec.logic?.probes?.length) return;
     const auto = example ? example.play && played.current!==example.serial : firstPlay.current && player.current().time===0;
     if (example) played.current=example.serial;
     firstPlay.current = false;
     if (auto && body.current && !body.current.ownerDocument.hidden && !calm()) player.toggle();
-  }, [player,shown,readOnly,example]);
+  }, [player,shown,readOnly,example,spec]);
 
   const title = spec.title || def.title;
   const disabled = readOnly || !player || !!value.error;
   useLayoutEffect(()=>{
-    if (!head.current || !notes.current || compare) return;
+    if (!head.current || !notes.current) return;
     panel.current = bindLesson(head.current,notes.current,spec,getPlayer);
     return ()=>{ panel.current=undefined; };
-  },[spec,compare,getPlayer]);
+  },[spec,getPlayer]);
   useLayoutEffect(()=>{
     panel.current?.(value.state,disabled);
-  },[spec,compare,player,value.state,disabled]);
+  },[spec,player,value.state,disabled]);
+  const quiz=!!spec.logic?.probes?.length && !frozen && !reuse;
+  const version=session?.get().record.version;
+  useLayoutEffect(()=>{
+    if(!quiz||!player||!question.current||!observation.current||!target.current)return;
+    probe.current=bindPredictions(question.current,target.current,observation.current,spec,player,
+      session?predictionStore(session.get().record):undefined);
+    return ()=>{probe.current?.dispose();probe.current=undefined;};
+  },[quiz,player,session,spec,version]);
+  useLayoutEffect(()=>probe.current?.update(value),[value]);
   const details=useId();
   const {description,instructions}=useMemo(()=>canvasHelp(spec),[spec]);
   const tour = value.state.tour;
   const depth = spec.nodes && spec.nodes.length >= 9 ? spec.nodes.length > 16 ? 'long' : 'medium' : undefined;
-  return <div ref={body} className={'figure-body' + (compare ? ' comparing' : '') + (full ? ' expanded' : '')}
+  return <div ref={body} className={'figure-body' + (full ? ' expanded' : '')}
     data-reuse={!!reuse && !!spec.nodes || undefined} data-kind={spec.kind} data-walk={!!spec.walk} data-mode={tour.mode} data-depth={depth} data-layer={def.layer} data-ready={!!timing && enabled}
     data-renderer={value.info.renderer ?? timing?.renderer} data-first-renderer={timing?.renderer}
     data-ready-ms={timing?.ready.toFixed(2)} data-first-ms={timing?.first.toFixed(2)}
     data-mount-ms={timing?.mount.toFixed(2)} data-loaded-ms={timing?.loaded.toFixed(2)} data-submitted-ms={timing?.submitted.toFixed(2)}
     data-playing={value.playing} data-in-view={shown}>
-    {!compare && <div className="figure-heading"><strong>{title}</strong>
+    <div className="figure-heading"><strong>{title}</strong>
       <span className="figure-heading-tools">{badge}{placement && !full && <DockToggle placement={placement} />}</span>
-    </div>}
-    {!compare && notice}
-    {!compare && (!spec.walk || tour.mode==='all') && spec.goal && spec.goal !== title && <div className="figure-goal">{spec.goal}</div>}
-    {!compare && <div ref={head} className="lesson-head" />}
+    </div>
+    {notice}
+    {(!spec.walk || tour.mode==='all') && spec.goal && spec.goal !== title && <div className="figure-goal">{spec.goal}</div>}
+    <div ref={head} className="lesson-head" />
+    {quiz && <div className="probe-question" ref={question} />}
     <div className="figure-stage" ref={target}>
       {enabled && <>
         <canvas ref={gpu} width={1} height={1} aria-hidden="true" hidden={!def.rotate} />
@@ -209,20 +230,20 @@ function Experiment({ spec, framework, reuse, example, state, validAt, session, 
         <button type="button" className="text-button" onClick={() => retry(v => v + 1)}>重试</button>
       </span>}
     </div>
-    {!compare && !spec.walk && <div ref={notes} className="lesson-notes" />}
-    {!compare && <Timeline spec={spec} value={value} player={player} expand={expand} full={full} disabled={disabled} />}
-    {!compare && spec.walk && <div ref={notes} className="lesson-notes" />}
-    {(compare || !spec.nodes || tour.mode === 'all') && (value.info.text || value.info.detail) && <div className="figure-reading"
-      aria-atomic="true" aria-live={compare || value.playing ? 'off' : 'polite'}>
+    <div className="stage-grip" ref={grip} />
+    {quiz && <div className="probe-result" ref={observation} aria-live="polite" />}
+    {!spec.walk && <div ref={notes} className="lesson-notes" />}
+    <Timeline spec={spec} value={value} player={player} expand={expand} full={full} disabled={disabled} />
+    {spec.walk && <div ref={notes} className="lesson-notes" />}
+    {(!spec.nodes || tour.mode === 'all') && (value.info.text || value.info.detail) && <div className="figure-reading"
+      aria-atomic="true" aria-live={value.playing ? 'off' : 'polite'}>
       <span>{value.info.text}</span>{value.info.detail && <span>{value.info.detail}</span>}
     </div>}
-    {!compare && <>
-      <Parameters spec={spec} player={player} params={value.state.params} view={value.state.view} disabled={disabled} />
-      {spec.kind !== 'scene' && <button type="button" className="text-button" onClick={() => player?.reset()} disabled={disabled}>重置</button>}
-      {tour.mode === 'all' && <div className="figure-caption">{def.caption}</div>}
-      {actions && <div onClickCapture={event => {
-        if (full && event.target instanceof Element && event.target.closest('.figure-ask')) expand();
-      }}>{actions}</div>}
-    </>}
+    <Parameters spec={spec} player={player} params={value.state.params} view={value.state.view} disabled={disabled} />
+    {spec.kind !== 'scene' && <button type="button" className="text-button figure-extra" onClick={() => player?.reset()} disabled={disabled}>重置</button>}
+    {tour.mode === 'all' && <div className="figure-caption">{def.caption}</div>}
+    {actions && <div onClickCapture={event => {
+      if (full && event.target instanceof Element && event.target.closest('.figure-ask')) expand();
+    }}>{actions}</div>}
   </div>;
 }

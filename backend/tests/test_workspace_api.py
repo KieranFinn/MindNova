@@ -11,7 +11,7 @@ from infra.db import get_db
 from infra.llm_client import FakeLLMClient, UnconfiguredLLMClient
 from services.region_service import RegionService
 from tests.bigbang_helpers import report_body, report_consent, report_pair, saved_report
-from tests.http_helpers import ask, new_region, post_and_hang_up
+from tests.http_helpers import legacy_card, ask, new_region, post_and_hang_up
 
 SECRET = "test-secret-value"
 
@@ -43,12 +43,12 @@ async def test_nodes_report_density_and_activity(client):
     root = region["rootNodeId"]
     before = (await client.get("/api/v1/regions")).json()["regions"][0]["lastActiveAt"]
     assert before is not None, "RegionCreated 事件要有人处理"
-    answer = await ask(client, root, "一个问题")
-    await client.post(f"/api/v1/nodes/{root}/knowledge", json={"message_id": answer["id"]})
+    await ask(client, root, "一个问题")
     await client.post(f"/api/v1/nodes/{root}/children", json={"title": "空分支"})
 
     nodes = (await client.get(f"/api/v1/regions/{region['id']}/nodes")).json()
-    assert [(node["rounds"], node["knowledgeCount"]) for node in nodes] == [(1, 1), (0, 0)]
+    assert [node["rounds"] for node in nodes] == [1, 0]
+    assert all("knowledgeCount" not in node for node in nodes)
     after = (await client.get(f"/api/v1/regions/{region['id']}")).json()["lastActiveAt"]
     assert after > before and nodes[0]["lastActiveAt"] == after
     assert after.endswith("Z"), "时间要带时区，否则浏览器会差出几个小时"
@@ -98,7 +98,7 @@ async def test_region_exports_as_plain_markdown(client):
     region = await new_region(client, "光合作用 / 笔记")
     root = region["rootNodeId"]
     answer = await ask(client, root, "叶绿体是什么")
-    await client.post(f"/api/v1/nodes/{root}/knowledge", json={"message_id": answer["id"]})
+    await legacy_card(region["id"], root, answer["id"])
     child = (await client.post(f"/api/v1/nodes/{root}/children", json={"title": "分支", "fork_message_id": answer["id"]})).json()
     await ask(client, child["id"], "继续问")
     await ask(client, child["id"], "再问")
@@ -114,7 +114,7 @@ async def test_region_exports_as_plain_markdown(client):
     assert "*从「光合作用 / 笔记」第 2 条回答分叉*" in text
     assert text.index("叶绿体是什么") < text.index("继续问") < text.index("## Big Bang（")
     assert report["content"]["insight"]["discovery"] in text
-    assert "- 关键知识：" in text
+    assert "- 旧卡片留档" in text
     assert (await client.get("/api/v1/regions/missing/export")).status_code == 404
 
 
@@ -267,13 +267,13 @@ async def ask_offline(client, node_id):
 async def test_listing_nodes_survives_a_node_created_meanwhile(client, monkeypatch):
     """读完节点、还没数轮数时刚好有新节点：列表照样读得出来。"""
     region = await new_region(client)
-    counted = RegionService.node_stats
+    counted = RegionService.node_rounds
 
-    async def create_then_count(self, region_id, nodes):
-        await client.post(f"/api/v1/regions/{region_id}/nodes", json={"title": "刚建的", "parent_id": region["rootNodeId"]})
-        return await counted(self, region_id, nodes)
+    async def create_then_count(self, nodes):
+        await client.post(f"/api/v1/regions/{region['id']}/nodes", json={"title": "刚建的", "parent_id": region["rootNodeId"]})
+        return await counted(self, nodes)
 
-    monkeypatch.setattr(RegionService, "node_stats", create_then_count)
+    monkeypatch.setattr(RegionService, "node_rounds", create_then_count)
     response = await client.get(f"/api/v1/regions/{region['id']}/nodes")
     assert response.status_code == 200
     assert [node["id"] for node in response.json()] == [region["rootNodeId"]]

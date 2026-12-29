@@ -17,6 +17,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.config import settings
 from infra.schema import Base
+from infra.node_basis_schema import ensure_basis
 from infra.study_upgrade import ensure_study
 from infra.sqlite_session import SQLiteSession
 from infra.upgrade import ensure_figures, ensure_links, ensure_practices, ensure_merges, upgrade_existing_tables
@@ -91,15 +92,15 @@ class DBFigure(Base):
     state = Column(Text, nullable=False)
 
 
-class DBFigureVersion(Base):
-    """从首个结构修订起，保存图形变化的版本。后续只改参数时沿用上一份图形。"""
+class DBFigureAnchor(Base):
+    """沿用旧表名以兼容已有备份，历史字段留空，只存来源及追问的插槽。"""
 
     __tablename__ = "inline_figure_versions"
     __table_args__ = (UniqueConstraint("message_id", "slot", name="uq_figure_slot"),)
     figure_id = Column(String, primary_key=True)
     version = Column(Integer, primary_key=True)
     source = Column(String, nullable=False)
-    state = Column(Text, nullable=False)
+    state = Column(Text, nullable=False, default="{}")
     spec = Column(Text, nullable=True)
     message_id = Column(String, nullable=True)
     slot = Column(Integer, nullable=True)
@@ -348,11 +349,8 @@ async def init_db(engine_to_init: AsyncEngine | None = None) -> None:
     async with target.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await upgrade_existing_tables(conn)
-        await conn.run_sync(ensure_links)
-        await conn.run_sync(ensure_merges)
-        await conn.run_sync(ensure_figures)
-        await conn.run_sync(ensure_practices)
-        await conn.run_sync(ensure_study)
+        for migrate in (ensure_links, ensure_merges, ensure_figures, ensure_practices, ensure_study, ensure_basis):
+            await conn.run_sync(migrate)
         for statement in (
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_messages_node_seq ON messages (node_id, seq)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_messages_node_request_role ON messages (node_id, request_id, role)",

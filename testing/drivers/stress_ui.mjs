@@ -1,5 +1,6 @@
 // 浏览器内部计时，扣掉驱动通信开销。历史切换门槛与 frontend/e2e/speed.spec.ts 同一场景和统计定义。
 import { verifyReplay, verifyViewport } from './stress_viewport.mjs';
+import { expandRegions } from './ui_regions.mjs';
 
 /** 快速切换后还会平移至焦点，截图前核对选中节点已进入画布，且位置不再漂移。 */
 async function settle(ui, scope, expected = null) {
@@ -21,6 +22,7 @@ async function settle(ui, scope, expected = null) {
 async function visit(ui, { region, ids, baseline }) {
   const { page } = ui;
   const row = page.getByTestId('region-' + region);
+  if (!await row.count()) await expandRegions(page);
   await row.waitFor({ state: 'attached' });
   if (!(await row.evaluate((element) => element.classList.contains('active')))) {
     await row.locator('.region-select').click();

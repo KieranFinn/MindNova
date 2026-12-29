@@ -4,7 +4,8 @@ from typing import Literal
 
 from pydantic import ConfigDict, Field
 
-from domain.model_profiles import ID, Capability, Task
+from domain.model_profiles import ID, Capability, IntentSource, Task
+from domain.local_intent import Command, Variant
 from domain.update import UpdateStage
 from web.schemas.base import ApiModel, PaidRequest
 
@@ -21,6 +22,31 @@ class ConnectionRequest(ModelSettingsRequest, PaidRequest):
     pass
 
 
+class CatalogRequest(ApiModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    scope: Literal["local", "chat", "template"]
+    base_url: str = Field(min_length=1, max_length=500)
+    expected_version: int = Field(ge=0)
+    profile_id: str | None = Field(None, pattern=ID)
+    api_key: str | None = Field(None, max_length=500, repr=False)
+
+
+class ListedModelResponse(ApiModel):
+    id: str
+    size_bytes: int | None
+    parameters: str | None
+    quantization: str | None
+    context_window: int | None
+    cloud: bool
+    embedding_only: bool
+
+
+class CatalogResponse(ApiModel):
+    source: Literal["ollama", "openai"]
+    models: list[ListedModelResponse]
+    partial: bool
+
+
 class ProfileRequest(ModelSettingsRequest):
     model_config = ConfigDict(extra="forbid", strict=True)
     expected_version: int = Field(ge=0)
@@ -35,6 +61,7 @@ class TaskRequest(ApiModel):
     expected_version: int = Field(ge=0)
     default_id: str = Field(pattern=ID)
     tasks: dict[Task, str]
+    intent_source: IntentSource | None = None
 
 
 class ProbeRequest(PaidRequest):
@@ -61,6 +88,7 @@ class ProfilesResponse(ApiModel):
     profiles: list[ProfileResponse]
     default_id: str
     tasks: dict[Task, str]
+    intent_source: IntentSource | None = Field(None, exclude_if=lambda v: v is None)
     version: int
     locked: bool
     problem: str | None
@@ -71,6 +99,46 @@ class TaskModelResponse(ApiModel):
     provider: str
     model: str
     base_url: str
+
+
+class LocalRequest(ApiModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    command: Command
+    variant: Variant | None = None
+    revision: str | None = Field(None, pattern=r"^[0-9a-f]{32}$")
+
+
+class WeightResponse(ApiModel):
+    variant: Variant
+    size: int
+    partial: int
+    installed: bool
+
+
+class InferenceResponse(ApiModel):
+    startup_ms: int
+    load_ms: int
+    first_ms: int
+    elapsed_ms: int
+    input_tokens: int
+    output_tokens: int
+    peak_resident: int
+    peak_footprint: int
+    peak_metal: int
+    allocated: int
+    capacity: int
+    reused_tokens: int = 0
+
+
+class LocalResponse(ApiModel):
+    selected: Variant | None
+    revision: str | None
+    choices: list[WeightResponse]
+    stage: Literal["idle", "downloading", "verifying", "loading", "running", "loaded"]
+    target: Variant | None
+    problem: str | None
+    usage: InferenceResponse | None = None
+    invalid: bool = False
 
 
 class ModelSettingsResponse(ApiModel):
@@ -84,6 +152,8 @@ class ModelSettingsResponse(ApiModel):
     version: int | None = None
     profile_name: str | None = None
     task_models: dict[Task, TaskModelResponse] | None = None
+    local_intent: LocalResponse | None = None
+    intent_source: IntentSource | None = None
     problem: str | None = None
 
 
@@ -96,6 +166,7 @@ class StorageResponse(ApiModel):
 class ConnectionCheckResponse(ApiModel):
     ok: bool
     message: str
+    code: str | None = Field(None, exclude_if=lambda v: v is None)
     latency_ms: int | None = None
     version: int | None = Field(None, exclude_if=lambda v: v is None)
 

@@ -3,26 +3,25 @@ import { useStoreApi } from '@xyflow/react';
 import { watchDrag } from '../space/grab';
 import type { Point } from '../graph/layout';
 import { pointerOf } from '../space/targets';
-import { HOLD_MS, cardAt, nodeUnder, screenBox, zoneAt, type Box, type DropAction, type MeetAction } from './meeting';
+import { HOLD_MS, available, cardAt, nodeUnder, screenBox, zoneAt, type Box, type DropAction, type MeetAction } from './meeting';
 
 /** 图谱里能不能把一个拖到另一个上面，以及放下以后做什么。 */
 export interface MeetRules {
   /** 不能的原因，能就是空。 */
   why: (draggedId: string, targetId: string) => string;
-  whyOrder?: (child: string, parent: string) => string;
+  orders?: (source: string, target: string) => { above: string; below: string };
   onOrder?: (child: string, parent: string) => void;
   onQuick?: (source: string, at: Point, target: string) => void;
   onMeet: (draggedId: string, targetId: string, action: MeetAction) => void;
 }
 
 export interface Meeting {
+  sourceId: string;
   targetId: string;
   /** 停够了，落区已经展开。 */
   open: boolean;
   zone: DropAction | null;
-  reasons: Record<DropAction, string>;
-  /** 不能融合也不能延伸时，在落区的位置说明原因。 */
-  reason: string;
+  actions: DropAction[];
   box: Box;
   canvas: { width: number; height: number };
 }
@@ -59,16 +58,16 @@ export function useMeet({ canvas, rules, onCancel, scene }: Options) {
     const hand = held.current;
     if (!rules || !hand || hand.drag.signal.aborted) return;
     const point = { x: at.x - area.left, y: at.y - area.top };
-    if (point.x < 0 || point.x >= area.width || point.y < 0 || point.y >= area.height) return leave();
+    if (point.x < 0 || point.x >= area.width || point.y < 0 || point.y >= area.height) { leave(); return; }
     const { nodes, nodeLookup, transform: [x, y, zoom] } = store.getState();
     const camera = { x, y, zoom };
     const now = live.current;
     const target = now?.open && nodeLookup.get(now.targetId);
     if (now && target && !target.className?.includes('leaving')) {
       const box = screenBox(target, camera);
-      const zone = zoneAt(point, box, area);
+      const zone = zoneAt(point, box, area, now.actions);
       if (zone !== false) {
-        const over = now.reason ? null : zone;
+        const over = zone;
         if (over !== now.zone || box.x !== now.box.x || box.y !== now.box.y || box.width !== now.box.width)
           show({ ...now, box, zone: over, canvas: { width: area.width, height: area.height } });
         return;
@@ -79,14 +78,13 @@ export function useMeet({ canvas, rules, onCancel, scene }: Options) {
     leave();
     if (!hit) return;
     const targetId = hit.id;
-    const merge = rules.why(hand.id, targetId);
-    const above = rules.whyOrder?.(targetId, hand.id) ?? '暂时无法调整';
-    const below = rules.whyOrder?.(hand.id, targetId) ?? '暂时无法调整';
+    const actions = available(rules.why(hand.id, targetId), rules.orders?.(hand.id, targetId));
     show({
-      targetId, open: false, zone: null, reason: merge && above && below ? merge : '',
-      reasons: { merge, extend: merge, above, below },
+      sourceId: hand.id, targetId, open: false, zone: null, actions,
       box: screenBox(hit, camera), canvas: { width: area.width, height: area.height },
     });
+    // 不可操作的目标也要看得见，但不高亮、不开计时器、松手不改位置。
+    if (!actions.length) return;
     // 手停着不动也要到点，所以靠计时，不靠移动
     timer.current = setTimeout(() => { if (live.current) show({ ...live.current, open: true }); }, HOLD_MS);
   }, [store, leave, rules, show]);
@@ -119,14 +117,20 @@ export function useMeet({ canvas, rules, onCancel, scene }: Options) {
     if (hand?.drag.signal.aborted) return 'done';
     hand?.drag.abort();
     if (event.type === 'touchcancel' || event.type === 'pointercancel') return 'back';
-    if (!hand || !now) return 'free';
+    if (!hand || !rules) return 'free';
     const area = canvas.current?.getBoundingClientRect();
     const at = pointerOf(event);
-    const { nodeLookup, transform: [x, y, zoom] } = store.getState();
-    const target = nodeLookup.get(now.targetId);
-    if (!area || !at || !rules || !target || target.className?.includes('leaving')) return 'back';
+    if (!area || !at) return 'back';
     const point = { x: at.x - area.left, y: at.y - area.top };
     if (point.x < 0 || point.x >= area.width || point.y < 0 || point.y >= area.height) return 'back';
+    const { nodes, nodeLookup, transform: [x, y, zoom] } = store.getState();
+    // 无合法操作时既不点亮目标，也不能把源节点直接压在目标上。
+    if (!now) return cardAt(point, nodes, hand.id, { x, y, zoom }) ? 'back' : 'free';
+    if (!now.actions.length) return 'back';
+    const target = nodeLookup.get(now.targetId);
+    if (!target || target.className?.includes('leaving')) return 'back';
+    const allowed = available(rules.why(hand.id, now.targetId), rules.orders?.(hand.id, now.targetId));
+    if (!allowed.length) return 'back';
     const box = screenBox(target, { x, y, zoom });
     // 快放在一个已有节点上时，先回原位再让用户决定层级，避免挡住旧节点。
     if (!now.open) {
@@ -135,12 +139,12 @@ export function useMeet({ canvas, rules, onCancel, scene }: Options) {
       rules.onQuick(hand.id, at, now.targetId);
       return 'back';
     }
-    if (now.zone && !now.reasons[now.zone]) {
-      const released = zoneAt(point, box, area);
+    if (now.zone && allowed.includes(now.zone)) {
+      const released = zoneAt(point, box, area, now.actions);
       if (released !== now.zone) return 'back';
       if (released === 'above' || released === 'below') {
         const [child, parent] = released === 'above' ? [now.targetId, hand.id] : [hand.id, now.targetId];
-        if (!rules.whyOrder?.(child, parent)) rules.onOrder?.(child, parent);
+        rules.onOrder?.(child, parent);
       } else if (!rules.why(hand.id, now.targetId)) rules.onMeet(hand.id, now.targetId, released);
     }
     return 'back';

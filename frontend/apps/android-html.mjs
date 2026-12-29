@@ -46,7 +46,8 @@ export async function androidHtml({ device, drawer, press, picture, send, soon }
   await soon(frame).toHaveAttribute('referrerpolicy', 'no-referrer');
   await soon(input).toBeVisible();
   // 只检查边界，不把主应用的内容或编号写入练习。
-  expect(await frame.evaluate(el => el.contentDocument === null && typeof window.dmqBridge?.postMessage === 'function')).toBe(true);
+  expect(await frame.evaluate(el => el.contentDocument === null &&
+    typeof (window.dmqBridge ?? window.chrome?.webview)?.postMessage === 'function')).toBe(true);
   const boundary = await child.locator('body').evaluate(() => ({
     origin: window.origin, host: location.origin, bridge: typeof window.dmqBridge,
     policy: document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content || '',

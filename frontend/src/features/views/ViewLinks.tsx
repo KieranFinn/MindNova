@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Modal } from '../../shared/Modal';
 import { isSubmitKey } from '../../shared/keyboard';
-import type { RelationKind, SemanticRelation, Template } from '../../shared/types';
+import type { RelationKind, SemanticRelation } from '../../shared/types';
 import { Proof, type Comparison } from '../relations/RelationProof';
 import { kindChoices, relationLabels, symmetric } from '../relations/kinds';
 import type { Topic } from '../graph/layout';
@@ -9,23 +9,20 @@ import type { Filter } from './projection';
 import type { Direction } from './network';
 import { ChoiceRows } from './ChoiceRows';
 
-export const templates: Record<Template, string> = {
-  all: '全部联系', study: '学习路径', cause: '因果关系', debate: '争议观点', community: '主题群落', analogy: '跨领域类比',
-};
 type Titles = Record<string, Topic>;
 
-export function Filters({ filter, onChange, onClose, template, focus }: {
-  filter: Filter; onChange: (filter: Filter) => void; onClose: () => void; template: Template; focus?: string;
+export function Filters({ filter, onChange, onClose, focus }: {
+  filter: Filter; onChange: (filter: Filter) => void; onClose: () => void; focus?: string;
 }) {
   const [choice, set] = useState(filter);
   return <Modal title="筛选关系网" onClose={onClose}>
     <div className="field-group">
-      {template === 'all' && <label>联系类型
+      <label>联系类型
         <select value={choice.kind ?? 'all'} onChange={e => set({ ...choice, kind: e.target.value as RelationKind | 'all' })}>
           <option value="all">全部类型</option>
           {kindChoices.map(kind => <option key={kind} value={kind}>{relationLabels[kind]}</option>)}
         </select>
-      </label>}
+      </label>
       <label>范围
         <select value={choice.nearby ? 'nearby' : 'all'} onChange={e => set({ ...choice, nearby: e.target.value === 'nearby' })}>
           <option value="all">整个区域</option>

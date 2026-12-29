@@ -74,7 +74,8 @@ export function useQuiet(watching: boolean) {
       if (event?.type === 'focus') blurred = false;
       clearTimeout(timer);
       setIdle(false);
-      if (visible && !blurred && windowShown()) {
+      // 收起左栏后仍可在空闲时读取本机候选。是否已读仍由真实可见面积决定。
+      if ((visible || getComputedStyle(section).visibility === 'hidden') && !blurred && windowShown()) {
         timer = setTimeout(() => {
           if (!composing.current && !occupied(section)) setIdle(true);
         }, GAP);

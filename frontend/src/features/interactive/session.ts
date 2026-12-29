@@ -13,8 +13,7 @@ export function sameSpec(a: FigureSpec, b: FigureSpec): boolean {
 }
 
 type Write = (record: FigureRecord, change: FigureChange, requestId: string) => Promise<FigureRecord>;
-/** 恢复前如果要先存草稿，在同一个意图内记住下一步要恢复的版本。 */
-type Attempt = { record: FigureRecord; request: FigureChange; requestId: string; target?: number };
+type Attempt = { record: FigureRecord; request: FigureChange; requestId: string };
 type Listener = () => void;
 export class Changes {
   private listeners = new Set<Listener>();
@@ -30,10 +29,8 @@ export interface Snapshot {
   state: FigureState;
   dirty: boolean;
   writing: boolean;
-  restoring?: boolean;
   teaching?: boolean;
-  retryAction?: FigureChange['action'];
-  retryVersion?: number;
+  retryable?: boolean;
   error?: string;
   conflict?: boolean;
 }
@@ -65,7 +62,7 @@ export class FigureSession extends Changes {
     const current = this.value;
     if (current.record.id !== record.id || current.record.nodeId !== record.nodeId) return;
     if (record.revision < current.record.revision || (!discard && record.revision === current.record.revision)) return;
-    if (current.writing || current.restoring || (!discard && this.failed)) {
+    if (current.writing || (!discard && this.failed)) {
       // 回执丢失时列表可能读到了本次提交，用原请求核对后再决定是否冲突。
       if ((this.concurrent?.revision ?? 0) < record.revision) this.concurrent = record;
       return;
@@ -73,34 +70,34 @@ export class FigureSession extends Changes {
     if (!discard && current.dirty) return this.conflict();
     this.failed = this.concurrent = undefined;
     this.set({ record, state: startingState(record.spec, record.state), dirty: false, conflict: false,
-      error: undefined, retryAction: undefined, retryVersion: undefined });
+      error: undefined, retryable: false });
   }
   private conflict() {
     this.failed = undefined;
-    this.set({ conflict: true, retryAction: undefined, retryVersion: undefined, error: '这张图已有更新。本次调整仍留在这里，可先导出再读取最新版本。' });
+    this.set({ conflict: true, retryable: false, error: '这张图已有更新。本次调整仍留在这里，可先导出再读取最新版本。' });
   }
   change = (state: FigureState) => {
-    if (this.value.state === state || this.value.teaching || this.value.restoring || this.value.retryAction === 'restore') return;
+    if (this.value.state === state || this.value.teaching) return;
     this.set({ state, dirty: true });
     if (this.value.conflict || !this.value.record.id) return;
     clearTimeout(this.timer);
     this.timer = setTimeout(this.settle, 350);
   };
   settle = () => {
-    const { record, dirty, conflict, restoring, retryAction } = this.value;
-    if (record.id && dirty && !conflict && !restoring && (!retryAction || retryAction === 'draft')) {
+    const { record, dirty, conflict } = this.value;
+    if (record.id && dirty && !conflict) {
       void this.flush().catch(() => undefined);
     }
   };
-  private write(request: FigureChange, target?: number) {
-    return this.commit({ record: this.value.record, request, requestId: crypto.randomUUID(), target });
+  private write(request: FigureChange) {
+    return this.commit({ record: this.value.record, request, requestId: crypto.randomUUID() });
   }
   private async commit(attempt: Attempt) {
-    const { record, request, requestId, target } = attempt;
+    const { record, request, requestId } = attempt;
     if (!record.id) throw new Error('回答还没有保存。');
     if (this.value.conflict || (this.failed && this.failed !== attempt)) throw new Error(this.value.error);
-    const state = request.action === 'restore' ? this.value.state : request.state;
-    this.set({ writing: true, error: undefined, retryAction: undefined, retryVersion: undefined });
+    const { state } = request;
+    this.set({ writing: true, error: undefined, retryable: false });
     try {
       const next = await this.enqueue(record, request, requestId);
       if (next.id !== record.id || next.nodeId !== record.nodeId || next.revision <= record.revision) {
@@ -111,9 +108,8 @@ export class FigureSession extends Changes {
         throw new Error(this.value.error);
       }
       const latest = this.value.state === state;
-      const current = latest && request.action === 'restore' ? startingState(next.spec, next.state) : this.value.state;
       this.failed = undefined;
-      this.set({ record: next, state: current, dirty: !latest, writing: false, error: undefined, conflict: false });
+      this.set({ record: next, dirty: !latest, writing: false, error: undefined, conflict: false });
       if (next.spec.kind === 'scene' && JSON.stringify(record.state.params) !== JSON.stringify(next.state.params)) {
         window.dispatchEvent(new Event('mindnova:study'));
       }
@@ -124,7 +120,7 @@ export class FigureSession extends Changes {
         this.set({ writing: false });
       } else {
         this.failed = attempt;
-        this.set({ writing: false, retryAction: target ? 'restore' : request.action, retryVersion: target,
+        this.set({ writing: false, retryable: true,
           error: e instanceof Error ? e.message : '没有保存成功，调整仍保留在本窗口。' });
       }
       throw e;
@@ -142,17 +138,17 @@ export class FigureSession extends Changes {
     if (!this.value.record.id) throw new Error('回答还没有保存。');
     if (this.value.dirty || this.tail) {
       await this.queue(async () => {
-        if (this.failed && this.value.retryAction === 'draft') await this.commit(this.failed);
+        if (this.failed) await this.commit(this.failed);
         if (this.value.dirty) await this.write({ action: 'draft', state: this.value.state });
       });
     }
-    if (this.value.conflict || this.value.dirty || this.failed || this.value.restoring) {
+    if (this.value.conflict || this.value.dirty || this.failed) {
       throw new Error(this.value.error ?? '图示参数仍在变化，停下来再试。');
     }
     return this.value.record;
   };
   teach = async (send: (saved:FigureRecord)=>Promise<FigureRecord>) => {
-    if (this.value.teaching || this.value.restoring) return;
+    if (this.value.teaching) return;
     this.set({teaching:true});
     try {
       const saved = await this.flush();
@@ -163,47 +159,14 @@ export class FigureSession extends Changes {
       this.receive(next);
     } finally { this.set({teaching:false}); }
   };
-  save = () => {
-    if (this.value.restoring) return Promise.reject(new Error('正在恢复版本。'));
-    clearTimeout(this.timer);
-    const state = this.value.state;
-    return this.queue(() => this.write({ action: 'save', state }));
-  };
-  /** 先同步锁住所有回答中共享这张图的播放器，直到恢复的最后一条回执。 */
-  private restoreVersion(version: number, prior?: Attempt) {
-    if (this.value.restoring) return Promise.reject(new Error('正在恢复版本。'));
-    clearTimeout(this.timer);
-    this.set({ restoring: true });
-    return this.queue(async () => {
-      try {
-        if (prior) {
-          if (prior !== this.failed) return;
-          await this.commit(prior);
-          if (prior.request.action === 'restore') return;
-        } else if (this.value.dirty) {
-          await this.write({ action: 'draft', state: this.value.state }, version);
-        }
-        await this.write({ action: 'restore', version }, version);
-      } finally { this.set({ restoring: false }); }
-    });
-  }
-  restore = (version: number) => this.restoreVersion(version);
   retry = async () => {
     const attempt = this.failed;
-    if (!attempt || this.value.writing || this.value.restoring) return;
-    if (attempt.target) return this.restoreVersion(attempt.target, attempt);
+    if (!attempt || this.value.writing) return;
     clearTimeout(this.timer);
-    await this.queue(async () => {
+    const retry = async () => {
       if (this.failed === attempt) await this.commit(attempt);
-    });
-    // 保留按下保存之后的编辑，作为新草稿单独写入。
+    };
+    await this.queue(retry);
     this.settle();
-  };
-  cancelRetry = () => {
-    if (!this.failed || this.value.writing || this.value.restoring) return;
-    this.failed = undefined;
-    this.set({ error: undefined, retryAction: undefined, retryVersion: undefined });
-    if (this.concurrent) this.conflict();
-    else this.settle();
   };
 }

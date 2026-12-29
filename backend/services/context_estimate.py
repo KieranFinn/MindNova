@@ -5,17 +5,19 @@ from typing import Literal
 
 from domain.context_window import covering_summary
 from domain.context_policy import Restrictions
+from domain.node_basis import BasisStore
 from services.context_native import LocalPlan
-from domain.references import Reference
+from services.node_preview import node_preview
 from domain.study import StudyChoice
 from domain.figures import Instruction
 from services import prompts
 from services.context_manager import MIN_BLOCK_TOKENS, ContextManager, ContextPlan
 from services.errors import NotFoundError
+from services.visibility import require_node
 
-# question 这个问题；opening 融合摘要；own 本节点原文；source 来源路径原文；knowledge 知识卡；
+# question 这个问题；opening 融合摘要；own 本节点原文；source 来源路径原文；
 # summary 较早内容的摘要；left_out 放不下、也没有摘要的
-PartKind = Literal["question", "opening", "own", "source", "knowledge", "summary", "left_out", "reference", "figure", "study"]
+PartKind = Literal["question", "opening", "own", "source", "summary", "left_out", "figure", "study"]
 # 还没写的摘要只能猜它多长。提示词里要求不超过 300 字
 UNWRITTEN = 300
 
@@ -24,7 +26,7 @@ UNWRITTEN = 300
 class ContextPart:
     kind: PartKind
     tokens: int
-    # 几条消息、几张卡片
+    # 消息条数
     count: int = 1
     node_id: str | None = None
     title: str = ""
@@ -45,37 +47,30 @@ class ContextEstimate:
     # 必须带的都放不下，还差多少
     missing: int = 0
     audit: dict | None = None
+    preview: dict | None = None
 
 
 class ContextEstimator:
-    def __init__(self, contexts: ContextManager):
+    def __init__(self, contexts: ContextManager, basis: BasisStore | None = None):
         self.contexts = contexts
+        self.basis = basis
 
     async def estimate(
-        self, node_id: str, question: str, reference: Reference | None = None,
-        starting: bool = False, request_id: str | None = None, instruction: Instruction | None = None,
+        self, node_id: str, question: str,
+        request_id: str | None = None, instruction: Instruction | None = None,
         study: StudyChoice | None = None,
         restrictions: Restrictions = Restrictions(),
+        *, include_preview: bool = False,
     ) -> ContextEstimate:
         text = question.strip()
         cost = self.contexts.cost_text
         parts = [ContextPart("question", cost("user", text))] if text else []
-        if reference:
-            parts.append(ContextPart("reference", self.contexts.reference_cost(reference), len(reference.ids), title=reference.title))
         if instruction:
-            opening = 0 if starting and reference else await self.contexts.opening_cost(node_id)
-            instruction = self.contexts.afford(instruction, text, opening, reference)
+            opening = await self.contexts.opening_cost(node_id)
+            instruction = self.contexts.afford(instruction, text, opening)
             if instruction:
                 parts.append(ContextPart("figure", self.contexts.instruction_cost(instruction), title=instruction.title))
-        if starting and reference:
-            used, limit = sum(part.tokens for part in parts), self.contexts.config.max_context_tokens
-            output = self.contexts.output_cost(text, instruction, limit - used)
-            if output:
-                parts[0] = replace(parts[0], tokens=parts[0].tokens + output)
-                used += output
-            return ContextEstimate(used, limit, parts, max(0, used - limit))
-        if await self.contexts.node_repo.get_by_id(node_id) is None:
-            raise NotFoundError("节点不存在，可能已被删除")
+        await require_node(self.contexts.node_repo, node_id)
         before = None
         if request_id:
             original = await self.contexts.message_repo.get_by_request(node_id, request_id, "user")
@@ -88,7 +83,7 @@ class ContextEstimator:
                 if node:
                     end = await self.contexts.study.store.boundary(node.region_id, node_id, original[0].id)
                     study = replace(study, cutoff=end)
-        plan = await self.contexts.plan(node_id, text or None, before, reference, instruction, study, restrictions)
+        plan = await self.contexts.plan(node_id, text or None, before, instruction, study, restrictions)
         if plan.output_tokens:
             parts[0] = replace(parts[0], tokens=parts[0].tokens + plan.output_tokens)
         parts += [
@@ -97,8 +92,13 @@ class ContextEstimator:
         ]
         if not plan.missing:
             parts += await self._carried(plan)
+        preview = None
+        if include_preview and isinstance(plan, LocalPlan):
+            # 重试只还原历史计划，不附上当前的整理笔记或后续作答。
+            notes = None if request_id or restrictions.saved(study) else self.basis
+            preview = await node_preview(self.contexts, plan, notes)
         return ContextEstimate(sum(part.tokens for part in parts), self.contexts.config.max_context_tokens,
-                               parts, plan.missing, getattr(plan, "audit", None))
+                               parts, plan.missing, getattr(plan, "audit", None), preview)
 
     async def _carried(self, plan: ContextPlan) -> list[ContextPart]:
         raw: list[ContextPart] = []
@@ -112,8 +112,6 @@ class ContextEstimator:
         if plan.study.text:
             raw.append(ContextPart("study", self.contexts.cost_text("system", plan.study.text), len(plan.study.seqs),
                                    study_seqs=plan.study.seqs, study_details=plan.study.details))
-        if plan.knowledge:
-            raw.append(ContextPart("knowledge", self.contexts.cost_text("system", plan.knowledge), len(plan.knowledge_ids)))
         if isinstance(plan, LocalPlan):
             for index, (node, _) in enumerate(plan.segments):
                 if note := plan.notes[index]:

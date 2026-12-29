@@ -18,7 +18,7 @@ def test_delivery_is_single_and_an_interrupted_question_stays_out_of_later_conte
 
 
 def test_bad_clocks_and_unexpected_sources_are_not_normalized_away():
-    wanted = expected([], [], "completed")
+    wanted = expected([], [], "completed", "核对提问")
     raw = dict(wanted, outputEstimate=8, scope="a" * 32, receiverKey="b" * 32,
                prepareMs=1, beforeSendMs=2, firstTokenMs=5, modelWaitMs=3, elapsedMs=9)
     del raw["timing"]
@@ -28,5 +28,6 @@ def test_bad_clocks_and_unexpected_sources_are_not_normalized_away():
     assert check(modelWaitMs=5)
     assert check(elapsedMs=1)
     assert check(receiverKey="")
+    assert check(promptRevision="0" * 16)
     assert check(chatCalls=2)
     assert check(items=[{"kind": "turn", "nodeId": "outside"}])

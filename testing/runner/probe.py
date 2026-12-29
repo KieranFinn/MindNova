@@ -22,7 +22,7 @@ from sqlalchemy.exc import OperationalError
 from domain.ports import LLMClient, LLMError
 
 MARKS = {
-    "ABSTRACTION_JSON": "abstraction", "FOLLOW_UPS_JSON": "follow-ups", "KNOWLEDGE_JSON": "knowledge", "BIGBANG_JSON": "report",
+    "ABSTRACTION_JSON": "abstraction", "FOLLOW_UPS_JSON": "follow-ups", "BIGBANG_JSON": "report",
     "MERGE_POINTS_JSON": "merge-points", "MERGE_JSON": "merge",
 }
 _MARK = re.compile(r"^([A-Z][A-Z_]*_JSON)$", re.MULTILINE)

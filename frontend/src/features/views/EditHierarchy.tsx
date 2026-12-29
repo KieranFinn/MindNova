@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useRead } from '../../shared/useRead';
-import { previewTree, type ViewEdit } from '../../shared/api';
+import { editView, errorText, getView, previewTree, type ViewEdit } from '../../shared/api';
 import { Hint } from '../../shared/Hint';
 import { Modal } from '../../shared/Modal';
 import { Thinking } from '../../shared/Thinking';
@@ -30,14 +30,40 @@ function Actions({ busy, label, unavailable, error, onSave, onClose }: Pick<Edit
   </>;
 }
 
-export function Parents({ regionId, nodes, state, busy, error, onSave, onClose }: EditProps) {
+type HierarchyProps = Pick<EditProps, 'regionId' | 'nodes' | 'onClose'> & { onAbstract: () => void; onChange: () => void };
+
+export function HierarchyDialog({ regionId, nodes, onClose, onAbstract, onChange }: HierarchyProps) {
+  const { data, error, retry } = useRead([regionId], signal => getView(regionId, 'hierarchy', signal), '没有读到已有层级');
+  const [busy, setBusy] = useState(false);
+  const [issue, setIssue] = useState('');
+  if (!data) return <Modal title="向上归纳" onClose={onClose}>
+    {error ? <p role="alert">{error} <button className="text-button" onClick={retry}>重试</button></p>
+      : <Thinking label="正在读取层级…" />}
+  </Modal>;
+  const save = async (change: ViewEdit) => {
+    if (busy) return;
+    setBusy(true);
+    setIssue('');
+    try {
+      await editView(regionId, data, change);
+      onChange();
+      onClose();
+    } catch (cause) {
+      setIssue(errorText(cause, '没有保存，请刷新后再试。'));
+      setBusy(false);
+    }
+  };
+  return <Parents state={data} {...{ regionId, nodes, onClose, onAbstract, busy }} error={issue} onSave={save} />;
+}
+
+function Parents({ regionId, nodes, state, busy, error, onSave, onClose, onAbstract }: EditProps & {onAbstract: () => void}) {
   const [vectors, setVectors] = useState(false);
   const [pins, setPins] = useState(state.pinned);
   const { data: draft, error: problem } = useRead([regionId, state.version, pins, vectors], async signal => {
     const value = await previewTree(regionId, pins, signal, vectors);
     if (value.version !== state.version) throw new Error('另一个窗口修改了这张图。请关闭后刷新。');
     return value;
-  }, '没有生成分类树');
+  }, '未能整理层级');
 
   const children = new Map<string, { id: string; best?: Parent; options: Parent[] }>();
   const add = (edge: Parent, primary: boolean) => {
@@ -47,8 +73,9 @@ export function Parents({ regionId, nodes, state, busy, error, onSave, onClose }
   };
   draft?.primaryEdges.forEach(edge => add(edge, true));
   draft?.secondaryEdges.forEach(edge => add(edge, false));
-  return <Modal title="预览分类树" onClose={onClose} busy={busy} wide>
-    <Hint id="graph.treePreview">只从保留的包含关系中选择上位主题。可固定某一个，也可以让它独立显示。原来的对话和分支不变。</Hint>
+  return <Modal title="向上归纳" onClose={onClose} busy={busy} wide>
+    <button className="text-button" disabled={busy} onClick={onAbstract}>用模型归纳新主题</button>
+    <Hint id="graph.treePreview">先按已确认的包含关系在本机整理。可以固定上层主题或保持独立，原对话和分支不变。</Hint>
     <label className="view-member">
       <input type="checkbox" checked={vectors} disabled={busy}
         onChange={e => setVectors(e.target.checked)} />使用本机向量辅助选父
@@ -81,7 +108,7 @@ export function Parents({ regionId, nodes, state, busy, error, onSave, onClose }
       </ChoiceRows>
     </>}
     {Object.keys(pins).length > 0 && <button className="text-button" onClick={() => setPins({})}>恢复自动选择</button>}
-    <Actions label="采用分类树" unavailable={!draft || (!children.size && !state.primary.length)}
+    <Actions label="应用层级" unavailable={!draft || (!children.size && !state.primary.length)}
       busy={busy} error={problem || error} onClose={onClose} onSave={() => draft && onSave({ draftId: draft.draftId })} />
   </Modal>;
 }

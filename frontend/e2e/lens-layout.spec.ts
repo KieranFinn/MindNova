@@ -117,10 +117,10 @@ test('真实分类与展示组共存，隐藏分类不借用原分支，关系�
   await click(page, '知识层级');
   const edges = graph(page).locator('.react-flow__edge');
   await expect(edges).toHaveCount(0);
-  await click(page, '生成分类树');
+  await click(page, '向上归纳');
   const modal = page.getByRole('dialog');
   await expect(modal).toContainText('1 条主线');
-  await modal.getByRole('button', { name: '采用分类树' }).click();
+  await modal.getByRole('button', { name: '应用层级' }).click();
   await expect(edges).toHaveCount(1);
   await click(page, '管理分组');
   await modal.getByLabel('主题名称').fill('补充记录');

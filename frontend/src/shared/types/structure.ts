@@ -37,7 +37,6 @@ export interface ConversationNode {
   createdAt: string;
   lastActiveAt: string | null;
   rounds: number;
-  knowledgeCount: number;
   /** 本机已绑定的研究记录数。未绑定时省略，与聊天轮数独立。 */
   researchCount?: number;
   /** 由哪次融合长出来的。 */
@@ -49,6 +48,7 @@ export interface ConversationNode {
 
 /** 某个节点里的某条回答：从这里分支、延伸或追问。 */
 export interface Anchor {
+  selection?: string;
   nodeId: string;
   messageId: string;
 }

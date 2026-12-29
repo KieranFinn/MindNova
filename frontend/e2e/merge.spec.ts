@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addRoot, artifact, changesThings, composer, createRegion, currentTitle, nodeId, regionId, selectTreeNode, send } from './helpers';
+import { addRoot, artifact, changesThings, composer, createRegion, currentTitle, nodeActions, nodeId, regionId, selectTreeNode, send } from './helpers';
 
 const node = (page: Page, title: string) => page.locator('.graph-canvas .react-flow__node').filter({ has: page.getByText(title, { exact: true }) });
 const zones = (page: Page) => page.locator('[data-zone]');
@@ -86,14 +86,19 @@ test('融合：拖上去停留，挑几条，下面长出新节点；原来两�
   await expect(page.locator('.react-flow__edge.active-path')).toHaveCount(2);
   await page.screenshot({ path: artifact('融合.png') });
   await send(page, '接着往下想');
-  await expect(page.locator('.receipt').last()).toHaveText(/^依据：融合摘要。估算用了 \d+ \/ 16,000$/);
+  await expect(page.locator('.receipt').last()).toHaveText('依据：融合摘要');
+  await page.locator('.audit-receipt > summary').last().click();
+  await page.locator('.audit-quote').filter({ hasText: '融合开头' }).click();
+  await expect(page.getByRole('region', { name: '融合摘要' })).toBeInViewport();
 
   await page.getByRole('region', { name: '融合摘要' }).getByRole('button', { name: /小批量 #1/ }).click();
   await expect(currentTitle(page)).toHaveText('小批量');
   await expect(page.getByText('现在只能看')).toBeVisible();
   await expect(composer(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: '从这里分支' })).toHaveCount(0);
+  await nodeActions(page, '小批量');
   await expect(page.getByRole('button', { name: /(重命名|删除)节点 小批量$/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await expect(node(page, '小批量')).toContainText('只能看');
 
   await page.getByRole('button', { name: '消解融合' }).click();
@@ -107,7 +112,7 @@ test('融合：拖上去停留，挑几条，下面长出新节点；原来两�
   await expect(currentTitle(page)).toHaveText('震荡与小批量');
   const summary = page.getByRole('region', { name: '融合摘要' });
   await expect(summary).toBeVisible();
-  await page.locator('.node-tree').getByRole('button', { name: '小批量', exact: true }).hover();
+  await nodeActions(page, '小批量');
   await page.getByRole('button', { name: '删除节点 小批量' }).click();
   await expect(page.getByRole('alertdialog')).toContainText('1 份融合摘要会保留');
   await page.screenshot({ path: artifact('M05-删除影响.png'), animations: 'disabled' });
@@ -238,7 +243,6 @@ test('融合：没停够、按 Esc、没放进落区，都不改图', async ({ p
   await twoTopics(page, '反悔');
   const sent = watchWrites(page);
   const seat = await spot(page, '反悔');
-  // 停满之前离开，再放到空处，就是普通的拖动
   await carry(page, '反悔', '小批量');
   await page.waitForTimeout(120);
   await expect(zones(page)).toHaveCount(0);
@@ -251,7 +255,6 @@ test('融合：没停够、按 Esc、没放进落区，都不改图', async ({ p
   const saved = page.waitForResponse(r => r.url().endsWith('/layout') && r.request().method() === 'DELETE');
   await page.getByRole('button', { name: '重新整理' }).click();
   await expect.poll(() => spot(page, '反悔')).toBe(seat);
-  // 坐标先复位，整理仍排在拖动写入之后。等它真正保存再统计取消过程。
   const reset = await saved;
   expect(reset.ok()).toBe(true);
   expect(await reset.json()).toEqual({ positions: [] });
@@ -279,11 +282,7 @@ test('融合：没停够、按 Esc、没放进落区，都不改图', async ({ p
   await addRoot(page, '还没聊');
   await page.waitForTimeout(500);
   await carry(page, '还没聊', '小批量');
-  const unavailable = page.locator('[data-zone="merge"]');
-  await expect(unavailable).toHaveAttribute('aria-disabled', 'true');
-  const at = (await unavailable.boundingBox())!;
-  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2, { steps: 4 });
-  await expect(page.getByText('「还没聊」还没聊过，没有内容')).toBeVisible();
+  await expect(zones(page)).toHaveText(['成为上层', '成为下层']);
   await page.mouse.up();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
@@ -300,7 +299,7 @@ test('融合：点下去新节点马上长出来；停止或没写成就收回�
   await dropOn(page, 'merge');
   await (await pickBoth(page)).click();
   await expect(currentTitle(page)).toHaveText('没写成 ＋ 小批量', { timeout: 400 });
-  await expect(node(page, '没写成 ＋ 小批量')).toContainText('正在融合');
+  await expect(node(page, '没写成 ＋ 小批量').getByLabel('正在融合')).toBeAttached();
   await expect(page.getByText('正在把挑好的 2 条写成一段开头')).toBeVisible();
   await selectTreeNode(page, '没写成'); // 写的这几秒，来源也先别动，免得白写
   await expect(composer(page)).toHaveCount(0);

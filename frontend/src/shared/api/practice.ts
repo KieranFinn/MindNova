@@ -1,7 +1,7 @@
 import type { CaseRecord } from '../../features/practice/cases';
 import type { FigureState } from '../../features/interactive/state';
 import type { Entry, Practice, Save } from '../../features/practice/model';
-import { ApiError, generate, request, saveRevision } from './core.ts';
+import { ApiError, generate, inferenceChanged, request, saveRevision } from './core.ts';
 
 const route = (nodeId:string) => '/nodes/' + encodeURIComponent(nodeId) + '/practices';
 const scope = (regionId:string) => '?regionId=' + encodeURIComponent(regionId);
@@ -14,8 +14,19 @@ export function practiceById(nodeId:string, regionId:string, id:string, signal?:
   return request<Practice>(route(nodeId) + '/' + encodeURIComponent(id) + scope(regionId), 'GET', undefined, signal);
 }
 
+export type Advance = { scope:'continuous'; lead:number; batch:number; coached:boolean };
 type Source = { regionId:string; messageId:string; revision:string; previousId?:string; modelVersion:number;
-  refill?: {count:number; revision:number; automatic:boolean; scope:'focus_once'} };
+  refill?: {count:number; revision:number; automatic:boolean} & ({scope:'focus_once'} | Advance) };
+
+/** 调序请求。只提交已有练习的版本，不允许客户端指定题序或提供模型地址。 */
+export function coachPractice(row:Entry, regionId:string, receiver:string|number,
+  resources:{memoryGb:number;idleSeconds:number}, signal:AbortSignal) {
+  const url = route(row.nodeId)+'/'+encodeURIComponent(row.id)+'/coach';
+  inferenceChanged();
+  return request<{applied:boolean}>(url,'POST',{regionId,revision:row.revision,
+    ...(typeof receiver === 'string' ? { localRevision:receiver } : { modelVersion:receiver }),
+    memoryGb:resources.memoryGb,idleSeconds:resources.idleSeconds},signal).finally(inferenceChanged);
+}
 
 export function generatePractice(nodeId:string, source:Source, signal:AbortSignal, prepared:()=>void) {
   return generate<Practice>(route(nodeId), source, signal, {
@@ -40,7 +51,7 @@ export async function savePractice(row:Entry, regionId:string, action:Save) {
   } finally { clearTimeout(timer); }
 }
 
-export interface CoverageRow {
+interface CoverageRow {
   practiceId:string;
   number:number;
   answered:{number:number;views:string[]}[];

@@ -16,8 +16,8 @@ function deferred() {
   return { finish, waiting };
 }
 function ack(row: FigureRecord, action: FigureChange) {
-  return { ...structuredClone(row), revision: row.revision + 1, version: row.version + Number(action.action !== 'draft'),
-    state: action.action === 'restore' ? change(.2) : action.state };
+  return { ...structuredClone(row), revision: row.revision + 1,
+    state: action.state };
 }
 
 test('未入库操作不能写库或替换身份，已入库的版本单独核对草稿和场景引用', async () => {
@@ -27,7 +27,6 @@ test('未入库操作不能写库或替换身份，已入库的版本单独核�
   const value = change(.4);
   session.change(value);
   session.settle();
-  await assert.rejects(session.save(), /没有保存/);
   await assert.rejects(session.flush(), /没有保存/);
   assert.equal(actions.length, 0);
   for (const other of [initial(), initial({ revision:2 }), initial({version:3}), initial({nodeId:'elsewhere'}),
@@ -80,35 +79,25 @@ test('保存时继续调参，回执不能覆盖后来的操作，串行写入�
   const { finish, waiting } = deferred();
   const writes: [number, string, number][] = [];
   const session = new FigureSession(initial(), async (row, a) => {
-    writes.push([row.revision, a.action, a.action === 'restore' ? 0 : a.state.params.rate]);
+    writes.push([row.revision, a.action, a.state.params.rate]);
     await waiting;
     return ack(row, a);
   });
   const old = change(.4), latest = change(.9);
   session.change(old);
-  const save = session.save();
+  const save = assert.rejects(session.flush(), /仍在变化/);
   session.change(latest);
   const commit = session.flush();
   assert.equal(session.get().writing, true);
-  assert.deepEqual(writes, [[1, 'save', .4]]);
+  assert.deepEqual(writes, [[1, 'draft', .4]]);
   finish();
   await save;
   const saved = await commit;
-  assert.deepEqual(writes, [[1, 'save', .4], [2, 'draft', .9]]);
-  assert.equal(saved.version, 2);
+  assert.deepEqual(writes, [[1, 'draft', .4], [2, 'draft', .9]]);
+  assert.equal(saved.version, 1);
   assert.equal(saved.revision, 3);
   assert.equal(session.get().state, latest);
   assert.ok(!session.get().dirty);
-});
-
-test('恢复前保存未归档调整，恢复后才显示旧版本的参数', async () => {
-  const writes: string[] = [];
-  const session = new FigureSession(initial(), async (r, a) => { writes.push(a.action); return ack(r, a); });
-  session.change(change(.8));
-  await session.restore(1);
-  assert.deepEqual(writes, ['draft', 'restore']);
-  assert.equal(session.get().state.params.rate, .2);
-  assert.equal(session.get().dirty, false);
 });
 
 test('读取不同节点、旧修订和相同回执不能倒退，发生并发时保留本地草稿', async () => {
@@ -135,7 +124,7 @@ test('在途收到自身更新不误报冲突，更高远端修订和跳号回�
     const { finish, waiting } = deferred();
     const session = new FigureSession(initial(), async (r, a) => { await waiting; return { ...ack(r, a), revision: reply }; });
     session.change(change(.6));
-    const saved = session.save();
+    const saved = session.flush();
     session.receive(initial({ revision: seen }));
     finish();
     if (conflict) await assert.rejects(saved, /已有更新/);

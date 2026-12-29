@@ -1,6 +1,6 @@
 import { findWord, flatten } from '../../shared/text.ts';
 
-export interface Piece { text: string; hit: boolean }
+interface Piece { text: string; hit: boolean }
 
 /** 一段最多显示这么多字，太长就只留共有的词附近。 */
 const MAX = 90;

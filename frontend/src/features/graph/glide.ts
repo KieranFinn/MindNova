@@ -19,7 +19,7 @@ export function originOf(end: Point, entrance: Entrance | undefined, parent: Poi
  */
 export function plan(
   flights: Map<string, Flight>, shown: Map<string, Point>, target: Map<string, Point>, now: number,
-  { births, parentOf }: { births: Map<string, Entrance>; parentOf: (id: string) => string | null },
+  { births, parentOf, growth }: { births: Map<string, Entrance>; parentOf: (id: string) => string | null; growth?:ReadonlyMap<string,unknown> },
   timeScale = 1,
 ): Map<string, Flight> {
   const next = new Map<string, Flight>();
@@ -32,6 +32,8 @@ export function plan(
     }
     let from = shown.get(id);
     if (!from) {
+      // 生长动画已沿实际曲线行进。新节点在终点等连接线，旧节点仍然平滑让位。
+      if (growth?.has(id)) continue;
       const entrance = births.get(id);
       const parent = entrance === 'grow' ? parentOf(id) : null;
       from = originOf(end, entrance, parent ? shown.get(parent) ?? target.get(parent) : undefined);

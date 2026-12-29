@@ -1,35 +1,80 @@
+import { useStore } from 'zustand';
 import { Hint } from '../shared/Hint';
+import { isSubmitKey } from '../shared/keyboard';
+import { PaneButton, type Panes } from '../shared/PaneButton';
 import { Thinking } from '../shared/Thinking';
+import { ModelPending } from '../features/settings/ModelPending';
+import { FirstConnection } from '../features/panels';
+import { realModelOnly } from '../shared/shell';
+import { localAddress } from '../shared/profileTemplate';
+import type { AppModel } from './useApp';
 
 interface WelcomeProps {
   loading: boolean;
   error: string;
-  hasRegions: boolean;
-  onOpenRegions: () => void;
+  app: AppModel;
+  panes: Panes;
   onRetry: () => void;
 }
 
-/** 没有打开任何节点时的中间区域。 */
-export function Welcome({ loading, error, hasRegions, onOpenRegions, onRetry }: WelcomeProps) {
-  if (loading) return <main className="welcome-panel"><Thinking late label="正在打开…" /></main>;
-  if (error) {
-    return (
-      <main className="welcome-panel">
-        <div className="center-state error-text" role="alert">
-          {error}<button className="button secondary" onClick={onRetry}>重新读取</button>
-        </div>
-      </main>
-    );
-  }
-  return (
-    <main className="welcome-panel">
-      <div className="welcome-content">
-        <h1>一个问题，<br /><em>两条独立路径。</em></h1>
-        <Hint id="welcome.about">从任何一条完整回答分叉，新分支记得来时的路，却不会和别的分支互相干扰。走得够远之后，再回头看看自己是怎么走过来的。</Hint>
-        <button className="button primary" onClick={onOpenRegions}>
-          {hasRegions ? '选择研究区域' : '创建第一个研究区域'}
-        </button>
+const FIRST = 'first-question';
+
+/** 首问和普通草稿一样只在本机保存。建区成功后才交给正常的消息流。 */
+export function Welcome({ loading, error, app, panes, onRetry }: WelcomeProps) {
+  const { composer, settings, startStudy } = app;
+  const prediction = realModelOnly ? app.intentEngine.disclosure : undefined;
+  const local = realModelOnly && settings && localAddress(settings.baseUrl);
+  const draft = useStore(composer.drafts, texts => texts[FIRST] ?? '');
+  const send = () => {
+    if (!draft.trim() || !settings) return;
+    const pending = startStudy(draft.trim());
+    void pending?.then(saved => {
+      if (saved && composer.getDraft(FIRST) === draft) composer.setDraft(FIRST, '');
+    });
+  };
+  return <main className="welcome-panel">
+    <header className="conversation-header">
+      {!app.firstUse && <>
+        <PaneButton side="left" panes={panes} />
+        <PaneButton side="right" panes={panes} />
+      </>}
+    </header>
+    {loading ? <Thinking late label="正在打开…" /> : error ? (
+      <div className="center-state error-text" role="alert">
+        {error}<button className="button secondary" onClick={onRetry}>重新读取</button>
       </div>
-    </main>
-  );
+    ) : realModelOnly && !settings ? (
+      <div className="welcome-content"><ModelPending retry={app.retrySettings} /></div>
+    ) : settings && app.needsModel ? (
+      <section className="welcome-content first-connection" aria-labelledby="connect-title">
+        <h1 id="connect-title">连接模型</h1>
+        {settings.locked ? <p className="warning-banner" role="alert">
+          {settings.problem ?? '模型由启动环境指定。请检查模型与密钥设置，或取消 LLM_PROVIDER 后重新打开。'}
+        </p> : <FirstConnection settings={settings} onSaved={app.setSettings} first />}
+      </section>
+    ) : (
+      <form className="welcome-content" onSubmit={event => { event.preventDefault(); send(); }}>
+        <h1><label htmlFor="first-question">想弄明白什么？</label></h1>
+        <div className="first-composer">
+          <textarea id="first-question" rows={3} autoFocus value={draft}
+            placeholder="写下你的第一个问题…" onChange={e => composer.setDraft(FIRST, e.target.value)}
+            onKeyDown={e => {
+              if (!isSubmitKey(e.nativeEvent)) return;
+              e.preventDefault();
+              if (!e.repeat) send();
+            }} />
+          <button className="button primary" type="submit" disabled={!settings || !draft.trim()}>提问</button>
+        </div>
+        {!settings ? <ModelPending retry={app.retrySettings} /> : <div className="first-info">
+          <Hint id="welcome.about" inline>回车提问，自动创建研究区域。</Hint>
+          <button className="text-button" type="button" onClick={() => app.setSettingsOpen(realModelOnly ? 'model' : true)}>
+            {app.offline ? '离线演示 · 占位回答' : settings.model + (local ? ' · 本机服务' : realModelOnly ? '' : ' · 可能收费')}
+          </button>
+          {prediction && !prediction.local && <button type="button" className="text-button"
+            title={prediction.note} onClick={() => app.setSettingsOpen('intent')}>· 回答后最多预测一次</button>}
+          {realModelOnly && (!local || (prediction && !prediction.local)) && <span>· 可能收费</span>}
+        </div>}
+      </form>
+    )}
+  </main>;
 }

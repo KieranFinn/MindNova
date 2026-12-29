@@ -3,7 +3,7 @@ import type { ConversationNode, LayoutPosition } from '../../shared/types';
 /** 画图要用到的那几项。回放时的节点没有别的信息，也就不必编。 */
 export type Topic = Pick<ConversationNode,
   'id' | 'parentId' | 'sources' | 'virtual' | 'abstractionReason'
-  | 'title' | 'createdAt' | 'rounds' | 'knowledgeCount' | 'lockedBy' | 'placement'> & { groupSize?: number; foldedCount?: number; researchCount?: number };
+  | 'title' | 'createdAt' | 'rounds' | 'lockedBy' | 'placement'> & { groupSize?: number; foldedCount?: number; researchCount?: number; predicted?: boolean };
 
 /** 是抽象时归拢到它下面的，不是从它分出去的。 */
 const liftedBy = (node: Topic, parentId: string) =>
@@ -216,19 +216,48 @@ export function placeNodes(nodes: Topic[], saved: LayoutPosition[]): Map<string,
   }
 }
 
-/** 离想放的地方最近的空位：一圈圈往外找，不和已有的节点叠在一起。 */
-export function clearSpot(wanted: Point, taken: Iterable<Point>): Point {
-  const others = [...taken];
-  const free = (point: Point) => !others.some((other) => overlaps(point, other));
-  for (let radius = 0; radius < 2400; radius += 30) {
-    const count = Math.max(1, Math.round(radius / 12));
-    for (let index = 0; index < count; index += 1) {
-      const angle = (index / count) * 2 * Math.PI;
-      const point = { x: wanted.x + Math.cos(angle) * radius, y: wanted.y + Math.sin(angle) * radius };
-      if (free(point)) return { x: Math.round(point.x), y: Math.round(point.y) };
-    }
+export interface Limits { left: number; right: number; top: number; bottom: number }
+
+/** 离落点最近的可放矩形只会贴住某张卡片的一条边、边角或可视区边缘。
+ * 按距目标的行距检查，每行合并相交的禁区。既不在拥挤时放弃，也不让取整压回别的卡片。 */
+export function opening(wanted: Point, taken: Iterable<Point>, bounds?: Limits): Point | undefined {
+  const { left, right, top, bottom } = bounds ?? { left: -Infinity, right: Infinity, top: -Infinity, bottom: Infinity };
+  if (left > right || top > bottom) return;
+  const x = Math.max(left, Math.min(right, wanted.x));
+  const y = Math.max(top, Math.min(bottom, wanted.y));
+  const points = [...taken].filter(p => p.x > left - DX && p.x < right + DX && p.y > top - DY && p.y < bottom + DY);
+  if (!points.some(p => overlaps({ x, y }, p))) return { x, y };
+  const rows = new Set([y]);
+  for (const p of points) {
+    if (p.y + DY <= bottom) rows.add(p.y + DY);
+    if (p.y - DY >= top) rows.add(p.y - DY);
   }
-  return wanted;
+  points.sort((a, b) => a.x - b.x);
+  let best: Point | undefined;
+  let cost = Infinity;
+  for (const row of [...rows].sort((a, b) => Math.abs(a-y) - Math.abs(b-y))) {
+    const dy = (row - wanted.y) ** 2;
+    if (dy >= cost) break;
+    let lo = left;
+    const look = (hi: number) => {
+      if (hi < lo) return;
+      const at = Math.max(lo, Math.min(x, hi));
+      const d = dy + (at - wanted.x) ** 2;
+      if (d < cost) { best = { x: at, y: row }; cost = d; }
+    };
+    for (const p of points) {
+      if (row <= p.y - DY || row >= p.y + DY) continue;
+      look(Math.min(right, p.x - DX));
+      lo = Math.max(lo, p.x + DX);
+      if (lo > right) break;
+    }
+    look(right);
+  }
+  return best;
+}
+
+export function clearSpot(wanted: Point, taken: Iterable<Point>): Point {
+  return opening(wanted, taken)!;
 }
 
 /** 从根到当前节点的路径。坏数据里有环也会停下。 */

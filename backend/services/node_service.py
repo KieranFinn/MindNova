@@ -5,7 +5,9 @@ from domain.abstraction import Abstraction, ExpectedRoot, abstraction_revision, 
 from domain.analysis import LayoutPosition
 from domain.capsule import CAPSULES
 from domain.datetime_utils import utc_now
-from domain.evidence import completed_turns
+from domain.evidence import completed_turns, content_revision
+from domain.node_basis import BasisStore, branch_key
+from services.intent_selection import SelectionMismatch, selection_preview, verify_selection
 from domain.history import positions_data
 from domain.link import Link
 from domain.message import Message
@@ -24,6 +26,7 @@ from domain.ports import (
     UnitOfWork,
 )
 from services.errors import ConflictError, InvalidReferenceError, NotFoundError, assert_unlocked
+from services.visibility import require_node
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,7 @@ class NodeService:
         merge_repo: MergeRepository,
         history: History,
         unit_of_work: UnitOfWork,
+        basis: BasisStore | None = None,
     ):
         self.node_repo = node_repo
         self.message_repo = message_repo
@@ -60,6 +64,7 @@ class NodeService:
         self.merge_repo = merge_repo
         self.history = history
         self.unit_of_work = unit_of_work
+        self.basis = basis
 
     async def get_node(self, node_id: str) -> Node | None:
         return await self.node_repo.get_by_id(node_id)
@@ -88,6 +93,7 @@ class NodeService:
         fork_message_id: str | None = None,
         node_id: str | None = None,
         reference_id: str | None = None,
+        selection: str | None = None,
     ) -> Node:
         """reference_id 是延伸时参考的那个节点：只连一条线说明有关，看不到它的对话。"""
         parent = await self.node_repo.get_by_id(parent_node_id, for_update=True)
@@ -145,6 +151,17 @@ class NodeService:
         else:
             await self.history.record(node.region_id, "branch", node.id, **born)
         await self.node_repo.save(node)
+        if self.basis and anchor and not reference_id:
+            excerpt = (selection or "").strip()
+            if excerpt:
+                try:
+                    verify_selection(anchor, excerpt)
+                except SelectionMismatch:
+                    # 无法核对渲染后的片段时仍允许手动建分支，不信任客户端送来的原文。
+                    excerpt = ""
+            revision = content_revision(anchor.content)
+            note = selection_preview.background(parent.region_id, branch_key(parent, anchor.id, revision, excerpt)) if excerpt else None
+            await self.basis.inherit(node, parent, anchor.id, revision, excerpt, note)
         await self.unit_of_work.commit()
         return node
 
@@ -226,9 +243,7 @@ class NodeService:
         return parent
 
     async def confirm_virtual(self, node_id: str) -> Node:
-        node = await self.node_repo.get_by_id(node_id, for_update=True)
-        if node is None:
-            raise NotFoundError("节点不存在，可能已被删除")
+        node = await require_node(self.node_repo, node_id, writing=True)
         if not node.virtual:
             raise ConflictError("这个节点已经是正式节点")
         if await self.generation_repo.get(node_id):
@@ -246,9 +261,7 @@ class NodeService:
 
     async def update_node(self, node_id: str, title: str) -> Node:
         # 和融合提交争同一把写锁，避免核对过可写后节点刚好被另一窗口冻结。
-        node = await self.node_repo.get_by_id(node_id, for_update=True)
-        if node is None:
-            raise NotFoundError("节点不存在，可能已被删除")
+        node = await require_node(self.node_repo, node_id, writing=True)
         if node.virtual:
             raise ConflictError("请先完成对话并确认关联，再重命名")
         assert_unlocked(node)
@@ -273,9 +286,7 @@ class NodeService:
         ids = [node_id] if companion_id is None else [node_id, companion_id]
         nodes: list[Node] = []
         for key in ids:
-            node = await self.node_repo.get_by_id(key, for_update=True)
-            if node is None:
-                raise NotFoundError("节点不存在，可能已被删除")
+            node = await require_node(self.node_repo, key, writing=True)
             if node.region_id == CAPSULES:
                 raise ConflictError("灵感胶囊还不在图谱上，先放进一个区域")
             if node.virtual:
@@ -316,9 +327,7 @@ class NodeService:
 
     async def delete_node(self, node_id: str) -> None:
         # 两个窗口同时删除各自的起点时，后一个必须看到前一个删除后的树。
-        node = await self.node_repo.get_by_id(node_id, for_update=True)
-        if node is None:
-            raise NotFoundError("节点不存在，可能已被删除")
+        node = await require_node(self.node_repo, node_id, writing=True)
         region_nodes = await self.node_repo.get_by_region(node.region_id)
         subtree = self.subtree_ids(region_nodes, node_id)
 

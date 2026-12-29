@@ -59,7 +59,7 @@ export function ExtendDialog({ source, target, onSwap, onExtend, onClose }: Exte
   const answer = data && (selected ?? data.answers[data.answers.length - 1]);
   return (
     <Modal title="延伸" wide onClose={onClose}>
-      <p>从「{target.title}」的一条回答继续，参考「{source.title}」的一个想法。<button className="text-button branch-button" onClick={onSwap}>交换方向</button></p>
+      <p>从「{target.title}」的一条回答继续，参考「{source.title}」的一个想法。<button className="text-button branch-button" data-modal-focus onClick={onSwap}>交换方向</button></p>
       {error ? <p role="alert" className="error-text">{error}</p> : !data ? <Thinking late label="正在读取两段对话…" /> : (
         <>
           <div className="merge-body short">

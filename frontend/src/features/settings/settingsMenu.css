@@ -1,0 +1,114 @@
+/* 大窗口并排阅读，窄窗口逐级进入。设置切页只滚动内容区。 */
+.modal:has(.settings-menu:not([hidden])) {
+  width: min(764px, calc(100vw - 2 * var(--s-16)));
+  overflow: hidden;
+}
+.modal-body:has(.settings-menu:not([hidden])) {
+  display: flex;
+  flex-direction: column;
+  height: min(642px, calc(100dvh - 2 * var(--s-16) - 2px));
+}
+.settings-menu:not([hidden]) {
+  display: grid;
+  grid-template-columns: 164px minmax(0, 1fr);
+  min-height: 0;
+  flex: 1;
+  gap: var(--s-16);
+}
+.settings-menu nav, .settings-panel { overflow: auto; overscroll-behavior: contain; }
+.settings-menu nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  border-right: 1px solid var(--line);
+  padding: var(--s-4) var(--s-12) var(--s-4) var(--s-4);
+}
+.settings-menu nav button {
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  min-height: var(--touch);
+  font-size: var(--f-13);
+  border-radius: var(--r-10);
+  padding-inline: var(--s-12);
+  color: var(--ink-soft);
+  transition: color var(--t-quick), background-color var(--t-quick);
+}
+.settings-menu nav button:hover { color: var(--ink); background: var(--bg); }
+.settings-menu nav [aria-current] { color: var(--accent); background: var(--accent-soft); font-weight: 650; }
+.settings-menu nav button span, .settings-menu .settings-return { display: none; }
+.settings-panel { padding: var(--s-8) var(--s-8) var(--s-8) var(--s-4); outline: none; }
+.font-preferences { min-width: 0; }
+.font-picker, .font-tools, .font-remove {
+  width: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-4) var(--s-12);
+}
+.font-picker select {
+  flex: 1 1 135px; min-width: 0; max-width: 100%; font-size: var(--f-13);
+  padding: var(--s-8); border: 1px solid var(--line-strong); border-radius: var(--r-10);
+  background: var(--card); color: var(--ink); text-overflow: ellipsis;
+}
+.font-specimen {
+  font-size: var(--f-18); line-height: 1.6; width: 100%; margin: 0; padding: var(--s-12);
+  background: var(--bg); border-radius: var(--r-10); overflow-wrap: anywhere;
+}
+.font-tools { color: var(--muted); font-size: var(--f-12); font-family: var(--font-ui); }
+.font-tools span { margin-right: auto; }
+.font-tools .text-button { font-size: inherit; min-height: var(--s-24); }
+.text-sizes {
+  position: relative; min-width: 0; flex-direction: column; gap: var(--s-4);
+  container-type: inline-size;
+}
+.text-sizes > .text-button { position: absolute; right: 0; top: calc(-1 * var(--s-4)); color: var(--accent); }
+.text-sizes > .text-button:disabled { color: var(--muted); }
+.size-row {
+  display: grid; grid-template-columns: 5.5em minmax(0, 1fr) minmax(92px, 1.3fr) 5.7em;
+  gap: var(--s-12); align-items: center; min-height: 36px; font-size: var(--f-13);
+}
+.size-row label { color: var(--ink-soft); cursor: pointer; }
+.size-row [data-size-sample] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.size-row input[type="range"] {
+  width: 100%; min-width: 0; height: 28px; padding: 0; cursor: pointer;
+  background: transparent; border: none; accent-color: var(--accent);
+}
+.size-row select {
+  width: 100%; min-width: 0; padding: var(--s-4) var(--s-8); font: inherit;
+  font-variant-numeric: tabular-nums; color: var(--ink); cursor: pointer;
+  background: var(--side); border: 1px solid var(--line); border-radius: var(--r-6);
+}
+.size-row select:hover { border-color: var(--line-strong); }
+@container (max-width: 410px) {
+  .size-row { grid-template-columns: 5.5em minmax(0, 1fr) 5.7em; gap: var(--s-8); }
+  .size-row [data-size-sample] { display: none; }
+}
+.settings-panel > .storage-note:first-of-type { margin-top: 0; padding-top: 0; border: 0; }
+.settings-panel > :not([hidden], button) { animation: settings-enter var(--t-move) var(--ease); }
+@keyframes settings-enter {
+  from { opacity: .3; transform: translateY(4px); }
+}
+@media (max-width: 680px) {
+  .settings-menu:not([hidden]) { display: flex; flex-direction: column; }
+  .settings-menu[data-index] .settings-panel, .settings-menu:not([data-index]) nav { display: none; }
+  .settings-menu nav { border: 0; padding: var(--s-4); }
+  .settings-menu[data-index] nav button { background: none; color: var(--ink); font-weight: 500; padding-inline: var(--s-4); }
+  .settings-menu nav button span { display: inline; margin-left: auto; font-size: var(--f-18); }
+  .settings-menu .settings-return { display: inline-flex; align-items: center; gap: var(--s-4); margin-bottom: var(--s-12); }
+  .settings-return span { font-size: var(--f-18); line-height: 1; }
+  .settings-panel { padding: var(--s-4); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-panel > :not([hidden], button) { animation: none; }
+}
+
+.graphic-packs h3 { margin: 0 0 var(--s-8); font-size: var(--f-16); }
+.graphic-pack {
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: var(--s-16);
+  gap: var(--s-12);
+  font-size: var(--f-14);
+}
+.graphic-pack small { margin-inline-start: var(--s-8); color: var(--ink-soft); white-space: nowrap; }
+.graphic-pack p { margin: var(--s-4) 0 0; font-size: var(--f-13); color: var(--ink-soft); }
+.graphic-pack .button { flex: none; min-width: 72px; }

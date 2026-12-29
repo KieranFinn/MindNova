@@ -37,6 +37,7 @@
 .shelf-caption small, .shelf-heading small { margin-left: auto; color: var(--muted); font-size: var(--f-12); font-weight: 400; }
 .shelf-empty, .tree-drop-note { margin: auto; padding: var(--s-4); color: var(--muted); font-size: var(--f-12); text-align: center; }
 .shelf-strip { position: relative; display: flex; flex: 1; align-items: center; gap: var(--s-8); min-height: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.shelf-row { display: flex; flex: none; align-items: center; max-width: min(168px, 75%); height: 100%; }
 .shelf-item {
   animation: slide-item var(--t-move) var(--ease);
   transition: background-color var(--t-quick), border-color var(--t-quick), color var(--t-quick);
@@ -45,7 +46,7 @@
   flex-direction: column;
   justify-content: center;
   gap: var(--s-2);
-  max-width: min(168px, 75%);
+  max-width: 100%;
   height: min(54px, 100%);
   padding: var(--s-4) var(--s-12);
   border: 1px solid var(--line-strong);
@@ -69,7 +70,7 @@
   .shelf-caption small, .shelf-item small { display: none; }
   .shelf-strip { height: 100%; }
 }
-.left-sidebar:has(.tree-shelf .node-tree) { --path-min: 222px; }
+.left-sidebar:has(.tree-shelf .node-tree) { --path-min: max(222px, 40dvh); }
 .tree-section .section-heading { flex: none; flex-wrap: wrap; gap: var(--s-4); }
 .tree-section .section-heading > span { display: flex; align-items: center; gap: var(--s-4); white-space: nowrap; }
 .tree-section .section-heading .small-button { padding-inline: var(--s-4); }
@@ -78,7 +79,8 @@
 .tree-shelf:has(.node-tree) { min-height: 66px; }
 .tree-shelf .node-tree { flex: 1 1 auto; min-height: 0; }
 .shelf-heading { width: 100%; padding: var(--s-8); text-align: left; }
-.shelf-heading:disabled { opacity: 1; cursor: default; }
+/* 禁用的折叠按钮会吞掉星图的 mouseup。让标题和提示文字都落到外层自由区。 */
+.shelf-heading:disabled { opacity: 1; pointer-events: none; }
 .shelf-heading:not(:disabled):hover { color: var(--accent); }
 .tree-select, .shelf-item { cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .tree-select { touch-action: pan-y; }
@@ -116,7 +118,7 @@
 .move-receipt {
   animation: rise-in var(--t-move) var(--ease);
   z-index: var(--z-toast);
-  bottom: var(--s-24);
+  top: calc(var(--header) + var(--s-12) + env(safe-area-inset-top, 0px));
   left: 50%;
   display: flex;
   align-items: center;
@@ -126,6 +128,7 @@
   translate: -50%;
 }
 .move-receipt button { flex: none; padding: var(--s-4) var(--s-8); border-radius: var(--r-6); color: var(--accent); font-weight: 600; }
+[data-shell="window"] .move-receipt { top: calc(var(--titlebar) + var(--header) + var(--s-4)); }
 .move-receipt button:last-child { color: var(--muted); }
 .move-receipt button:hover, .space-menu button:not(:disabled):hover { background: var(--accent-soft); color: var(--accent); }
 .space-menu {
@@ -145,9 +148,7 @@
 .space-menu > strong, .space-menu > small { padding: var(--s-4) var(--s-8); color: var(--muted); font-size: var(--f-12); }
 .space-menu button { transition: background-color var(--t-quick), color var(--t-quick); padding: var(--s-8); border-radius: var(--r-6); text-align: left; }
 .space-menu button:focus-visible { outline-offset: -1px; }
+.space-menu button.remove-node { color:var(--danger); border-top:1px solid var(--line); }
 .space-menu .move-undo { display: flex; justify-content: space-between; gap: var(--s-16); border-top: 1px solid var(--line); }
 .space-menu small { color: var(--muted); font-size: var(--f-12); }
-.star-map .meet-zones, .star-map .meet-reason { pointer-events: none; }
-.star-map .meet-zones span[aria-disabled="true"] { border-color: var(--line); background: var(--side); color: var(--muted); }
-.star-map .meet-zones span[aria-disabled="true"].over { border-color: var(--line-strong); }
-.meet-note { position: absolute; z-index: var(--z-scrim); bottom: var(--s-8); left: 50%; margin: 0; padding: var(--s-4) var(--s-8); border-radius: var(--r-6); background: var(--card); color: var(--ink-soft); font-size: var(--f-12); translate: -50%; }
+.star-map .meet-zones { pointer-events: none; }

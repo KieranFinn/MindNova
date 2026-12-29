@@ -1,0 +1,144 @@
+.star-map:has(.star-switch) { container: stars / inline-size; }
+.star-switch, .star-switch button, .star-sizing {
+  display:flex; align-items:center; flex:none; white-space:nowrap;
+}
+.star-switch { gap:var(--s-16); padding:var(--s-6) var(--s-12) var(--s-4); font-size:var(--f-12); color:var(--ink-soft); }
+.star-switch button {
+  gap:calc(var(--s-4) + 1px); padding:var(--s-6) 0; font-weight:600; color:inherit;
+  border-bottom:2px solid transparent; transition:color .16s,border-color .2s;
+}
+.star-switch button:hover, .star-switch button[aria-pressed=true] { color:var(--accent); }
+.star-switch > button:nth-child(-n+2)[aria-pressed=true] { border-bottom-color:currentColor; }
+.star-switch svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.45; }
+.star-switch button:nth-child(-n+2) circle { fill:currentColor; }
+.star-sizing { padding:calc(var(--s-6) / 2); border-radius:var(--r-10); margin-left:auto; background:var(--soft); }
+.star-sizing button { border:0; padding:var(--s-4) calc(var(--s-12) - 1px); border-radius:calc(var(--r-6) + 1px); font-weight:500; }
+.star-sizing button[aria-pressed=true] { color:var(--ink); background:var(--card); box-shadow:0 1px 3px var(--shadow); }
+.star-switch select { display:none; color:var(--ink-soft); background-color:var(--soft); font:inherit; border:0; margin-left:auto; padding:var(--s-4); border-radius:calc(var(--r-6) + 1px); }
+@container stars (max-width: 495px) {
+  .star-switch { gap:calc(var(--s-12) - 1px); padding-inline:calc(var(--s-8) + 1px); }
+  .star-sizing { display:none; }
+  .star-switch select { display:block; }
+}
+@container stars (max-width: 359px) {
+  .star-switch button span { display:none; }
+}
+@container stars (max-width: 303px) {
+  .star-switch button:nth-child(-n+2) svg { display:none; }
+  .star-switch { flex-wrap:wrap; gap:var(--s-4) var(--s-8); }
+}
+.star-tools { padding-bottom:var(--s-4); }
+.star-tools button[aria-pressed=true] { background:var(--accent-soft); }
+.star-tools button[aria-pressed=false] { font-weight:500; color:var(--muted); }
+.stellar {
+  isolation:isolate; position:relative; overflow:hidden;
+}
+.stellar.orbit {
+  background:radial-gradient(ellipse at 15% 48%,color-mix(in srgb,var(--cool) 5%,transparent),transparent 55%),
+    radial-gradient(ellipse at 82% 54%,color-mix(in srgb,var(--accent) 5%,transparent),transparent 58%);
+}
+.orbital-sky { position:absolute; pointer-events:none; z-index:var(--z-sky); opacity:.86; }
+.orbital-sky > path { opacity:.55; }
+@keyframes star-glint { from { opacity:.25; } to { opacity:.87; } }
+@media (prefers-reduced-motion:no-preference) {
+  .orbital-sky > path { animation:star-glint 5.5s ease-in-out infinite alternate; }
+}
+.star-trail { position:absolute; pointer-events:none; overflow:visible; }
+.star-trail path { fill:none; stroke:var(--flare); stroke-width:2; stroke-dasharray:1; animation:star-scan .53s ease-out both; }
+.star-trail circle { fill:color-mix(in srgb,var(--flare) 44%,white); filter:drop-shadow(0 0 3px var(--flare)); }
+.stellar:has(.dragging) .star-trail { display:none; }
+@keyframes star-scan { from { stroke-dashoffset:1; opacity:.82; } to { stroke-dashoffset:0; opacity:0; } }
+.stellar .cool { --warm:var(--cool); }
+.stellar .react-flow__edge .react-flow__edge-path {
+  stroke:color-mix(in srgb,var(--warm) 40%,transparent);
+  stroke-width:1.1; vector-effect:non-scaling-stroke; transition:stroke .18s;
+}
+.stellar .react-flow__edge.virtual .react-flow__edge-path { stroke:var(--accent); stroke-dasharray:3 5; }
+.stellar .react-flow__edge.active-path .react-flow__edge-path { stroke:var(--flare); stroke-width:1.9; }
+.stellar.orbit .react-flow__edge.active-path .react-flow__edge-path { filter:drop-shadow(0 0 3px color-mix(in srgb,var(--flare) 52%,transparent)); }
+.stellar .react-flow__node-topic { pointer-events:none!important; }
+.stellar .react-flow__node-topic .node-stage { height:100%; top:0; translate:none; pointer-events:none; }
+.stellar .react-flow__node-topic:has(.star-spot:hover) { z-index:var(--z-graph-hover)!important; }
+.stellar .react-flow__node-topic.leaving { pointer-events:none!important; }
+.stellar .react-flow__node-topic.dragging .star-spot { pointer-events:none; }
+.stellar .graph-canvas:has(.dragging) .star-spot { --dx:0px; --dy:0px; }
+.stellar .react-flow__node-topic.leaving .graph-node { width:10px; min-height:0; height:10px; left:79px; top:27px; overflow:hidden; padding:0; background:var(--warm); }
+.star-spot {
+  position:absolute; top:50%; left:50%; translate:-50% -50%; width:var(--hit); height:var(--hit);
+  border-radius:50%; pointer-events:auto; --pigment:var(--warm);
+  transition:opacity .16s;
+}
+.star-spot:not([data-tier="0"],[data-tier="1"]):not(:has(.star-caption)) { --pigment:color-mix(in srgb,var(--warm) 72%,var(--bg)); }
+.stellar .active-path .star-spot, .stellar .selected .star-spot { --pigment:var(--flare)!important; }
+.stellar .graph-canvas[data-tracing] .react-flow__node-topic:not(.active-path,.dragging,.drop-target) .star-spot { opacity:.46; }
+.stellar .graph-canvas[data-tracing] .react-flow__edge:not(.active-path) { opacity:.48; }
+.stellar .react-flow__node-topic .star-spot .graph-node {
+  position:absolute; left:50%; top:50%; translate:-50% -50%;
+  width:var(--dot); height:var(--dot); min-height:0; overflow:hidden;
+  border:0; padding:0; border-radius:50%; background:var(--pigment); color:var(--ink);
+  box-shadow:0 0 0 2px var(--side);
+  transition:width .21s var(--ease),height .2s var(--ease),translate .21s var(--ease),border-radius .2s,scale .2s,background-color .16s,box-shadow .17s;
+}
+.stellar .graph-node.root::before { content:none; }
+.stellar .star-spot .graph-node > * { flex:none; opacity:0; pointer-events:none; width:calc(var(--expanded,168px) - 20px); align-self:center; }
+.stellar .star-spot .graph-node strong { font-size:var(--f-13); line-height:1.21; -webkit-line-clamp:2; }
+.stellar .star-spot .graph-node .graph-node-meta { color:var(--ink-soft); }
+.stellar .react-flow__node.selected .star-spot .graph-node,
+.stellar .react-flow__node.star-pointed .star-spot .graph-node {
+  box-shadow:0 0 0 2px var(--side),0 0 0 6px var(--accent-soft);
+}
+.stellar .react-flow__node.virtual .star-spot .graph-node {
+  border:1.6px dashed var(--accent); background:var(--accent-soft);
+}
+.stellar .react-flow__node.star-pointed .star-spot .graph-node { outline:1px solid var(--flare); outline-offset:3px; }
+.stellar .react-flow__node.drop-target .star-spot .graph-node,
+.stellar .graph-canvas:focus-visible .graph-node.key-current { outline:2px solid var(--accent); outline-offset:4px; }
+.star-caption {
+  position:absolute; left:50%; top:50%; translate:-50% -50%;
+  pointer-events:none; font-size:var(--f-12); line-height:18px; font-weight:550; color:var(--ink-soft);
+  text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  text-shadow:0 0 2px var(--bg),0 0 4px var(--bg),0 0 6px var(--bg);
+  transition:opacity .14s; scale:min(var(--natural),calc(var(--counter) * 1.16));
+}
+.stellar .active-path .star-caption, .stellar .selected .star-caption { color:var(--flare); font-weight:650; }
+.stellar .selected .star-caption { font-size:var(--f-14); }
+.star-ring { display:none; }
+.orbit .star-ring {
+  display:block; position:absolute; pointer-events:none; top:50%; left:50%; translate:-50% -50%;
+  width:52px; height:31px; rotate:-33deg; border:1px solid var(--flare); border-radius:50%;
+  box-shadow:0 0 9px var(--accent-soft),inset 0 0 6px var(--accent-soft); transition:opacity .1s;
+}
+.star-ring i { position:absolute; width:6px; height:6px; background:var(--flare); border-radius:50%; left:100%; top:50%; translate:-50% -50%; }
+.stellar.orbit .react-flow__node-topic.selected:not(.virtual) .graph-node::before {
+  content:""; position:absolute; inset:19%; width:auto; height:auto; border:0; translate:none; background:var(--on-accent);
+  clip-path:polygon(50% 0,62% 36%,100% 50%,62% 64%,50% 100%,38% 64%,0 50%,38% 36%);
+}
+:is([data-theme=workshop],[data-theme=hologram]) .stellar.orbit .react-flow__node-topic:not(.virtual,.selected) .star-spot[data-tier="1"] .graph-node {
+  background:radial-gradient(circle,var(--pigment) 23%,var(--bg) 26% 51%,var(--pigment) 54%);
+}
+.star-spot .intent-shortcut { display:none; top:calc(50% + 40px); left:50%; translate:calc(-50% + var(--dx)) 0; width:166px; }
+.star-spot[data-tip=above] .intent-shortcut { top:auto; bottom:calc(50% + 40px); }
+@media (hover:hover) {
+  .stellar:not(:has(.dragging)) .star-spot:hover :is(.star-caption,.star-ring),
+  .stellar:not(:has(.dragging)) .star-spot:hover .graph-node::before { opacity:0; }
+  .stellar:not(:has(.dragging)) .react-flow__node-topic:not(.leaving) .star-spot:hover .graph-node {
+    width:var(--expanded,168px); height:64px; border-radius:calc(var(--r-16) - 1px); background:var(--card)!important;
+    translate:calc(-50% + var(--dx,0px) * var(--counter)) calc(-50% + var(--dy,0px) * var(--counter));
+    scale:var(--counter); box-shadow:0 0 0 1px var(--accent),0 6px 22px -5px var(--shadow);
+    transition-delay:105ms;
+  }
+  .stellar:not(:has(.dragging)) .star-spot:hover .graph-node > * { opacity:1; transition:opacity .12s .22s; }
+  .stellar:not(:has(.dragging)) .star-spot:hover .intent-shortcut { display:block; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .star-spot.busy .graph-node { animation:star-pulse 1.5s ease-in-out infinite; }
+  @supports (offset-path:ellipse(50% 50%)) {
+    .star-ring i { top:0; left:0; translate:none; offset-path:ellipse(50% 50%); animation:star-revolve 13s linear infinite; }
+  }
+}
+@keyframes star-pulse { 50% { box-shadow:0 0 0 7px var(--accent-soft); } }
+@keyframes star-revolve { to { offset-distance:100%; } }
+@media (prefers-reduced-motion:reduce) {
+  .star-trail { display:none; }
+  .stellar .star-spot,.stellar .star-spot .graph-node,.stellar .star-spot .graph-node > * { transition:none!important; }
+}

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createField } from './ui_regions.mjs';
 
 export const examples = [
   ['function', '演示动态函数的参数变化'],
@@ -21,8 +22,7 @@ export function ui({ page, button, expect }) {
   const figure = last.locator('figure[data-figure-id]').first();
   const body = figure.locator('.figure-body').first();
   async function start(name) {
-    const field = page.getByRole('textbox', { name: '区域名称' });
-    if (!await field.isVisible()) await button(page, '＋ 新建').click();
+    const field = await createField(page);
     await field.fill(name);
     await button(page, '创建区域').click();
     await expect(page.locator('.breadcrumbs button.current')).toHaveText(name);
@@ -45,7 +45,15 @@ export function ui({ page, button, expect }) {
     await expect(body).toHaveAttribute('data-ready', 'true');
     await expect(button(figure, '播放')).toBeEnabled();
   }
-  return { answers, last, input, figure, body, start, send, ready };
+  async function extras(target = body, touch = false) {
+    if (await target.getAttribute('data-extras') !== 'true') {
+      const more = target.locator('.figure-more');
+      if (touch) await more.tap();
+      else await more.click();
+    }
+    await expect(target).toHaveAttribute('data-extras', 'true');
+  }
+  return { answers, last, input, figure, body, start, send, ready, extras };
 }
 
 export function quantiles(values) {

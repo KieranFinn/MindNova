@@ -2,11 +2,11 @@ import { useRef, useState } from 'react';
 import { useCapsuleDrag, type Spot } from '../features/capsule/useCapsuleDrag';
 import type { Locate } from '../features/graph/GraphView';
 import type { Point } from '../features/graph/layout';
-import { getCapsules, isLost, returnCapsule } from '../shared/api';
+import { getCapsules, isLost, recallCapsule, returnCapsule } from '../shared/api';
 import { useAppStore } from '../shared/store';
 import { shortTitle } from '../shared/text';
 import type { MoveRecord } from '../features/space/model';
-import type { ConversationNode, Placement, ReferenceChoice } from '../shared/types';
+import type { ConversationNode, Placement } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
 import type { useCapsules } from './useCapsules';
 import type { Workspace } from './useWorkspace';
@@ -18,27 +18,25 @@ interface CapsuleFlowOptions {
   openCapsule: (capsuleId: string) => void;
   /** 打开着的胶囊没了，回到区域里。 */
   leaveCapsule: (capsuleId: string) => void;
-  send: (nodeId: string, content: string, requestId?: string, picked?: ReferenceChoice) => Promise<void>;
+  send: (nodeId: string, content: string, requestId?: string) => Promise<void>;
   latestCapsule: (held: ConversationNode) => ConversationNode;
-  referenceState: (nodeId: string) => 'reading' | 'used' | undefined;
-  onError: (message: string) => void;
+  usedReferences: (nodeId: string) => boolean;
   forget: (nodeIds: string[]) => void;
 }
 
 /** 灵感胶囊和别处的来往：记下就问，拖进区域或图谱就变成那里的节点。 */
-export function useCapsuleFlow({ remember, box, workspace, openCapsule, leaveCapsule, send, forget, latestCapsule, referenceState, onError }: CapsuleFlowOptions) {
+export function useCapsuleFlow({ remember, box, workspace, openCapsule, leaveCapsule, send, forget, latestCapsule, usedReferences }: CapsuleFlowOptions) {
   // 图谱告诉拖动的手：松在这里会落到哪个空位
   const locate = useRef<Locate | null>(null);
   const [landedId, setLandedId] = useState<string | null>(null);
   const [transfer, setTransfer] = useState<{ capsule: ConversationNode; regionId: string; place?: Point; placement: Placement; restored?: () => void }>();
 
   /** 返回有没有记成；没记成，输入框会把字还回来。 */
-  const ask = useEvent(async (question: string, picked?: ReferenceChoice) => {
-    const { capsule, saved } = box.add(shortTitle(question), picked);
+  const ask = useEvent(async (question: string) => {
+    const { capsule, saved } = box.add(shortTitle(question));
     openCapsule(capsule.id);
-    if (!picked) void send(capsule.id, question);
+    void send(capsule.id, question);
     const ok = await saved;
-    if (ok && picked) void send(capsule.id, question, undefined, picked);
     if (!ok) {
       forget([capsule.id]);
       leaveCapsule(capsule.id);
@@ -46,17 +44,22 @@ export function useCapsuleFlow({ remember, box, workspace, openCapsule, leaveCap
     return ok;
   });
 
+  const recall = useEvent(async (id: string) => {
+    // 先由引擎核对最新归属，避免从旧清单打开已收纳的区域内容。
+    const capsule = await recallCapsule(id).catch(error => {
+      void box.refresh();
+      throw error;
+    });
+    box.restore(capsule);
+    openCapsule(capsule.id);
+  });
+
   /** 一放手就去存；胶囊飞到了，再调 land 落进去。 */
   const adopt = useEvent((held: ConversationNode, regionId: string, place?: Point, confirmed: boolean = false,
     placement: Placement = 'main', restored?: () => void) => {
     const origin = useAppStore.getState().activeRegionId;
     const capsule = latestCapsule(held);
-    const references = referenceState(capsule.id);
-    if (references === 'reading') {
-      onError('本轮正在参考研究区域，请等回答结束后再收纳。');
-      return { land: () => undefined, saved: Promise.resolve(false) };
-    }
-    if ((capsule.hasReferences || references === 'used') && !confirmed) {
+    if (!confirmed && (capsule.hasReferences || usedReferences(capsule.id))) {
       setTransfer({ capsule, regionId, place, placement, restored });
       return { land: () => undefined, saved: Promise.resolve(false) };
     }
@@ -116,7 +119,7 @@ export function useCapsuleFlow({ remember, box, workspace, openCapsule, leaveCap
       void box.refresh();
       throw error;
     });
-    if (!undo) remember({ kind: 'return', node, capsule, at, label: '已退回灵感胶囊 · 临时保存' });
+    if (!undo) remember({ kind: 'return', node, capsule, at, label: '已退回灵感胶囊 · 对话已保留' });
     workspace.releaseCapsule(node);
     box.restore(capsule);
     if (useAppStore.getState().activeNodeId === node.id) openCapsule(node.id);
@@ -125,5 +128,5 @@ export function useCapsuleFlow({ remember, box, workspace, openCapsule, leaveCap
     if (transfer) adopt(transfer.capsule, transfer.regionId, transfer.place, true, transfer.placement, transfer.restored).land();
     setTransfer(undefined);
   });
-  return { ask, adopt, drag, locate, landedId, withdraw, transfer, confirmTransfer, cancelTransfer: () => setTransfer(undefined) };
+  return { ask, recall, adopt, drag, locate, landedId, withdraw, transfer, confirmTransfer, cancelTransfer: () => setTransfer(undefined) };
 }

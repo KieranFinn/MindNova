@@ -6,7 +6,6 @@ from sse_starlette.sse import EventSourceResponse
 
 from app.deps import follow_up_results, get_analysis_service, get_operations
 from app.deps import get_settings_store
-from domain.knowledge_search import KnowledgeMatch
 from domain.operation import fingerprint_of
 from domain.ports import ModelSettingsStore
 from services.analysis_service import AnalysisService, ReportView
@@ -14,7 +13,7 @@ from services.errors import NotFoundError
 from services.operations import Operations, Settle
 from services.profile_service import require_model_version
 from web.errors import api_errors, stream_error
-from web.schemas.analysis import AnalysisRequest, FollowUpsResponse, KnowledgeResponse, BigBangRequest, ReportResponse, SourceResponse
+from web.schemas.analysis import AnalysisRequest, FollowUpsResponse, BigBangRequest, ReportResponse, SourceResponse
 from web.schemas.base import UUID_TEXT
 
 router = APIRouter(prefix="/api/v1")
@@ -58,52 +57,6 @@ async def follow_ups(
 
         asked = {"node": node_id, "message": req.message_id}
         return FollowUpsResponse(questions=await operations.run(req.request_id, region_id, "follow_ups", asked, work, recall))
-
-
-@router.get("/nodes/{node_id}/knowledge", response_model=list[KnowledgeResponse])
-async def get_knowledge(
-    node_id: str,
-    query: str | None = None,
-    q: str | None = None,
-    limit: int = Query(20, ge=1, le=50),
-    service: AnalysisService = Depends(get_analysis_service),
-):
-    with api_errors():
-        question = (query if query is not None else q or "").strip()
-        if question:
-            matches = await service.search_knowledge(node_id, question, limit)
-            return [_match_response(match) for match in matches]
-        return await service.list_knowledge(node_id)
-
-
-@router.post("/nodes/{node_id}/knowledge", response_model=list[KnowledgeResponse])
-async def extract_knowledge(
-    node_id: str,
-    req: AnalysisRequest,
-    service: AnalysisService = Depends(get_analysis_service),
-    operations: Operations = Depends(get_operations),
-):
-    async def work(settle: Settle):
-        require_model_version(service.model_version, req.model_version)
-        return await service.extract_knowledge(node_id, req.message_id, settle)
-
-    with api_errors(model_errors=True):
-        return await operations.run(
-            req.request_id, await service.region_of(node_id), "knowledge", {"node": node_id, "message": req.message_id},
-            work, lambda _: service.list_knowledge(node_id),
-        )
-
-
-@router.delete("/nodes/{node_id}/knowledge/{card_id}")
-async def delete_knowledge(
-    node_id: str,
-    card_id: str,
-    version: int | None = Query(None, ge=1),
-    service: AnalysisService = Depends(get_analysis_service),
-):
-    with api_errors():
-        await service.delete_knowledge(node_id, card_id, version)
-        return {"status": "ok"}
 
 
 @router.get("/regions/{region_id}/analysis/bigbang/opportunity")
@@ -173,14 +126,6 @@ async def generate_bigbang(
 
 def _progress(stage: str, progress: int) -> dict[str, str]:
     return {"event": "progress", "data": json.dumps({"stage": stage, "progress": progress})}
-
-
-def _match_response(match: KnowledgeMatch) -> KnowledgeResponse:
-    return KnowledgeResponse.model_validate({
-        **match.card.__dict__,
-        "score": match.score,
-        "matched_keywords": list(match.matched_keywords),
-    })
 
 
 def _report_response(view: ReportView) -> ReportResponse:

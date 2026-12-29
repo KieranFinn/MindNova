@@ -1,11 +1,12 @@
-// 画标志，再做成三个系统的图标和界面里用的那一份。只有想改标志时才需要运行：
-//   cd frontend && node apps/icon.mjs
-// 图形：一个圆，朝右上开一道口，一颗星从里面飞出去。光只从星来，离它越远越暗。
+// cd frontend && node apps/icon.mjs --mac 只生成 Mac 图标。省略参数则同时生成 Windows 和 Android 的原有图标。
 import { chromium } from '@playwright/test';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const ROOT = path.join(import.meta.dirname, '..', '..');
+// Windows 和 Android 保留原图形。
 const NIGHT = '#06090b', STAR = '#ffffff', K = Math.SQRT1_2;
 // 100 见方里的尺寸：外圆半径 36；内圆小一些，往左下偏，圆就朝着开口越来越厚
 const R = 36, HOLE = 23.5, SHIFT = 5, GAP = 19, BALL = 8.5, AWAY = 45;
@@ -37,7 +38,7 @@ const LIGHT = Array.from({ length: 17 }, (_, index) => {
   return { part, color: `#${color.join('')}` };
 });
 
-/** 圆角方块的图标。plate 是方块占画布的多少：苹果规定四周留白，Windows 不用留。越小的图标，图形占得越满，也不画光晕。 */
+/** Windows 的小尺寸图标减弱了光晕。 */
 function icon(size, plate) {
   const shown = size * plate, plain = shown < 40;
   const zoom = shown < 20 ? 1.06 : plain ? 1 : shown < 100 ? 0.9 : 0.8;
@@ -69,19 +70,44 @@ async function png(size, plate) {
   return page.screenshot({ omitBackground: true });
 }
 
-// Mac：每种大小前面写上四个字母的代号和长度
-const chunks = [];
-for (const [type, size] of [['ic11', 32], ['ic12', 64], ['ic07', 128], ['ic13', 256], ['ic08', 256], ['ic14', 512], ['ic09', 512], ['ic10', 1024]]) {
-  const image = await png(size, 824 / 1024);
-  const head = Buffer.alloc(8);
-  head.write(type, 0, 'latin1');
-  head.writeUInt32BE(image.length + 8, 4);
-  chunks.push(head, image);
+// Mac 由 iconutil 封装。16 和 32 像素的传统图层不能直接写入 PNG 字节。
+async function generateMac() {
+  const svg = readFileSync(path.join(ROOT, 'frontend/src/app/MindNova.svg'), 'utf8');
+  // macOS 26 会给带透明外沿的非标准轮廓加白底，铺满底色让系统裁切。
+  const mark = svg.slice(svg.indexOf('<rect'), svg.lastIndexOf('</svg>')).replace(' rx="11"', '');
+  const tiny = mark.replace('stroke-width="1.5"', 'stroke-width="2.05"')
+    .replace('r="4"', 'r="4.25"').replace('r="2.8"', 'r="3.2"');
+  const dir = mkdtempSync(path.join(tmpdir(), 'mindnova-icon-'));
+  const set = path.join(dir, 'MindNova.iconset');
+  try {
+    mkdirSync(set);
+    const canvas = await browser.newPage({ deviceScaleFactor: 2 });
+    for (const base of [16, 32, 128, 256, 512]) {
+      for (const factor of [1, 2]) {
+        const size = base * factor;
+        await canvas.setViewportSize({ width: size / 2, height: size / 2 });
+        await canvas.setContent(`<style>body{margin:0}svg{width:100%;display:block}</style>
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36">
+            ${size === 16 ? tiny : mark}
+          </svg>`);
+        const name = `icon_${base}x${base}${factor === 2 ? '@2x' : ''}.png`;
+        await canvas.screenshot({ path: path.join(set, name), omitBackground: true });
+      }
+    }
+    await canvas.close();
+    execFileSync('iconutil', ['-c', 'icns', set, '-o', path.join(ROOT, 'desktop/AppIcon.icns')]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
-const total = Buffer.alloc(8);
-total.write('icns', 0, 'latin1');
-total.writeUInt32BE(chunks.reduce((sum, chunk) => sum + chunk.length, 8), 4);
-writeFileSync(path.join(ROOT, 'desktop/AppIcon.icns'), Buffer.concat([total, ...chunks]));
+
+const macOnly = process.argv.includes('--mac');
+if (process.platform === 'darwin') await generateMac();
+else if (macOnly) throw new Error('Mac 图标请在 macOS 上生成。');
+if (macOnly) {
+  await browser.close();
+  process.exit(0);
+}
 
 // Windows：开头一张目录，后面接着图
 const sizes = [16, 24, 32, 48, 64, 128, 256];
@@ -120,17 +146,3 @@ ${LIGHT.filter((_, index) => index % 2 === 0).map(({ part, color }) => `        
     <path android:fillColor="${STAR}" android:pathData="${front.star}" />
 </vector>
 `);
-
-// 界面左上角：圆用文字的颜色，星用主色
-const flat = outline();
-writeFileSync(path.join(ROOT, 'frontend/src/app/Logo.tsx'), `// 由 frontend/apps/icon.mjs 生成，不要手改
-export function Logo() {
-  return (
-    <svg className="brand-mark" viewBox="6 6 88 88" aria-hidden="true">
-      <path d="${flat.ring}" />
-      <path className="brand-star" d="${flat.star}" />
-    </svg>
-  );
-}
-`);
-console.log('图标已生成');

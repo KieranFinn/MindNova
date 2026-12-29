@@ -12,14 +12,6 @@ class LayoutPosition:
 
 
 @dataclass(frozen=True)
-class NodeStats:
-    """节点的密度：完成了几轮问答、沉淀了几张知识卡。"""
-
-    rounds: int = 0
-    knowledge: int = 0
-
-
-@dataclass(frozen=True)
 class KnowledgeCard:
     id: str
     region_id: str
@@ -28,8 +20,6 @@ class KnowledgeCard:
     content: str
     normalized_content: str
     created_at: datetime
-    version: int = 1
-    locked: bool = False
 
 
 @dataclass(frozen=True)

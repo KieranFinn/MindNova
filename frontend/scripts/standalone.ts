@@ -3,6 +3,8 @@ import type { CreateScene } from '../src/features/interactive/contract';
 import { bindParameters } from '../src/features/interactive/parameters';
 import { bindTimeline } from '../src/features/interactive/timeline';
 import { canvasHelp, canvasKeys } from '../src/features/interactive/gesture';
+import { bindHeight } from '../src/features/interactive/stageSize';
+import { bindPredictions } from '../src/features/interactive/prediction';
 import { bindLesson } from '../src/features/interactive/lessonPanel';
 import { Player, type Playback } from '../src/features/interactive/player';
 import { definition, startingState, validateSpec, type FigureState } from '../src/features/interactive/state';
@@ -31,6 +33,7 @@ export function bootScene(main: HTMLElement, create: CreateScene, data: JourneyF
   const head = add(main,'div','lesson-head');
   if (spec.nodes && spec.nodes.length >= 9) main.dataset.depth = spec.nodes.length > 16 ? 'long' : 'medium';
   const stage = add(main, 'div', 'figure-stage');
+  const releaseGrip=bindHeight(add(main,'div','stage-grip'),stage);
   const gpu = add(stage, 'canvas');
   gpu.hidden = !def.rotate;
   gpu.setAttribute('aria-hidden', 'true');
@@ -114,7 +117,9 @@ export function bootScene(main: HTMLElement, create: CreateScene, data: JourneyF
   shortcuts.id = scope+'shortcuts';
   const error = add(main, 'div');
   error.setAttribute('role', 'alert');
+  let quiz:ReturnType<typeof bindPredictions>;
   function display(value: Playback) {
+    quiz?.update(value);
     const { state, playing, info, error: message } = value;
     const guide = state.tour.mode === 'guide';
     if (main.dataset.mode !== state.tour.mode) {
@@ -146,12 +151,19 @@ export function bootScene(main: HTMLElement, create: CreateScene, data: JourneyF
     display, change: () => {}, presented: () => { main.dataset.ready = 'true'; },
   });
   player.position=timeline.position;
+  if (spec.logic?.probes?.length) {
+    const question=add(main,'div','probe-question'), result=add(main,'div','probe-result');
+    stage.before(question);stage.after(result);
+    quiz=bindPredictions(question,stage,result,spec,player);
+  }
   const hide = (event: PageTransitionEvent) => { if (!event.persisted) dispose(); };
   function dispose() {
     window.removeEventListener('pagehide', hide);
     window.removeEventListener('keydown', escape);
     document.removeEventListener('fullscreenchange', fullscreen);
     release();
+    releaseGrip();
+    quiz?.dispose();
     player.dispose();
   }
   document.addEventListener('fullscreenchange', fullscreen);

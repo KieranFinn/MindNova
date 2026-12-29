@@ -64,7 +64,7 @@ async def illustrate(client, region, kind, answer=None, *, question=None):
             data = json.loads(messages[-1]["content"])
             assert data["target"]["question"] and data["target"]["answer"]
             stages.append("figure" in data)
-            yield json.dumps(explanation(kind) if stages[-1] else quantitative(kind), ensure_ascii=False)
+            yield json.dumps({**quantitative(kind), "mel":explanation(kind)}, ensure_ascii=False)
 
     payload = dict(requestId=key(), regionId=region["id"], messageId=message["id"], revision=message["revision"], modelVersion=0)
     offline = ModelProfiles.single(ModelSettings("openai", "fixture", "http://127.0.0.1:1"))
@@ -72,7 +72,7 @@ async def illustrate(client, region, kind, answer=None, *, question=None):
         result = await client.post(route(node) + "/illustrations", json=payload)
     assert result.status_code == 200, result.text
     record = result.json()
-    assert stages == [False, True] and record["spec"]["walk"]["steps"][-1]["result"] == "得到两个位置之差"
+    assert stages == [False] and record["spec"]["walk"]["steps"][-1]["result"] == "得到两个位置之差"
     assert record["version"] == record["revision"] == 1
     assert record["anchors"] == [{"messageId": message["id"], "slot": ANSWER_SLOT, "version": 1}]
     assert await figures(client, node) == [*before, record]
@@ -97,25 +97,20 @@ async def test_embedded_flow(client, kind, question, param, v, follow, expected)
     sent = await chat(client, node, follow, request_id=request, figure=target)
     assert "event: done" in sent.text
     saved, = await figures(client, node)
-    assert saved["version"] == saved["revision"] == 3 and saved["id"] == target["id"]
+    assert saved["version"] == 2 and saved["revision"] == 3 and saved["id"] == target["id"]
     assert saved["state"] == {**state, "params": {param: expected}}
     latest = (await client.get(route(node) + "/messages")).json()[-1]
-    assert saved["anchors"][-1] == {"messageId": latest["id"], "slot": 0, "version": 3}
+    assert saved["anchors"][-1] == {"messageId": latest["id"], "slot": 0, "version": 2}
     assert latest["context"]["used"] == cost.json()["used"]
     assert latest["context"]["figureId"] == record["id"]
     replay = await chat(client, node, follow, request_id=request, figure=target)
     assert "event: done" in replay.text and "event: delta" not in replay.text
     assert [saved] == await figures(client, node)
     assert (await chat(client, node, follow, figure=target)).status_code == 409
-    restore = await change(client, path, 3, "restore", version=2)
-    assert restore.status_code == 200 and restore.json()["state"] == state
-    edited = await change(client, path, 4, "save", state={"params": {param: v}})
-    assert edited.json()["version"] == edited.json()["revision"] == 5
-    history = (await client.get(path + "/versions")).json()
-    assert [s["source"] for s in history] == ["initial", "snapshot", "patch", "restore", "save"]
-    assert [s["version"] for s in history] == list(range(1, 6))
-    assert history[1]["state"] == state and history[2]["state"] == saved["state"]
-    assert all(s["spec"] == record["spec"] for s in history)
+    assert (await client.get(path + "/versions")).status_code == 404
+    assert (await change(client, path, 3, "restore", version=1)).status_code == 422
+    assert (await change(client, path, 3, "save", state=state)).status_code == 422
+    assert [saved] == await figures(client, node)
 
 
 def fence(kind, **kw):
@@ -189,27 +184,24 @@ async def test_manual_write_is_strict_and_idempotent(client):
     ):
         bad = await client.put(path, json={"requestId": key(), "revision": 1, **body})
         assert bad.status_code == 422
-    assert (await change(client, path, 1, "restore", version=999)).status_code == 404
+    assert (await change(client, path, 1, "restore", version=999)).status_code == 422
     assert (await change(client, path, 1, "restore", version=2**63)).status_code == 422
     assert await figures(client, node) == [record]
     state = {"params": {"rate": .13}}
     request = key()
-    one = await change(client, path, 1, "save", state=state, requestId=request)
-    repeated = await change(client, path, 1, "save", state=state, requestId=request)
+    one = await change(client, path, 1, "draft", state=state, requestId=request)
+    repeated = await change(client, path, 1, "draft", state=state, requestId=request)
     assert one.status_code == repeated.status_code == 200
     assert one.json() == repeated.json()
-    wrong = await change(client, path, 1, "save", state={}, requestId=request)
+    wrong = await change(client, path, 1, "draft", state={}, requestId=request)
     assert wrong.status_code == 409 and wrong.json()["detail"]["code"] == "request_reused"
     stale = await change(client, path, 1, "draft", state={})
     assert stale.status_code == 409 and stale.json()["detail"]["code"] == "figure_changed"
     await change(client, path, 2, "draft", state={"params": {"rate": .33}})
-    restored = (await change(client, path, 3, "restore", version=1)).json()
-    assert restored["version"] == 4 and restored["state"] == {}
-    versions = (await client.get(path + "/versions")).json()
-    assert [v["source"] for v in versions] == ["initial", "save", "snapshot", "restore"]
-    assert versions[2]["state"] == {"params": {"rate": .33}}
-    replay = (await change(client, path, 1, "save", state=state, requestId=request)).json()
-    assert replay == restored and (await client.get(path + "/versions")).json() == versions
+    current, = await figures(client, node)
+    assert current["revision"] == 3 and current["version"] == 1 and current["state"] == {"params": {"rate": .33}}
+    replay = await change(client, path, 1, "draft", state=state, requestId=request)
+    assert replay.json() == current
 
 
 async def test_one_node_one_figure_permission_and_parent_history(client):
@@ -233,14 +225,12 @@ async def test_one_node_one_figure_permission_and_parent_history(client):
     watcher = watch()
     for wrong in (child, other["rootNodeId"]):
         invalid = route(wrong) + "/figures/" + first["id"]
-        assert (await client.get(invalid + "/versions")).status_code == 404
-        assert (await change(client, invalid, 2, "save", state={})).status_code == 404
+        assert (await change(client, invalid, 2, "draft", state={})).status_code == 404
         assert (await chat(client, wrong, "猜参数", figure=selected)).status_code == 404
         res = await client.post(route(wrong) + "/context/estimate", json={"question": "看看", "figure": selected})
         assert res.status_code == 404
     assert (await client.get(route(node) + "/figures?regionId=" + other["id"])).status_code == 404
-    assert (await client.get(path + "/versions?regionId=" + other["id"])).status_code == 404
-    assert (await change(client, path + "?regionId=" + other["id"], 2, "save", state={})).status_code == 404
+    assert (await change(client, path + "?regionId=" + other["id"], 2, "draft", state={})).status_code == 404
     assert (await chat(client, node, "调参", figure=selected, figures="off")).status_code == 422
     assert (await chat(client, node, "调参", figure={**selected, "params": {"a": 1}})).status_code == 422
     assert not watcher.seen
@@ -279,7 +269,7 @@ async def test_only_focused_figure_is_locked_during_generation(client):
         assert await figures(client, node) == [a, b]
         blocked = await change(client, path + a["id"], 1, "draft", state={})
         assert blocked.status_code == 409 and blocked.json()["detail"]["code"] == "figure_busy"
-        second = await change(client, path + b["id"], 1, "save", state={"params": {"x0": 5}})
+        second = await change(client, path + b["id"], 1, "draft", state={"params": {"x0": 5}})
         assert second.status_code == 200
     finally:
         resume.set()

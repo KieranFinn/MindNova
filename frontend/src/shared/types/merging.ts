@@ -1,10 +1,10 @@
 import type { Evidence } from './relations';
 
-/** 融合时供勾选的一条。excerpt 是原话，knowledge 是知识卡，其余是模型提炼的。 */
+/** 融合时供勾选的一条。excerpt 是原话，其余是模型提炼的。 */
 export interface MergeOption {
   id: string;
   nodeId: string;
-  kind: 'excerpt' | 'knowledge' | 'question' | 'conclusion' | 'method' | 'limit' | 'open';
+  kind: 'excerpt' | 'question' | 'conclusion' | 'method' | 'limit' | 'open';
   text: string;
   quotes: Evidence[];
 }

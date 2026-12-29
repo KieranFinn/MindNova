@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { createStore } from 'zustand';
 import { creationResult, leavingPage } from '../shared/pending';
 import { preferences, safePreferences } from '../shared/preferences';
+import { clearBook } from '../features/intent/notebook';
 
 const KEY = 'deep_mind_hybrid_drafts';
 const UNSENT = 'mindnova_unsent_drafts';
@@ -65,6 +66,7 @@ function notebook(recover: (id: string, text: string) => void) {
     const next = { ...drafts.getState() };
     const latest = read(preferences.getItem(KEY));
     for (const id of ids) {
+      clearBook(id);
       watched.delete(id);
       delete latest[id];
       delete next[id];
@@ -82,8 +84,9 @@ export function useDrafts() {
     if (Object.keys(unsent).length) tab.setItem(UNSENT, JSON.stringify(unsent));
     else tab.removeItem(UNSENT);
   }, [unsent]);
-  const discard = (id: string) => update(state => replace(state, id, ''));
+  const keepUnsent = (id: string, text: string) => update(state => replace(state, id, text));
+  const discard = (id: string) => keepUnsent(id, '');
   const canPrefill = useCallback((id: string) =>
     !book.getDraft(id) && !unsent[id] && !read(preferences.getItem(KEY))[id], [book, unsent]);
-  return { ...book, unsent, discard, canPrefill };
+  return { ...book, unsent, keepUnsent, discard, canPrefill };
 }

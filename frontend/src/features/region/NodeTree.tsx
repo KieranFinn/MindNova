@@ -1,16 +1,16 @@
+import { useTaskLabels } from '../analysis/BackgroundTasks';
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ConversationNode } from '../../shared/types';
 import { useFlip } from '../../shared/useFlip';
 import { rowMotion, usePresence } from '../../shared/usePresence';
 import { ancestorPath, family } from '../graph/layout';
 import { WindowRows, revealRow } from '../../shared/WindowRows';
-import { NameForm } from '../../shared/NameForm';
+import { useRovingList } from '../../shared/useRovingList';
+import { ShelfDivider } from '../../shared/ShelfDivider';
 import { RootActions, type RegionNavigation } from './RootActions';
 
-export interface NodeTreeProps extends RegionNavigation {
+interface NodeTreeProps extends RegionNavigation {
   rootNodeId?: string;
-  onRename: (node: ConversationNode, title: string) => Promise<void>;
-  onDelete: (node: ConversationNode) => void;
 }
 
 interface Row { node: ConversationNode; level: number; parent: boolean; away: boolean }
@@ -20,13 +20,13 @@ const MAX_INDENT = 5;
 const idOf = (row: Row) => row.node.id;
 
 export const NodeTree = memo(function NodeTree({
-  nodes, rootNodeId, activeNodeId, actions, regionId, drag, generating, onRootAction, onSelect, onRename, onDelete,
+  nodes, rootNodeId, activeNodeId, actions, regionId, drag, generating, onRootAction, onSelect,
 }: NodeTreeProps) {
+  const tasks = useTaskLabels();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const { owners, onMap, parked } = actions.spaces;
   const activeShelf = activeNodeId && owners.get(activeNodeId);
   const [folded, fold] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
   // 仅在选中另一条路径或改换上层时展开，用户自己收起后不会被后续回答反复打开。
   const lineage = useMemo(() => ancestorPath(activeShelf ? parked : onMap, activeNodeId)
     .map(item => item.id).join('/'), [parked, onMap, activeShelf, activeNodeId]);
@@ -63,8 +63,8 @@ export const NodeTree = memo(function NodeTree({
     for (const row of shown) (row.item.away ? shelf : tree).push(row);
     return [tree, shelf];
   }, [shown]);
-  const treeList = useRef<HTMLDivElement>(null);
-  const shelfList = useRef<HTMLDivElement>(null);
+  const treeList = useRovingList();
+  const shelfList = useRovingList();
   useFlip(treeList, treeRows);
   useFlip(shelfList, freeRows);
   const current = useRef<HTMLDivElement>(null);
@@ -104,8 +104,10 @@ export const NodeTree = memo(function NodeTree({
   const parkedCount = Object.keys(parked).length;
   const mapCount = Object.keys(onMap).length;
   const render = (items: typeof shown, list: typeof treeList) => {
-    const keep = [activeNodeId, editingId, actions.drag.held?.node.id]
+    const keep = [activeNodeId, actions.menu?.id, actions.drag.held?.node.id]
       .map(id => id ? items.findIndex(row => row.item.node.id === id) : -1);
+    // Home / End 必须能一次到达真实首尾，即使列表只绘制了屏幕附近的行。
+    keep.push(0, items.length - 1);
     return <WindowRows list={list} rows={items} pitch={34} keep={keep}>
       {({ item: { node, level, parent }, enterBy, leaving }, index, total) => (
           <div
@@ -117,11 +119,11 @@ export const NodeTree = memo(function NodeTree({
             ].filter(Boolean).join(' ')}
             style={{ paddingLeft: `${Math.min(level, MAX_INDENT) * 12}px` }}
             data-testid={`tree-node-${node.id}`}
-            data-space-node={node.id} data-flip={node.id} role="listitem"
+            data-space-node={node.id} data-flip={node.id} role="listitem" data-roving-item=""
             aria-setsize={total} aria-posinset={total ? index + 1 : undefined}
             data-grabbed={actions.drag.held?.node.id === node.id || undefined}
             onContextMenu={event => {
-              if (editingId === node.id || leaving) return;
+              if (leaving) return;
               event.preventDefault();
               actions.showMenu(node.id, { x: event.clientX, y: event.clientY });
             }}
@@ -135,31 +137,22 @@ export const NodeTree = memo(function NodeTree({
               disabled={!parent}
               onClick={() => toggle(node.id)}
             ><span>{parent ? '▾' : '·'}</span></button>
-            {editingId === node.id ? (
-              <NameForm
-                className="inline-form" label="重命名节点" submitLabel="保存" initial={node.title}
-                onSubmit={(title) => onRename(node, title)} onDone={() => setEditingId(null)}
-              />
-            ) : (
-              <>
-                <button className="tree-select" title={node.title} aria-current={node.id === activeNodeId ? 'page' : undefined}
-                  onPointerDown={event => { if (!leaving) actions.drag.press(node, event); }}
-                  onClick={event => { if (!event.detail || !actions.drag.justDragged()) onSelect(node.id); }}>{node.title}</button>
-                {generating.has(node.id)
-                  ? <span className="waiting tree-count">生成中</span>
-                  : node.virtual ? <span className="tree-count">{node.rounds ? '待确认' : '待探索'}</span>
-                    : node.rounds > 0 ? <span className="tree-count" key={node.rounds} title={`${node.rounds} 轮对话`}>{node.rounds}</span>
-                      : !!node.researchCount && <span className="tree-count tree-material" title={`${node.researchCount} 条研究资料`}>
-                        {node.researchCount} 条
-                      </span>}
-                {!node.virtual && !node.lockedBy && (
-                  <button className="tree-action" aria-label={`重命名节点 ${node.title}`} onClick={() => setEditingId(node.id)}>✎</button>
-                )}
-                {(node.parentId || rootCount > 1) && !node.lockedBy && (
-                  <button className="tree-action delete" aria-label={`删除节点 ${node.title}`} onClick={() => onDelete(node)}>×</button>
-                )}
-              </>
-            )}
+            <button className="tree-select" title={node.title} data-roving-primary="" aria-current={node.id === activeNodeId ? 'page' : undefined}
+              onPointerDown={event => { if (!leaving) actions.drag.press(node, event); }}
+              onClick={event => { if (!event.detail || !actions.drag.justDragged()) onSelect(node.id); }}>{node.title}</button>
+            {generating.has(node.id)
+              ? <span className="waiting tree-count" role="img" aria-label="正在回答" />
+              : tasks.has(node.id) ? <span className="tree-count tree-material">{tasks.get(node.id)}</span>
+              : node.virtual ? <span className="tree-count">{node.rounds ? '待确认' : '待探索'}</span>
+                : node.rounds > 0 ? <span className="tree-count" key={node.rounds} title={`${node.rounds} 轮对话`}>{node.rounds}</span>
+                  : !!node.researchCount && <span className="tree-count tree-material" title={`${node.researchCount} 条研究资料`}>
+                    {node.researchCount} 条
+                  </span>}
+            <button className="tree-action" aria-label={`节点操作 ${node.title}`}
+              aria-expanded={actions.menu?.id === node.id} onClick={e => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                actions.showMenu(node.id, { x: rect.left, y: rect.bottom });
+              }}>⋯</button>
           </div>
         )}
     </WindowRows>;
@@ -175,6 +168,7 @@ export const NodeTree = memo(function NodeTree({
         {render(treeRows, treeList)}
         {!mapCount && <p className="tree-drop-note">拖到这里，加入思维星图</p>}
       </div>
+      {!compact && <ShelfDivider slot="tree" />}
       <div className="tree-shelf" data-space="shelf" data-receive={over === 'shelf' || undefined}>
         <button type="button" className="shelf-heading" aria-expanded={!compact}
           disabled={!parkedCount || !!activeShelf} onClick={() => fold(!folded)}>

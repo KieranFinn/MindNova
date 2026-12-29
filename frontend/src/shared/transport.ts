@@ -5,7 +5,7 @@
  * 请求写成一条条 JSON 交给外壳转达，另一头是 backend/app/bridge.py。
  * 对外都是标准的 Response，上层感觉不到区别。
  */
-export interface Channel {
+interface Channel {
   post: (text: string) => void;
   listen: (onText: (text: string) => void) => void;
 }
@@ -97,10 +97,12 @@ const channel = findChannel();
 export const nativeShell = channel && ((window as unknown as NativeWindow).dmqBridge ? 'android' : 'windows');
 export const androidDocument = nativeShell === 'android' && window === window.top &&
   window.location.origin === 'https://appassets.androidplatform.net';
+export const packagedDocument = androidDocument || (nativeShell === 'windows' && window === window.top &&
+  window.location.href === 'https://app.deepmind-query.example/index.html');
 
 /** 静态文件由应用包提供。原生消息通道只传业务请求。 */
 export function readBundledAsset(url: string, signal: AbortSignal) {
-  if (androidDocument) {
+  if (packagedDocument) {
     const asset = new URL(url, window.location.href);
     if (asset.origin !== window.location.origin || !asset.pathname.startsWith('/assets/')) {
       throw new Error('无法读取应用内资源。');
@@ -116,7 +118,7 @@ export const tellNative = channel && ((message: unknown) => channel.post(JSON.st
 /** 仅主文档可向本机引擎和内存页面仓库发请求。令牌不写入 DOM、磁盘或回答内容。 */
 export const send: typeof fetch = channel ? channelFetch(channel) : (input, init) => {
   if (typeof window !== 'undefined' && window.location.protocol === 'dmq:' && window === window.top
-    && typeof input === 'string' && (input.startsWith('/api/') || input === '/_inline/page')) {
+    && typeof input === 'string' && (input.startsWith('/api/') || input === '/_inline/page' || input === '/_inline/font-families')) {
     const token = (window as Window & { __mindnovaClient?: string }).__mindnovaClient;
     if (!token) return Promise.reject(new Error('主窗口还未准备好。'));
     const headers = new Headers(init?.headers);

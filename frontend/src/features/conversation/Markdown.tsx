@@ -1,9 +1,10 @@
-import { memo, useEffect, useRef, useState, type ComponentPropsWithoutRef } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { CopyButton } from '../../shared/CopyButton';
 import { ErrorBoundary } from '../../shared/ErrorBoundary';
 import { hardBreaks, normalizeMath } from '../../shared/text';
+import { MarkdownStream } from './markdownStream';
 
 type Rich = typeof import('./richPlugins').richPlugins;
 
@@ -46,11 +47,28 @@ const components: Components = {
 
 interface MarkdownProps {
   text: string;
+  streaming?: boolean;
   /** 人自己打的换行原样保留；模型的换行按 Markdown 规则处理。 */
   keepLineBreaks?: boolean;
 }
 
-export const Markdown = memo(function Markdown({ text, keepLineBreaks = false }: MarkdownProps) {
+// 仍用原来的链接过滤、图片保护、公式、高亮和复制功能。
+const Block = memo(ReactMarkdown);
+function Body({ source, rich, streaming }: { source: string; rich: Rich | null; streaming: boolean }) {
+  // 收尾时重新核对完整正文，保留相同的组件层级，避免代码横向滚动位置和复制状态丢失。
+  const [fromStream] = useState(streaming);
+  const parser = useMemo(() => streaming || fromStream ? new MarkdownStream(rich?.remarkPlugins) : null,
+    [streaming, fromStream, rich]);
+  const plugins = useMemo(() => [remarkGfm, ...(rich?.remarkPlugins ?? [])], [rich]);
+  const blocks = parser?.read(source) ?? [source];
+  return <>{blocks.flatMap((text, i) => {
+    const block = <Block key={i} components={components} remarkPlugins={plugins}
+      rehypePlugins={rich?.rehypePlugins}>{text}</Block>;
+    return i ? ['\n', block] : [block];
+  })}</>;
+}
+
+export const Markdown = memo(function Markdown({ text, keepLineBreaks = false, streaming }: MarkdownProps) {
   const rich = useRichPlugins(NEEDS_RICH.test(text));
   // 密集图示之间常常只有一行说明。这个保守集合不含 Markdown 标记、缩进、
   // 自动链接、转义和段内换行，省去为每一小段构建完整语法树的成本。
@@ -63,13 +81,7 @@ export const Markdown = memo(function Markdown({ text, keepLineBreaks = false }:
   return (
     <div className="markdown">
       <ErrorBoundary fallback={<p className="plain-text">{text}</p>}>
-        <ReactMarkdown
-          components={components}
-          remarkPlugins={[remarkGfm, ...(rich?.remarkPlugins ?? [])]}
-          rehypePlugins={rich?.rehypePlugins}
-        >
-          {rich ? normalizeMath(source) : source}
-        </ReactMarkdown>
+        <Body source={rich ? normalizeMath(source) : source} rich={rich} streaming={!!streaming && !keepLineBreaks} />
       </ErrorBoundary>
     </div>
   );

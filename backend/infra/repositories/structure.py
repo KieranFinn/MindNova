@@ -16,6 +16,7 @@ from infra.repositories.base import SQLiteRepository
 from infra.schema import DBPractice, DBPracticeCase
 from infra.repositories.relations import delete_relations
 from infra.repositories.figures import delete_figures
+from infra.repositories.node_basis import delete_basis
 from infra.db import DBCapsuleAdoption, DBDiagram
 from infra.repositories.graph_views import delete_views, remove_view_members
 
@@ -204,6 +205,7 @@ class NodeRepository(SQLiteRepository):
     async def delete_many(self, node_ids: list[str]) -> None:
         if node_ids:
             await delete_relations(self.db, node_ids)
+            await delete_basis(self.db, node_ids)
             await delete_figures(self.db, node_ids)
             await self.db.execute(delete(DBPracticeCase).where(DBPracticeCase.node_id.in_(node_ids)))
             await self.db.execute(delete(DBPractice).where(DBPractice.node_id.in_(node_ids)))

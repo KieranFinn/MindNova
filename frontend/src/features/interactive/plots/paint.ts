@@ -1,5 +1,7 @@
 import type { Frame, Params, Control } from '../contract.ts';
 import { clamp, smoothStep, tau } from '../scalar.ts';
+import { canvasFamily, canvasScale } from '../canvasFont.ts';
+export { canvasScale };
 export { clamp, mix, tau } from '../scalar.ts';
 
 export type Pen = CanvasRenderingContext2D;
@@ -115,10 +117,8 @@ export function arrow(c: Pen, x: number, y: number, angle: number, color: string
   path(c, color, 1.7);
 }
 
-const family = 'ui-sans-serif, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif';
-
 export function font(c: Pen, size: number, bold = false) {
-  c.font = (bold ? '600 ' : '400 ') + size + 'px ' + family;
+  c.font = (bold ? '600 ' : '400 ') + size * canvasScale(c) + 'px ' + canvasFamily(c);
 }
 
 /** 换行与截断共用溢出标签的前缀长度。 */
@@ -132,7 +132,7 @@ function prefixLength(c: Pen, chars: string[], space: number) {
   return lo;
 }
 
-export function fit(c: Pen, text: string, space: number) {
+function fit(c: Pen, text: string, space: number) {
   if (space <= 0) return '';
   if (c.measureText(text).width <= space) return text;
   const chars = Array.from(text);
@@ -153,7 +153,8 @@ export function label(
       const gap = chars.slice(0, limit + 1).lastIndexOf(' ');
       if (gap > 0 && gap >= n - 5) n = gap;
     }
-    const dy = guide ? (size + 3) / 2 : 7, face = guide ? size : 12;
+    const face = guide ? size : 12;
+    const dy = (face * canvasScale(c) + (guide ? 3 : 2)) / 2;
     label(c, chars.slice(0, n).join('').trim(), x, y - dy, color, face, align, bold, width);
     label(c, chars.slice(n).join('').trim(), x, y + dy, color, face, align, bold, width);
     return;

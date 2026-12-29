@@ -1,5 +1,5 @@
-import type { Readiness, BigBangReport, KnowledgeCard } from '../types';
-import { ApiError, openStream, paid, request, type Status } from './core';
+import type { Readiness, BigBangReport } from '../types';
+import { ApiError, openStream, paid, request } from './core';
 
 interface AnalysisTask { version: number; signal: AbortSignal }
 
@@ -19,17 +19,6 @@ export const getFollowUps = (nodeId: string, messageId: string, task: AnalysisTa
     (requestId) => request<Suggestions>(`${path}?messageId=${encodeURIComponent(messageId)}&requestId=${requestId}`),
   ).then((data) => data.questions);
 };
-
-export const getKnowledge = (nodeId: string, query = '', signal?: AbortSignal) => {
-  const search = query.trim() ? `?query=${encodeURIComponent(query.trim())}&limit=20` : '';
-  return request<KnowledgeCard[]>(`/nodes/${nodeId}/knowledge${search}`, 'GET', undefined, signal);
-};
-export const extractKnowledge = (nodeId: string, messageId: string, task: AnalysisTask) =>
-  analyze(task, (requestId) => request<KnowledgeCard[]>(`/nodes/${nodeId}/knowledge`, 'POST', {
-    messageId, requestId, modelVersion: task.version,
-  }, task.signal), () => getKnowledge(nodeId));
-export const deleteKnowledge = (nodeId: string, cardId: string, version: number) =>
-  request<Status>(`/nodes/${nodeId}/knowledge/${cardId}?version=${version}`, 'DELETE');
 
 export const getBigBang = (regionId: string, id?: string) =>
   request<BigBangReport | null>(`/regions/${regionId}/analysis/bigbang${id ? '?reportId=' + encodeURIComponent(id) : ''}`);

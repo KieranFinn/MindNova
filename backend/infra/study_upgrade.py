@@ -1,5 +1,5 @@
 """将派生材料的生命周期绑定到来源。旧应用删除节点、清空区域或退回胶囊时同样执行。"""
-from infra import mkl_schema, research_schema  # 注册独立协议的元数据
+from infra import mkl_schema, research_schema  # noqa: F401 注册独立协议的元数据
 from infra.mkl_upgrade import ensure_mkl
 from infra.research_region_schema import ensure_research_regions
 from infra.inspiration_schema import ensure_inspiration

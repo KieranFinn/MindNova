@@ -5,7 +5,7 @@ test.describe.configure({ mode: 'default' });
 
 const own = (name: string) => `${name}${String.fromCharCode(65 + test.info().repeatEachIndex)}`;
 const fresh = (page: Page) => page.getByRole('textbox', { name: '新的灵感' });
-const dialog = (page: Page, name = '参考研究区域') => page.getByRole('dialog', { name });
+const dialog = (page: Page, name: string) => page.getByRole('dialog', { name });
 const pill = (page: Page, name: string) => page.locator('.capsule-row:not(.leaving)').filter({ hasText: name });
 const adopt = (page: Page, region: string) => page.getByRole('button', { name: `放进「${region}」→` });
 const back = async (page: Page, title: string) => {
@@ -19,31 +19,6 @@ async function note(page: Page, question: string) {
   await fresh(page).press('Enter');
   await expect(currentTitle(page)).toHaveText(question);
   await expect(answers(page)).toHaveCount(1);
-}
-
-async function source(page: Page, name: string) {
-  await page.goto('/');
-  await createRegion(page, name);
-  await send(page, '梯度 这张卡有步长');
-  await answers(page).last().getByRole('button', { name: '知识卡' }).click();
-  await page.getByRole('button', { name: '从所选回答提取 / 刷新' }).click();
-  await expect(page.locator('.knowledge-card')).toHaveCount(1);
-  return regionId(page, name);
-}
-
-async function choose(page: Page, id: string, retry = false) {
-  const panel = dialog(page, retry ? '重新确认本次参考' : '参考研究区域');
-  const use = panel.getByRole('button', { name: retry ? '确认并重新生成' : '仅用于这一问' });
-  await expect(use).toBeDisabled();
-  await panel.getByRole('combobox').selectOption(id);
-  await expect(panel).toContainText('这张卡有步长');
-  await expect(panel).toContainText('本轮使用模板「原有设置」');
-  const card = panel.getByRole('checkbox');
-  await expect(card).not.toBeChecked();
-  await card.check();
-  await expect(panel).toContainText('会带上约');
-  await expect(use).toBeEnabled();
-  return use;
 }
 
 test('启动时慢到的区域列表不会挤走刚打开的胶囊', async ({ page }) => {
@@ -93,7 +68,7 @@ test('C01 拖入后撤回，原对话与草稿跟着走，原区域回放不再�
   const writes: string[] = [];
   page.on('request', request => { if (request.url().endsWith('/return-to-capsules')) writes.push(request.method()); });
   const cancel = await back(page, title);
-  await expect(cancel).toHaveAttribute('title', /临时保存，队列已满时不会移除已有胶囊/);
+  await expect(cancel).toHaveAttribute('title', /保留对话和草稿，已有胶囊也会保留/);
   await page.keyboard.press('Escape');
   await expect(cancel).toHaveCount(0);
   await expect(row).toHaveCount(0);
@@ -152,92 +127,6 @@ test('C01 收纳后新增分支时保留起点和依赖，提供自由区', asyn
     const nodes = await (await page.request.get(`/api/v1/regions/${r}/nodes`)).json();
     return nodes.find((n: { title: string }) => n.title === title)?.placement;
   }).toBe('independent');
-});
-
-test('C02 首问选卡只发一次，回答期间不可收纳，收纳前说明引用记录', async ({ page }) => {
-  const region = own('首问参考');
-  const question = own('梯度怎么选');
-  const id = await source(page, region);
-  await fresh(page).fill(question);
-  await page.getByRole('button', { name: '新胶囊参考研究区域' }).click();
-  const use = await choose(page, id);
-  await expect(dialog(page)).toContainText('本机处理');
-  await page.screenshot({ path: artifact('C02-choose.png'), animations: 'disabled' });
-  await use.click();
-  await expect(pill(page, question)).toHaveCount(0);
-  let resume!: () => void;
-  const hold = new Promise<void>((resolve) => { resume = resolve; });
-  await page.route('**/messages?stream=v2', async (route) => {
-    await hold;
-    await route.continue();
-  }, { times: 1 });
-  await fresh(page).press('Enter');
-  try {
-    await expect(page.locator('.source-banner')).toContainText('答完可收纳');
-    await expect(adopt(page, region)).toHaveCount(0);
-  } finally {
-    resume();
-  }
-  await expect(answers(page)).toContainText('1 张手动参考卡');
-  await expect(page.getByRole('button', { name: '取消本次参考' })).toHaveCount(0);
-  await send(page, '梯度第二问');
-  await expect(answers(page).last()).not.toContainText('手动参考卡');
-  await adopt(page, region).click();
-  const transfer = dialog(page, '确认收纳灵感胶囊');
-  await expect(transfer).toContainText('参考权限不会带过去');
-  await transfer.getByRole('button', { name: '取消' }).click();
-  await expect(pill(page, question)).toHaveCount(1);
-  await adopt(page, region).click();
-  await transfer.getByRole('button', { name: '确认放入' }).click();
-  await expect(await back(page, question)).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(answers(page)).toHaveCount(2);
-  await expect(page.getByRole('button', { name: '参考研究区域', exact: true })).toHaveCount(0);
-});
-
-test('C02 已有胶囊改题需重新确认，预算含来源，中断后重新授权', async ({ page }) => {
-  const region = own('继续参考');
-  const id = await source(page, region);
-  await note(page, own('先记一笔'));
-  await composer(page).fill('梯度大小');
-  await page.getByRole('button', { name: '参考研究区域', exact: true }).click();
-  await (await choose(page, id)).click();
-  const bar = page.getByRole('region', { name: '这一问会带上什么' });
-  await bar.getByRole('button').first().click();
-  await expect(bar).toContainText(`本轮参考「${region}」的 1 张知识卡`);
-  await composer(page).fill('[模拟中断] 梯度步长');
-  await expect(page.getByRole('button', { name: '重新选择参考资料' })).toHaveText('重新选卡');
-  await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(dialog(page)).toContainText('[模拟中断]');
-  await (await choose(page, id)).click();
-  await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: '模拟回答中途断开' })).toBeVisible();
-  await page.reload();
-  await pill(page, own('先记一笔')).locator('.capsule').click();
-  await page.getByRole('button', { name: '重新生成', exact: true }).click();
-  const again = await choose(page, id, true);
-  await expect(again).toBeEnabled();
-  await page.screenshot({ path: artifact('C02-retry.png'), animations: 'disabled' });
-  await again.click();
-  await expect(page.getByRole('alert').filter({ hasText: '模拟回答中途断开' })).toBeVisible();
-  await expect(page.locator('.message.user')).toHaveCount(2);
-});
-
-test('C02 手机首问在窄屏查看和取消参考，不创建空胶囊', async ({ page }) => {
-  const question = own('梯度多大合适');
-  await page.setViewportSize({ width: 390, height: 780 });
-  const id = await source(page, own('移动端参考'));
-  await page.getByRole('button', { name: '关闭探索工具' }).click();
-  await openRegions(page);
-  await fresh(page).fill(question);
-  await page.getByRole('button', { name: '新胶囊参考研究区域' }).click();
-  const use = await choose(page, id);
-  await expect(use).toBeInViewport();
-  await expect(dialog(page)).toBeInViewport();
-  await page.screenshot({ path: artifact('C02-mobile.png'), animations: 'disabled' });
-  await dialog(page).getByRole('button', { name: '取消' }).click();
-  await expect(fresh(page)).toHaveValue(question);
-  await expect(pill(page, question)).toHaveCount(0);
 });
 
 test('C01 收纳后只续聊本节点可退回，撤销退回仍是同一份对话和未发草稿', async ({ page }) => {

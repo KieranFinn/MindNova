@@ -56,17 +56,16 @@ extension AppCheck {
                   original, selected, topic, peer, group, read, hit, current, panel, graph, modal, pick, view, check,
                   ids: regions.map(r => r.id).sort(), faults: problems.length
                 };
-                if (!$('[aria-label="区域名称"]')) await hit('＋ 新建');
-                fill(await until(() => $('[aria-label="区域名称"]')), topic);
+                fill(await regionInput(), topic);
                 await hit('创建区域');
                 await until(() => current() === topic && $('.region-row.active')?.dataset.flip !== original);
                 state.id = $('.region-row.active').dataset.flip;
                 state.get = suffix => read('regions/' + state.id + '/' + suffix);
                 const question = '梯度下降如何使用损失曲线选择步长，避免反复越过最低点？';
                 await send(question); await answered(1);
-                await hit('添加同级起点', graph);
-                fill(await until(() => $('[aria-label="同级主题"]')), peer);
-                await hit('创建起点');
+                await hit('新思路');
+                fill(await until(() => $('[aria-label="思路名称"]')), peer);
+                await hit('开始对话');
                 await until(() => current() === peer && !$('.message.user'));
                 await send(question); await answered(1);
                 const nodes = await state.get('nodes');
@@ -169,9 +168,9 @@ extension AppCheck {
             try await page("""
                 const {hit, get, modal, graph, check} = graphTopics;
                 const before = JSON.stringify(await get('views/hierarchy'));
-                await hit('生成分类树', graph);
+                await hit('向上归纳', graph);
                 await until(() => modal()?.innerText.includes('1 条主线'));
-                await hit('采用分类树', modal);
+                await hit('应用层级', modal);
                 await until(() => modal()?.innerText.includes('下级主题会随上级一起分组'));
                 check(before === JSON.stringify(await get('views/hierarchy')), '分类冲突时不应改动已保存分组');
                 """)
@@ -193,7 +192,7 @@ extension AppCheck {
         await step("预览分类树，独立成根后重新选父，确认只修改知识层级") {
             try await page("""
                 const {peer, hit, graph, modal, pick, parent, child, edge, get, check} = graphTopics;
-                await hit('生成分类树', graph);
+                await hit('向上归纳', graph);
                 await until(() => modal()?.innerText.includes('1 条主线'));
                 const selector = 'dialog[open] select[aria-label="' + peer + '的上位主题"]';
                 await pick(selector, 'root');
@@ -201,7 +200,7 @@ extension AppCheck {
                 check(!(await get('views/hierarchy')).primary.length, '预览时不应保存上位关系');
                 await pick(selector, parent);
                 await until(() => modal()?.innerText.includes('1 条主线'));
-                await hit('采用分类树', modal);
+                await hit('应用层级', modal);
                 await until(() => !modal() && byText('分类线', graph()));
                 const tree = await get('views/hierarchy');
                 check(tree.primary.length === 1 && tree.primary[0].id === edge &&
@@ -212,33 +211,32 @@ extension AppCheck {
             try await shot("主题-固定上位关系")
         }
 
-        await step("关系网按模板筛选，还原后仍指向原来的包含关系") {
+        await step("关系网按类型筛选，还原后仍指向原来的包含关系") {
             try await page("""
-                const {view, graph, pick, check, get, edge} = graphTopics;
+                const {view, graph, pick, check, get, edge, hit, modal} = graphTopics;
                 await view('关系网');
                 const wire = () => graph().querySelector('.network-wire')?.textContent.includes('包含');
                 await until(wire);
-                const template = 'select[aria-label="关系网模板"]';
-                await pick(template, 'study');
-                await until(() => graph().querySelector('.view-summary')?.textContent.includes('暂无联系') &&
-                  !graph().querySelector('.view-saving'));
-                check((await get('views/network')).template === 'study', '学习模板没有保存');
-                await pick(template, 'all');
-                await until(() => wire() && !graph().querySelector('.view-saving'));
-                check((await get('views/network')).template === 'all', '没有还原全部联系');
+                check(!graph().querySelector('[aria-label="关系网模板"]'), '关系网不再切换模板');
+                await hit('筛选', graph);
+                await pick('dialog[open] select', 'prerequisite');
+                await hit('应用筛选', modal);
+                await until(() => graph().querySelector('.view-summary')?.textContent.includes('暂无联系'));
+                await hit('看全部', graph);
+                await until(wire);
                 const items = await get('relations');
-                check(items.length === 1 && items[0].id === edge && items[0].version === 1, '切换模板不应修订原关系');
+                check(items.length === 1 && items[0].id === edge && items[0].version === 1, '筛选不应修订原关系');
                 """)
             try await shot("主题-关系网")
         }
 
-        await step("按历史逐帧回看关系、主题组、分类树与模板，实际分支和坐标不变") {
+        await step("按历史逐帧回看关系、主题组、归纳层级，实际分支和坐标不变") {
             try await page("""
                 const {get, graph, hit, check, modal, group} = graphTopics;
                 const timeline = await get('timeline');
                 const events = timeline.filter(s => ['relation_save','group','view_tree'].includes(s.kind));
-                check(events.map(s => s.kind).join() === 'relation_save,group,group,view_tree,view_tree,view_tree'
-                  && events.every(s => !s.inferred), '联系、分组、分类树或两次模板切换的记录不准确');
+                check(events.map(s => s.kind).join() === 'relation_save,group,group,view_tree'
+                  && events.every(s => !s.inferred), '联系、分组、归纳层级的记录不准确');
                 graphTopics.after = JSON.stringify(timeline);
                 await hit('回放', graph);
                 const seek = async (title, last = false) => {
@@ -258,10 +256,9 @@ extension AppCheck {
             try await page("""
                 const {seek, get, view, modal, hit, check, after, before, layout} = graphTopics;
                 await seek('采用分类树');
-                await seek('切换关系网模板', true);
                 await hit('退出回放', modal);
                 await until(() => !$('.replay'));
-                await view('探索路径');
+                await view('思维星图');
                 await until(() => document.querySelectorAll('.graph-section .react-flow__node').length === 2);
                 check(JSON.stringify(await get('timeline')) === after, '回放不能新增记录');
                 check(JSON.stringify(await get('nodes')) === before && JSON.stringify(await get('layout')) === layout,
@@ -292,16 +289,11 @@ extension AppCheck {
               await until(() => !modal());
             }
             const row = () => [...document.querySelectorAll('.region-row')].find(r => r.dataset.flip === id);
-            await hit('删除区域 ' + topic, row);
+            await requestRegionDeletion(id, topic);
             await until(() => modal()?.innerText.includes('确定删除「' + topic + '」'));
             await hit('确认删除', modal);
             await until(() => !row() && !modal());
-            const active = () => $('.region-row.active')?.dataset.flip;
-            if (active() !== original) {
-              const old = [...document.querySelectorAll('.region-row')].find(r => r.dataset.flip === original);
-              old.querySelector('.region-select').click();
-            }
-            await until(() => active() === original);
+            await pickRegion(original);
             const node = await until(() => [...document.querySelectorAll('.tree-row')].find(n => n.dataset.testid === selected));
             if (node.dataset.selected !== 'true') node.querySelector('.tree-select').click();
             await until(() => $('.tree-row.active')?.dataset.testid === selected && $('.breadcrumbs button.current'));

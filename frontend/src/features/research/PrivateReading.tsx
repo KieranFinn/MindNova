@@ -22,7 +22,7 @@ function Opening() {
 
 export const PrivateReading = memo(function PrivateReading({page, ...props}: Omit<Props, 'page'> & {page?: PrivateNode}) {
   return <section className="rn-reader" hidden={!props.active} aria-label="本节点研究资料">
-    <ErrorBoundary fallback={<div className="panel-state" role="alert">这份资料暂时无法显示。可在研究脉络中核对来源。</div>}>
+    <ErrorBoundary fallback={<div className="panel-state" role="alert">这份资料暂时无法显示。可在「外部资料」中核对来源。</div>}>
       <div className="rn-body">
         {page ? <Reader {...props} page={page} /> : <Opening />}
       </div>

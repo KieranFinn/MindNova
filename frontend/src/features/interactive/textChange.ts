@@ -1,17 +1,24 @@
-/** 逐词保留相同片段。在图解与答题对照里只强调发生变化的部分。 */
+import { words } from '../../shared/words.ts';
+
+/** 对照按完整词匹配。超长文本只保留相同首尾，避免构造巨大的二维矩阵。 */
 export function changedTokens(pair: [string,string]) {
-  const tokenize = (text: string) => text.match(/[A-Za-z0-9_]+|\s+|./gu) ?? [];
-  const a = tokenize(pair[0]), b = tokenize(pair[1]);
+  const a = words(pair[0]), b = words(pair[1]);
   const m = a.length, n = b.length;
-  const lengths = Array.from({length:m+1},()=>new Uint16Array(n+1));
-  for (let i=m-1;i>=0;i--) for (let j=n-1;j>=0;j--) {
-    lengths[i][j] = a[i] === b[j] ? lengths[i+1][j+1]+1 : Math.max(lengths[i+1][j],lengths[i][j+1]);
-  }
   const keep = [new Set<number>(),new Set<number>()];
-  for (let i=0,j=0;i<m && j<n;) {
-    if (a[i]===b[j]) { keep[0].add(i++); keep[1].add(j++); }
-    else if (lengths[i+1][j]>=lengths[i][j+1]) i++;
-    else j++;
+  if ((m+1)*(n+1) > 262144 || Math.max(m,n) > 2048) {
+    let i=0;
+    for (;i<m && i<n && a[i]===b[i];i++) { keep[0].add(i); keep[1].add(i); }
+    for (let j=1;j<=Math.min(m,n)-i && a[m-j]===b[n-j];j++) { keep[0].add(m-j); keep[1].add(n-j); }
+  } else {
+    const lengths = Array.from({length:m+1},()=>new Uint16Array(n+1));
+    for (let i=m-1;i>=0;i--) for (let j=n-1;j>=0;j--) {
+      lengths[i][j] = a[i] === b[j] ? lengths[i+1][j+1]+1 : Math.max(lengths[i+1][j],lengths[i][j+1]);
+    }
+    for (let i=0,j=0;i<m && j<n;) {
+      if (a[i]===b[j]) { keep[0].add(i++); keep[1].add(j++); }
+      else if (lengths[i+1][j]>=lengths[i][j+1]) i++;
+      else j++;
+    }
   }
   return [a,b].map((tokens,side) => {
     const runs: {changed:boolean; text:string}[] = [];
@@ -21,7 +28,14 @@ export function changedTokens(pair: [string,string]) {
       if (last && last.changed===changed) last.text += text;
       else runs.push({ changed,text });
     });
-    return runs;
+    const joined: typeof runs = [];
+    for (let i=0; i<runs.length; i++) {
+      const last=joined[joined.length-1];
+      if (last?.changed && !runs[i].changed && runs[i+1]?.changed && /^[\p{Script=Han}\p{P}\s]{1,2}$/u.test(runs[i].text)) {
+        last.text += runs[i].text + runs[++i].text;
+      } else joined.push(runs[i]);
+    }
+    return joined;
   });
 }
 

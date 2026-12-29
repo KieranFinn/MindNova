@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 
-from fastapi import Depends
+from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import VERSION, settings
@@ -12,25 +12,20 @@ from domain.model_profiles import ModelProfiles, Task
 from domain.model_settings import ModelSettings
 from domain.ports import EmbeddingClient, EventBus, LLMClient, ModelSettingsStore, UnitOfWork
 from infra.db import engine, get_db
+from infra.repositories.node_basis import BasisRepository
+from infra.repositories.drift import DriftRepository
+from services.node_drift import DriftService
 from infra.repositories.study import StudyRepository
 from infra.repositories.inspiration import InspirationRepository
 from services.study_context import StudyContext
 from infra.event_bus import InMemoryEventBus
-from app.maintenance import notify
 from infra.llm_client import client_for
+from infra.model_catalog import read_catalog
 from infra.model_probe import LocalEmbeddingClient, probe_capability
 from infra.repositories import (
-    GenerationRepository,
-    HistoryRepository,
-    KnowledgeRepository,
-    LayoutRepository,
-    MergeRepository,
-    MessageRepository,
-    NodeRepository,
-    NodeSummaryRepository,
-    OperationRepository,
-    RegionRepository,
-    ReportRepository,
+    GenerationRepository, HistoryRepository, KnowledgeRepository, LayoutRepository,
+    MergeRepository, MessageRepository, NodeRepository, NodeSummaryRepository,
+    OperationRepository, RegionRepository, ReportRepository,
 )
 from infra.settings_store import FileModelSettingsStore, environment_locks_model
 from infra.repositories.capsule import AdoptionRepository
@@ -41,8 +36,9 @@ from services.activity_service import ActivityService
 from services.abstraction_drafts import AbstractionDrafts
 from services.analysis_service import AnalysisService
 from services.answer_illustration import AnswerIllustrations
+from services.mel_repair import ReasonRepair
+from services.rule_repair import RuleRepair
 from services.capsule_service import CapsuleService
-from services.capsule_references import ReferenceDrafts, ReferenceService
 from services.context_estimate import ContextEstimator
 from services.context_manager import ContextWindowConfig
 from services.context_native import NativeContext
@@ -72,8 +68,8 @@ from services.update_service import UpdateService
 abstraction_drafts = AbstractionDrafts()
 merge_drafts = MergeDrafts()
 follow_up_results: Drafts[list[str]] = Drafts()
+rule_repairs: Drafts[RuleRepair | ReasonRepair] = Drafts()
 live_operations = LiveOperations()
-reference_drafts = ReferenceDrafts()
 tree_drafts: Drafts[TreePreview] = Drafts()
 relation_drafts: Drafts[RelationDraft] = Drafts()
 
@@ -101,10 +97,8 @@ def get_update_service() -> UpdateService:
     return UpdateService(source_for(settings.update_url, settings.update_platform, settings.update_dir), VERSION)
 
 
-async def get_settings_service(
-    store: ModelSettingsStore = Depends(get_settings_store),
-) -> SettingsService:
-    return SettingsService(store, client_for)
+async def get_settings_service(store: ModelSettingsStore = Depends(get_settings_store)) -> SettingsService:
+    return SettingsService(store, client_for, read_catalog)
 
 
 async def get_profile_service(store: ModelSettingsStore = Depends(get_settings_store)) -> ProfileService:
@@ -148,7 +142,6 @@ async def get_event_bus(db: AsyncSession = Depends(get_db)) -> EventBus:
     activity = ActivityService(RegionRepository(db), NodeRepository(db), SQLAlchemyUnitOfWork(db))
     bus = InMemoryEventBus()
     bus.subscribe("RegionCreated", activity.on_region_created)
-    bus.subscribe("MessageAppended", notify)
     bus.subscribe("MessageAppended", activity.on_message_appended)
     return bus
 
@@ -161,7 +154,6 @@ def _context_manager(db: AsyncSession, summarizer: LLMClient, unit_of_work: Unit
         unit_of_work,
         NodeRepository(db),
         config=ContextWindowConfig(settings.max_context_messages, profiles.chat.input_budget or settings.max_context_tokens),
-        knowledge_repo=KnowledgeRepository(db),
         merge_repo=MergeRepository(db), study=StudyContext(StudyRepository(db), profiles),
     )
 
@@ -222,15 +214,7 @@ async def get_node_service(
         MergeRepository(db),
         history,
         SQLAlchemyUnitOfWork(db),
-    )
-
-
-async def get_reference_service(
-    db: AsyncSession = Depends(get_db), profiles: ModelProfiles = Depends(get_model_profiles),
-) -> ReferenceService:
-    return ReferenceService(
-        NodeRepository(db), RegionRepository(db), MessageRepository(db), KnowledgeRepository(db),
-        reference_drafts, profiles,
+        basis=BasisRepository(db),
     )
 
 
@@ -251,7 +235,6 @@ async def get_capsule_service(
         SQLAlchemyUnitOfWork(db),
         AdoptionRepository(db),
         HistoryRepository(db),
-        reference_drafts,
     )
 
 
@@ -303,7 +286,6 @@ async def get_merge_service(
         RegionRepository(db),
         NodeRepository(db),
         MessageRepository(db),
-        KnowledgeRepository(db),
         ReportRepository(db),
         GenerationRepository(db),
         MergeRepository(db),
@@ -314,21 +296,24 @@ async def get_merge_service(
     )
 
 
-def get_answer_illustrations(db: AsyncSession = Depends(get_db)) -> AnswerIllustrations:
+def get_answer_illustrations(request: Request, db: AsyncSession = Depends(get_db)) -> AnswerIllustrations:
     return AnswerIllustrations(
         FigureRepository(db), NodeRepository(db), MessageRepository(db), GenerationRepository(db),
-        illustrations_in_progress, learning_for(db),
+        illustrations_in_progress, learning_for(db), getattr(request.app.state, "graphics", None),
+        failure_path=(settings.model_settings_path.parent / "last-mgl-failure.json"
+                      if settings.update_platform == "mac" else None),
+        repairs=rule_repairs,
     )
 
 
 def get_figure_service(db: AsyncSession = Depends(get_db)) -> FigureService:
     return FigureService(
         FigureRepository(db), NodeRepository(db), GenerationRepository(db), MessageRepository(db), SQLAlchemyUnitOfWork(db),
+        StudyRepository(db),
     )
 
 async def get_conversation_service(
     db: AsyncSession = Depends(get_db),
-    references: ReferenceService = Depends(get_reference_service),
     history: HistoryService = Depends(get_history_service),
     llm_client: LLMClient = Depends(get_llm_client),
     profiles: ModelProfiles = Depends(get_model_profiles),
@@ -337,7 +322,6 @@ async def get_conversation_service(
     unit_of_work = SQLAlchemyUnitOfWork(db)
     return ConversationService(
         figures=get_figure_service(db), inspiration=InspirationRepository(db), profile_valid=lambda: store.load_profiles() == profiles,
-        references=references,
         model_version=profiles.version,
         message_repo=MessageRepository(db),
         llm_client=llm_client,
@@ -353,12 +337,12 @@ async def get_context_estimator(
     db: AsyncSession = Depends(get_db), profiles: ModelProfiles = Depends(get_model_profiles),
 ) -> ContextEstimator:
     """只看不写，所以给它的模型是离线替身：就算写错了，也不会花钱。"""
-    return ContextEstimator(_context_manager(db, client_for(ModelSettings("fake", "", "")), SQLAlchemyUnitOfWork(db), profiles))
+    manager = _context_manager(db, client_for(ModelSettings("fake", "", "")), SQLAlchemyUnitOfWork(db), profiles)
+    return ContextEstimator(manager, BasisRepository(db))
 
 
 async def get_layout_service(
-    db: AsyncSession = Depends(get_db),
-    history: HistoryService = Depends(get_history_service),
+    db: AsyncSession = Depends(get_db), history: HistoryService = Depends(get_history_service),
 ) -> LayoutService:
     return LayoutService(
         LayoutRepository(db), NodeRepository(db), RegionRepository(db), history, SQLAlchemyUnitOfWork(db)
@@ -375,14 +359,13 @@ async def get_analysis_service(
     return AnalysisService(
         NodeRepository(db),
         MessageRepository(db),
-        KnowledgeRepository(db),
         ReportRepository(db),
         llm_client,
         _context_manager(db, llm_client, unit_of_work, profiles),
         history,
         unit_of_work,
         max_report_tokens=settings.max_report_tokens, study=StudyRepository(db),
-        task_clients={task: _task_client(task, profiles, llm_client) for task in ("abstract", "knowledge", "followUps", "report")},
+        task_clients={task: _task_client(task, profiles, llm_client) for task in ("abstract", "followUps", "report")},
         report_input_budget=profiles.for_task("report").input_budget,
         model_version=profiles.version,
     )
@@ -397,3 +380,7 @@ async def get_export_service(db: AsyncSession = Depends(get_db)) -> ExportServic
         ReportRepository(db),
         MergeRepository(db),
     )
+
+
+async def get_drift_service(db: AsyncSession = Depends(get_db), nodes: NodeService = Depends(get_node_service)):
+    return DriftService(nodes, DriftRepository(db))

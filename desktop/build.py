@@ -4,12 +4,14 @@
     bash desktop/build.sh --only-build 文件夹     # 只做好放到那里，测试用
     bash desktop/build.sh --preview 文件夹        # 独立身份、独立数据，不替换已安装版
 
-不联网：用的都是这台电脑上已有的东西。做好的应用不依赖这个项目文件夹，也不依赖电脑上的 Python。
+Apple Silicon 构建会读取指定的 llama.cpp 源码包，未提供时下载锁定的版本。权重不进应用。
 """
 
 import argparse
 import compileall
 import importlib.metadata as metadata
+import hashlib
+import json
 import os
 import plistlib
 import py_compile
@@ -36,7 +38,7 @@ UNUSED_STDLIB = {
 }
 PACKAGES = [
     "aiosqlite", "anyio", "fastapi", "greenlet", "httptools", "httpx2", "pydantic", "pydantic-settings",
-    "sqlalchemy", "sse-starlette", "uvicorn", "uvloop",
+    "markdown-it-py", "sqlalchemy", "sse-starlette", "uvicorn", "uvloop",
 ]
 SYSTEM = ("/usr/lib/", "/System/")
 IDENTIFIER = plistlib.loads((DESKTOP / "Info.plist").read_bytes())["CFBundleIdentifier"]
@@ -84,8 +86,9 @@ def copy_packages(target: Path) -> None:
 
 
 def copy_backend(target: Path) -> None:
+    ignore = shutil.ignore_patterns("__pycache__", ".DS_Store", "._*")
     for part in ("app", "domain", "infra", "services", "web"):
-        shutil.copytree(PROJECT / "backend" / part, target / part, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(PROJECT / "backend" / part, target / part, ignore=ignore)
 
 
 def compile_python(resources: Path) -> None:
@@ -193,6 +196,9 @@ def build(folder: Path, preview: bool = False) -> Path:
     resources.mkdir(parents=True)
     (contents / "Frameworks").mkdir()
     compile_programs(contents, preview)  # 最容易出错的先做，错了马上知道
+    if not preview and os.uname().machine == "arm64":
+        from make_intent import build_intent
+        build_intent(contents)
     copy_python(resources)
     copy_packages(resources / "packages")
     copy_backend(resources / "backend")
@@ -210,26 +216,86 @@ def build(folder: Path, preview: bool = False) -> Path:
     return app
 
 
+def graphics_depot() -> None:
+    """本机开发安装使用独立离线包源。用户开启的库单独保管，重装不改选择。"""
+    if os.environ.get("MINDNOVA_GRAPHICS_URL"):
+        return
+    index = json.loads((PROJECT / "backend" / "infra" / "graphics_catalog.json").read_bytes())
+    parent = Path.home() / ".deepmind-query" / "graphics"
+    directory = parent / "depot"
+    if directory.is_symlink() or parent.is_symlink():
+        raise SystemExit("图形包目录指向符号链接，已停止。")
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for row in index:
+        name = row["id"] + ".mglpack"
+        content = (PROJECT / "graphics" / name).read_bytes()
+        if len(content) != row["bytes"] or hashlib.sha256(content).hexdigest() != row["sha256"]:
+            raise SystemExit("图形包与清单不一致：" + name)
+        with tempfile.TemporaryDirectory(dir=directory) as staging:
+            temp = Path(staging) / name
+            temp.write_bytes(content)
+            temp.replace(directory / name)
+
+
 def install(app: Path) -> Path:
-    """换掉旧版。对话不在应用里，换应用不影响对话。"""
+    """本机开发安装。测试与预览只构建到指定目录，不进入备份流程。"""
     home = Path("/Applications") if os.access("/Applications", os.W_OK) else Path.home() / "Applications"
     home.mkdir(exist_ok=True)
-    target, incoming = home / app.name, home / f".{app.name}.new"
+    target = home / "MindNova.app"
     if subprocess.run(["pgrep", "-f", f"/{OLD_NAME}.app/Contents/MacOS/"], capture_output=True).returncode == 0:
         raise SystemExit(f"改名前的 {OLD_NAME} 正开着，请先退出（⌘Q），再运行一次")
-    if target.exists():
-        existing = plistlib.loads((target / "Contents" / "Info.plist").read_bytes()).get("CFBundleIdentifier")
-        if existing != IDENTIFIER:
-            raise SystemExit(f"{target} 是另一个应用，没有动它")
-        if subprocess.run(["pgrep", "-f", f"{target}/Contents/MacOS/"], capture_output=True).returncode == 0:
+    return _replace(app, target)
+
+
+def _replace(app: Path, target: Path) -> Path:
+    import ctypes
+    import fcntl
+    import rollback
+
+    home = target.parent
+
+    def stopped():
+        if subprocess.run(["pgrep", "-f", f"^{re.escape(str(target))}/Contents/(MacOS|Helpers)/"],
+                          capture_output=True).returncode != 1:
             raise SystemExit(f"{NAME} 正开着，请先退出（⌘Q），再运行一次")
-    shutil.rmtree(incoming, ignore_errors=True)
-    run("ditto", app, incoming)
-    if target.exists():
-        shutil.rmtree(target)
-    incoming.rename(target)
-    run("codesign", "--verify", "--deep", "--strict", target)
-    run(REGISTER, "-f", target)  # 让访达马上认出新图标
+
+    with tempfile.TemporaryDirectory(prefix=".mn-install-", dir=home) as stage:
+        incoming = Path(stage) / app.name
+        run("ditto", app, incoming)
+        if rollback.version(incoming) != RELEASE:
+            raise SystemExit("待安装版本与本次构建不符")
+        with open(rollback.private_root().parent / ".install.lock", "a", opener=lambda p, flags:
+                  os.open(p, flags | os.O_NOFOLLOW, 0o600)) as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            stopped()
+            original = target.lstat() if target.exists() else None
+            if target.exists():
+                rollback.version(target)
+            graphics_depot()
+            with rollback.preparing(target):
+                stopped()
+                if target.is_symlink() or (target.exists() != bool(original)) or (
+                    original and not os.path.samestat(original, target.lstat())
+                ):
+                    raise SystemExit("安装位置已改变，没有替换")
+                swap = ctypes.CDLL(None, use_errno=True).renamex_np
+                if original:
+                    # RENAME_SWAP 原子互换，旧包在安装及校验完成后随临时目录清理。
+                    if swap(os.fsencode(incoming), os.fsencode(target), 2) != 0:
+                        raise OSError(ctypes.get_errno(), "无法替换旧版")
+                else:
+                    incoming.rename(target)
+                try:
+                    check(target)
+                    run(REGISTER, "-f", target)
+                except BaseException:
+                    if not original:
+                        target.rename(incoming)
+                    elif swap(os.fsencode(incoming), os.fsencode(target), 2) != 0:
+                        rescued = home / (Path(stage).name + "-recovery")
+                        incoming.rename(rescued)
+                        raise SystemExit(f"启动检查失败，系统未能换回。原应用保留在 {rescued}")
+                    raise
     return target
 
 

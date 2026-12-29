@@ -9,12 +9,13 @@ interface SelectionToolbarProps {
   nodeId: string;
   messages: Message[];
   onQuote?: (text: string) => void;
-  onBranch?: (anchor: Anchor, text: string) => void;
+  onBranch?: (anchor: Anchor, text: string, occurrence?:number) => void;
   onDiagram?: (selection: DiagramSelection) => void;
 }
 
 interface Selected {
   text: string;
+  occurrence: number;
   messageId: string;
   left: number;
   top: number;
@@ -27,15 +28,25 @@ function readSelection(container: HTMLElement): Selected | null {
   const range = selection.getRangeAt(0);
   const common = range.commonAncestorContainer;
   const element = common instanceof Element ? common : common.parentElement;
-  const messageId = element?.closest('.markdown')?.closest<HTMLElement>('[data-message-id]')?.dataset.messageId;
+  const markdown = element?.closest('.markdown');
+  const messageId = markdown?.closest<HTMLElement>('[data-message-id]')?.dataset.messageId;
   const text = selection.toString().trim();
-  if (!messageId || !text || !container.contains(common)) return null;
+  if (!markdown || !messageId || !text || !container.contains(common)) return null;
+  // 相同表头或段落可能出现多次。只传出现序号，选区之外的文字留在本机。
+  let occurrence = 0;
+  if (!/[\t\n\r]/.test(text)) {
+    const before = range.cloneRange();
+    before.selectNodeContents(markdown);
+    before.setEnd(range.startContainer,range.startOffset);
+    const prefix = before.toString();
+    for (let at = prefix.indexOf(text); at !== -1; at = prefix.indexOf(text,at+text.length)) occurrence++;
+  }
   const rect = range.getBoundingClientRect();
   const origin = container.getBoundingClientRect();
   const half = Math.min(134, origin.width / 2);
   const middle = rect.left + rect.width / 2 - origin.left;
   return {
-    text,
+    text, occurrence,
     messageId,
     left: Math.min(Math.max(middle, half), Math.max(half, origin.width - half)),
     top: rect.top - origin.top,
@@ -92,7 +103,7 @@ export function SelectionToolbar({ container, nodeId, messages, onQuote, onBranc
           type="button"
           className="text-button branch-button"
           onClick={() => {
-            void onBranch({ nodeId: source.nodeId, messageId: source.id }, selected.text);
+            void onBranch({ nodeId: source.nodeId, messageId: source.id }, selected.text, selected.occurrence);
             close();
           }}
         >

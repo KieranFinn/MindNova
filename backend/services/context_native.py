@@ -1,18 +1,16 @@
 """原生聊天路径。估算和发送使用同一计划，严格在本机完成上下文准备。"""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from time import perf_counter
 
 from domain.context_excerpt import LocalIndex
-from domain.context_policy import Restrictions, STRATEGY, pairs, permitted, select_task, task_kind
+from domain.context_policy import Restrictions, STRATEGY, pairs, permitted, select_task, study_links, task_kind
 from domain.evidence import content_revision
 from domain.figures import Instruction
 from domain.message import ContextTrace
 from domain.operation import fingerprint_of
-from domain.references import Reference
 from domain.study import StudyChoice
 from services.context_manager import ContextManager, ContextPlan
 from services.context_select import allocate
-from services.context_knowledge import verify_related
 from services.errors import ConflictError
 
 
@@ -35,7 +33,21 @@ def _signature(segments):
 class NativeContext(ContextManager):
     """保留旧版窗口仅供显式对照。应用的聊天和估算装配此策略。"""
 
-    async def plan(self, node_id: str, question: str | None = None, before: int | None = None, reference: Reference | None = None,
+    async def _permit(self, node, visible, restrictions, study):
+        """引用过的旧问答也要核对来源，避免把后来标为存疑的题带回下一问。"""
+        receiver = self.study.receiver if self.study else "local"
+        ids = {s for t in visible if t.answer.context for s in t.answer.context.study_seqs}
+        allowed = False
+        if ids and self.study and study and not study.skip and (await self.study.policy(node)).chat:
+            sources = await self.study.store.chat_sources(node.region_id, node.id, ids)
+            originals = {t.key: t.answer for t in visible}
+            valid = {s for s, f in sources.items() if f.message_id in originals
+                     and content_revision(originals[f.message_id].content) == f.source_revision}
+            study = replace(study, omitted=tuple(set(study.omitted) | (ids - valid)))
+            allowed = True
+        return permitted(visible, restrictions, study, allowed, receiver)
+
+    async def plan(self, node_id: str, question: str | None = None, before: int | None = None,
                    instruction: Instruction | None = None, study: StudyChoice | None = None,
                    restrictions: Restrictions = Restrictions()) -> LocalPlan:
         start = perf_counter()
@@ -44,11 +56,8 @@ class NativeContext(ContextManager):
         node = segments[-1][0]
         openings = await self._openings([n for n, _ in segments])
         visible = pairs(segments)
-        allowed = False
-        if self.study and study and not study.skip and any(t.answer.context and t.answer.context.study_seqs for t in visible):
-            allowed = (await self.study.policy(node)).chat
         receiver = self.study.receiver if self.study else "local"
-        permitted_turns, blocked = permitted(visible, restrictions, study, allowed, receiver)
+        permitted_turns, blocked = await self._permit(node, visible, restrictions, study)
         focus = instruction.focus if instruction else None
         if focus and any(anchor.message_id in blocked for anchor in focus.anchors):
             raise ConflictError("所选图示与本次排除的来源冲突，请取消追问图示或恢复该来源。")
@@ -70,24 +79,25 @@ class NativeContext(ContextManager):
         if self.study and choice:
             current = [m for t in turns if t.answer.node_id == node_id for m in (t.question, t.answer)]
         protocol = self.instruction_cost(instruction)
-        available, material = await self._budget(question, openings, reference, protocol, choice, (node, current))
+        available, material = await self._budget(question, openings, protocol, choice, (node, current))
         if available < 0:
-            return LocalPlan(segments, [[] for _ in segments], openings, None, (), 0, -available)
+            return LocalPlan(segments, [[] for _ in segments], openings, 0, -available)
         path = _signature(segments)
         scope = fingerprint_of({"strategy": STRATEGY, "receiver": receiver, "path": path, "task": task,
                                 "sources": sorted(blocked), "items": restrictions.items,
                                 "study": (study.skip, study.omitted, study.focus) if study else None})
         index = LocalIndex(scope)
-        selected, available = await allocate(self, segments, turns, task, targeted, restrictions, question, available,
-                                             index, material.familiar)
+        selected, available = allocate(self, segments, turns, task, targeted, restrictions, question, available, index)
         if selected.missing:
-            return LocalPlan(segments, [[] for _ in segments], openings, None, (), 0, selected.missing)
+            return LocalPlan(segments, [[] for _ in segments], openings, 0, selected.missing)
         output = self.output_cost(question, instruction, available)
         items = selected.items
         origins = {t.key: t for t in turns}
+        study_versions = {seq: content_revision(text) for seq, text in zip(material.seqs, material.details)}
         for seq, key, revision in material.sources:
             if key in origins:
-                items.append({**origins[key].origin("study"), "evidenceSeq": seq, "revision": revision})
+                items.append({**origins[key].origin("study"), "evidenceSeq": seq, "revision": revision,
+                              "studyRevision": study_versions.get(seq)})
         if focus:
             for anchor in focus.anchors:
                 if anchor.message_id in origins:
@@ -95,22 +105,23 @@ class NativeContext(ContextManager):
                                   "figureVersion": anchor.version, "figureRevision": focus.revision})
         for owner, (text, merge_id) in openings.items():
             items.append({"kind": "opening", "nodeId": owner, "mergeId": merge_id, "revision": content_revision(text)})
-        if reference:
-            for rid in reference.ids:
-                items.append({"kind": "reference", "cardId": rid, "revision": reference.grant.revisions.get(rid)})
+        linked = study_links(visible)
         audit = {
+            **({"studyLinked": True} if any(i.get("messageId") in linked or i.get("peerMessageId") in linked
+                                           for i in items) else {}),
             "strategy": STRATEGY, "task": task, "receiver": self.study.name if self.study else "本机",
             "receiverKey": receiver, "modelVersion": self.study.version if self.study else 0,
             "outputLimit": self.study.output_limit if self.study else None, "items": items,
             "taskAnchor": turns[0].key if turns else None,
+            "promptRevision": content_revision(question),
             "scope": fingerprint_of({"path": path}),
             "summaryCalls": 0, "localHits": index.hits, "localMisses": index.misses,
             "omittedSources": len(restrictions.sources), "omittedItems": len(restrictions.items),
             "filteredTurns": len(visible) - len(turns), "protocolTokens": output + protocol,
             "prepareMs": round((perf_counter() - start) * 1000, 2),
         }
-        return LocalPlan(segments, selected.recent, openings, selected.knowledge, selected.ids, available - output,
-                         output_tokens=output, study=material, knowledge_versions=selected.versions,
+        return LocalPlan(segments, selected.recent, openings, available - output,
+                         output_tokens=output, study=material,
                          notes=tuple(selected.notes), left=tuple(selected.left), quoted=tuple(selected.quoted), audit=audit)
 
     async def _summary_texts(self, plan: LocalPlan):
@@ -125,7 +136,6 @@ class NativeContext(ContextManager):
         segments = await self._visible_segments(node_id)
         if audit["scope"] != fingerprint_of({"path": _signature(segments)}):
             raise ConflictError("准备回答期间路径或收纳状态发生变化，请重新发送。")
-        await verify_related(self, segments, audit["items"])
         records = {m.id: m for _, visible in segments for m in visible}
         for item in audit["items"]:
             if item["kind"] == "opening":
@@ -138,7 +148,10 @@ class NativeContext(ContextManager):
                 parent = records.get(mid)
                 if not parent or parent.node_id != item["nodeId"] or content_revision(parent.content) != version:
                     raise ConflictError("本次引用的来源已改变或不可见，请重新发送。")
-        if self.study and any(records[item["messageId"]].context and records[item["messageId"]].context.study_seqs
-                              for item in audit["items"] if "messageId" in item):
-            if not (await self.study.policy(segments[-1][0])).chat:
-                raise ConflictError("学习参考权限已变化，请重新发送。")
+        if self.study:
+            visible = pairs(segments)
+            used = {i.get(k) for i in audit["items"] for k in ("messageId", "peerMessageId")}
+            if not used.isdisjoint(study_links(visible)):
+                _, blocked = await self._permit(segments[-1][0], visible, Restrictions(), StudyChoice())
+                if not used.isdisjoint(blocked):
+                    raise ConflictError("学习参考权限或来源已变化，请重新发送。")

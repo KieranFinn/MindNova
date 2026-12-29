@@ -47,7 +47,7 @@ export function visit(plan: Lesson, tour: Tour, target: number): Tour {
   return { ...tour, path: extend(plan,path), index: path.length-1, elapsed: 0 };
 }
 
-export function atTime(plan: Lesson, t: Tour, seconds: number): Tour {
+function atTime(plan: Lesson, t: Tour, seconds: number): Tour {
   let index = 0;
   for (let j=1;j<t.path.length && plan.chapters[t.path[j]].at <= seconds;j++) index = j;
   const step = plan.chapters[t.path[index]];
@@ -140,6 +140,25 @@ export const progress = (d: Direction, step: number) => Math.round(cursor(d,step
 export const maxProgress = (d: Direction, def: Definition) => d.raw ? def.maxStep : d.tour.path.length * ticks;
 export const awaitingChoice = (d: Direction) => d.waiting && d.fraction>=1;
 
+/** 点图看对象和从讲解跳转含义不同。图里的旁支可以对照，但不改变已核对的案例路线。 */
+export function pickChapter(plan:Lesson, d:Direction, id:number, playing:boolean) {
+  if (!integer(id,plan.chapters.length)) return;
+  if (plan.route && plan.graph) {
+    const reject=d.chapter.decision?.reject.findIndex(a=>a.to===id) ?? -1;
+    if (d.tour.mode==='guide' && reject>=0) return {kind:'compare' as const,reject};
+    if (d.tour.mode==='all' && !plan.route.includes(id)) return {kind:'highlight' as const};
+  }
+  const tour=visit(plan,d.tour,id);
+  if (tour===d.tour) return;
+  const onward=tour.index>d.tour.index && d.options.some(o=>o.to===id);
+  return {kind:'visit' as const,tour,play:onward && (playing || awaitingChoice(d))};
+}
+
+export function pickValue(plan:Lesson, tour:Tour, id:number) {
+  const target=plan.chapters.find(c=>c.focus[0]===id) ?? plan.chapters.find(c=>c.focus.includes(id));
+  return target ? visit(plan,tour,target.id) : tour;
+}
+
 /** 拖动、逐帧和快进共用滑块刻度。快进从真实进度起算，保留不足一帧的部分。 */
 export function seekProgress(plan: Lesson, state: Clock, def: Definition, target?: number) {
   const d = direction(plan,state.tour), end = maxProgress(d,def);
@@ -150,8 +169,33 @@ export function seekProgress(plan: Lesson, state: Clock, def: Definition, target
   return d.raw ? atTime(plan,state.tour,Math.max(0,value)/def.rate) : seekTour(plan,state.tour,value/ticks);
 }
 
+/** 讲解目录、上一步/下一步和全文共用。一个连续动作只有一个可读阶段。 */
+export function stageStart(chapters:Chapter[], tour:Tour, i=tour.index) {
+  return chapters[tour.path[i]].decision?.group ?? i;
+}
+export function stageStarts(chapters:Chapter[], tour:Tour) {
+  return tour.path.map((_,i)=>i).filter(i=>stageStart(chapters,tour,i)===i);
+}
+export function offsetStage(chapters:Chapter[], tour:Tour, offset:number) {
+  const starts=stageStarts(chapters,tour);
+  return starts[starts.indexOf(stageStart(chapters,tour))+offset] ?? -1;
+}
+
+/** 目录存的是实际章节 id。已经选过的分支保留原路径，其余章节沿实际连线定位。 */
+export function readStage(plan:Lesson, tour:Tour, id:number, view:View) {
+  if (!integer(id,plan.chapters.length)) return;
+  const index=tour.path.indexOf(id);
+  if (index<0 && plan.route) return;
+  const next=index<0 ? visit(plan,tour,id) : seekTour(plan,tour,stageStart(plan.chapters,tour,index));
+  return {...next,mode:'guide' as const,manual:false,compare:undefined,other:tour.mode==='all'?view:tour.other};
+}
+
 export function positionLabel(d: Direction, chapters: Chapter[]) {
   const {path,index} = d.tour;
+  if(chapters.some(c=>c.decision?.group!==undefined)){
+    const starts=stageStarts(chapters,d.tour);
+    return starts.filter(i=>i<=index).length+' / '+starts.length;
+  }
   const tail = chapters[path[path.length-1]];
   const more = !tail.decision && tail.choices.some(c=>!path.includes(c.to));
   if (awaitingChoice(d)) return '第 ' + (index+1) + ' 步 · 待选择';

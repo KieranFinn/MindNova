@@ -9,7 +9,6 @@ export interface ContextSource {
   questionId?: string;
   revision?: string;
   seq?: number;
-  cardId?: string;
   cardVersion?: number;
   figureVersion?: number;
   evidenceSeq?: number;
@@ -17,7 +16,22 @@ export interface ContextSource {
   compact?: boolean;
 }
 
+export interface ReceiptExcerpt {
+  kind: ContextSource['kind'] | 'question';
+  title: string;
+  nodeId: string;
+  quote: string;
+  shortened: boolean;
+  messageId: string | null;
+  seq: number | null;
+  role: 'user' | 'assistant' | null;
+  revision: string | null;
+  start: number | null;
+  end: number | null;
+}
+
 export interface ContextAudit {
+  studyLinked?: boolean;
   strategy: string;
   task: string;
   receiver: string;
@@ -29,6 +43,7 @@ export interface ContextAudit {
   localHits: number;
   localMisses: number;
   prepareMs: number;
+  beforeSendMs?: number;
   firstTokenMs?: number;
   elapsedMs?: number;
   modelWaitMs?: number;
@@ -37,7 +52,8 @@ export interface ContextAudit {
   omittedSources: number;
   omittedItems: number;
   protocolTokens: number;
-  status?: 'completed' | 'partial' | 'unknown' | 'notSent';
+  status?: 'completed' | 'partial' | 'unknown' | 'notSent' | 'rejected';
+  errorCode?: string;
 }
 
 export interface ContextTrace {
@@ -63,7 +79,7 @@ export interface ContextTrace {
 
 /** 这一问会带上的一部分。 */
 export interface ContextPart {
-  kind: 'question' | 'opening' | 'own' | 'source' | 'knowledge' | 'summary' | 'left_out' | 'reference' | 'figure' | 'study';
+  kind: 'question' | 'opening' | 'own' | 'source' | 'summary' | 'left_out' | 'figure' | 'study';
   studySeqs?: number[];
   studyDetails?: string[];
   tokens: number;
@@ -77,8 +93,38 @@ export interface ContextPart {
   ready: boolean;
 }
 
+/** 按实际调用记录，时间为毫秒。没有首词或引擎读数时保持空值。 */
+export interface InferenceStage {
+  seq: number | null;
+  label: string;
+  kind: 'offline' | 'local' | 'api';
+  model: string;
+  status: 'running' | 'completed' | 'cancelled' | 'failed';
+  elapsedMs: number;
+  firstMs: number | null;
+  inferenceMs: number | null;
+}
+
+/** 仅在展开时读取。节点整理不参与聊天的用量计数。 */
+export interface NodePreview {
+  title: string;
+  runs: InferenceStage[];
+  fork: { nodeId:string; messageId:string; title:string; seq:number; selection:string; background:string } | null;
+  progress: {
+    seq:number; initial:string; question:string; answer:string;
+    goal:string; shift:string; known:string; open:string;
+    topics:{ text:string; merges:number }[];
+  } | null;
+  feedback: { concept:string; observation:string; change:string }[];
+  segments: {
+    nodeId:string; title:string; opening:string; excerpt:string;
+    turns:{ messageId:string; seq:number; question:string; answer:string }[];
+  }[];
+}
+
 export interface ContextEstimate {
   audit?: ContextAudit;
+  preview?: NodePreview;
   used: number;
   limit: number;
   /** 一定要带的都放不下，还差多少。 */
@@ -113,31 +159,10 @@ export interface StreamState {
   status: 'generating' | 'error';
   error?: string;
   errorCode?: string;
+  modelVersion?: number;
   /** 后端没收下的问题已经退回输入框，不提供重试，免得同一句话发两遍。 */
   retryable: boolean;
+  returned?: boolean;
   /** 回执丢失或读回失败，只能按本次请求编号核对存储中的问答。 */
   checkReply?: 'uncertain' | 'saved';
-  referenceIds?: string[];
-}
-
-export interface ReferencePreview {
-  draftId: string;
-  regionName: string;
-  items: { id: string; nodeTitle: string; content: string }[];
-  recipient: string;
-  profileName: string;
-  remote: boolean;
-}
-
-export interface SelectedReferences {
-  referenceDraftId: string;
-  selectedIds: string[];
-}
-
-/** 本次确认过的问题、所属胶囊和勾选项。切走、换问题或发出后不能悄悄复用。 */
-export interface ReferenceChoice extends SelectedReferences {
-  nodeId: string;
-  regionId: string;
-  regionName: string;
-  question: string;
 }

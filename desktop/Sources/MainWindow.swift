@@ -31,6 +31,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         panel.beginSheetModal(for: window) { if $0 == .OK, let url = panel.url { save(url) } }
     }
     private static let backgroundKey = "windowBackground", darkKey = "windowIsDark", zoomKey = "pageZoom"
+    private static let systemKey = "windowFollowsSystem"
 
     init(engine: Engine, files: URL, store: WKWebsiteDataStore? = nil) {
         self.engine = engine
@@ -44,6 +45,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
             source: """
                 Object.defineProperty(window, '__mindnovaClient', {value: '\(bridge.client)'});
                 document.documentElement.dataset.shell = 'window';
+                document.documentElement.dataset.realModelOnly = '\(engine.realModelOnly)';
                 """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         configuration.userContentController.addUserScript(WKUserScript(
             source: """
@@ -81,7 +83,8 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         layOut()
         window.delegate = self
         let saved = UserDefaults.standard
-        paint(background: saved.string(forKey: Self.backgroundKey) ?? "#f7faf8", dark: saved.bool(forKey: Self.darkKey))
+        paint(background: saved.string(forKey: Self.backgroundKey) ?? "#f7faf8", dark: saved.bool(forKey: Self.darkKey),
+              system: saved.object(forKey: Self.systemKey) as? Bool ?? true)
         window.center()
         window.setFrameAutosaveName("main")
     }
@@ -171,17 +174,23 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
             guard let background = body["background"] as? String, let dark = body["dark"] as? Bool else { return }
             UserDefaults.standard.set(background, forKey: Self.backgroundKey)
             UserDefaults.standard.set(dark, forKey: Self.darkKey)
-            paint(background: background, dark: dark)
+            let system = body["system"] as? Bool ?? false
+            UserDefaults.standard.set(system, forKey: Self.systemKey)
+            paint(background: background, dark: dark, system: system)
         case "drag":
             drag.pressedInPage()
         case "update":
             installUpdate()
         case "saveInteractive":
             guard let text = body["text"] as? String, text.hasPrefix("<!doctype html>"),
-                  text.utf8.count <= 1_048_576, let data = text.data(using: .utf8),
                   let name = body["name"] as? String, name.count <= 120, name.hasSuffix(".html"),
                   !name.contains("/"), !name.contains(":"), !name.contains("\\"),
                   name.rangeOfCharacter(from: .controlCharacters) == nil else { return }
+            guard text.utf8.count <= 1_048_576 else {
+                exportFailure("交互文件超过 1 MiB，未导出", "原内容仍保留在对话里。可以分开导出各张图解。")
+                return
+            }
+            let data = Data(text.utf8)
             chooseWhereToSave(name) { [weak self] target in
                 do { try data.write(to: target, options: .atomic) }
                 catch { self?.exportFailure("没能保存交互图", error.localizedDescription) }
@@ -193,8 +202,9 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         }
     }
 
-    private func paint(background: String, dark: Bool) {
-        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+    private func paint(background: String, dark: Bool, system: Bool) {
+        // 跟随系统时让 WebKit 收到真实的 prefers-color-scheme 变化。
+        window.appearance = system ? nil : NSAppearance(named: dark ? .darkAqua : .aqua)
         guard let value = Int(background.trimmingCharacters(in: .init(charactersIn: "# ")), radix: 16) else { return }
         window.backgroundColor = NSColor(
             srgbRed: CGFloat(value >> 16 & 255) / 255, green: CGFloat(value >> 8 & 255) / 255,
@@ -233,7 +243,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         decide(.cancel)
     }
 
-    // 外部研究材料只能由用户在本机首页显式选择。回答中的 HTML 子页一律拒绝。
+    // 研究文件和字体各自限定文件类型。仅接受本机主文档的选取请求。
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
         guard webView === web, frame.isMainFrame, frame.request.url == WebBridge.home,
@@ -241,25 +251,22 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
               !parameters.allowsMultipleSelection, !parameters.allowsDirectories
         else { return completionHandler(nil) }
         let generation = loadID
-        let panel = NSOpenPanel()
-        panel.message = "选择一个本机 MTL 0.1 研究文件，预览后再决定是否接入。仅支持 512 KiB 以内的 JSON。"
-        panel.prompt = "选取"
-        panel.allowedContentTypes = [.json]
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        panel.resolvesAliases = false
-        panel.beginSheetModal(for: window) { [weak self] response in
-            guard let self, response == .OK, self.loadID == generation, self.web.url == WebBridge.home,
-                  let url = panel.url, url.isFileURL, url.pathExtension.lowercased() == "json"
-            else { return completionHandler(nil) }
-            let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-            guard info?.isRegularFile == true, info?.isSymbolicLink != true,
-                  let size = info?.fileSize, size > 0, size <= 512 * 1024 else {
-                completionHandler(nil)
-                self.complain("无法读取研究文件", "请选择 512 KiB 以内的非空 JSON 文件。")
-                return
+        let check = "!!document.querySelector('input[type=file][data-picking-font]')"
+        webView.evaluateJavaScript(check) { [weak self] value, error in
+            guard let self, error == nil, self.loadID == generation,
+                  self.web.url == WebBridge.home, self.window.attachedSheet == nil else { return completionHandler(nil) }
+            let purpose: LocalFilePurpose = value as? Bool == true ? .font : .research
+            let panel = purpose.panel()
+            panel.beginSheetModal(for: self.window) { [weak self] response in
+                guard let self, response == .OK, self.loadID == generation, self.web.url == WebBridge.home,
+                      let url = panel.url else { return completionHandler(nil) }
+                guard purpose.accepts(url) else {
+                    completionHandler(nil)
+                    self.complain(purpose == .font ? "无法读取字体" : "无法读取研究文件", purpose.warning)
+                    return
+                }
+                completionHandler([url])
             }
-            completionHandler([url])
         }
     }
 

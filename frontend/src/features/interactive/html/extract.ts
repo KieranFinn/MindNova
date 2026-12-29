@@ -1,5 +1,5 @@
 /** 仅识别回答中的页面边界。绝不在应用文档中解析、插入或执行模型提供的标记。 */
-export type AnswerPiece =
+type AnswerPiece =
   | { type: 'text'; at: number; text: string }
   | { type: 'html'; at: number; source: string; title?: string }
   | { type: 'waiting'; at: number };

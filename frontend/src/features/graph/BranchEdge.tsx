@@ -1,6 +1,7 @@
 import { BaseEdge, type EdgeProps } from '@xyflow/react';
 import { LEVEL, type Route } from './branchColumns';
 import { NODE_SIZE } from './layout';
+import { GrowthEdge } from './GrowthEdge';
 
 type Corner = [number, number];
 /** 同组共用线段，转角到节点间保留一段直线。 */
@@ -15,7 +16,7 @@ function rounded(corners: Corner[]): string {
   return path + 'L' + corners[corners.length - 1].join(',');
 }
 
-export function branchPath(route: Route | undefined, sx: number, sy: number, tx: number, ty: number) {
+function branchPath(route: Route | undefined, sx: number, sy: number, tx: number, ty: number) {
   const half = NODE_SIZE.width / 2;
   const mid = ty + NODE_SIZE.height / 2;
   const turn = sy + LEVEL/2;
@@ -48,5 +49,7 @@ export function branchPath(route: Route | undefined, sx: number, sy: number, tx:
 export function BranchEdge({id, sourceX, sourceY, targetX, targetY, data, style}: EdgeProps) {
   const route = data?.route as Route | undefined;
   const d = branchPath(route, sourceX, sourceY, targetX, targetY);
-  return <BaseEdge id={id} path={d} style={style} interactionWidth={route ? 0 : undefined} />;
+  return <GrowthEdge path={d} data={data}>
+    <BaseEdge id={id} path={d} style={style} interactionWidth={route ? 0 : undefined} />
+  </GrowthEdge>;
 }

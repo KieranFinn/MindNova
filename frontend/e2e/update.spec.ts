@@ -77,6 +77,7 @@ test('设置里能手动检查，能关掉自动检查', async ({ page }) => {
   await expect.poll(() => asked).toContain('/check');
   await expect(page.getByRole('region', { name: '新版本' })).toHaveCount(0);
   await page.getByRole('button', { name: /^设置/ }).click();
+  await page.getByRole('navigation',{name:'设置分类'}).getByRole('button',{name:'数据与版本'}).click();
   const dialog = page.getByRole('dialog', { name: '设置' });
   await expect(dialog).toContainText('现在是 1.1');
   await dialog.getByRole('button', { name: '检查更新' }).click();
@@ -88,6 +89,7 @@ test('设置里能手动检查，能关掉自动检查', async ({ page }) => {
   await page.reload();
   await expect.poll(() => asked).toContain('');
   await page.getByRole('button', { name: /^设置/ }).click();
+  await page.getByRole('navigation',{name:'设置分类'}).getByRole('button',{name:'数据与版本'}).click();
   await expect(dialog.getByRole('checkbox', { name: /打开应用时看看有没有新版/ })).not.toBeChecked();
   expect(asked).not.toContain('/check');
 
@@ -104,6 +106,7 @@ test('设置里能手动检查，能关掉自动检查', async ({ page }) => {
 test('从源码运行时不提更新的事', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /^设置/ }).click();
+  await page.getByRole('navigation',{name:'设置分类'}).getByRole('button',{name:'数据与版本'}).click();
   await expect(page.getByRole('dialog', { name: '设置' })).toContainText('数据');
   await expect(page.getByRole('dialog', { name: '设置' })).not.toContainText('检查更新');
 });

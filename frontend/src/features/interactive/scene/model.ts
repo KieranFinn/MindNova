@@ -1,4 +1,5 @@
 import type { Body, Model, Palette, Params, Scalar } from '../contract.ts';
+import { inputSeries } from '../machine.ts';
 import { coating } from './appearance.ts';
 import { Equations, type Vec } from './math.ts';
 import { mesh, primitive, surface, sweep, type Mesh } from './mesh.ts';
@@ -52,11 +53,13 @@ export class Assembly {
   private opacity: number[]=[];
   private serial=0;
   private palette?: Palette;
-  private last?: { time:number; items:Instance[] };
+  private last?: { time:number; items:Instance[]; params:Params };
   private inputs:number[]=[];
   readonly source: Model;
-  readonly fit: Bounds;
-  readonly reference: Vec;
+  private fitted?: Params;
+  private responsive: boolean;
+  fit: Bounds;
+  reference: Vec;
   constructor(spec: Model) {
     this.eq=new Equations(spec);
     this.parts=spec.objects.map(obj=>configure(spec,obj));
@@ -65,10 +68,29 @@ export class Assembly {
       if(part.rotating)part.paint.material+=4;
     }
     this.source=spec;
-    const saved=fits.get(spec);
-    if (saved) {this.fit=saved.fit;this.reference=saved.reference;return;}
-    // 初始视角包含多个相位的范围。操作参数与时间时摄像机不会跟着物体呼吸或抖动。
-    const params=Object.fromEntries(spec.controls.map(c=>[c.key,c.initial]));
+    this.responsive=!!spec.logic?.series || spec.objects.some(obj=>typeof obj.count==='string');
+    let initial=fits.get(spec);
+    if (!initial) {
+      const params=Object.fromEntries(spec.controls.map(c=>[c.key,c.initial]));
+      initial=this.measure(params);
+      fits.set(spec,initial);
+    }
+    this.fit=initial.fit;
+    this.reference=initial.reference;
+  }
+  // 输入切换时先在本机试排；同一组输入的每一帧都共用边界，不跟着动画缩放。
+  prepareInput(params:Params) {
+    if(!this.responsive || params===this.fitted)return;
+    const defaults=this.source.logic?.series, data=inputSeries(params);
+    const original=this.source.controls.every(c=>params[c.key]===c.initial)
+      && (!data || data===defaults || (data.length===defaults?.length && data.every((v,i)=>defaults[i]===v)));
+    const next=original ? fits.get(this.source)! : this.measure(params);
+    this.fit=next.fit;
+    this.reference=next.reference;
+    this.fitted=params;
+  }
+  private measure(params:Params) {
+    const spec=this.source;
     const extent=new Extent(), seen=new Extent();
     const camera=rotation({x:0,y:0,pitch:0,yaw:0,zoom:1,selected:-1},spec.camera);
     for (const phase of [0,.083,.181,.257,.394,.527,.648,.754,.88,1]) {
@@ -99,10 +121,10 @@ export class Assembly {
         seen.add(projected.center,projected.half);
       });
     }
-    this.fit=extent.get();
-    const screen=seen.get(), center=compose(camera,{...identity,o:this.fit.center}).o;
-    this.reference=screen.half.map((h,j)=>h+Math.abs(screen.center[j]-center[j])) as Vec;
-    fits.set(spec,{fit:this.fit,reference:this.reference});
+    const fit=extent.get();
+    const screen=seen.get(), center=compose(camera,{...identity,o:fit.center}).o;
+    const reference=screen.half.map((h,j)=>h+Math.abs(screen.center[j]-center[j])) as Vec;
+    return {fit,reference};
   }
   private primitive(body: Body, small: boolean) {
     const type=body.type, thickness=body.thickness??.1, key=type+':'+thickness+':'+small;
@@ -144,7 +166,7 @@ export class Assembly {
     if (cached.used===this.serial) return cached;
     cached.used=this.serial;
     const prior=cached.params;
-    if (cached.count===count && cached.phase===phase &&
+    if ((!this.source.logic || !part.sampled) && cached.count===count && cached.phase===phase &&
         part.controls.every((k,i)=>prior[i]===params[k])) return cached;
     cached.phase=undefined;
     const target=cached.mesh;
@@ -164,8 +186,9 @@ export class Assembly {
   }
   frame(time:number,params:Params,palette:Palette): Instance[] {
     // 同一相位移动镜头只改变投影。只留一组坐标，按实际数值核对，避免误用被原地修改的参数。
-    if (this.last?.time===time && this.palette===palette && this.source.controls.every(
+    if (this.last?.time===time && (!this.source.logic||this.last.params===params) && this.palette===palette && this.source.controls.every(
       (c,i)=>this.inputs[i]===Object.getOwnPropertyDescriptor(params,c.key)?.value)) return this.last.items;
+    this.prepareInput(params);
     this.last=undefined;
     if (this.palette!==palette) {
       this.parts.forEach((part,index)=>{
@@ -210,7 +233,7 @@ export class Assembly {
       }
     });
     for (let i=0;i<this.source.controls.length;i++) this.inputs[i]=params[this.source.controls[i].key];
-    this.last={time,items:instances};
+    this.last={time,items:instances,params};
     return instances;
   }
   reading() {

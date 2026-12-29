@@ -8,7 +8,8 @@ from typing import Literal, Mapping, get_args
 from domain.model_settings import ModelSettings
 
 Capability = Literal["chat", "stream", "structured", "embedding"]
-Task = Literal["chat", "summary", "abstract", "followUps", "knowledge", "report", "merge", "relation", "diagram", "embedding"]
+IntentSource = Literal["local", "api"]
+Task = Literal["chat", "summary", "intent", "nodeContext", "illustration", "practice", "coach", "abstract", "followUps", "report", "merge", "relation", "diagram", "embedding"]
 CAPABILITIES = get_args(Capability)
 TASKS = get_args(Task)
 CHAT: tuple[Capability, ...] = ("chat", "stream", "structured")
@@ -19,7 +20,7 @@ ID = r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
 def required(task: Task) -> Capability:
     if task == "embedding":
         return "embedding"
-    return "chat" if task in ("chat", "summary") else "structured"
+    return "chat" if task in ("chat", "summary", "intent") else "structured"
 
 
 @dataclass(frozen=True)
@@ -63,12 +64,16 @@ class ModelProfiles:
     version: int = 0
     locked: bool = False
     problem: str | None = None
+    # 旧配置未选来源，延用当前本机选择。显式分配与任务、模型版本一起原子保存。
+    intent_source: IntentSource | None = None
 
     def __post_init__(self) -> None:
         if not 1 <= len(self.profiles) <= MAX_PROFILES:
             raise ValueError(f"最多保存 {MAX_PROFILES} 套模型")
         if type(self.version) is not int or self.version < 0:
             raise ValueError("模型设置版本无效")
+        if self.intent_source not in (None, "local", "api"):
+            raise ValueError("意图识别模型来源无效")
         object.__setattr__(self, "tasks", MappingProxyType(dict(self.tasks)))
         if len({p.id for p in self.profiles}) != len(self.profiles):
             raise ValueError("模板编号重复")
@@ -100,7 +105,7 @@ class ModelProfiles:
             raise ValueError("不认识这项任务")
         if profile_id := self.tasks.get(task):
             return self.find(profile_id)
-        return None if task == "embedding" else self.chat
+        return None if task in ("embedding", "nodeContext", "coach") else self.chat
 
     def with_profile(self, profile: ModelProfile) -> "ModelProfiles":
         if self.find(profile.id):

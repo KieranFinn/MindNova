@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { clearSpot, GAP, NODE_SIZE, placeNodes, type Point } from '../features/graph/layout';
-import { canShift, groupBySpace, latestMove, matches, pose, reverse, whyParent } from '../features/space/model';
+import type { MeetRules } from '../features/merge/useMeet';
+import { canShift, dragOrders, groupBySpace, latestMove, matches, pose, reverse, whyParent } from '../features/space/model';
 import { useNodeDrag } from '../features/space/useNodeDrag';
 import type { DropTarget } from '../features/space/targets';
 import { errorText } from '../shared/api';
@@ -14,6 +15,7 @@ import type { Workspace } from './useWorkspace';
 
 interface Options {
   workspace: Workspace;
+  meet: MeetRules;
   region?: Region;
   nodes: Record<string, ConversationNode>;
   capsules: ConversationNode[];
@@ -22,12 +24,12 @@ interface Options {
   onError: (text: string) => void;
 }
 
-export interface ActionMenu extends Point {
+interface ActionMenu extends Point {
   id: string;
   otherId?: string;
 }
 
-export function useSpaceActions({ workspace, region, nodes, capsules, flow, log, onError }: Options) {
+export function useSpaceActions({ workspace, region, nodes, capsules, flow, log, meet, onError }: Options) {
   const spaces = useMemo(() => groupBySpace(nodes), [nodes]);
   const [menu, setMenu] = useState<ActionMenu | null>(null);
   const [blocked, setBlocked] = useState<{ id: string; message: string } | null>(null);
@@ -170,6 +172,8 @@ export function useSpaceActions({ workspace, region, nodes, capsules, flow, log,
     }
     if (target.kind === 'shelf') return move(node.id, 'independent');
     if (!spaces.owners.has(node.id) && target.targetId && target.targetId !== node.id && spaces.onMap[target.targetId]) {
+      const { above, below } = dragOrders(spaces.onMap, node.id, target.targetId);
+      if (above && below && meet.why(node.id, target.targetId)) return;
       return showMenu(node.id, at, target.targetId);
     }
     const spot = target.kind === 'graph' ? flow.locate.current?.(at.x, at.y).place : undefined;

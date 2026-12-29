@@ -1,5 +1,8 @@
+import type { History, Measurement } from '../../features/interactive/prediction';
+import type { Probe, Relation } from '../../features/interactive/contract';
+
 import { ANSWER_SLOT } from '../../features/interactive/slots.ts';
-import type { FigureRecord, FigureState, FigureVersion } from '../../features/interactive/state';
+import type { FigureRecord, FigureState } from '../../features/interactive/state';
 import { ApiError, generate, request, saveRevision } from './core.ts';
 
 const path = (nodeId: string) => '/nodes/' + encodeURIComponent(nodeId) + '/figures';
@@ -37,21 +40,17 @@ export function illustrateAnswer(nodeId: string, options: Illustration, signal: 
   });
 }
 
-export function versions(record: FigureRecord, signal?: AbortSignal) {
-  return request<FigureVersion[]>(path(record.nodeId) + '/' + encodeURIComponent(record.id) + '/versions', 'GET', undefined, signal);
-}
+export type FigureChange = { action: 'draft'; state: FigureState };
 
-export type FigureChange = { action: 'save' | 'draft'; state: FigureState } | { action: 'restore'; version: number };
-
-/** 本地修改不发给模型。写入回执丢失时只用同一请求编号核对，不新增重复版本。 */
+/** 本地修改不发给模型。写入回执丢失时只用同一请求编号核对，避免重复写入。 */
 export function editFigure(record: FigureRecord, change: FigureChange, requestId: string) {
   const body = { ...change, revision: record.revision, requestId };
   return saveRevision<FigureRecord>(path(record.nodeId) + '/' + encodeURIComponent(record.id), body);
 }
 
 /** 仅由明确点击触发。断线后凭回执找回新版本，不重复审图或生成案例。 */
-export function teachFigure(record: FigureRecord, regionId: string, modelVersion: number, signal: AbortSignal, progress?:Progress) {
-  const url = path(record.nodeId) + '/' + encodeURIComponent(record.id) + '/lesson';
+export function teachFigure(record: FigureRecord, regionId: string, modelVersion: number, signal: AbortSignal, progress?:Progress, rebuild=false) {
+  const url = path(record.nodeId) + '/' + encodeURIComponent(record.id) + '/lesson'+(rebuild?'?rebuild=true':'');
   const payload = {regionId,modelVersion,figureRevision:record.revision};
   return generate<FigureRecord>(url, payload, signal, {
     phases: notify(progress),
@@ -62,4 +61,16 @@ export function teachFigure(record: FigureRecord, regionId: string, modelVersion
       return saved;
     },
   });
+}
+
+export function predictionStore(record: FigureRecord) {
+  const endpoint=path(record.nodeId)+'/'+encodeURIComponent(record.id)+'/predictions';
+  return {
+    load:()=>request<History>(endpoint),
+    record:(p:Probe, choice:Relation, state:FigureState, requestId:string)=>
+      request<{seq:number;observed:Measurement}>(endpoint,'POST',{
+        framework:record.framework,version:record.version,probeId:p.id,choice,
+        params:state.params,series:state.series,requestId,
+      },undefined,{keepalive:true}),
+  };
 }

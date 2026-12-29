@@ -45,8 +45,6 @@ async def test_abstract_all_roots_keeps_the_original_trees_and_context(client):
     assert "- 优化方法（0 轮）\n  - 梯度下降（4 轮）\n    - 学习率（1 轮）\n  - 牛顿法（0 轮）" in markdown
     answer = await ask(client, parent["id"], "有哪些方法")
     assert answer["context"]["inheritedMessages"] == 0
-    assert (await client.post(f"/api/v1/nodes/{parent['id']}/knowledge", json={"messageId": answer["id"]})).json()
-    assert (await client.get(f"/api/v1/nodes/{root}/knowledge")).json() == []
     assert (await ask(client, root, "再问"))["context"]["inheritedMessages"] == 0
     assert (await ask(client, child["id"], "继续问"))["context"]["inheritedMessages"] == 2
     sibling = (await client.post(f"/api/v1/nodes/{parent['id']}/children", json={"title": "分类"})).json()

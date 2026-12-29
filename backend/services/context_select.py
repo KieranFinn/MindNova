@@ -1,12 +1,10 @@
-"""在剩余输入预算内分配整轮、知识卡和逐字摘录。原文与派生材料单独处理。"""
+"""在剩余输入预算内分配整轮和逐字摘录。原文与派生材料单独处理。"""
 from dataclasses import dataclass, field
 
 from domain.context_excerpt import LocalIndex, excerpts
 from domain.context_policy import Restrictions, Turn, compact, priority, terms
-from services.context_knowledge import related
 from domain.message import Message
-from services import prompts
-from services.context_manager import ContextManager, Segment, KNOWLEDGE_SHARE, KNOWLEDGE_LIMIT
+from services.context_manager import ContextManager, Segment
 
 
 @dataclass
@@ -16,9 +14,6 @@ class Allocation:
     left: list[int]
     quoted: list[int]
     items: list[dict] = field(default_factory=list)
-    knowledge: str | None = None
-    ids: tuple[str, ...] = ()
-    versions: tuple[int, ...] = ()
     missing: int = 0
 
 
@@ -38,42 +33,8 @@ def latest_eligible(turns: list[Turn], limits: Restrictions, task: str, focus: s
     return list(reversed(selected))
 
 
-async def _knowledge(manager: ContextManager, allocation: Allocation, segments: list[Segment],
-                     limits: Restrictions, question: str, available: int, candidates: list[Turn], familiar: tuple):
-    if not candidates or not manager.knowledge_repo or not question or available < 12:
-        return 0
-    origins = {turn.key: turn for turn in candidates}
-    available = min(available, int(manager.config.max_context_tokens * KNOWLEDGE_SHARE))
-    represented = {item["messageId"] for item in allocation.items}
-    matches = await related(manager, segments, limits, question, origins, familiar, represented)
-    picked = []
-    seen = set()
-    cost = 0
-    rendered = []
-    for card, role, evidence in matches:
-        content = card.content.strip()
-        if not content or content in seen:
-            continue
-        line = f"〔{role}〕{content}" if role else content
-        text = prompts.knowledge_block([*rendered, line])
-        value = manager.cost_text("system", text)
-        if value <= available:
-            allocation.knowledge, cost = text, value
-            picked.append(card)
-            rendered.append(line)
-            seen.add(content)
-            allocation.items.append({**origins[card.source_message_id].origin("card"), **evidence,
-                                     "cardId": card.id, "cardVersion": card.version})
-            if len(picked) == KNOWLEDGE_LIMIT:
-                break
-    allocation.ids = tuple(c.id for c in picked)
-    allocation.versions = tuple(c.version for c in picked)
-    return cost
-
-
-async def allocate(manager: ContextManager, segments: list[Segment], turns: list[Turn], task: str,
-                   focus: set[str], limits: Restrictions, question: str, available: int, local: LocalIndex,
-                   familiar: tuple) -> tuple[Allocation, int]:
+def allocate(manager: ContextManager, segments: list[Segment], turns: list[Turn], task: str,
+                   focus: set[str], limits: Restrictions, question: str, available: int, local: LocalIndex) -> tuple[Allocation, int]:
     n = len(segments)
     target = Allocation([[] for _ in segments], [None] * n, [0] * n, [0] * n)
     rows = latest_eligible(turns, limits, task, focus)
@@ -105,13 +66,8 @@ async def allocate(manager: ContextManager, segments: list[Segment], turns: list
         if turn.key in keep:
             body = bodies[turn.key]
             target.recent[turn.sector].extend(body)
-            origin = turn.origin()
-            if body != (turn.question, turn.answer):
-                origin["compact"] = True
-            target.items.append(origin)
-    # 原文或原句已使用时，避免同源的知识卡再占一遍。
+            target.items.append(_sent_turn(turn, body, task))
     left = [t for t in candidates if t.key not in keep]
-    # 为相关卡保留上限。原句中的更正与前提优先于泛化卡片。
     for i in reversed(range(n)):
         relevant = [t for t in left if t.sector == i]
         if not relevant:
@@ -123,16 +79,25 @@ async def allocate(manager: ContextManager, segments: list[Segment], turns: list
             target.items.extend(result.origins)
             target.quoted[i] = sum(len(item["ranges"]) for item in result.origins)
             available -= manager.cost_text("system", result.note)
-    available -= await _knowledge(manager, target, segments, limits, question, available, turns, familiar)
     represented = {item["messageId"] for item in target.items}
     if available and left:
-        # 先前为资料预留的空间没用完，能放回整轮时归还给原文。
+        # 先前为摘录预留的空间没用完，能放回整轮时归还给原文。
         for turn in left:
             if turn.key not in represented and sizes[turn.key] <= available:
-                target.items.append(turn.origin())
+                target.items.append(_sent_turn(turn, bodies[turn.key], task))
                 target.recent[turn.sector].extend(bodies[turn.key])
                 target.left[turn.sector] -= 2
                 available -= sizes[turn.key]
         for messages in target.recent:
             messages.sort(key=lambda m: m.seq)
     return target, available
+
+
+def _sent_turn(turn: Turn, body: tuple[Message, Message], task: str) -> dict:
+    origin = turn.origin()
+    if body != (turn.question, turn.answer):
+        origin["compact"] = True
+    elif task in ("literal", "code"):
+        # 旧记录可能缺少压缩标记。逐字及代码请求只有明确记录时才回显代码。
+        origin["compact"] = False
+    return origin

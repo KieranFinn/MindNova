@@ -60,6 +60,8 @@ class _Known:
                 self.positions[node] = (point["x"], point["y"])
             else:
                 self.positions.pop(node, None)
+        if step.kind == "root" and data.get("splitFrom"):
+            self.aside.add(node)
         if step.kind == "abstract":
             for item in data["suggestions"]:
                 self.titles[item["id"]] = item["title"]

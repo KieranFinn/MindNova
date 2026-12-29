@@ -1,4 +1,4 @@
-"""把旧版本的数据库补成现在的样子。只增加、不删内容，重复执行没有副作用。"""
+"""把旧版本的数据库补成现在的样子。图解清理旧版本正文，保留来源锚点。重复执行没有副作用。"""
 
 from collections import defaultdict
 
@@ -105,7 +105,6 @@ def ensure_merges(conn) -> None:
 
 def ensure_figures(conn) -> None:
     """1.12 和更早的版本还能删节点。图示只跟随原节点的完整回答，不能落到同名新节点。"""
-    # 仅在用户首次改图时按需保存过去的结构。旧存档不批量重写。
     if "spec" not in {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(inline_figure_versions)")}:
         conn.exec_driver_sql("ALTER TABLE inline_figure_versions ADD COLUMN spec TEXT")
     conn.exec_driver_sql("""
@@ -119,6 +118,19 @@ def ensure_figures(conn) -> None:
     """)
     for table in ("inline_figure_versions", "inline_figure_edits"):
         conn.exec_driver_sql(f"DELETE FROM {table} WHERE figure_id NOT IN (SELECT id FROM inline_figures)")
+
+    # 主表已有最新结构和现场。历史表只留下定位所需的来源与追问，不重排引用序号。
+    conn.exec_driver_sql("""
+        UPDATE inline_figure_versions SET source = 'initial' WHERE version = 1 AND source = 'model'
+    """)
+    conn.exec_driver_sql("""
+        DELETE FROM inline_figure_versions
+        WHERE message_id IS NULL OR slot IS NULL OR source NOT IN ('initial', 'patch')
+    """)
+    conn.exec_driver_sql("""
+        UPDATE inline_figure_versions SET state = '{}', spec = NULL
+        WHERE state != '{}' OR spec IS NOT NULL
+    """)
 
 
 async def upgrade_existing_tables(conn) -> None:

@@ -7,7 +7,7 @@ import { Changes } from '../interactive/session';
 type Snapshot = { row?:Practice; busy?:boolean; error?:string; conflict?:boolean; pending?:number };
 
 /** 点选当下显示反馈。下一题由本机服务端权威回执决定，永远不让调用方篡改已提交的历史。 */
-export class PracticeSession extends Changes {
+class PracticeSession extends Changes {
   private value:Snapshot = {};
   private reading?:AbortController;
   private pending?:Save;
@@ -104,7 +104,7 @@ export class PracticeSession extends Changes {
       const row = await savePractice(source,this.regionId,move);
       if (row.revision!==source.revision+1) throw new ApiError('练习有新进度。',409);
       this.receive(row);
-      if (move.kind==='pick' || move.kind==='dispute') window.dispatchEvent(new Event('mindnova:study'));
+      if (['pick','hint','reveal','dispute'].includes(move.kind)) window.dispatchEvent(new Event('mindnova:study'));
       return true;
     } catch (cause) {
       const conflict = cause instanceof ApiError && [404,409,422].includes(cause.status);

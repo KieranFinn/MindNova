@@ -102,20 +102,13 @@ async def test_even_one_oversized_turn_is_not_sent(client, monkeypatch):
     assert (await preview(client, region, a, b))["options"]
 
 
-async def test_deleted_knowledge_and_reused_result_id_are_checked_before_spending(client):
+async def test_reused_result_id_is_checked_before_spending(client):
     region, a, b = await two(client)
-    answer = next(m for m in await call(client, "GET", f"/nodes/{a}/messages") if m["role"] == "assistant")
-    card, = await call(client, "POST", f"/nodes/{a}/knowledge", messageId=answer["id"])
     draft = await preview(client, region, a, b)
-    assert draft["options"][0]["kind"] == "knowledge"
     body = {"draftId": draft["draftId"], "selectedIds": ["a1", "b1"]}
     path = f"/regions/{region}/merges/apply"
-    forbid("已占用的节点编号和已被删除的资料都不能开始融合")
+    forbid("已占用的节点编号不能用于融合")
     await call(client, "POST", path, 409, id=new_id(), nodeId=b, **body)
-    await call(client, "DELETE", f"/nodes/{a}/knowledge/{card['id']}")
-    before = await everything()
-    await call(client, "POST", path, 409, id=new_id(), nodeId=new_id(), **body)
-    assert before == await everything()
 
 
 async def test_raw_capsule_pseudo_region_is_never_a_source(client):
@@ -223,21 +216,3 @@ async def test_old_window_can_recover_completed_answers_but_cannot_retry_or_reus
     assert await everything() == before
     child = await call(client, "POST", f"/nodes/{result}/children", title="普通分支", forkMessageId=born["id"])
     assert child["parentId"] == result
-
-
-async def test_knowledge_extraction_finishing_after_a_merge_cannot_add_a_card(client):
-    region, a, b = await two(client)
-    source = next(m for m in await call(client, "GET", f"/nodes/{a}/messages") if m["role"] == "assistant")
-
-    class Paused(FakeLLMClient):
-        async def chat_stream(self, messages, json_output=False):
-            watch()
-            await merge(client, region, a, b)
-            async for chunk in super().chat_stream(messages, json_output):
-                yield chunk
-
-    app.dependency_overrides[get_llm_client] = lambda: Paused(chunk_delay=0)
-    path = f"/nodes/{a}/knowledge"
-    denied = await call(client, "POST", path, 409, messageId=source["id"])
-    assert "融合" in denied["detail"]
-    assert await call(client, "GET", path) == []

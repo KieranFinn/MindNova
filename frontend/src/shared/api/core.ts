@@ -84,7 +84,7 @@ const RECHECK_MS = 500;
 const STOP_LIMIT_MS = 3000;
 const sleep = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms); });
 
-interface Receipt { state: Outcome; resultId?: string | null; phase?: string | null }
+export interface Receipt { state: Outcome; resultId?: string | null; phase?: string | null }
 
 interface Paid<T> {
   requestId?: string;
@@ -107,9 +107,21 @@ async function checkStop(path: string, stopped: Promise<Receipt | null>) {
   }
 }
 
+// 后台任务只记已经进入付费流程的编号，前置只读检查不产生回执。
+const receiptWatchers = new WeakMap<AbortSignal, (id: string) => void>();
+export function watchReceipt(signal: AbortSignal, record: (id: string) => void) {
+  receiptWatchers.set(signal, record);
+}
+
+/** 仅通知已展开的本机明细更新。不携带材料或调用凭证。 */
+export function inferenceChanged() {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('mindnova:inference-changed'));
+}
+
 /** 会花钱的请求都从这里发：带上编号，断了线能找回来，按了停止会告诉引擎。 */
 export async function paid<T>(send: (requestId: string) => Promise<T>, { requestId = crypto.randomUUID(), signal, again }: Paid<T> = {}): Promise<T> {
   if (signal?.aborted) throw new ApiError('已停止，尚未发送。', 409, 'operation_cancelled');
+  if (signal) receiptWatchers.get(signal)?.(requestId);
   const path = `/operations/${requestId}`;
   let stopped: Promise<Receipt | null> | undefined;
   let committed: Receipt | undefined;
@@ -123,6 +135,7 @@ export async function paid<T>(send: (requestId: string) => Promise<T>, { request
     return send(requestId); // 仅断线后已确认提交的旧接口用同号取回
   };
   signal?.addEventListener('abort', stop, { once: true });
+  inferenceChanged();
   try {
     return await once({
       send: () => send(requestId),
@@ -149,6 +162,7 @@ export async function paid<T>(send: (requestId: string) => Promise<T>, { request
     throw new ApiError('暂时无法确认停止结果。请稍后核对，避免重复调用。', 409, 'stop_unconfirmed');
   } finally {
     signal?.removeEventListener('abort', stop);
+    inferenceChanged();
   }
 }
 
@@ -204,9 +218,15 @@ export async function openStream(
   init: RequestInit,
   fallback: string,
   onEvent: (event: string, payload: StreamPayload, raw: string) => void,
+  jsonEvent?: string,
 ): Promise<void> {
   const response = await open(path, { ...init, method: 'POST', headers: { Accept: 'text/event-stream' } });
   if (!response.ok) throw await failure(response, fallback);
+  if (jsonEvent && response.headers.get('content-type')?.includes('application/json')) {
+    const raw = await response.text();
+    onEvent(jsonEvent, JSON.parse(raw), raw);
+    return;
+  }
   if (!response.body) throw new ApiError('没有收到回答，请重试', 0, 'incomplete');
   await readSSE(response.body, ({ event, data }) => {
     const payload = JSON.parse(data) as StreamPayload;

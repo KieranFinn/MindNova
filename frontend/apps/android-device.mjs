@@ -108,6 +108,15 @@ function nativeControls(adb, cleanup) {
 }
 
 function rotation(adb, cleanup) {
+  // 新版模拟器可能忽略直接修改 settings 的请求。优先走窗口管理器，退出时恢复原有模式。
+  let mode;
+  try { mode = adb('shell', 'wm', 'user-rotation'); } catch { /* 旧系统 */ }
+  if (/^(?:free|lock [0-3])$/.test(mode)) {
+    cleanup.push(() => adb('shell', 'wm', 'user-rotation', ...mode.split(' ')));
+    const rotate = value => adb('shell', 'wm', 'user-rotation', 'lock', String(value));
+    rotate(0);
+    return rotate;
+  }
   for (const key of ['accelerometer_rotation', 'user_rotation']) {
     const before = adb('shell', 'settings', 'get', 'system', key);
     if (!/^(?:[0-3]|null)$/.test(before)) throw Error('不能安全恢复转屏设置');

@@ -17,10 +17,23 @@ class Window {
     this.page = page;
     this.errors = [];
     this.outside = [];
-    page.on('console', (message) => { if (message.type() === 'error') this.errors.push(message.text()); });
+    this.pending = new Set();
+    this.lastRequest = 0;
+    const done = (request) => {
+      if (this.pending.delete(request)) this.lastRequest = Date.now();
+    };
+    page.on('requestfinished', done);
+    page.on('requestfailed', done);
+    page.on('console', (message) => {
+      if (message.type() !== 'error') return;
+      const url = message.location().url;
+      const endpoint = url && URL.canParse(url) ? new URL(url).pathname : '';
+      this.errors.push(message.text() + (endpoint.startsWith(API + '/') ? ' ' + endpoint : ''));
+    });
     page.on('pageerror', (error) => this.errors.push(String(error)));
     page.on('request', (request) => {
       const url = new URL(request.url());
+      if (LOCAL.has(url.hostname) && url.pathname.startsWith(API + '/')) this.pending.add(request);
       if (/^https?:$/.test(url.protocol) && !LOCAL.has(url.hostname)) this.outside.push(url.origin);
     });
   }
@@ -68,6 +81,8 @@ class Window {
       const parked = all('.graph-section .free-shelf .shelf-item');
       return {
         title: text(document.querySelector('.breadcrumbs button.current')),
+        welcome: !!document.querySelector('.welcome-content textarea#first-question'),
+        collapsed: document.querySelector('.region-switch')?.getAttribute('aria-expanded') === 'false',
         path: all('.breadcrumbs button').map(text),
         tree: all('[data-testid^="tree-node-"]:not(.leaving)').map((row) => ({
           id: row.dataset.testid.replace('tree-node-', ''), title: text(row.querySelector('.tree-select')), virtual: row.classList.contains('virtual'),
@@ -87,6 +102,21 @@ class Window {
         ghost: document.querySelector('.composer textarea.question-preview')?.placeholder ?? null,
       };
     });
+  }
+
+  /** 完整核对区域时短暂展开并复原。普通 look 不改焦点或面板，弹窗盖住时也不碰底下的控件。 */
+  async inspectRegions() {
+    const before = await this.look();
+    if (!before.collapsed || before.dialogs.length) return before;
+    const toggle = this.page.locator('.region-switch');
+    if (!await toggle.isVisible() || await toggle.evaluate(e => !!e.closest('[inert]'))) return before;
+    await toggle.click();
+    try {
+      await this.until('展开区域列表', async () => await toggle.getAttribute('aria-expanded') === 'true');
+      return { ...before, expandedRegions: (await this.look()).regions };
+    } finally {
+      if (await toggle.getAttribute('aria-expanded') === 'true') await toggle.click();
+    }
   }
 }
 
@@ -118,6 +148,15 @@ const METHODS = {
     return (await run(windows.get(window), input ?? {}, target)) ?? {};
   },
   look: ({ window = 'main' }) => windows.get(window).look(),
+  inspectRegions: ({ window = 'main' }) => windows.get(window).inspectRegions(),
+  async beforeRestart() {
+    // 正常重开先让提示检查（850 ms）与空闲灵感（1600 ms）读完，再停引擎。
+    // 故障中断案例仍由各自的注入点触发，所有控制台错误照常上报。
+    const start = Date.now();
+    await Promise.all([...windows.values()].map(ui => ui.until('本机请求结束', () =>
+      !ui.pending.size && Date.now() - start >= 1850 && Date.now() - ui.lastRequest >= 350)));
+    return {};
+  },
   async shot({ window = 'main', path }) {
     await windows.get(window).page.screenshot({ path });
     return { path };

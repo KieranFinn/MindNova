@@ -1,4 +1,4 @@
-import type { Capability, ConnectionCheck, ModelProfiles, ProfileTemplate, TaskAssignments } from '../types';
+import type { Capability, ConnectionCheck, IntentSource, ModelProfiles, ProfileTemplate, TaskAssignments } from '../types';
 import { paid, request } from './core';
 export { profileFor } from '../profileTemplate';
 
@@ -13,8 +13,8 @@ export const saveModelProfile = (id: string, expectedVersion: number, template: 
 export const removeModelProfile = (id: string, expectedVersion: number) =>
   request<ModelProfiles>(`${at(id)}?expectedVersion=${expectedVersion}`, 'DELETE');
 
-export const assignModelTasks = (expectedVersion: number, defaultId: string, tasks: TaskAssignments) =>
-  request<ModelProfiles>('/settings/model-tasks', 'PUT', { expectedVersion, defaultId, tasks });
+export const assignModelTasks = (expectedVersion: number, defaultId: string, tasks: TaskAssignments, intentSource?: IntentSource) =>
+  request<ModelProfiles>('/settings/model-tasks', 'PUT', { expectedVersion, defaultId, tasks, intentSource });
 
 export const testModelProfile = (id: string, expectedVersion: number, capability: Capability, signal?: AbortSignal) =>
   paid((requestId) => request<ConnectionCheck>(`${at(id)}/test`, 'POST', { capability, expectedVersion, requestId }, signal), { signal });

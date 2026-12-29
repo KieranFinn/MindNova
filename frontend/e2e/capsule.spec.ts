@@ -130,7 +130,8 @@ test('灵感胶囊：不想拖也能放进当前区域，能删，删掉后回�
   await expect(page.locator('.graph-section .react-flow__node')).toHaveCount(2);
 
   await note(page, own('不要了的念头'));
-  await box(page).getByRole('button', { name: `删除灵感胶囊 ${own('不要了的念头')}` }).click();
+  await box(page).getByRole('button', { name: `胶囊操作 ${own('不要了的念头')}` }).click();
+  await page.getByRole('button', { name: `删除灵感胶囊 ${own('不要了的念头')}` }).click();
   await page.getByRole('button', { name: '确认删除' }).click();
   await expect(pill(page, own('不要了的念头'))).toHaveCount(0);
   await expect(currentTitle(page)).toHaveText(own('猫为什么呼噜'));

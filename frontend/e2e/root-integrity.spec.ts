@@ -250,7 +250,7 @@ for (const key of ['Tab', 'Enter']) {
       if (request.method() === 'POST' && request.url().endsWith('/messages?stream=v2')) sent.push(request.postDataJSON().content);
     });
     let reject = key === 'Enter';
-    await page.route('**/nodes/*/messages', async route => {
+    await page.route(/\/nodes\/[^/]+\/messages(?:\?regionId=[^&]+)?$/, async route => {
       await gate;
       if (reject) {
         reject = false;

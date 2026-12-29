@@ -18,7 +18,8 @@ Expand-Archive build/python.zip "$out/python" -Force
 $name = python -c "import sys; print(f'python{sys.version_info.major}{sys.version_info.minor}')"
 "$name.zip", '.', '../packages', '../backend' | Set-Content "$out/python/$name._pth" -Encoding ascii
 
-dotnet build windows/DeepMindQuery.csproj -c Release -o build/shell
+# 净安装只使用 VERSION。避免 SDK 读取不支持的 Git 对象格式或把工作目录写入构建元数据。
+dotnet build windows/DeepMindQuery.csproj -p:EnableSourceControlManagerQueries=false -p:EnableSourceLink=false -c Release -o build/shell
 Copy-Item VERSION $out
 Copy-Item build/shell/* $out -Recurse -Exclude '*.pdb', '*.xml'
 

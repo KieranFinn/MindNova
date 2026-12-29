@@ -7,12 +7,15 @@ import { DockSurface, DockToggle, useDockItem } from '../interactive/Dock';
 import { useConnection } from '../interactive/conversation';
 import { Coverage } from './Coverage';
 import type { PracticeBook } from './book';
-import { stage, summary, type Entry, type Change } from './model';
+import { stage, summary, type Entry, type Change, type Practice } from './model';
 import { renderPractice } from './render';
 import { focusPractice, onPracticeLeave, readPracticeFocus } from './sync';
 import { useSupply, type PracticeSupply } from './useSupply';
 
 interface Props extends PracticeSupply {
+  regionId:string;
+  previous?:Practice;
+  advance?:(row:Practice)=>void;
   book:PracticeBook;
   entries:Entry[];
   active:Entry;
@@ -57,8 +60,9 @@ export function PracticeCard(props:Props) {
   const index = useSyncExternalStore(figures.subscribe,()=>figures.answer(scope));
   const latest = entries[0].id===active.id && !frozen;
   const playable = !frozen && !snapshot.busy && !snapshot.error;
-  const supply = useSupply({activeId:active.id,nodeId:active.nodeId,card,row,modelVersion,supplement,adding,
-    playable,refill:latest ? refill:undefined,cancelExtra});
+  const supply = useSupply({activeId:active.id,nodeId:active.nodeId,regionId:props.regionId,latest,
+    card,row,modelVersion,supplement,adding,
+    refill:latest ? refill:undefined,cancelExtra});
   // 图形状态每秒变化多次，只有实际框架变化时才重新取对应路径。
   const follow = useCallback((notify:()=>void)=>{
     const stops = figures.attached(scope).map(a=>a.session.subscribe(notify));
@@ -109,7 +113,7 @@ export function PracticeCard(props:Props) {
     } else if (change.type==='dispute' || change.type==='retry') {
       cases.back(scope);
       supply.off();
-      cancelExtra();
+      if (adding) stop?.();
     }
     const pending = session.change(change,link,link ? cases.focus(scope)?.active.get().state.tour.index : undefined);
     if (!pending) return;
@@ -121,6 +125,11 @@ export function PracticeCard(props:Props) {
     });
   });
   const current = row && stage(row.items,row);
+  useLayoutEffect(()=>{
+    if (row && current?.done && !snapshot.busy && !snapshot.error && !frozen && row.rounds.length===1)
+      props.advance?.(row);
+  },[row,current?.done,props.advance,snapshot.busy,snapshot.error,frozen]);
+  const supplying = adding || supply.preparing;
   const coverage = useMemo(()=>{
     if (!row || !key || paths.key!==key || paths.failed) return;
     const linked = new Set<number>(), gaps = new Set<number>();
@@ -140,6 +149,7 @@ export function PracticeCard(props:Props) {
     if (!snapshot.busy) action.current=undefined;
     renderPractice(target,row,row,submit,!!changed && !snapshot.busy,{
       scope:row.id,pending:snapshot.pending,failed:!!snapshot.error,allowDispute:!frozen,gaps:coverage?.gaps,
+      supplying,previous:props.previous,
       locate:(question,choice,order,attempt)=>{
         if (!coverage?.linked.has(question)) return;
         return ()=>cases.show(row,question,choice,order,'explicit',attempt,true);
@@ -156,7 +166,7 @@ export function PracticeCard(props:Props) {
       keep.focus({preventScroll:true});
       if (card.current) keepInView(card.current);
     }
-  },[row,active.id,cases,coverage,frozen,snapshot.busy,snapshot.error,snapshot.pending,submit]);
+  },[row,active.id,cases,coverage,frozen,snapshot.busy,snapshot.error,snapshot.pending,submit,supplying,props.previous]);
   const saveFile = async ()=>{
     if (!row || exporting) return;
     report('');
@@ -167,7 +177,7 @@ export function PracticeCard(props:Props) {
     } catch { report('暂时无法导出，可再试一次。'); }
     finally { download(false); }
   };
-  const further = latest && row && !busy && current?.done;
+  const further = latest && row && !busy && !supplying && current?.done;
   const more = !!row?.extendable && !!refill;
   return <DockSurface placement={placement}>
     <section className="practice-card" aria-label={'练习 · '+active.title} ref={card} tabIndex={-1}
@@ -211,7 +221,7 @@ export function PracticeCard(props:Props) {
         {further && <><button type="button" className="text-button illustration-trigger"
           disabled={!next || !playable} aria-describedby={disclosure} onClick={()=>{
             supply.off();
-            if (more) void refill(row,false);
+            if (more) void refill(row);
             else void next?.();
           }}>{more?'再来几个例子':'继续练习'}</button>
           <span role="tooltip" id={disclosure} className="illustration-cost">{more?supplement:note}</span>

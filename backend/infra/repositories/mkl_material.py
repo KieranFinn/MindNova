@@ -1,6 +1,5 @@
 """按本人已答试题读取精确版本。一个不适用的案例不得使同一题的其他角度失效。"""
 from collections import defaultdict
-from dataclasses import replace
 
 from sqlalchemy import select
 
@@ -20,7 +19,6 @@ class MaterialReader(SQLiteRepository):
     async def read(self, facts, messages):
         self.figures = FigureRepository(self.db)
         self.current = {}
-        self.archive = {}
         proofs = {}
         attempts = []
         experiments = defaultdict(list)
@@ -123,25 +121,15 @@ class MaterialReader(SQLiteRepository):
                 return None
             self.current[key] = await self.figures.get(case.node_id, key)
         current = self.current[key]
-        if not current or type(version) is not int or not 1 <= version <= current.version:
+        if not current or type(version) is not int or version != current.version:
             return None
-        cached = (key,version)
-        if cached not in self.archive:
-            if len(self.archive)>=24:
-                return None
-            if current.version == version:
-                self.archive[cached] = current
-            else:
-                old, = await self.figures.versions(current,version)
-                self.archive[cached] = replace(current,version=version,spec=old.spec,state=old.state)
-        actual = self.archive[cached]
         position = proof.get("state") if fact else case.state
         tour = position.get("tour",{}) if isinstance(position,dict) else {}
         step = proof.get("caseStep", tour.get("index", 0))
-        part = locate(actual,case,step)
+        part = locate(current,case,step)
         if "caseTargets" in proof and proof["caseTargets"] != part["targets"]:
             return None
-        archived = version != current.version or case.framework != current.framework
+        archived = case.framework != current.framework
         link = {**base, "status":"archived" if archived else "available", "caseId":case.id, "caseVersion":1,
                 "figureId":key, "figureVersion":version, "framework":case.framework,
                 "melVersion":1, "mglVersion":1, **part,

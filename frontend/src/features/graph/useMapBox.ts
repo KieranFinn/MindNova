@@ -14,21 +14,35 @@ export function useScopeMotion(box: RefObject<HTMLElement>, scope: string) {
 }
 
 /** 按画布本身换列。缩放栏单独停靠，不占用节点空间。 */
-export function useMapBox(enabled: boolean, full = false) {
+export function useMapBox(enabled: boolean, full = false, stablePanel = false) {
   const box = useRef<HTMLDivElement>(null);
   const [size, resize] = useState({ width: 330, height: 420 });
+  const [frame, setFrame] = useState('');
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     const element = box.current;
     if (!enabled || !element) return;
+    const section = element.closest<HTMLElement>('.graph-section');
+    // 侧栏的对照提示是图谱的兄弟节点。展开时只改变可视范围，避免把临时高度记成另一种窗口布局。
+    const panel = full ? section : section?.closest<HTMLElement>('.tool-body') ?? section;
+    let measured = '';
     const measure = () => {
       const { clientWidth: width, clientHeight: height } = element;
+      // 自由区、底部提示变高时，用户并没有调整窗宽或窗高。
+      if (width && height && panel?.clientWidth && panel.clientHeight) {
+        const next = [panel.clientWidth, panel.clientHeight, full].join('/');
+        // 对照提示占用的高度也会影响自由区比例。保留原布局，真实窗口变化仍立即重排。
+        if (stablePanel && !full && section && measured === next && panel.clientHeight > section.offsetHeight + 1) return;
+        measured = next;
+        setFrame(next);
+      }
       if (width && height) resize(old => old.width === width && old.height === height ? old : { width, height });
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
+    if (panel) observer.observe(panel);
     return () => observer.disconnect();
-  }, [enabled, full]);
-  return { box, size, dock, setDock };
+  }, [enabled, full, stablePanel]);
+  return { box, size, frame, dock, setDock };
 }

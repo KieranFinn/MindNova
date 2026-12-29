@@ -7,16 +7,16 @@ from urllib.parse import urlparse
 from domain.capsule import CAPSULES
 from domain.context_policy import ordinal
 from domain.evidence import content_revision
-from domain.insights import distinct, fresh
 from domain.knowledge_search import extract_keywords
 from domain.message import Message
 from domain.model_profiles import ModelProfiles
 from domain.node import Node
 from domain.operation import fingerprint_of
+from domain.practice_evidence import changes, topic_key
 from domain.study import StudyChoice, StudyFact, StudyPolicy, StudyStore
 from services.errors import ConflictError
 
-POLICY = 1
+POLICY = 2
 _NUMBER = re.compile(r"(?:第\s*(?=[0-9一二三四五六七八九十两]{1,4}\s*(?:道?题|小题))|(?:题目?|question|\bq)\s*#?\s*)([0-9]{1,4}|[一二三四五六七八九十两]{1,3})", re.I)
 _DIRECT = re.compile(r"这道题|上一题|这题|选错|我的答案|错在哪|刚才.{0,5}(做|练习|错|改|实验)|为什么错|错题|我选|这次实验|这个参数|刚调|my answer|last question", re.I)
 _WEAK = set("为什么 怎么 这个 那个 一个 能不能 原因 什么 可以 现在 上面 这里 解释 还有".split())
@@ -30,7 +30,6 @@ class Material:
     seqs: tuple[int, ...] = ()
     details: tuple[str, ...] = ()
     cutoff: int = 0
-    familiar: tuple[tuple[str, str], ...] = ()
     sources: tuple[tuple[int, str, str], ...] = ()
 
 
@@ -59,25 +58,9 @@ def _snippet(fact: StudyFact) -> dict:
             "解析": str(e.get("explanation") or e.get("answerWhy") or "")[:180]}
 
 
-def _familiar(facts: list[StudyFact]) -> tuple[tuple[str, str], ...]:
-    """仅调整检索顺序。要求同一来源、明确同名的考点、至少两次不同题面独立验证。"""
-    attempts: dict[tuple[str, str], list[StudyFact]] = {}
-    for f in facts:
-        e = f.evidence
-        concept = e.get("concept")
-        if f.kind != "practice.answered" or not isinstance(concept, str) or not 3 <= len(concept) <= 90:
-            continue
-        bucket = attempts.setdefault((f.message_id, concept.casefold()), [])
-        if len(bucket) == 2 or not isinstance(e.get("prompt"), str) or not e["prompt"].strip():
-            continue
-        if not isinstance(e.get("options"), list) or not all(isinstance(o, str) for o in e["options"]):
-            continue
-        if not bucket or distinct(bucket[0], f):
-            bucket.append(f)
-    return tuple(k for k, rows in attempts.items() if len(rows) == 2 and all(
-        fresh(row) and type(row.evidence.get("correct")) is int and type(row.evidence.get("choice")) is int
-        and row.evidence["choice"] == row.evidence["correct"] and 0 <= row.evidence["choice"] < len(row.evidence["options"])
-        for row in rows))
+def study_line(fact: StudyFact) -> str:
+    """发送和回执核对共用同一份格式。"""
+    return json.dumps(_snippet(fact), ensure_ascii=False, separators=(",", ":"))
 
 
 def _rank(facts: list[StudyFact], question: str, focus: str | None, seen: set[int]):
@@ -113,7 +96,27 @@ def _rank(facts: list[StudyFact], question: str, focus: str | None, seen: set[in
         if fact.kind == "practice.answered" and e.get("choice") != e.get("correct"):
             score += 1
         scored.append((score - min(4, position / 6), fact.seq, fact))
-    return [f for _, _, f in sorted(scored, reverse=True)]
+    ranked = [f for _, _, f in sorted(scored, reverse=True)]
+    # 仍先按当前提问筛选。与当前考点无关的连续错误不能挤掉用户指定的题。
+    if not ranked or ranked[0].kind != "practice.answered":
+        return ranked
+    focus_topic = topic_key(ranked[0])
+    pair = next(((a, b) for _, a, b in changes(ranked) if topic_key(b) == focus_topic), None)
+    if not pair:
+        return ranked
+    first, last = pair
+    return [last, first, *(f for f in ranked if f.seq not in (first.seq, last.seq))]
+
+
+def _body(items: dict[int, tuple[StudyFact, str]]) -> str:
+    if not items:
+        return ""
+    facts = sorted(items)
+    lines = [items[seq][1] for seq in facts]
+    # 只描述此刻选中、能逐项回读的材料。没有完整的一对就不附加趋势。
+    hints = [f"记录{facts.index(a.seq)+1}与{facts.index(b.seq)+1}，{label}"
+             for label, a, b in changes([items[s][0] for s in facts])]
+    return _HEADER + "\n".join([*lines, *hints])
 
 
 class StudyContext:
@@ -132,13 +135,13 @@ class StudyContext:
 
     async def policy(self, node: Node) -> StudyPolicy:
         policy = await self.store.policy(node.region_id, self.receiver, node.id)
-        return StudyPolicy(node.region_id, policy.chat, policy.suggest_cards, self.name, policy.has_study)
+        return StudyPolicy(node.region_id, policy.chat, self.name, policy.has_study)
 
     async def recheck(self, node: Node, seqs: tuple[int, ...]) -> None:
         if not (await self.store.policy(node.region_id, self.receiver)).chat:
             raise ConflictError("已关闭学习参考，本次没有把练习记录发给聊天模型。")
         for seq in seqs:
-            item = await self.store.by_seq(node.region_id, seq)
+            item = await self.store.by_seq(node.region_id, seq, for_chat=True)
             if not item or item.node_id != node.id:
                 raise ConflictError("引用的学习记录已变化，请重新发送。")
 
@@ -159,14 +162,15 @@ class StudyContext:
         if ranked is None:
             hint = "本分支无法确定所指的题目，未附具体题目。请先问清指的是哪一组，勿猜测。"
             return Material(hint if cost("system", hint) <= budget else "", cutoff=end)
-        entries: dict[int, str] = {}
+        entries: dict[int, tuple[StudyFact, str]] = {}
         for fact in ranked[:10]:
-            line = json.dumps(_snippet(fact), ensure_ascii=False, separators=(",", ":"))
-            if cost("system", _HEADER + "\n".join([*entries.values(), line])) <= budget:
-                entries[fact.seq] = line
+            line = study_line(fact)
+            proposal = {**entries, fact.seq: (fact, line)}
+            if cost("system", _body(proposal)) <= budget:
+                entries = proposal
             if len(entries) >= 4:
                 break
         seqs = tuple(sorted(entries))
-        details = tuple(entries[seq] for seq in seqs)
-        return Material(_HEADER + "\n".join(details) if entries else "", seqs, details, end, _familiar(candidates),
+        details = tuple(entries[seq][1] for seq in seqs)
+        return Material(_body(entries), seqs, details, end,
                         tuple((f.seq, f.message_id, f.source_revision) for f in candidates if f.seq in entries))

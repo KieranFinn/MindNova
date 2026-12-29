@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import ConfigDict, Field
 
 from app.deps import get_discovery_service, get_graph_views, get_operations
-from domain.graph_view import GraphView, Template, TopicGroup, ViewName
+from domain.graph_view import GraphView, TopicGroup, ViewName
 from domain.history import positions_data
 from domain.operation import Action
 from services.discovery_service import DiscoveryService
@@ -44,7 +44,6 @@ class Group(Strict):
 class Edit(Mutation):
     positions: list[Position] | None = Field(None, min_length=1, max_length=5000)
     groups: list[Group] | None = Field(None, max_length=1000)
-    template: Template | None = None
 
 
 class SelectParents(Strict):
@@ -97,9 +96,9 @@ async def save(region_id: str, view: ViewName, body: Edit, service: Views, opera
                 raise ValueError("节点坐标不能重复")
         if body.groups is not None:
             groups = [TopicGroup(item.id, item.name.strip(), item.members) for item in body.groups]
-        return await service.change(region_id, view, body.expected_version, positions, groups, body.template)
+        return await service.change(region_id, view, body.expected_version, positions, groups)
 
-    kind = "group" if body.groups is not None else "view_move" if body.positions is not None else "view_tree"
+    kind = "group" if body.groups is not None else "view_move"
     return await _store(region_id, view, body, service, operations, kind, change)
 
 

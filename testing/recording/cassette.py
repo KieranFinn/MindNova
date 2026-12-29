@@ -8,8 +8,6 @@ from pathlib import Path
 
 ID = re.compile(r"\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b")
 ALIAS = re.compile(r"__sample_id_(\d+)__")
-SOURCE = re.compile(r'^SOURCE_MESSAGE_ID=(' + ID.pattern + r')(?=\n|$)')
-SLOT = re.compile(r'("source_message_id"\s*:\s*")([^"]+)(")')
 SECRET = re.compile(r"""(?ix)(?:sk-[a-z\d_-]{12,}|bearer\s+\S{6,}|(?:api[_-]?key|authorization|password)["']?\s*[:=]\s*["']?\S{4,})""")
 THINKING = re.compile(r"(?i)</?(?:think|thinking|reasoning)(?:>|\s)")
 VERSION = 2
@@ -25,8 +23,8 @@ def _encoded(data) -> str:
     return json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
-def normalize(data: dict) -> tuple[str, list[str]]:
-    """只绑定知识提取输入中的指定编号。自然语言中的 UUID 必须逐字相同。"""
+def normalize(data: dict) -> str:
+    """请求按原文匹配，正文中的编号不做改写。"""
     if not isinstance(data, dict) or not isinstance(data.get("model"), str):
         raise NoRecording("缺少模型标识")
     encoded = _encoded(data)
@@ -38,21 +36,7 @@ def normalize(data: dict) -> tuple[str, list[str]]:
         and isinstance(m.get("content"), str) and not SECRET.search(m["content"]) for m in messages
     ):
         raise NoRecording("消息格式无效")
-    ids = []
-    if (messages[0]["role"] == "system" and messages[0]["content"].startswith("KNOWLEDGE_JSON\n")
-            and messages[-1]["role"] == "user" and (match := SOURCE.match(messages[-1]["content"]))):
-        ids.append(match[1])
-        user = dict(messages[-1], content=messages[-1]["content"].replace(match[1], "__sample_id_0__", 1))
-        encoded = _encoded({**data, "messages": [*messages[:-1], user]})
-    return hashlib.sha256(encoded.encode()).hexdigest(), ids
-
-
-def _rebind(text: str, before: list[str], after: list[str]) -> str:
-    def value(match: re.Match) -> str:
-        if match[2] in before:
-            return match[1] + after[before.index(match[2])] + match[3]
-        return match[0]
-    return SLOT.sub(value, text)
+    return hashlib.sha256(encoded.encode()).hexdigest()
 
 
 @dataclass
@@ -79,18 +63,15 @@ class Recording:
         if status != 200:
             return
         try:
-            key, ids = normalize(self.request)
+            key = normalize(self.request)
         except NoRecording:
             return
         text = "".join(self.content)
-        if not text or SECRET.search(text) or ALIAS.search(text) or THINKING.search(text):
-            return
-        mapped = _rebind(text, ids, [f"__sample_id_{i}__" for i in range(len(ids))])
-        if ID.search(mapped):
+        if not text or ID.search(text) or SECRET.search(text) or ALIAS.search(text) or THINKING.search(text):
             return
         counted = {k: v for k, v in (usage or {}).items() if k in ("prompt_tokens", "completion_tokens")
                    and type(v) is int and v >= 0} if isinstance(usage, dict) else {}
-        tape = dict(version=VERSION, fingerprint=key, text=mapped, status=status, finish=self.finish,
+        tape = dict(version=VERSION, fingerprint=key, text=text, status=status, finish=self.finish,
                     model=self.request["model"], usage=counted, recordedChunks=len(self.content), done=self.done,
                     chunks=[[at, len(piece)] for at, piece in zip(self.times, self.content)])
         self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -100,7 +81,7 @@ class Recording:
 
 
 def restore(tape: dict, payload: dict) -> str:
-    fingerprint, ids = normalize(payload)
+    fingerprint = normalize(payload)
     if tape.get("version") not in (1, VERSION):
         raise NoRecording("不兼容的样本版本", "cassette_stale")
     if tape.get("fingerprint") != fingerprint or payload["model"] != tape.get("model"):
@@ -108,7 +89,6 @@ def restore(tape: dict, payload: dict) -> str:
     text = tape.get("text")
     if not isinstance(text, str) or len(text) > 200000 or SECRET.search(text) or THINKING.search(text) or ID.search(text):
         raise NoRecording("录制内容无效")
-    decoded = _rebind(text, [f"__sample_id_{i}__" for i in range(len(ids))], ids)
-    if ALIAS.search(decoded):
-        raise NoRecording("录制中的来源编号无法绑定")
-    return decoded
+    if ALIAS.search(text):
+        raise NoRecording("旧样本含已退役的编号占位符", "cassette_stale")
+    return text

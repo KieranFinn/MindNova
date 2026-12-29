@@ -1,0 +1,42 @@
+[
+  {
+    "id": "geometry",
+    "title": "基础几何",
+    "description": "螺旋、棱柱、空心管、圆角胶囊与栅格",
+    "count": 5,
+    "bytes": 3140,
+    "sha256": "2fc104df2e3f5cfc9af18c8c42630877f8cc533b01b04e9b28df0457dcc840be"
+  },
+  {
+    "id": "mechanics",
+    "title": "工程机械",
+    "description": "可调齿轮、轴承、叶轮、活塞和法兰",
+    "count": 5,
+    "bytes": 4413,
+    "sha256": "3f6a011da6cc574c51ea72dbb9c9d313dfddb8376d2d2e34390ab9eefbbc162e"
+  },
+  {
+    "id": "math",
+    "title": "数学可视化",
+    "description": "三轴坐标、极坐标、参数曲面和向量场",
+    "count": 5,
+    "bytes": 2483,
+    "sha256": "679eb6c53d1dfa1f860565b923eaf58ef9c6195edbc8db8e4076eabfc4c2177c"
+  },
+  {
+    "id": "biology",
+    "title": "生物结构",
+    "description": "细胞、双螺旋、管壁、神经纤维与长骨示意",
+    "count": 5,
+    "bytes": 3610,
+    "sha256": "4baf85246595dcda7a47226ba552561fe2eb3ca343bbf3ce11b213dc5e7842eb"
+  },
+  {
+    "id": "effects",
+    "title": "材质与光效",
+    "description": "玻璃罩、金属滚花、聚光锥、导光环与粒子束",
+    "count": 5,
+    "bytes": 2678,
+    "sha256": "5a59562b083691fd92ff665905653d7f414c4078e7544a26b76e7ce9fa0a6ec8"
+  }
+]

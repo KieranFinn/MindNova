@@ -1,4 +1,4 @@
-import { test, draw, illustrate } from './graphics';
+import { test, draw, illustrate, more } from './graphics';
 import { expect, type Page } from '@playwright/test';
 import { answers, artifact, branchLast, composer, createRegion, currentTitle, selectTreeNode, send } from './helpers';
 
@@ -20,6 +20,7 @@ test('断网后保留当前窗口未写入的参数，切到分支再回来可�
   let fail = true;
   await page.route('**/api/v1/nodes/*/figures/*', route =>
     route.request().method() === 'PUT' && fail ? route.abort() : route.fallback());
+  await more(figure(page));
   await eta(page).fill('0.68');
   await eta(page).blur();
   await expect(figure(page).getByRole('button', { name: '重试保存' })).toBeVisible();
@@ -27,6 +28,7 @@ test('断网后保留当前窗口未写入的参数，切到分支再回来可�
   await expect(figure(page)).toHaveCount(0);
   await send(page, '写一段介绍');
   await navigateBack(page);
+  await more(figure(page));
   await expect(eta(page)).toHaveValue('0.68', { timeout: 2500 });
   await expect(figure(page).getByRole('button', { name: '重试保存' })).toBeVisible();
   await page.screenshot({ path: artifact('离线草稿-原节点可重试.png') });
@@ -34,6 +36,7 @@ test('断网后保留当前窗口未写入的参数，切到分支再回来可�
   await figure(page).getByRole('button', { name: '重试保存' }).click();
   await expect(figure(page)).toHaveAttribute('data-revision', '2');
   await page.reload();
+  await more(figure(page));
   await expect(eta(page)).toHaveValue('0.68');
 });
 
@@ -53,6 +56,7 @@ test('附图保存未返回时切换节点，直接发送普通问题且不携�
   const sent: { figure?: unknown; content: string }[] = [];
   page.on('request', req => { if (req.method() === 'POST' && req.url().includes('messages?stream=')) sent.push(req.postDataJSON()); });
   try {
+    await more(figure(page));
     await eta(page).fill('0.74');
     await eta(page).blur();
     await figure(page).getByRole('button', { name: '问这张图' }).click();
@@ -65,6 +69,7 @@ test('附图保存未返回时切换节点，直接发送普通问题且不携�
     await page.screenshot({ path: artifact('跨节点-允许普通输入.png') });
   } finally { resume(); }
   await navigateBack(page);
+  await more(figure(page));
   await expect(eta(page)).toHaveValue('0.74');
   await expect(composer(page)).toHaveValue('解释当前图示');
   expect(sent.map(row => [row.content, row.figure])).toEqual([['不携带图示的问题', undefined]]);
@@ -77,6 +82,7 @@ test('仅参数区可见时还能调节，画布离开视区不再推进时间',
   await draw(page, start);
   await send(page, '再来一张太阳系交互图');
   const body = figure(page).locator('.figure-body').first();
+  await more(figure(page));
   const input = eta(page);
   await input.scrollIntoViewIfNeeded();
   await expect(input).toBeEnabled();
@@ -105,6 +111,7 @@ test('灵感胶囊首问默认纯文字，明确点图解后也不向下一条�
     if (req.method() === 'POST' && req.url().includes('messages?stream=')) requests.push(req.postDataJSON());
   });
   const note = page.getByRole('textbox', { name: '新的灵感' });
+  await more(figure(page));
   await figure(page).getByRole('button', { name: '问这张图' }).click();
   await note.fill('学习率与梯度下降');
   await note.press('Enter');
@@ -113,6 +120,7 @@ test('灵感胶囊首问默认纯文字，明确点图解后也不向下一条�
   await expect(figure(page)).toHaveCount(0);
   await illustrate(page);
   await expect(figure(page).locator('.figure-body')).toHaveAttribute('data-kind','scene');
+  await more(figure(page));
   await figure(page).getByRole('button',{name:'问这张图'}).click();
   await note.fill('梯度下降只读');
   await note.press('Enter');

@@ -15,7 +15,8 @@ def _dump(value: list | dict) -> str:
 
 def _progress(row: Practice) -> str:
     return _dump({"v": 2, "rounds": row.rounds, "orders": row.orders, "helps": row.helps, "legacy": row.legacy,
-                  "receipt": row.receipt, "disputed": row.disputed, "additions": row.additions})
+                  "receipt": row.receipt, "disputed": row.disputed, "additions": row.additions,
+                  "suppliedAt": row.supplied_at, "advice": row.advice})
 
 
 def _read(row: Row) -> Practice:
@@ -32,7 +33,8 @@ def _read(row: Row) -> Practice:
             progress = {"rounds": progress, "orders": orders, "helps": helps, "legacy": True}
         result = Practice(row.id, row.node_id, row.message_id, row.source_revision, row.number, row.title, row.revision,
                           items, progress["rounds"], row.cursor, progress["orders"], progress["helps"], progress["legacy"],
-                          progress.get("disputed", []), progress.get("additions", 0), progress.get("receipt", ""))
+                          progress.get("disputed", []), progress.get("additions", 0), progress.get("receipt", ""),
+                          progress.get("suppliedAt", 0), progress.get("advice", []))
         validate(result)
         return result
     except (ValueError, TypeError, KeyError, IndexError, RecursionError) as error:

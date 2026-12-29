@@ -6,6 +6,7 @@ import { rememberedNode, useAppStore } from '../shared/store';
 import type { ConversationNode, LayoutPosition, Region } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
 import type { NodeMap } from './drawn';
+import type { SearchTarget } from '../features/conversation/searchTarget';
 
 export const indexed = (nodes: ConversationNode[]): NodeMap => Object.fromEntries(nodes.map((node) => [node.id, node]));
 
@@ -13,7 +14,7 @@ const activeAt = (region: Region) => region.lastActiveAt ?? region.createdAt;
 export const byActivity = (regions: Region[]) => [...regions].sort((a, b) => activeAt(b).localeCompare(activeAt(a)));
 
 /** 区域、节点和坐标：从后端读，以及“界面先变、后台再存、没存成就退回去”共用的那几步。怎么改在 useRegions、useNodeChanges、usePlaces 里。 */
-export function useRegionMap(openNode: (nodeId: string) => void, onError: (message: string) => void) {
+export function useRegionMap(openNode: (nodeId: string, messageId?:string, quote?:string) => void, onError: (message: string) => void) {
   const selectRegion = useAppStore((state) => state.selectRegion);
   const [regions, setRegions] = useState<Region[]>([]);
   const [nodes, setNodes] = useState<NodeMap>({});
@@ -65,6 +66,29 @@ export function useRegionMap(openNode: (nodeId: string) => void, onError: (messa
     } finally {
       if (current === opened.current) setNodesLoading(false);
     }
+  });
+
+  /** 搜索已核实原位置。仅在数据齐备时切区，迟到的旧读取不得覆盖它。 */
+  const showResult = useEvent(({node,region}:SearchTarget) => {
+    if (!region) {
+      if (nodes[node.id]) {
+        changes.current++;
+        setNodes(current=>without(current,new Set([node.id])));
+      }
+      return;
+    }
+    opened.current++;
+    loading.current++;
+    reads.current.shown = ++reads.current.issued;
+    const same = useAppStore.getState().activeRegionId===region.id;
+    if (!same) selectRegion(region.id);
+    setRegions(current=>retainRows(current,byActivity(region.regions)));
+    setNodes(current=>indexed(retainRows(Object.values(current),region.nodes)));
+    if (!same) setPositions(region.positions);
+    setRegionError('');
+    setNodeError('');
+    setRegionsLoading(false);
+    setNodesLoading(false);
   });
 
   /** 打开刚画出来的区域：后台还没有它，不去读。 */
@@ -131,7 +155,7 @@ export function useRegionMap(openNode: (nodeId: string) => void, onError: (messa
     });
   });
 
-  /** 回答完成、知识变化之后，重新读轮次、知识数和活动时间。读不到就保持原样，下次再读。 */
+  /** 重新读取轮次和活动时间。读不到就保持原样，下次再读。 */
   const refresh = useEvent(async (layout: boolean = false): Promise<void> => {
     await settled();
     const order = ++reads.current.issued;
@@ -194,7 +218,7 @@ export function useRegionMap(openNode: (nodeId: string) => void, onError: (messa
 
   return {
     regions, setRegions, nodes, setNodes, positions, setPositions, regionsLoading, nodesLoading, regionError, nodeError,
-    load, refresh, noteRounds, noteAdoption, openRegion, showNew, closeRegion, touched, saved, add, takeBack, openNode, onError,
+    load, refresh, noteRounds, noteAdoption, openRegion, showResult, showNew, closeRegion, touched, saved, add, takeBack, openNode, onError,
   };
 }
 

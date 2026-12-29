@@ -26,29 +26,21 @@ export function useKnowledgeReader(node: ConversationNode | undefined) {
     return () => { current.current = undefined; };
   }, [key]);
   useEffect(() => watchStudy(reload, 'mindnova:inspiration', 'focus'), [reload]);
-  const [maintenance, tick] = useState(0);
   useEffect(() => {
     if (!scope.nodeId || !scope.regionId || node?.virtual) return;
     const controller = new AbortController();
     const { signal } = controller;
-    let timer: ReturnType<typeof setTimeout>;
-    let remaining = 4;
-    // 一个读者失败不影响提取卡、编辑卡或显示另一种材料。
-    const read = () => void Promise.allSettled([readUnits(scope, signal), readObservations(scope, signal)]).then(([a, b]) => {
+    void Promise.allSettled([readUnits(scope, signal), readObservations(scope, signal)]).then(([a, b]) => {
       if (signal.aborted) return;
       const knowledge = a.status === 'fulfilled' && a.value?.schemaVersion === 1 && Array.isArray(a.value.units)
         ? a.value : undefined;
       const reading = b.status === 'fulfilled' && Array.isArray(b.value?.observations) ? b.value : undefined;
       set({ scope: key, knowledge, reading, note: !knowledge || !reading ? '部分依据暂时无法核对。' : undefined });
-      if (knowledge?.maintenancePending && remaining-- > 0) {
-        timer = setTimeout(read, 420 * (4 - remaining));
-      } else if (remaining < 4) tick(value => value + 1);
     });
-    read();
-    return () => { clearTimeout(timer); controller.abort(); };
+    return () => controller.abort();
   }, [scope, key, node?.rounds, node?.virtual, revision]);
 
-  async function change(work: () => Promise<unknown>, inspiration = false) {
+  async function change(work: () => Promise<unknown>) {
     if (current.current) return false;
     const id = Symbol();
     current.current = id;
@@ -57,8 +49,7 @@ export function useKnowledgeReader(node: ConversationNode | undefined) {
     try {
       await work();
       if (current.current !== id) return false;
-      if (inspiration) window.dispatchEvent(new Event('mindnova:inspiration'));
-      else reload();
+      window.dispatchEvent(new Event('mindnova:inspiration'));
       return true;
     } catch (cause) {
       if (current.current === id) {
@@ -74,13 +65,12 @@ export function useKnowledgeReader(node: ConversationNode | undefined) {
     }
   }
   const visible = key === data?.scope && !node?.virtual ? data : undefined;
-  return { scope, candidates: revision + maintenance, units: visible?.knowledge?.units ?? [], reading: visible?.reading,
+  return { scope, loading: !visible && !node?.virtual, units: visible?.knowledge?.units ?? [], reading: visible?.reading,
     truncated: visible?.knowledge?.truncated, note: visible?.note, error, busy, change, reload };
 }
 
 export type Reader = ReturnType<typeof useKnowledgeReader> & {
   navigate: (nodeId: string, messageId?: string) => void;
-  readOnly: boolean;
 };
 
 export function replayEvidence(regionId: string, seq: number) {

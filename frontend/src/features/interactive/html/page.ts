@@ -1,6 +1,6 @@
 import parserUrl from 'virtual:mindnova-page-parser';
 import type { Built } from './prepare.worker';
-import { androidDocument, readBundledAsset, send } from '../../../shared/transport';
+import { packagedDocument, readBundledAsset, send } from '../../../shared/transport';
 import type { ThemeId } from '../../../shared/theme';
 
 export type Page = { url: string; key: string; note: string };
@@ -91,8 +91,8 @@ async function prepareInWorker(source: string, signal: AbortSignal, theme: Theme
 }
 
 export async function openPage(source: string, signal: AbortSignal, theme: ThemeId): Promise<Page> {
-  if (window !== window.top || (!androidDocument && window.location.protocol !== 'dmq:')) {
-    throw new Error('请在 Mac 或 Android 应用中预览此页面。');
+  if (window !== window.top || (!packagedDocument && window.location.protocol !== 'dmq:')) {
+    throw new Error('请在 MindNova 应用中预览此页面。');
   }
   const next = queued.then(() => prepare(source, signal, theme));
   queued = next.then(() => undefined, () => undefined);
@@ -102,7 +102,7 @@ export async function openPage(source: string, signal: AbortSignal, theme: Theme
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: result.payload, signal,
   });
   const url = await response.text();
-  const prefix = androidDocument ? 'https://mindnova-preview.invalid/' : 'mindnova-preview://isolated/';
+  const prefix = packagedDocument ? 'https://mindnova-preview.invalid/' : 'mindnova-preview://isolated/';
   const key = url.slice(prefix.length);
   if (!response.ok || !url.startsWith(prefix) || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(key)) {
     throw new Error('暂时无法打开此页面，请重试。');

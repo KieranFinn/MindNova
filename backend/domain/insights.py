@@ -9,6 +9,7 @@ from domain.bigbang_material import excerpt, terms
 from domain.datetime_utils import naive_utc
 from domain.operation import fingerprint_of
 from domain.study import StudyFact
+from domain.practice_evidence import canonical, distinct, fresh, group
 
 STRATEGY = 1
 KINDS = ("practice.answered", "practice.hint", "practice.revealed", "practice.disputed", "figure.experiment")
@@ -55,43 +56,6 @@ class Assessment:
     @property
     def refs(self) -> list[int]:
         return sorted({f.seq for f in (*self.support, *self.counter)})
-
-
-def canonical(text: str) -> str:
-    return "".join(re.findall(r"\w+", normalize("NFKC", text).casefold()))
-
-
-def group(fact: StudyFact) -> str:
-    topic = fact.evidence.get("concept")
-    if not isinstance(topic, str) or not canonical(topic):
-        return ""
-    return fingerprint_of({"node": fact.node_id, "region": fact.region_id, "source": fact.message_id,
-                           "version": fact.source_revision, "concept": canonical(topic)})
-
-
-_PREFIX = re.compile(r"^\s*(?:(?:第|题目?|问题|q(?:uestion)?)\s*[一二三四五六七八九十\d]+\s*题?|"
-                     r"[\(（]\d+[\)）]|\d+[、.)）])[\s:：.、]*", re.I)
-_WORD = re.compile(r"[a-z]+|\d+(?:\.\d+)?|[\u3400-\u9fff]", re.I)
-
-
-def distinct(a: StudyFact, b: StudyFact) -> bool:
-    x, y = a.evidence, b.evidence
-    if a.subject_id == b.subject_id and x.get("questionId") == y.get("questionId"):
-        return False
-    left, right = [_PREFIX.sub("", normalize("NFKC", q["prompt"]).casefold()) for q in (x, y)]
-    if min(len(canonical(left)), len(canonical(right))) < 4 or canonical(left) == canonical(right):
-        return False
-    # 选项和题干骨架不变，只替换一个名字时不足以说明迁移到新情境。
-    if sorted(map(canonical, x.get("options", []))) == sorted(map(canonical, y.get("options", []))):
-        one, two = _WORD.findall(left), _WORD.findall(right)
-        if len(one) == len(two) and sum(i != j for i, j in zip(one, two)) <= 1:
-            return False
-    return True
-
-
-def fresh(f: StudyFact) -> bool:
-    e = f.evidence
-    return e.get("assistance") == "none" and type(e.get("attempt")) is int and e["attempt"] == 1
 
 
 def _correct(f: StudyFact) -> bool:

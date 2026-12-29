@@ -50,7 +50,7 @@ extension AppCheck {
                   return await reply.json();
                 };
                 await pauseTour(600);
-                await typeTour($('[aria-label="区域名称"]'),'梯度下降',220);
+                await typeTour(await regionInput(),'梯度下降',220);
                 await pauseTour(450);
                 await clickTour('创建区域');
                 await until(() => $('.breadcrumbs .current')?.innerText === '梯度下降');
@@ -59,10 +59,10 @@ extension AppCheck {
         }
         await step("抽象前核对起点，预览「优化方法」和两个待探索方向") {
             try await page("""
-                await clickTour('抽象', graphTour());
+                await clickTour('向上归纳', $('.tree-section'));
                 await pauseTour(1600);
-                await clickTour('开始抽象');
-                await until(() => byText('采用抽象'));
+                await clickTour('开始归纳');
+                await until(() => byText('采用归纳'));
                 if ((await nodesTour()).length !== 1) throw Error('预览期间已经改变了结构');
                 await pauseTour(2300);
                 """)
@@ -70,7 +70,7 @@ extension AppCheck {
         }
         await step("采用抽象，在图上点开虚线节点「牛顿法」") {
             try await page("""
-                await clickTour('采用抽象');
+                await clickTour('采用归纳');
                 await until(() => virtualTour() === 2 && !$('dialog'));
                 await pauseTour(2100);
                 checkTreeTour(4);
@@ -123,12 +123,12 @@ extension AppCheck {
         }
         await step("添加同级起点「模型评估」") {
             try await page("""
-                await clickTour('添加同级起点', graphTour());
-                const input = await until(() => $('[aria-label="同级主题"]'));
+                await clickTour('新思路', $('.tree-section'));
+                const input = await until(() => $('[aria-label="思路名称"]'));
                 await pauseTour(520);
                 await typeTour(input,'模型评估',220);
                 await pauseTour(560);
-                await clickTour('创建起点');
+                await clickTour('开始对话');
                 await until(async () => !$('dialog') && (await nodesTour()).filter(n=>!n.parentId).length===2);
                 await pauseTour(1900);
                 checkTreeTour(5);
@@ -137,14 +137,14 @@ extension AppCheck {
         }
         await step("从两个起点再次抽象，仍保留未确认的方向") {
             try await page("""
-                await clickTour('抽象',graphTour());
+                await clickTour('向上归纳', $('.tree-section'));
                 const dialog=await until(()=>$('dialog[open]'));
                 if(!['模型评估','优化方法'].every(t=>dialog.innerText.includes(t))) throw Error('没有展示两个起点');
                 await pauseTour(1700);
-                await clickTour('开始抽象');
-                await until(()=>byText('采用抽象'));
+                await clickTour('开始归纳');
+                await until(()=>byText('采用归纳'));
                 await pauseTour(2050);
-                await clickTour('采用抽象');
+                await clickTour('采用归纳');
                 const all = await until(async () => {
                   const list=await nodesTour();
                   return list.length===6 && list;

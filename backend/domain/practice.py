@@ -13,7 +13,7 @@ MAX_ITEMS = 32
 MAX_ROUNDS = 128
 _MAX_STEM = 420
 _OLD_MODES = ("巩固", "巩固", "迁移", "迁移", "辨析", "探索")
-_MODES = frozenset((*_OLD_MODES, "前置", "变式", "复验"))
+COACH_DIRECTIONS = frozenset((*_OLD_MODES, "前置", "变式", "复验"))
 
 
 @dataclass(frozen=True)
@@ -39,6 +39,9 @@ class Practice(Entry):
     disputed: list[int] = field(default_factory=list)
     additions: int = 0
     receipt: str = ""
+    # 首轮内的补题水位、最近一次本机分析。仅保留题号、位置与方向，不保存模型原文。
+    supplied_at: int = 0
+    advice: list = field(default_factory=list)
 
     @property
     def order(self) -> list[int]:
@@ -99,7 +102,7 @@ def _item(raw: object, deck: str, index: int, *, legacy: bool) -> dict:
     prompt = _text(raw.get("prompt"), _MAX_STEM)
     clue = raw.get("clue")
     mode = _OLD_MODES[index] if legacy else raw.get("mode")
-    if not isinstance(mode, str) or mode not in _MODES:
+    if not isinstance(mode, str) or mode not in COACH_DIRECTIONS:
         raise ValueError("题目类型无效")
     bridge = raw.get("bridge")
     basis = raw.get("basis")
@@ -126,11 +129,13 @@ def checked_items(items: object, deck: str, avoid: tuple[str, ...] = (), *,
 
 
 def build_deck(raw: dict, avoid: tuple[str, ...], deck: str, *, offset: int = 0,
-               answer_source: str = "") -> tuple[str, list[dict]]:
+               answer_source: str = "", batch: int | None = None) -> tuple[str, list[dict]]:
     """只接受题干与正反对照。完整洗牌后保存成不可变题库，所有用户界面按同一选项编号索引。"""
     title = _text(raw.get("title"), 72)
     source = raw.get("items")
-    size = REFILL if offset else INITIAL
+    size = batch if batch is not None else REFILL if offset else INITIAL
+    if not 1 <= size <= INITIAL or offset + size > MAX_ITEMS:
+        raise ValueError("本批题量无效")
     if not isinstance(source, list) or not source or len(source) > size:
         raise ValueError("没有符合要求的题目")
     if len(source) < size and raw.get("insufficient") is not True:

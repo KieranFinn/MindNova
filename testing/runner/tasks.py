@@ -48,6 +48,8 @@ def environment(name: str, record: Path) -> dict[str, str]:
                MINDNOVA_CHROMIUM=CHROMIUM, npm_config_audit="false", npm_config_fund="false")
     if os.environ.get("MINDNOVA_RECORD_DIR"):
         env["MINDNOVA_RECORD_DIR"] = str(record)
+        if name == "browser":
+            env["MINDNOVA_E2E_VIDEO"] = "on"
     if name == "runner":
         work = record / "independent"
         work.mkdir()

@@ -20,17 +20,23 @@ def _key(s: str) -> str:
 
 
 def _explain(raw: object, field: str, minimum: int = 4, maximum: int = 180) -> str:
+    if raw is None or isinstance(raw, str) and not raw.strip():
+        raise WalkError(f"缺少{field}")
+    if not isinstance(raw, str):
+        raise WalkError(f"{field}必须是纯文本")
+    if len(raw) > maximum:
+        raise WalkError(f"{field}超过 {maximum} 字")
     try:
         text = plain(raw, maximum)
     except ValueError as error:
-        raise WalkError(f"缺少{field}或内容过长") from error
+        raise WalkError(f"{field}含链接、标记或禁用字符") from error
     if len(re.sub(r"[\W_]+", "", text)) < minimum:
         raise WalkError(f"{field}不够具体")
     return text
 
 
-def _reason(raw: object, field: str) -> str:
-    text = _explain(raw, field)
+def reason_text(raw: object, field: str, *, template: bool = False) -> str:
+    text = _explain(raw, field, 1 if template else 4, 200 if template else 180)
     # 过滤没有判断依据的导航提示。只约束表达质量，不识别科目或题目。
     if re.fullmatch(r"(?:请|本例|此处|这里|因此|所以|因为|这一项|该项|该选项|此选项|这条路|它)*"
                     r"(?:(?:沿着?|根据|顺着|按照)(?:连线|流程|箭头|图示|图中连线|步骤)(?:进入|继续|走向?|前往|到达)?"
@@ -153,7 +159,7 @@ def _reject(spec: Spec, ids: list[int], i: int, row: Spec) -> list[Spec]:
     for option in rows:
         if not isinstance(option, dict) or option.keys() - {"to", "label", "reason", "focus"}:
             raise WalkError("未选项的格式不正确")
-        reason = _reason(option.get("reason"), "排除理由")
+        reason = reason_text(option.get("reason"), "排除理由")
         if _key(reason) in reasons or _key(reason) == _key(row["why"]):
             raise WalkError("选择与排除理由必须逐项区分")
         reasons.add(_key(reason))
@@ -192,7 +198,7 @@ def _step(spec: Spec, row: Spec, i: int, ids: list[int], given: str, before: str
         clue = _explain(clue[1:-1], "案例依据", 1, 160)
     if not any(_key(clue) in _key(item) for item in (given, before)):
         raise WalkError("判断依据无法对应原案例或上一步结果")
-    why = _reason(row.get("why"), "选择理由")
+    why = reason_text(row.get("why"), "选择理由")
     result = _explain(row.get("result"), "本步结果", 1, 160)
     if _key(why) in {_key(clue), _key(result)}:
         raise WalkError("没有解释从依据到结论的关系")

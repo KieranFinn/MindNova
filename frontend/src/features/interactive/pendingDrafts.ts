@@ -3,7 +3,7 @@ import type { FigureRecord } from './state.ts';
 
 type Pending = { item: FigureSession; region: string; release: () => void };
 
-const unresolved = (s: Snapshot) => s.dirty || s.writing || s.restoring || s.retryAction || s.conflict;
+const unresolved = (s: Snapshot) => s.dirty || s.writing || s.retryable || s.conflict;
 
 /** 仅本窗口内存保留未写妥的操作和原幂等号。无画布、定时重试、网络或本地存储。 */
 export class PendingDrafts {

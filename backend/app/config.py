@@ -32,6 +32,7 @@ class Settings(BaseSettings):
 
     # 以下是模型的默认值；界面「设置」里保存的内容优先于它们
     llm_provider: str = "fake"
+    mindnova_real_model_only: bool = False
     default_llm_model: str = "deepseek-flash"
     openai_base_url: str = "https://api.deepseek.com"
     # 只有同时写了 OPENAI_BASE_URL，才把 OPENAI_API_KEY 发给那个地址；否则它只属于 OpenAI

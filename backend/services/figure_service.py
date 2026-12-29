@@ -3,9 +3,13 @@
 from itertools import islice
 
 from domain.experiment import parameters
+from domain.probes import observation, progress
+from domain.datetime_utils import naive_utc, utc_now
+from domain.evidence import content_revision
+from domain.study import StudyStore
 from domain.figure_blocks import MAX_FIGURES, blocks
 from domain.figure_specs import Spec, parse_patch
-from domain.figures import Action, Choice, Figure, FigureStore, Instruction, Version, valid_state
+from domain.figures import Choice, Figure, FigureStore, Instruction, valid_state
 from domain.message import Message
 from domain.node import Node
 from domain.operation import fingerprint_of
@@ -22,13 +26,45 @@ def _check_revision(figure: Figure, revision: int) -> None:
 class FigureService:
     def __init__(
         self, store: FigureStore, nodes: NodeRepository, generations: GenerationRepository,
-        messages: MessageRepository, uow: UnitOfWork,
+        messages: MessageRepository, uow: UnitOfWork, study: StudyStore | None = None,
     ):
         self.store = store
         self.nodes = nodes
         self.generations = generations
         self.messages = messages
         self.uow = uow
+        self.study = study
+
+    async def predictions(self, node_id, key, region_id):
+        node = await self._node(node_id, region_id)
+        figure = await self._get(node_id, key)
+        facts = await self.study.recent(node.region_id, node_id=node_id, subject_id=key,
+                                        kinds=("figure.predicted",), limit=100)
+        await self._check_region(node, region_id)
+        return progress(facts, figure.framework, naive_utc(utc_now()))
+
+    async def verify(self, node_id, key, region_id, *, framework, version, probe_id, choice, params, series, request_id):
+        try:
+            node = await self._node(node_id, region_id, write=True)
+            assert_unlocked(node)
+            figure = await self._get(node_id, key)
+            if figure.framework != framework or figure.version != version or not figure.anchors:
+                raise ConflictError("图解已换版，请重新预测。", "figure_changed")
+            msg = await self.messages.get_by_id(figure.anchors[-1].message_id)
+            if not msg or msg.node_id != node_id or msg.status != "completed":
+                raise NotFoundError("原回答已不可用")
+            data = observation(figure, probe_id, choice, params, series)
+            seq = await self.study.record(region_id=node.region_id, node_id=node_id, message_id=msg.id,
+                source_revision=content_revision(msg.content), kind="figure.predicted", subject_id=key,
+                version=version, operation_id="probe:" + request_id, evidence=data)
+            await self.uow.commit()
+            return dict(seq=seq, matched=data["matched"], observed=data["observed"])
+        except RepositoryIntegrityError as error:
+            await self.uow.rollback()
+            raise ConflictError("本次预测已变化，请重新核对。", "prediction_changed") from error
+        except BaseException:
+            await self.uow.rollback()
+            raise
 
     async def _node(self, node_id: str, region_id: str | None = None, *, write: bool = False) -> Node:
         node = await self.nodes.get_by_id(node_id, for_update=write)
@@ -54,17 +90,6 @@ class FigureService:
         await self._check_region(node, region_id)
         return figures
 
-    async def history(self, node_id: str, key: str, region_id: str | None) -> list[Version]:
-        node = await self._node(node_id, region_id)
-        versions = await self.store.versions(await self._get(node_id, key))
-        await self._check_region(node, region_id)
-        return versions
-
-    async def _version(self, figure: Figure, version: int) -> Version:
-        versions = await self.store.versions(figure, version)
-        if not versions:
-            raise NotFoundError("找不到这个图示版本")
-        return versions[0]
 
     async def prepare(self, node_id: str, question: str, choice: Choice) -> Instruction | None:
         # 无论旧客户端传来什么配图偏好，聊天只解释文字。只有显式附带的现有图能改参数。
@@ -83,22 +108,17 @@ class FigureService:
                 raise ConflictError("正在回答关于这幅图的问题，请稍后再调节", "figure_busy")
 
     async def change(
-        self, node_id: str, key: str, revision: int, request_id: str, action: Action, state: Spec | None,
-        version: int | None, region_id: str | None = None,
+        self, node_id: str, key: str, revision: int, request_id: str, state: Spec,
+        region_id: str | None = None,
     ) -> Figure:
         try:
             if not request_id.strip():
                 raise ValueError("请输入本次修改的请求编号")
             node = await self._node(node_id, region_id, write=True)
             figure = await self._get(node_id, key)
-            if action == "restore":
-                if version is None or state is not None:
-                    raise ValueError("恢复时请只给出版本号")
-            else:
-                if version is not None:
-                    raise ValueError("只有恢复需要版本号")
-                valid_state(figure.spec, state)
-            fingerprint = fingerprint_of(dict(action=action, state=state, revision=revision, version=version))
+            valid_state(figure.spec, state)
+            # 与旧客户端已经提交的自动保存回执保持一致。
+            fingerprint = fingerprint_of(dict(action="draft", state=state, revision=revision, version=None))
             previous = await self.store.fingerprint(key, request_id)
             if previous:
                 if fingerprint != previous:
@@ -108,18 +128,8 @@ class FigureService:
             assert_unlocked(node)
             _check_revision(figure, revision)
             await self._check_busy(figure)
-            current = None
-            replacement = None
-            if version is not None:
-                target = await self._version(figure, version)
-                state = target.state
-                replacement = target.spec if target.spec != figure.spec else None
-                current = await self._version(figure, figure.version)
-            updated, versions = figure.edit(action, state or {}, current, replacement=replacement)
-            if replacement is None:
-                await self.store.update(updated, versions, (request_id, fingerprint))
-            else:
-                await self.store.update(updated, versions, (request_id, fingerprint), previous_spec=figure.spec)
+            updated = figure.edit("draft", state)
+            await self.store.update(updated, "draft", (request_id, fingerprint))
             await self.uow.commit()
             return updated
         except RepositoryIntegrityError as error:
@@ -137,15 +147,18 @@ class FigureService:
         values = parameters(focus.spec, focus.state)
         try:
             for block in islice(blocks(answer.content), MAX_FIGURES):
-                changes = parse_patch(block.body, focus.spec)
+                changes = parse_patch(block.body, focus.spec, focus.state.get("series"))
                 if not changes:
                     continue
                 changes = {k: v for k, v in changes.items() if values[k] != v}
                 if not changes or not changes.keys() <= instruction.fields:
                     continue
-                current = await self._version(focus, focus.version)
-                updated, versions = focus.edit("patch", changes, current, (answer.id, block.slot))
-                await self.store.update(updated, versions)
+                try:
+                    updated = focus.edit("patch", changes, (answer.id, block.slot))
+                except (ValueError, ArithmeticError):
+                    # 模型提出的参数不一定可运行，保留当前图与这次回答。
+                    continue
+                await self.store.update(updated, "patch")
                 return
         except RepositoryIntegrityError as error:
             raise ConflictError("保存图示时内容发生变化，请重新打开对话", "figure_changed") from error

@@ -105,7 +105,7 @@ async def test_prompt_current_measurements_and_saved_visible_answer(client, kind
     target = {"id": original["id"], "revision": 2}
     tour = dict(mode="guide", path=[0, 1, 2], index=1, elapsed=.5, scripted=True, manual=False, compare=0)
     state = dict(params=params, step=60, time=2, view={**VIEW, "x": .34112459, "selected": 1.0}, tour=tour)
-    edited = (await change(client, route(node) + "/figures/" + target["id"], 1, "save", state=state)).json()
+    edited = (await change(client, route(node) + "/figures/" + target["id"], 1, "draft", state=state)).json()
     requests = []
 
     class Provider:
@@ -154,7 +154,7 @@ async def test_model_claim_never_changes_calculated_outputs(client, kind, questi
     params = dict(rate=1.5, curvature=2) if kind == "gradient" else dict(earthMass=10)
     state = {"time": 2, "params": params}
     path = route(node) + "/figures/" + record["id"]
-    edited = (await change(client, path, 1, "save", state=state)).json()
+    edited = (await change(client, path, 1, "draft", state=state)).json()
     requests = []
 
     class Chunks:

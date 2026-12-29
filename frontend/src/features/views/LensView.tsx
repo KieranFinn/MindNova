@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { editView, errorText, getView, listRelations, type ViewEdit } from '../../shared/api';
 import { Hint } from '../../shared/Hint';
 import { Modal } from '../../shared/Modal';
 import { Thinking } from '../../shared/Thinking';
-import type { Lens, SavedView, SemanticRelation, Template } from '../../shared/types';
+import type { Lens, SavedView, SemanticRelation } from '../../shared/types';
 import { readEffect } from '../../shared/useRead';
 import { useEvent } from '../../shared/useEvent';
 import { GraphView } from '../graph/GraphView';
@@ -12,9 +13,9 @@ import { uncovered } from '../graph/viewport';
 import { prepareLens } from './lensLayout';
 import { clearSpot, type Topic } from '../graph/layout';
 import type { RelationsProps } from '../relations/Relations';
-import { GroupEditor, Parents } from './EditHierarchy';
+import { GroupEditor } from './EditHierarchy';
 import { GroupSuggestions } from './GroupSuggestions';
-import { Filters, FindNode, LinkList, templates } from './ViewLinks';
+import { Filters, FindNode, LinkList } from './ViewLinks';
 import { project, type Filter } from './projection';
 
 interface LensProps {
@@ -28,10 +29,12 @@ interface LensProps {
   covered: boolean;
   onSelect: (id: string) => void;
   find: ReactNode;
+  organize: ReactNode;
+  tools: HTMLElement | null;
   onVisit: RelationsProps['onVisit'];
 }
 
-type Open = 'parents' | 'groups' | 'suggest' | 'tidy' | 'find' | 'filters' | 'links';
+type Open = 'groups' | 'suggest' | 'tidy' | 'find' | 'filters' | 'links';
 interface Scene { data: SavedView; relations: SemanticRelation[] }
 
 export function LensView(props: LensProps) {
@@ -79,7 +82,6 @@ export function LensView(props: LensProps) {
       const data = await editView(regionId, scene.data, change);
       if (marker === generation.current) setScene({ ...scene, data });
       else reload(n => n + 1);
-      if (change !== 'tidy' && 'template' in change) setFilter({ anchor: here });
       close();
     } catch (reason) {
       setError(errorText(reason, '没有保存，请重试'));
@@ -94,7 +96,7 @@ export function LensView(props: LensProps) {
     <button onClick={() => { close(); reload(n => n + 1); }}>刷新</button></div>;
   if (!scene || !drawing || !layout) return error ? fail : <Thinking late label="正在读取图谱…" />;
   const { data, relations } = scene;
-  const viewKey = regionId + ':' + view + ':' + data.template;
+  const viewKey = regionId + ':' + view;
   const { total, pairs } = drawing;
   const cover = covered ? (full ? 'right' : 'bottom') : null;
   const overview = layout(uncovered(size, cover));
@@ -113,19 +115,15 @@ export function LensView(props: LensProps) {
   };
 
   return <>
-    <div className="graph-actions view-tools">
+    {props.tools && createPortal(<div className="graph-actions view-tools">
       {hierarchy ? <>
-        <button className="small-button" onClick={() => open('parents')} disabled={busy || !total}>生成分类树</button>
+        {props.organize}
         <button className="small-button" onClick={() => open('groups')} disabled={busy}>管理分组</button>
         {data.primary.length > 0 && <button className="small-button" aria-pressed={filter.tree !== false}
           onClick={() => setFilter({ ...filter, tree: filter.tree === false })}>分类线</button>}
         {data.groups.length > 0 && <button className="small-button" aria-pressed={filter.groups !== false}
           onClick={() => setFilter({ ...filter, groups: filter.groups === false })}>主题组</button>}
       </> : <>
-        <select aria-label="关系网模板" value={data.template} disabled={busy}
-          onChange={e => void commit({ template: e.target.value as Template })}>
-          {Object.entries(templates).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-        </select>
         <button className="small-button" aria-pressed={Boolean(filterOn)} onClick={() => open('filters')}>筛选</button>
         {pairs.length > 0 && <button className="small-button" onClick={() => open('links')}>清单 · {members.size}</button>}
         {filterOn && <button className="small-button" onClick={() => setFilter({ anchor: here })}>看全部</button>}
@@ -133,12 +131,12 @@ export function LensView(props: LensProps) {
       {find}
       {total > 0 && <button className="small-button" onClick={() => open('find')}>定位</button>}
       {!!data.positions.length && <button className="small-button" onClick={() => open('tidy')} disabled={busy}>重新整理</button>}
-    </div>
+    </div>, props.tools)}
     {error && !panel && fail}
     {drawing.conflicts.length > 0 && <div role="alert" className="inline-error">前置关系存在冲突，请检查{drawing.conflicts.map(k => nodes[k]?.title).join('、')}</div>}
     {saving && !panel && <div className="view-saving" role="status">正在保存…</div>}
     {total > 0 && hierarchy && !data.primary.length && !data.groups.length &&
-      <div className="view-summary">还没有分类树或主题组 · {total} 个正式节点</div>}
+      <div className="view-summary">还没有归纳层级或主题组 · {total} 个正式节点</div>}
     {total > 0 && !hierarchy && <div className="view-summary">
       {filterOn && filter.anchor && nodes[filter.anchor] && (filter.nearby || (filter.direction && filter.direction !== 'any')) &&
         <>「{nodes[filter.anchor].title}」· </>}
@@ -162,14 +160,13 @@ export function LensView(props: LensProps) {
     {total > 0 && <div ref={setDock} className="map-zoom lens-zoom" />}
     <div className="graph-help">
       {hierarchy
-        ? <Hint id="graph.hierarchy">分类树只使用已确认的包含关系。主题组只改变展示，不会改变原分支。</Hint>
+        ? <Hint id="graph.hierarchy">向上归纳可以用已确认的包含关系整理层级。应用层级不会移动原分支。</Hint>
         : <Hint id="graph.network">点连线可以核对原话。没有连线的节点单独排放，待复核的联系暂时隐藏。</Hint>}
     </div>
-    {panel === 'parents' && <Parents {...form} />}
     {panel === 'groups' && <GroupEditor {...form} selected={selected} onSuggest={() => open('suggest')}
       onSource={(nodeId, messageId) => { close(); onVisit(nodeId, messageId, ''); }} />}
     {panel === 'suggest' && <GroupSuggestions {...form} onBack={() => open('groups')} />}
-    {panel === 'filters' && <Filters filter={filter} template={data.template} onClose={close}
+    {panel === 'filters' && <Filters filter={filter} onClose={close}
       focus={here ? nodes[here]?.title : undefined} onChange={next => { setFilter({ ...next, anchor: here }); close(); }} />}
     {panel === 'find' && <FindNode nodes={Object.values(nodes).filter(n => !n.virtual)} onClose={close} onSelect={select} />}
     {panel === 'links' && <LinkList nodes={nodes} edges={relations.filter(e => members.has(e.id))} onClose={close}

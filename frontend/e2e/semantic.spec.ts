@@ -94,7 +94,7 @@ test('手动比较 · 已分支也能更换证据并保留两种关系', async (
   const api = `/api/v1/regions/${await regionId(page, '优化器')}`;
   const before = await (await page.request.get(api + '/nodes')).text();
   await find(page);
-  await click(page, '手动比较');
+  await click(page, '指定两个节点');
   await panel(page).getByRole('combobox', { name: '第二个节点' }).selectOption({ label: '优化器' });
   await click(page, '比较原话');
   await click(page, '更换原话');
@@ -125,7 +125,7 @@ test('窄屏键盘 · 从长消息选择重复原话的后一处，编辑后可�
   await page.setViewportSize({ width: 360, height: 800 });
   await page.getByRole('button', { name: '打开探索工具' }).click();
   await find(page);
-  const manual = panel(page).getByRole('button', { name: '手动比较' });
+  const manual = panel(page).getByRole('button', { name: '指定两个节点' });
   await manual.press('Enter');
   const first = panel(page).getByRole('combobox', { name: '第一个节点' });
   const second = panel(page).getByRole('combobox', { name: '第二个节点' });

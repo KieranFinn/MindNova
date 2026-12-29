@@ -86,14 +86,14 @@ test('H01 H06 · 用保留的包含关系排树，取消固定，筛选关系，
   await expect(panel).toContainText('已保留联系');
   await panel.getByRole('button', { name: '关闭寻找联系' }).click();
   await click(page, '知识层级');
-  await click(page, '生成分类树');
-  const modal = page.getByRole('dialog', { name: '预览分类树' });
+  await click(page, '向上归纳');
+  const modal = page.getByRole('dialog', { name: '向上归纳' });
   await expect(modal).toContainText('1 条主线');
   await modal.getByLabel('梯度下降的上位主题').selectOption('root');
   await expect(modal).toContainText('0 条主线');
   await modal.getByRole('button', { name: '恢复自动选择' }).click();
   await expect(modal).toContainText('1 条主线');
-  await modal.getByRole('button', { name: '采用分类树' }).click();
+  await modal.getByRole('button', { name: '应用层级' }).click();
   await expect(graph(page).locator('.react-flow__edge')).toHaveCount(1);
   await expect.poll(async () => {
     const up = await node(page, '优化方法').boundingBox();
@@ -102,11 +102,13 @@ test('H01 H06 · 用保留的包含关系排树，取消固定，筛选关系，
   }).toBeTruthy();
   await page.screenshot({ path: artifact('知识层级.png'), animations: 'disabled' });
   await click(page, '关系网');
-  const template = graph(page).getByLabel('关系网模板');
+  await expect(graph(page).getByLabel('关系网模板')).toHaveCount(0);
   await expect(graph(page).locator('.network-wire')).toContainText('包含');
-  await template.selectOption('study');
+  await click(page, '筛选');
+  await page.getByLabel('联系类型').selectOption('prerequisite');
+  await page.getByRole('button', { name: '应用筛选' }).click();
   await expect(graph(page).locator('.view-summary')).toContainText('暂无联系');
-  await template.selectOption('all');
+  await click(page, '看全部');
   await expect(graph(page).locator('.network-wire')).toContainText('包含');
   await page.screenshot({ path: artifact('关系网.png') });
   await graph(page).getByRole('button', { name: /清单 · 1/ }).click();
@@ -121,7 +123,7 @@ test('H01 H06 · 用保留的包含关系排树，取消固定，筛选关系，
   await expect(currentTitle(page)).toHaveText('优化方法');
 });
 
-test('图谱视图 · 窄屏可见，模板和筛选不挤出屏幕', async ({ page }) => {
+test('图谱视图 · 窄屏可见，筛选不挤出屏幕', async ({ page }) => {
   await page.goto('/');
   await createRegion(page, '窄屏图谱');
   await addRoot(page, '第二个主题');
@@ -135,4 +137,29 @@ test('图谱视图 · 窄屏可见，模板和筛选不挤出屏幕', async ({ p
   await expect(graph(page).locator('.graph-canvas')).toBeVisible();
   await page.screenshot({ path: artifact('窄屏关系网.png') });
   expect(await graph(page).evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
+});
+
+test('归纳入口按视图选起点，切换预览无需付费也不改原分支', async ({ page }) => {
+  await page.goto('/');
+  await createRegion(page, '光和声');
+  await addRoot(page, '声波');
+  await send(page, '声音的频率和音高有什么关系？');
+  const path = await api(page, '光和声');
+  const before = await (await page.request.get(path + '/nodes')).json();
+  const sent: string[] = [];
+  page.on('request', r => {
+    if (r.method() === 'POST' && r.url().includes(path + '/') && !r.url().endsWith('/views/hierarchy/preview')) sent.push(r.url());
+  });
+  await click(page, '知识层级');
+  await expect(graph(page).getByRole('button', { name: '生成分类树' })).toHaveCount(0);
+  await click(page, '向上归纳');
+  const modal = page.getByRole('dialog', { name: '向上归纳' });
+  await expect(modal).toContainText('还没有可用的包含关系');
+  await modal.getByRole('button', { name: '用模型归纳新主题' }).click();
+  await expect(modal.getByRole('button', { name: '开始归纳' })).toBeVisible();
+  await modal.getByRole('button', { name: '按已确认的联系整理层级' }).click();
+  await expect(modal.getByRole('button', { name: '应用层级' })).toBeDisabled();
+  await modal.getByRole('button', { name: '取消' }).click();
+  expect(sent).toEqual([]);
+  expect(await (await page.request.get(path + '/nodes')).json()).toEqual(before);
 });

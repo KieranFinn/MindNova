@@ -1,9 +1,10 @@
+import { nodeActions } from './helpers';
 import { expect, test, type Page } from '@playwright/test';
 import { artifact, branchLast, changesThings, composer, createRegion, currentTitle, regionId, selectTreeNode, send, rootAction } from './helpers';
 
 /** 图上每个节点的标题、位置和样子。 */
 const drawn = (page: Page, where: string) => page.locator(`${where} .react-flow__node`).evaluateAll((nodes) => nodes.map((node) => ({
-  text: node.textContent,
+  text: node.querySelector('.graph-node')?.textContent,
   place: (node as HTMLElement).style.transform,
   virtual: node.classList.contains('virtual'),
 })).sort((a, b) => String(a.text).localeCompare(String(b.text))));
@@ -41,6 +42,7 @@ test('回放：每一步都能重现，删掉的分支也会再长出来，走�
   await selectTreeNode(page, '梯度下降');
   await branchLast(page, '跑题');
   await send(page, '今天天气怎么样');
+  await nodeActions(page, '跑题');
   await page.getByRole('button', { name: '删除节点 跑题' }).click();
   await expect(page.getByRole('alertdialog')).toContainText('演化回放里只留下标题');
   await page.getByRole('alertdialog').getByRole('button', { name: /删除/ }).last().click();
@@ -95,11 +97,12 @@ test('回放：每一步都能重现，删掉的分支也会再长出来，走�
       && box.right <= view.right + 1 && box.bottom <= view.bottom + 1;
   }))).toBe(true);
   await page.screenshot({ path: artifact('replay.png') });
-  // 回放画布通常比侧边栏宽。相同可用面积下还要逐点核对排版。
+  // 实时星图和回放树采用不同排布。调整回放宽度后核对所有内容，恢复尺寸时还要逐点回到原位。
   const map = replay(page).locator('.replay-map');
   await map.evaluate((el, [w, h]) => Object.assign(el.style, { width: w + 'px', height: h + 'px' }), area);
-  await expect.poll(() => drawn(page, '.replay')).toEqual(live);
+  await expect.poll(async () => (await drawn(page, '.replay')).map(identity)).toEqual(live.map(identity));
   await map.evaluate(el => el.removeAttribute('style'));
+  await expect.poll(() => drawn(page, '.replay')).toEqual(played);
   await expect(replay(page).getByRole('button', { name: '下一步' })).toBeDisabled();
 
   // 点图上的节点，看它当时聊到哪里

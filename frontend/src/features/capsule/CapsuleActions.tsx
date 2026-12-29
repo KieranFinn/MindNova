@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { errorText } from '../../shared/api';
+import { RECENT_COUNT } from '../../shared/capsule';
 import { Linger } from '../../shared/Linger';
 import { Modal } from '../../shared/Modal';
 import type { ConversationNode } from '../../shared/types';
@@ -12,15 +13,14 @@ interface ReturnProps {
   onReturn: (node: ConversationNode, requestId: string) => Promise<void>;
 }
 
-/** 与删除分开。未核对来源、容量和引用前不移动，以免把别的胶囊顶掉。 */
+/** 核对收纳与引用。退回只移动原节点，不改变其他胶囊。 */
 export function ReturnCapsule({ node, count, generating, onPark, onReturn }: ReturnProps) {
   const [requestId, setRequestId] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const full = count >= 20;
   const close = () => setRequestId('');
   const commit = async () => {
-    if (!requestId || saving || full) return;
+    if (!requestId || saving) return;
     setSaving(true);
     setError('');
     try {
@@ -41,16 +41,14 @@ export function ReturnCapsule({ node, count, generating, onPark, onReturn }: Ret
       <Linger>
         {requestId && (
           <Modal title="撤回到灵感胶囊" onClose={close} busy={saving}>
-            <p>「{node.title}」和原对话会一起回到临时队列。区域回放只保留当时的标题和位置。</p>
-            <p className="warning-banner">{full
-              ? '灵感胶囊已满 20 条，撤回不会挤掉已有胶囊。请先腾出位置，或把节点拖到自由区。'
-              : `队列已有 ${count} / 20 条。临时胶囊满后再添一条，最久没聊的对话会被移除。本区域自由区的内容会长期保留。`}</p>
+            <p>「{node.title}」会带着原对话和草稿回到灵感胶囊。区域回放只保留当时的标题和位置。</p>
+            {count >= RECENT_COUNT && <p className="notice-banner">已有的 {count} 条胶囊都会保留。最近 {RECENT_COUNT} 条之前的对话可以在「更早的灵感」里查找。</p>}
             {error && <p role="alert" className="error-text">{error}</p>}
             <div className="modal-actions capsule-actions">
               <button className="button secondary" type="button" disabled={saving} onClick={close}>取消</button>
-              {(full || error) && onPark && <button className="button secondary" type="button" disabled={saving}
+              {error && onPark && <button className="button secondary" type="button" disabled={saving}
                 onClick={() => { close(); onPark(); }}>暂存到自由区</button>}
-              <button className="button primary" type="button" disabled={saving || full || generating} onClick={() => void commit()}>
+              <button className="button primary" type="button" disabled={saving || generating} onClick={() => void commit()}>
                 {saving ? '正在核对…' : '确认撤回'}
               </button>
             </div>

@@ -1,4 +1,4 @@
-"""图谱独立区：先放一边。只改放在哪，别的一样都不动；不会像胶囊那样被挤掉。"""
+"""图谱独立区只改变位置。新增胶囊不影响这里的节点或其他胶囊。"""
 
 import app.deps as deps  # noqa: F401
 from app.main import app
@@ -79,14 +79,14 @@ async def test_it_leaves_with_the_node_and_never_leaves_strays(client):
 
 
 async def test_new_capsules_never_push_it_out(client):
-    """独立区是长期的。胶囊满 20 条会挤掉最旧的，独立区不会。"""
+    """超过 20 条时，自由区和已有胶囊都要保留。"""
     region, a, b = await two(client)
     await merge(client, region, a, b)
     await place(client, a, "independent")
     await place(client, b, "independent")
     for number in range(21):
         await call(client, "POST", "/capsules", title=f"灵感{number}")
-    assert len(await call(client, "GET", "/capsules")) == 20
+    assert len(await call(client, "GET", "/capsules")) == 21
     now = await nodes_of(client, region)
     assert [now[key]["placement"] for key in (a, b)] == ["independent", "independent"]
     assert len(await call(client, "GET", f"/nodes/{a}/messages")) == 4

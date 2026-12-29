@@ -80,6 +80,8 @@ class Restore:
     """停下引擎，用备份换回去，再启动。小账本也回到备份那一刻。"""
 
     def api(run: Run, step: Step):
+        if run.page:
+            run.page.send("beforeRestart")
         run.engine.stop()
         backup(run, "--restore", str(run.box.path("snapshots", f"{step.data['name']}.db")))
         run.engine.start()
@@ -91,6 +93,8 @@ class Restore:
 @action("app.restart", drivers=("runner",), page=False)
 class Restart:
     def api(run: Run, step: Step):
+        if run.page:
+            run.page.send("beforeRestart")
         run.engine.stop()
         run.engine.start()
 

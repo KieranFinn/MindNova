@@ -2,7 +2,7 @@
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { htmlAnswer, htmlQuestion } from './android-html.mjs';
-import { figureReply } from './android-figure.mjs';
+import { figureQuestion, figureReply } from './android-figure.mjs';
 
 export const modelName = 'android-loopback';
 export const questions = [
@@ -39,7 +39,7 @@ function output(body, n) {
   if (n === 3 && body.messages[0].role === 'system'
     && body.messages[0].content.startsWith('BIGBANG_JSON\n')) return report(last.content);
   if (n === 4 && last.content === htmlQuestion) return htmlAnswer;
-  if (n >= 5 && n < 10) return figureReply(body, n - 5);
+  if (n >= 5 && n < 9) return figureReply(body, n - 5);
   throw Error('不在本次合成材料中');
 }
 
@@ -51,6 +51,9 @@ export function localPort(value) {
 
 export async function startModel() {
   const counts = { denied: 0, accepted: 0, unexpected: 0 };
+  // 独立计数，已完成的问答各允许一次本机补全。
+  const predictions = new Set();
+  const sources = new Map([[2, questions[0][0]], [3, questions[1][0]], [5, htmlQuestion], [6, figureQuestion]]);
   const server = createServer(async (req, res) => {
     try {
       if (req.method !== 'POST' || req.url !== '/v1/chat/completions') throw Error();
@@ -66,9 +69,17 @@ export async function startModel() {
         res.end(JSON.stringify({ error: { message: 'synthetic rejection' } }));
         return;
       }
-      const text = output(JSON.parse(source), counts.accepted);
+      const body = JSON.parse(source);
+      const predict = body.messages?.[0]?.role === 'system' && body.messages[0].content.startsWith('INTENT_CHAT_JSON\n');
+      if (predict) {
+        const input = sources.get(counts.accepted);
+        if (body.model !== modelName || !body.stream || !input || predictions.has(input)
+          || !body.messages.at(-1).content.includes(input)) throw Error('补全没有对应的本轮问题');
+        predictions.add(input);
+      }
+      const text = predict ? JSON.stringify({ completion: '' }) : output(body, counts.accepted);
       if (typeof text !== 'string' || !text) throw Error('合成回答不能为空');
-      counts.accepted++;
+      if (!predict) counts.accepted++;
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
       const frame = (delta, finish_reason) => 'data: ' + JSON.stringify({
         id: 'example', object: 'chat.completion.chunk', model: modelName, created: 0,
@@ -85,7 +96,7 @@ export async function startModel() {
   await once(server, 'listening');
   const { port } = server.address();
   return {
-    port, address: 'http://127.0.0.1:' + port + '/v1', counts,
+    port, address: 'http://127.0.0.1:' + port + '/v1', counts, predictions,
     async close() {
       const closed = once(server, 'close');
       server.close();

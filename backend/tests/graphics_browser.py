@@ -26,15 +26,33 @@ async def serve(home: Path, name: str, origin: str):
     import uvicorn
 
     assert str(home) in config.database_url and not config.update_platform
-    _, control, _, follow, changed, *_ = CASES[name]
+    if name == "practice":
+        from tests.practice_browser import install
+        practice = install(app)
+    _, control, _, follow, changed, *_ = CASES["gradient" if name in ("practice","probes") else name]
 
     def synthetic(request: Request):
+        if name == "practice" and request.url.path.endswith("/practices"):
+            return practice
+        if request.url.path.endswith("/intent"):
+            class Intent:
+                async def chat_stream(self, messages, json_output=False):
+                    task = messages[0]["content"].splitlines()[0].strip()
+                    assert json_output and task in {"INTENT_CHAT_JSON", "INTENT_BRANCH_JSON", "INTENT_BRANCHES_JSON"}
+                    yield json.dumps({"branches": []} if task == "INTENT_BRANCHES_JSON"
+                                     else {"completion": None, "capsule": None})
+            return Intent()
+
         if request.url.path.endswith("/illustrations"):
             class Plan:
                 async def chat_stream(self, messages, json_output=False):
                     data = json.loads(messages[-1]["content"])
                     assert data["target"]["question"] and data["target"]["answer"]
-                    reply = explanation(name) if "figure" in data else description(name)
+                    if name == "probes":
+                        from tests.test_probes import pendulums
+                        reply = pendulums()
+                    else:
+                        reply = {**description(name), "mel":explanation(name)}
                     yield json.dumps(reply, ensure_ascii=False)
             return Plan()
 

@@ -33,6 +33,30 @@ export async function spot(ui, id) {
   return again;
 }
 
+/** 自动排版后预定落点可能在自由区或其他节点上。只移动位置时，选画布内离预定点最近的空白。 */
+async function vacantDrop(page, from, dx, dy) {
+  const to = await graphOf(page).locator('.graph-canvas').evaluate((canvas, { from, dx, dy }) => {
+    const box = canvas.getBoundingClientRect();
+    const goal = [from[0] + dx, from[1] + dy];
+    const available = (x, y) => {
+      if (x < box.left + 18 || x > box.right - 18 || y < box.top + 18 || y > box.bottom - 18
+        || Math.hypot(x - from[0], y - from[1]) < 14) return false;
+      return !!document.elementFromPoint(x, y)?.closest('.react-flow__pane');
+    };
+    if (available(...goal)) return goal;
+    const points = [];
+    for (let x = box.left + 18; x <= box.right - 18; x += 10) {
+      for (let y = box.top + 18; y <= box.bottom - 18; y += 10) {
+        points.push({ x, y, d: Math.hypot(x - goal[0], y - goal[1]) });
+      }
+    }
+    const nearest = points.sort((a, b) => a.d - b.d).find(p => available(p.x, p.y));
+    return nearest && [nearest.x, nearest.y];
+  }, { from, dx, dy });
+  if (!to) throw new Error('找不到画布内可放置的空白');
+  return to;
+}
+
 /** 按住一样东西，一步步挪过去。拖的时候会经过别的节点，走快点，免得被当成要融合。 */
 async function drag(page, from, to, steps = 8) {
   await page.mouse.move(...from);
@@ -41,8 +65,14 @@ async function drag(page, from, to, steps = 8) {
   await page.mouse.move(...to, { steps });
 }
 
+async function expandCapsules(page) {
+  const toggle = button(page, '展开灵感胶囊');
+  if (await toggle.isVisible()) await toggle.click();
+}
+
 async function pickUp(ui, id) {
   const { page } = ui;
+  await expandCapsules(page);
   const pill = pillOf(page, id);
   await ui.still(pill);
   await pill.locator('.capsule').hover();
@@ -83,8 +113,9 @@ export const graph = {
   },
   async 'graph.move'(ui, { dx, dy, region }, id) {
     const from = await spot(ui, id);
+    const to = await vacantDrop(ui.page, from, dx, dy);
     const { sent, response } = await ui.saved('PUT', /^\/nodes\/[^/]+\/space$/, async () => {
-      await drag(ui.page, from, [from[0] + dx, from[1] + dy]);
+      await drag(ui.page, from, to);
       await ui.page.mouse.up();
     });
     const nodeId = new URL(response.url()).pathname.split('/').at(-2);
@@ -153,14 +184,17 @@ export const graph = {
     return { place: sent.x === undefined ? null : [sent.x, sent.y] };
   },
   async 'capsule.delete'(ui, _, id) {
-    await pillOf(ui.page, id).getByRole('button', { name: /^删除灵感胶囊/ }).click();
+    await expandCapsules(ui.page);
+    await pillOf(ui.page, id).getByRole('button', { name: /^胶囊操作/ }).click();
+    await ui.page.locator('.space-menu').getByRole('button', { name: /^删除灵感胶囊/ }).click();
     await ui.saved('DELETE', /^\/capsules\/[^/]+$/, () => button(ui.page, '确认删除').click());
   },
   async 'capsule.return'(ui, _, id) {
-    await button(ui.page, '撤回收纳').click();
+    await button(ui.page, '退回胶囊').click();
     const dialog = ui.page.getByRole('dialog', { name: '撤回到灵感胶囊' });
     const { sent, body } = await ui.saved('POST', /\/return-to-capsules$/, () => button(dialog, '确认撤回').click());
     if (body.id !== id || body.regionId !== 'capsules') throw new Error('撤回时丢失了胶囊编号或归属');
+    await expandCapsules(ui.page);
     await pillOf(ui.page, id).locator('.capsule-title').waitFor();
     return { version: sent.expectedVersion };
   },

@@ -18,13 +18,17 @@ logger = logging.getLogger(__name__)
 _INTERRUPTED = "和模型的连接中途断了，回答不完整，请重试"
 # 官方文档写明支持“只输出 JSON”的服务，2026-12-22 核对；别家不确定，不传这个参数
 _JSON_MODE = {"https://api.deepseek.com", "https://api.openai.com"}
-_JSON_TASKS = ("ABSTRACTION_JSON", "FOLLOW_UPS_JSON", "KNOWLEDGE_JSON", "BIGBANG_JSON", "MERGE_POINTS_JSON", "MERGE_JSON")
+_INTENT_LIMITS = {"INTENT_CHAT_JSON": 768, "INTENT_BRANCH_JSON": 512, "INTENT_BRANCHES_JSON": 1536,
+                  "INTENT_COMBINED_JSON": 2048, "INTENT_NAME_JSON": 128, "INTENT_OPENING_JSON": 384}
+_JSON_TASKS = ("ABSTRACTION_JSON", "FOLLOW_UPS_JSON", "BIGBANG_JSON", "MERGE_POINTS_JSON", "MERGE_JSON",
+               *_INTENT_LIMITS)
 _SINGLE_CALL = tuple(task + "\n" for task in (*_JSON_TASKS, "RELATION_JUDGE_JSON", "GROUP_JSON", "DIAGRAM_JSON",
+                                              "NODE_BASIS_JSON", "PRACTICE_COACH_JSON",
                                               "DIAGRAM_REVIEW_JSON", "DIAGRAM_CASE_JSON", "PRACTICE_JSON", "PRACTICE_PATHS_JSON"))
 
 
 class FakeLLMClient:
-    """离线演示模型：输出只由输入决定，不联网、不收费，测试和首次体验都用它。"""
+    """固定输出供隔离测试与预览使用，Mac 正式应用不提供占位回答。"""
 
     def __init__(self, response: str | None = None, chunk_delay: float | None = None):
         self.response = response
@@ -48,10 +52,6 @@ class FakeLLMClient:
         if "FOLLOW_UPS_JSON" in system:
             answer = prompt.split("ANSWER=", 1)[-1].strip()
             return _json({"questions": [f"如何进一步验证：{answer[:36]}？", "有哪些反例或边界条件？", "下一步可以探索什么？"]})
-        if "KNOWLEDGE_JSON" in system:
-            source_id = prompt.split("SOURCE_MESSAGE_ID=", 1)[-1].splitlines()[0].strip()
-            answer = prompt.split("ANSWER=", 1)[-1].strip()
-            return _json({"cards": [{"content": f"关键知识：{answer[:100]}", "source_message_id": source_id}]})
         if "BIGBANG_JSON" in system:
             line = prompt.split("SOURCE_IDS=", 1)[-1].splitlines()[0]
             return _json(self._report([item for item in line.split(",") if item]))
@@ -162,8 +162,13 @@ class OpenAILLMClient:
 
     async def chat_stream(self, messages: list[LLMMessage], json_output: bool = False) -> AsyncIterator[str]:
         payload = {"model": self.model, "messages": normalize_messages(messages), "stream": self.use_stream}
-        if self.output_limit is not None:
-            payload["max_tokens"] = self.output_limit
+        limit = self.output_limit
+        if messages and messages[0]["role"] == "system":
+            task = messages[0]["content"].partition("\n")[0]
+            if cap := _INTENT_LIMITS.get(task):
+                limit = min(limit, cap) if limit is not None else cap
+        if limit is not None:
+            payload["max_tokens"] = limit
         strict = json_output and origin_of(self.base_url) in _JSON_MODE
         if strict:
             payload["response_format"] = {"type": "json_object"}
@@ -225,6 +230,8 @@ class UnconfiguredLLMClient:
 
 def client_for(model_settings: ModelSettings) -> LLMClient:
     if model_settings.provider == "fake":
+        if settings.mindnova_real_model_only:
+            return UnconfiguredLLMClient()
         return FakeLLMClient()
     if not model_settings.ready:
         return UnconfiguredLLMClient()
@@ -300,12 +307,14 @@ async def _read(response: Response, whole: bool = False) -> AsyncIterator[str]:
 
 def _readable(status: int, model: str) -> LLMError:
     # 不转述供应商原文，避免把密钥片段或对话内容带到界面和日志里。
-    if status in (401, 403):
-        return LLMError("llm_auth_failed", "API 密钥无效或没有权限，请到「设置」里检查")
+    if status == 401:
+        return LLMError("llm_auth_failed", "服务商提示 API 密钥无效")
+    if status == 403:
+        return LLMError("llm_forbidden", "当前账号没有访问这个模型的权限")
     if status == 402:
         return LLMError("llm_no_balance", "模型账户余额不足")
     if status == 404:
-        return LLMError("llm_model_not_found", f"找不到模型「{model}」，或接口地址不对，请到「设置」里检查")
+        return LLMError("llm_model_not_found", f"当前接口找不到模型「{model}」")
     if status == 429:
         return LLMError("llm_rate_limited", "请求太频繁或额度已用完，请稍后重试")
     if status in (400, 413, 422):

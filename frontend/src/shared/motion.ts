@@ -4,7 +4,7 @@
  */
 
 export const timing = { press: 80, quick: 140, move: 240, travel: 360 } as const;
-export const ease = 'cubic-bezier(.2, .78, .2, 1)';
+const ease = 'cubic-bezier(.2, .78, .2, 1)';
 
 /** 合并一帧内的连续输入。结束拖动时立即落到最后一点，取消或卸载时丢弃。 */
 export function perFrame<T>(apply: (latest: T) => void) {

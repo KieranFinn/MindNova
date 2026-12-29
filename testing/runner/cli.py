@@ -244,7 +244,8 @@ def main(arguments: list[str] | None = None) -> int:
     gallery = commands.add_parser("gallery", help="将带 --record 的测试整理成可在本机直接打开的回放目录")
     gallery.add_argument("--root", type=Path, default=default_root(), help="各次运行的上级目录")
     options = parser.parse_args(arguments)
-    previous = os.environ.get("MINDNOVA_RECORD_DIR")
+    # 父进程的录制目录不能让普通冒烟检查也开始录屏。退出时恢复父进程设置。
+    previous = os.environ.pop("MINDNOVA_RECORD_DIR", None)
     try:
         base = check_root(options.root)
         if options.command == "gallery":

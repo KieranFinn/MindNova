@@ -23,12 +23,30 @@
 .relation-quote q { quotes: none; font-size: var(--f-13); line-height: 1.7; overflow-wrap: anywhere; }
 .relation-quote mark { border-radius: var(--s-2); background: var(--mark); color: inherit; }
 
+/* 侧栏中的联系列表使用页签下划线，与图谱视图和右栏工具的选中底色区分。 */
+.graph-section:not(.graph-full) .relation-tabs {
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+.graph-section:not(.graph-full) .relation-tabs::before { content: none; }
+.graph-section:not(.graph-full) .relation-tabs button {
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+}
+.graph-section:not(.graph-full) .relation-tabs [aria-pressed="true"] {
+  border-bottom-color: var(--accent);
+  background: transparent;
+}
+
 /* 跳过来的那一句 */
 ::highlight(evidence) { background-color: var(--mark); }
 
 /* 右栏收成抽屉时，看完原话从这里回到清单 */
 .back-to-relations { position: fixed; z-index: var(--z-popover); right: var(--s-16); bottom: 132px; box-shadow: 0 6px 18px -8px var(--shadow); }
-@media (min-width: 1100px) { .back-to-relations { display: none; } }
+@media (min-width: 1000px) { .back-to-relations { display: none; } }
 
 /* 线索与用户判断始终分开，编辑时把整块空间让给原话和判断。 */
 .relation-tabs { display: flex; flex: 0 0 auto; gap: var(--s-2); margin-bottom: var(--s-12); padding: var(--s-2); border-radius: var(--r-10); background: var(--soft); }

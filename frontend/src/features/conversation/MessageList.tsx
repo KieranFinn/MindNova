@@ -1,8 +1,8 @@
-import { memo, useMemo, type ReactNode } from 'react';
+import { memo, useLayoutEffect, useMemo, type ReactNode } from 'react';
 import { Hint } from '../../shared/Hint';
 import { useReadingPosition } from './useReadingPosition';
 import { Thinking } from '../../shared/Thinking';
-import type { Anchor, ConversationNode, DiagramSelection, EvidenceSpan, Message, StreamState } from '../../shared/types';
+import type { ConversationNode, DiagramSelection, EvidenceSpan, Message, StreamState } from '../../shared/types';
 import { MessageItem, type MessageActions } from './MessageItem';
 import { SelectionToolbar } from './SelectionToolbar';
 import { threadItems } from './thread';
@@ -24,7 +24,6 @@ export interface ThreadProps extends MessageActions {
   highlight: Highlight | null;
   onRetryLoad: () => void;
   onQuote: (text: string) => void;
-  onBranchText: (anchor: Anchor, text: string) => void;
 }
 
 interface MessageListProps extends ThreadProps {
@@ -32,6 +31,7 @@ interface MessageListProps extends ThreadProps {
   onDiagram?: (selection: DiagramSelection) => void;
   /** 待探索的方向、灵感胶囊都还不能分支。 */
   canBranch: boolean;
+  answering: boolean;
   /** 对话最上面的内容，例如融合摘要。 */
   opening?: ReactNode;
   /** 只能看：不能引用、重试。 */
@@ -39,7 +39,7 @@ interface MessageListProps extends ThreadProps {
 }
 
 export const MessageList = memo(function MessageList({
-  node, messages, stream, loading, loadError, hideEmpty, highlight, onRetryLoad, onQuote, onBranchText, onDiagram, canBranch, opening, readOnly, ...actions
+  node, messages, stream, loading, loadError, hideEmpty, highlight, onRetryLoad, onQuote, onDiagram, canBranch, answering, opening, readOnly, ...actions
 }: MessageListProps) {
   const generating = stream?.status === 'generating';
   const items = useMemo(() => {
@@ -53,6 +53,10 @@ export const MessageList = memo(function MessageList({
   const ready = messages.length > 0 || !loading;
 
   const { scroller, column } = useReadingPosition(node.id, ready, highlight, generating ? stream.requestId : undefined);
+  const hasOpening = !!opening;
+  useLayoutEffect(() => {
+    if (hasOpening && highlight?.messageId === 'merge-opening') scroller.current?.scrollTo({ top: 0 });
+  }, [highlight, hasOpening, scroller]);
 
   return (
     <div className="message-scroll" data-testid="message-list" ref={scroller}>
@@ -74,13 +78,15 @@ export const MessageList = memo(function MessageList({
             ) : <Hint id="talk.first">每条完整的回答，都可以从那里分出一条新的路径。</Hint>}
           </div>
         )}
-        {items.map(({ message, retryRequestId }) => (
+        {items.map(({ message, retryRequestId, issue }) => (
           <MessageItem
             key={message.role === 'assistant' && message.requestId ? node.id + ':' + message.requestId : message.id}
             output={generating && message.role === 'assistant' && message.requestId === stream.requestId ? stream.output : undefined}
             message={message}
             canBranch={canBranch}
-            retryRequestId={readOnly ? null : retryRequestId}
+            answering={answering}
+            issue={readOnly || loadError ? undefined : issue}
+            retryRequestId={readOnly || loadError ? null : retryRequestId}
             highlightedAt={highlight?.messageId === message.id ? highlight.at : null}
             highlightedQuote={highlight?.messageId === message.id ? highlight.quote : undefined}
             highlightedSpan={highlight?.messageId === message.id ? highlight.span : undefined}
@@ -89,7 +95,7 @@ export const MessageList = memo(function MessageList({
         ))}
         <SelectionToolbar
           container={column} nodeId={node.id} messages={messages} onQuote={readOnly ? undefined : onQuote}
-          onBranch={canBranch ? onBranchText : undefined}
+          onBranch={canBranch && !answering ? actions.trigger?.open : undefined}
           onDiagram={onDiagram}
         />
       </div>

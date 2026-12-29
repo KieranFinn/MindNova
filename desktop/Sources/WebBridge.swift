@@ -12,14 +12,29 @@ final class WebBridge: NSObject, WKURLSchemeHandler {
 
     private final class Transfer {
         let task: WKURLSchemeTask
-        /// 逐段推送的请求，也就是正在生成回答或报告。
+        /// 生成期间保持应用活跃，并在退出时确认。输入框建议可以随时中止。
         let isGeneration: Bool
         var request: EngineRequest?
         var answered = false
 
         init(_ task: WKURLSchemeTask) {
             self.task = task
-            isGeneration = task.request.value(forHTTPHeaderField: "Accept") == "text/event-stream"
+            isGeneration = Self.isGenerationRequest(task.request)
+        }
+
+        private static func isGenerationRequest(_ request: URLRequest) -> Bool {
+            guard request.httpMethod == "POST", let path = request.url?.path else { return false }
+            if request.value(forHTTPHeaderField: "Accept") == "text/event-stream" {
+                return !path.hasSuffix("/intent") && !path.hasSuffix("/intent/idea")
+            }
+            // 图解和练习用普通请求。只匹配生成路径，忽略本地编辑和浏览记录。
+            let prefix = "/api/v1/nodes/"
+            guard path.hasPrefix(prefix) else { return false }
+            let parts = path.dropFirst(prefix.count).split(separator: "/")
+            if parts.count == 2 {
+                return ["illustrations", "practices"].contains(String(parts[1]))
+            }
+            return parts.count == 4 && parts[1] == "figures" && parts[3] == "lesson"
         }
     }
 
@@ -50,10 +65,16 @@ final class WebBridge: NSObject, WKURLSchemeHandler {
             return task.didFailWithError(URLError(.unsupportedURL))
         }
         let path = url.path
-        if path.hasPrefix("/api/") || path == PreviewPages.registration {
+        if path.hasPrefix("/api/") || path == PreviewPages.registration || path == LocalFonts.path {
             // 令牌只注入本窗口主文档，不进入引擎或模型请求。
             guard request.value(forHTTPHeaderField: "X-MindNova-Client") == client else {
                 return reply(to: task, status: 403, type: "text/plain", body: Data())
+            }
+            if path == LocalFonts.path {
+                guard request.httpMethod == "GET" else {
+                    return reply(to: task, status: 405, type: "text/plain", body: Data())
+                }
+                return reply(to: task, status: 200, type: "application/json", body: LocalFonts.catalog())
             }
             if path == PreviewPages.registration {
                 let address = previews.register(request)
@@ -136,7 +157,7 @@ final class WebBridge: NSObject, WKURLSchemeHandler {
     private func updateActivity() {
         if isGenerating, activity == nil {
             activity = ProcessInfo.processInfo.beginActivity(
-                options: .userInitiatedAllowingIdleSystemSleep, reason: "正在生成回答")
+                options: .userInitiatedAllowingIdleSystemSleep, reason: "MindNova 正在生成内容")
         } else if !isGenerating, let current = activity {
             ProcessInfo.processInfo.endActivity(current)
             activity = nil

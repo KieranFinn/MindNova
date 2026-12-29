@@ -74,7 +74,7 @@ export function validWalk(spec: FigureSpec):boolean {
   return complete && covered.size===groups.length;
 }
 
-/** 只把已经校验的案例投影到原播放器。前后状态在这里拼接，避免每一步各自复制案例。 */
+/** 静态案例沿用上一步的文本。可执行案例由本步的运行记录生成结果。 */
 export function caseBeats(spec: FigureSpec): LessonBeat[] {
   const {steps,given} = spec.walk!;
   return steps.map((s,i)=>{
@@ -82,7 +82,7 @@ export function caseBeats(spec: FigureSpec): LessonBeat[] {
     const before = i ? steps[i-1].result : given;
     return {
       title: s.title, focus: s.node===undefined ? s.focus! : [s.node],
-      text: s.why, example:[before,s.result], camera:s.camera, zoom:s.zoom, at:s.at, next,
+      text: s.why, example:spec.logic?undefined:[before,s.result], camera:s.camera, zoom:s.zoom, at:s.at, next,
       choices: next!==undefined ? [{to:next,label:'本例选择'}] : undefined,
     };
   });
@@ -91,6 +91,8 @@ export function caseBeats(spec: FigureSpec): LessonBeat[] {
 export function applyWalk(spec:FigureSpec, chapters:Chapter[]) {
   if (!spec.walk) return;
   const route = spec.walk.steps.map((s,i)=>s.node ?? i);
+  const spans = new Map<number,number>();
+  for(const step of spec.walk.steps)if(step.group!==undefined)spans.set(step.group,(spans.get(step.group)??0)+1);
   spec.walk.steps.forEach((s,i)=>{
     const chapter = chapters[route[i]];
     chapter.decision = s;
@@ -99,6 +101,14 @@ export function applyWalk(spec:FigureSpec, chapters:Chapter[]) {
       : [r.to]);
     const words = s.clue + s.why + s.result + s.reject.map(r=>r.reason).join('');
     const duration = Math.min(32,Math.max(5,1.3+Array.from(words).length/7.8));
+    if (spec.logic) {
+      if(spec.kind!=='scene')chapter.seconds=4;
+      else if(s.group!==undefined && !spec.logic.probes?.some(p=>p.timed))
+        chapter.reading=Math.min(chapter.seconds,1.4/spans.get(s.group)!);
+      else if(route.length===1 && !Object.values(spec.programs).some(code=>code.includes('$t')||code.includes('$p')))
+        chapter.reading=Math.min(chapter.seconds,.8);
+      return;
+    }
     if (spec.kind==='scene') chapter.reading=Math.max(duration,chapter.seconds);
     else chapter.seconds = duration;
   });

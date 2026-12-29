@@ -83,7 +83,7 @@ async def test_h06_tree_preview_rechecks_scope_and_excludes_everything_but_hiera
     await root(client, r, "新增起点")
     stale = await client.post(url + "/apply", json=change(1, draftId=frozen["draftId"]))
     assert stale.status_code == 409
-    assert (await client.put(path(r, "network"), json=change(template="study"))).is_success
+    assert (await client.put(path(r, "network"), json=change(template="study"))).status_code == 422
     assert (await client.get(url)).json() == automatic.json()
     await remove(client, r, kept)
     assert not (await client.get(url)).json()["primary"]

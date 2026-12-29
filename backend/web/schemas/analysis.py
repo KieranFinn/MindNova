@@ -1,4 +1,4 @@
-"""追问建议、知识卡和区域报告。"""
+"""追问建议和区域报告。"""
 
 from typing import Any
 
@@ -17,19 +17,6 @@ class AnalysisRequest(ModelRequest):
 
 class FollowUpsResponse(ApiModel):
     questions: list[str]
-
-
-class KnowledgeResponse(ApiModel):
-    id: str
-    region_id: str
-    node_id: str
-    source_message_id: str
-    content: str
-    created_at: UtcTime
-    version: int = 1
-    locked: bool = False
-    score: float | None = None
-    matched_keywords: list[str] = Field(default_factory=list)
 
 
 class BigBangRequest(ModelRequest):

@@ -45,7 +45,7 @@ window.checkRemoval = async (read, original, removed, kind = 'regions') => {
 window.$ = (selector) => document.querySelector(selector);
 window.byText = (text, scope = document) => [...scope.querySelectorAll('button, a, label')]
   .find((item) => item.textContent.trim() === text || item.getAttribute('aria-label') === text);
-window.press = async (text, scope) => (await until(() => byText(text, scope ?? document))).click();
+window.press = async (text, scope) => (await until(() => { const item = byText(text, scope ?? document); return item && !item.disabled && item; })).click();
 window.fill = (input, value) => {
   const kind = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
   Object.getOwnPropertyDescriptor(kind.prototype, 'value').set.call(input, value);
@@ -68,17 +68,17 @@ final class AppCheck {
         let contents = app.appendingPathComponent("Contents")
         engine = Engine(
             program: contents.appendingPathComponent("Helpers/deepmind-engine"),
-            log: folder.appendingPathComponent("engine.log"))
+            log: folder.appendingPathComponent("engine.log"), realModelOnly: false)
         main = MainWindow(
             engine: engine, files: contents.appendingPathComponent("Resources/frontend"), store: .nonPersistent())
         data = DataActions(engine: engine, main: main)
         main.web.configuration.userContentController.addUserScript(
-            WKUserScript(source: helpers, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            WKUserScript(source: helpers + "\n" + workspaceControls, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
 
     @discardableResult
     func page(_ script: String) async throws -> Any? {
-        try await main.web.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .page)
+        try await main.web.callAsyncJavaScript(Self.testConnection + script, arguments: [:], in: nil, contentWorld: .page)
     }
 
     /// 后面的步骤接着前面的结果做，所以一步不过就不再往下试。
@@ -169,7 +169,7 @@ final class AppCheck {
 
         await step("打开就能用，不用等，也不用管端口") {
             try await opened()
-            try await page("await until(() => $('[aria-label=\"区域名称\"]'))")
+            try await page("await until(() => $('label[for=first-question]')?.textContent === '想弄明白什么？' && $('#first-question'))")
             print("  从启动到能操作：\(Int(Date().timeIntervalSince(launched) * 1000)) 毫秒")
             expect(try await page("return isSecureContext && location.origin") as? String == "dmq://localhost", "安全环境")
             let ports = shell("/usr/sbin/lsof", ["-nP", "-a", "-p", "\(getpid()),\(enginePid() ?? 0)", "-iTCP", "-sTCP:LISTEN"])
@@ -177,11 +177,11 @@ final class AppCheck {
         }
         await checkBrokenPipe()
         await step("新建区域、提问，回答一段一段出来") {
-            try await page("fill($('[aria-label=\"区域名称\"]'), '光合作用'); await press('创建区域'); await until(() => $('.breadcrumbs .current'))")
+            try await page("fill(await regionInput(), '光合作用'); await press('创建区域'); await until(() => $('.breadcrumbs .current'))")
             let steps = try await page("""
                 let seen = new Set();
                 await send('能量去哪了？' + '再说细一点。'.repeat(40));
-                await until(() => { const now = $('.streaming .markdown')?.textContent.length; if (now) seen.add(now); return seen.size && !$('.streaming'); });
+                await until(() => { const now = $('.message.assistant[aria-busy=true] .markdown')?.textContent.length; if (now) seen.add(now); return seen.size && !$('.streaming'); });
                 await answered(1); return seen.size;
                 """) as? Int ?? 0
             expect(steps > 3, "应该看到逐段出现，实际只有 \(steps) 次变化")
@@ -213,10 +213,10 @@ final class AppCheck {
         }
         await step("按 Esc 停止，半截回答还在，节点马上能用") {
             try await page("""
-                await send('长问题' + '再长一点'.repeat(250)); await until(() => $('.streaming .markdown')?.textContent.length > 20);
+                await send('长问题' + '再长一点'.repeat(250)); await until(() => $('.message.assistant[aria-busy=true] .markdown')?.textContent.length > 20);
                 box().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
                 await until(() => $('.message.assistant[data-status="interrupted"]')?.textContent.includes('离线回答'));
-                await press('重新生成'); await answered(2);
+                await press('重新生成', await until(() => $('.message-feedback[role=alert]'))); await answered(2);
                 """)
             expect(!main.bridge.isGenerating, "没有剩下的请求")
         }
@@ -232,9 +232,9 @@ final class AppCheck {
             try await page("await press('明亮'); await press('关闭设置'); await until(() => !$('dialog'))")
             main.tell("new-region")
             try await page("await until(() => $('[aria-label=\"区域名称\"]') === document.activeElement)")
-            main.tell("panel-report")
-            try await page("await press('生成区域报告'); await until(() => $('[data-testid=\"bigbang-report\"]'))")
-            try await shot("报告")
+            main.tell("panel-knowledge")
+            try await page("await until(() => $('.tool-tabs [data-panel=\"knowledge\"][aria-pressed=\"true\"]') && $('.analysis-section'))")
+            try await shot("学习记录")
             main.tell("panel-graph")
             try await page("await until(() => $('.graph-canvas'))")
         }
@@ -276,9 +276,9 @@ final class AppCheck {
             }
             for (name, spot) in [
                 ("左上角按钮旁边", "[120, 12]"), ("顶端正中", "[innerWidth / 2, 3]"), ("顶端最右", "[innerWidth - 6, 25]"),
-                ("路径旁边的空白", "(() => { const b = $('.conversation-header').getBoundingClientRect(); return [b.right - 30, b.bottom - 20]; })()"),
+                ("路径旁边的空白", "headerGap('.conversation-title')"),
                 ("层数那行字", "(() => { const b = $('.depth-label').getBoundingClientRect(); return [b.x + 20, b.y + 8]; })()"),
-                ("面板标签旁边的空白", "(() => { const b = $('.tools-header').getBoundingClientRect(); return [b.right - 20, b.bottom - 20]; })()"),
+                ("面板标签旁边的空白", "headerGap('.tools-header')"),
             ] {
                 let before = drags
                 try await click(spot)
@@ -288,7 +288,7 @@ final class AppCheck {
             let count = drags
             try await click("(() => { const b = byText('光合作用', $('.breadcrumbs')).getBoundingClientRect(); return [b.x + 10, b.y + 10]; })()")
             try await page("await until(() => $('.breadcrumbs .current')?.textContent === '光合作用')")
-            try await click("(() => { const b = byText('知识').getBoundingClientRect(); return [b.x + 10, b.y + 10]; })()")
+            try await click("(() => { const b = byText('学习记录').getBoundingClientRect(); return [b.x + 10, b.y + 10]; })()")
             try await page("await until(() => $('.analysis-section')); await press('图谱'); await press('光反应'); await until(() => $('.graph-canvas') && $('.breadcrumbs .current')?.textContent === '光反应')")
             expect(drags == count, "点按钮不该变成拖窗口")
         }

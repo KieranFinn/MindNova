@@ -17,6 +17,9 @@ def readings(spec: dict, state: dict, values: dict) -> list[dict]:
     t = state.get("time", 0)
     try:
         env = {**values, "t": t, "p": t/spec["duration"], "u": 0, "v": 0, "i": 0, "n": 0}
+        if spec.get("logic"):
+            from domain.machine import sample
+            env.update(sample(spec["logic"], values, state.get("series"), env["p"]))
         for key, expr in spec["vars"].items():
             env[key] = calc.calculate(expr, env)
     except (KeyError, ValueError, ArithmeticError, TypeError):
@@ -43,12 +46,15 @@ def checkpoint(figure: Figure, previous: dict | None, source: str, case_id: str 
         kind, actor = "figure.experiment", "user"
     elif source == "initial":
         kind = "figure.created"
-    elif source in ("save", "restore"):
-        actor = "user"
-        kind = "figure.experiment" if source == "save" and changed and spec["kind"] == "scene" else "figure.checkpoint"
     data = {"figureId": figure.id, "figureVersion": figure.version, "framework": figure.framework,
-            "engine": "mn-scene/1", "title": spec.get("title", "图解"), "source": source,
+            "engine": "mn-scene/2" if spec.get("logic") else "mn-scene/1", "title": spec.get("title", "图解"), "source": source,
             "state": state, "params": current, "outputs": readings(spec, state, current)}
+    if spec.get("logic") and kind == "figure.experiment":
+        from domain.machine import execute
+        trace = execute(spec["logic"], current, state.get("series"))
+        index = state.get("tour", {}).get("index", 0)
+        if type(index) is int and 0 <= index < len(trace):
+            data["ruleId"] = trace[index][0]
     if previous is not None:
         data.update(baseline=initial, changes=changed, baselineOutputs=readings(spec, state, initial))
     if case_id:

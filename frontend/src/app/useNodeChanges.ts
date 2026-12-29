@@ -27,7 +27,7 @@ export function useNodeChanges({ nodes, setNodes, positions, setPositions, setRe
   const addChild = useEvent((anchor: Anchor, title: string) => grow(
     anchor,
     (parent) => newBranch(crypto.randomUUID(), parent, anchor.messageId, title),
-    (child) => createChild(child, anchor.messageId),
+    (child) => createChild(child, anchor.messageId, anchor.selection),
   ));
   /** 延伸：也是分支，另外连一条线说明参考了谁。 */
   const extend = useEvent((anchor: Anchor, title: string, referenceId: string) => grow(
@@ -72,10 +72,11 @@ export function useNodeChanges({ nodes, setNodes, positions, setPositions, setRe
     const work = createRoot(root);
     add([root]);
     openNode(root.id);
-    void saved(work, () => {
+    const ready = saved(work, () => {
       takeBack(new Set([root.id]));
       back();
     }, '起点没建成，请重试');
+    return { root,ready };
   });
 
   const adopt = useEvent(async (region: Region, preview: AbstractionPreview) => {

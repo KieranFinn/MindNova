@@ -1,6 +1,6 @@
 """所有提示词集中在这里，业务代码只引用，不拼字符串。
 
-ABSTRACTION_JSON / FOLLOW_UPS_JSON / KNOWLEDGE_JSON / BIGBANG_JSON / MERGE_POINTS_JSON / MERGE_JSON / 摘要助手 是离线演示模型（FakeLLM）
+ABSTRACTION_JSON / FOLLOW_UPS_JSON / BIGBANG_JSON / MERGE_POINTS_JSON / MERGE_JSON / 摘要助手 是离线演示模型（FakeLLM）
 用来识别任务的标记，改提示词时要保留。
 """
 
@@ -48,17 +48,6 @@ FOLLOW_UPS_SYSTEM = """FOLLOW_UPS_JSON
 - 用中文，像用户自己会问的话，每个不超过 30 字
 
 只返回 JSON，不要解释：{"questions": ["…", "…", "…"]}"""
-
-KNOWLEDGE_SYSTEM = """KNOWLEDGE_JSON
-从一条回答里提取值得以后再用的知识。
-
-要求：
-- 只提取有价值的事实、概念、方法或结论，不提取常识和客套话
-- 每条独立成句，离开这段对话也看得懂，不超过 60 字
-- 没有值得留的就返回空数组，最多 5 条
-- source_message_id 只能填给出的那个 ID
-
-只返回 JSON，不要解释：{"cards": [{"content": "…", "source_message_id": "…"}]}"""
 
 BIGBANG_SYSTEM = """BIGBANG_JSON
 你的任务是做一次有证据的跨情境对照，找出在单次问答、图解和练习解析里还没有说明的新联系。
@@ -147,14 +136,6 @@ def follow_ups_user(path: list[str], question: str | None, answer: str) -> str:
     return "\n".join(lines)
 
 
-def knowledge_user(source_id: str, question: str | None, answer: str) -> str:
-    lines = [f"SOURCE_MESSAGE_ID={source_id}"]
-    if question:
-        lines.append(f"QUESTION={question}")
-    lines.append(f"ANSWER={answer}")
-    return "\n".join(lines)
-
-
 def merge_points_user(sides: list[tuple[str, dict[str, str]]]) -> str:
     return "\n\n".join(
         "\n".join([f"【{name}】{title}", *(f"[{key}] {line}" for key, line in lines.items())])
@@ -182,8 +163,3 @@ def merge_block(merge: Merge) -> str:
 
 def summary_block(title: str, text: str) -> str:
     return f"「{title}」这一段的早期摘要：\n{text}"
-
-
-def knowledge_block(contents: list[str]) -> str:
-    items = "\n".join(f"- {content}" for content in contents)
-    return f"以下是用户在这条路径上已经沉淀的知识，仅在与问题相关时参考：\n{items}"

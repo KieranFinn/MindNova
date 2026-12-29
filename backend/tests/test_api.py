@@ -199,25 +199,3 @@ async def test_http_final_save_failure_emits_error_without_done(api, monkeypatch
     messages = await client.get(f"/api/v1/nodes/{region['rootNodeId']}/requests/final-save-failure")
     assert [message["role"] for message in messages.json()] == ["user", "assistant"]
     assert messages.json()[-1]["status"] == "interrupted"
-
-
-@pytest.mark.asyncio
-async def test_http_knowledge_keyword_search_contract(api):
-    client, _ = api
-    region, messages = await region_and_answer(client, "Knowledge search")
-    root = region["rootNodeId"]
-    extracted = await client.post(
-        f"/api/v1/nodes/{root}/knowledge", json={"message_id": messages[1]["id"]}
-    )
-    assert extracted.status_code == 200
-
-    matched = await client.get(f"/api/v1/nodes/{root}/knowledge", params={"query": "中文"})
-    assert matched.status_code == 200
-    assert len(matched.json()) == 1
-    assert matched.json()[0]["score"] > 0
-    assert "中文" in matched.json()[0]["matchedKeywords"]
-
-    unmatched = await client.get(f"/api/v1/nodes/{root}/knowledge", params={"q": "量子引力"})
-    assert unmatched.status_code == 200 and unmatched.json() == []
-    invalid_limit = await client.get(f"/api/v1/nodes/{root}/knowledge", params={"query": "中文", "limit": 0})
-    assert invalid_limit.status_code == 422

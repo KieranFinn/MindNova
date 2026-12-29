@@ -10,7 +10,7 @@ export function newNode(id: string, regionId: string, title: string, more: Parti
   return {
     id, regionId, title: title.trim(), parentId: null, sources: [], legacyUnanchored: false, virtual: false,
     suggestedQuestion: null, abstractionReason: null, depth: 0, createdAt: now(), lastActiveAt: null,
-    rounds: 0, knowledgeCount: 0, mergeId: null, lockedBy: null, placement: 'main', ...more,
+    rounds: 0, mergeId: null, lockedBy: null, placement: 'main', ...more,
   };
 }
 

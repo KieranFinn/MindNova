@@ -17,11 +17,11 @@ extension AppCheck {
         await step("单独打开演练区域，关闭说明文字仍会提示离线状态和删除影响") {
             try await page(nativeExtraSetup)
             try await page("""
-                const {mode, hit, modal, check, topic, row} = nativeExtras;
+                const {mode, modal, check, topic, id} = nativeExtras;
                 await mode('永不');
                 await until(() => !$('[data-hint]') && box()?.placeholder === '输入一个问题');
                 check(document.body.innerText.includes('现在是离线演示，回答只是占位内容。'), '隐藏说明后丢了离线提示');
-                await hit('删除区域 ' + topic, row);
+                await requestRegionDeletion(id, topic);
                 await until(() => modal()?.innerText.includes('都会删除'));
                 check(modal().innerText.includes('确定删除「' + topic + '」') && !$('[data-hint]'), '删除说明不准确');
                 """)
@@ -31,15 +31,14 @@ extension AppCheck {
                 await hit('取消', modal); await until(() => !modal() && title() === topic);
                 """)
         }
-        await step("一直显示时反复打开知识区均有说明，切回仅初次显示后不再重复") {
+        await step("一直显示时切换学习记录和图谱均可见图谱说明，切回仅初次显示后不再重复") {
             try await page("""
                 const {mode, hit, check, seen} = nativeExtras;
                 await mode('一直');
                 await until(() => $('[data-hint="talk.first"]') && box()?.placeholder.includes('Shift + Enter'));
                 for (let i = 0; i < 2; i++) {
-                  await hit('知识');
-                  await until(() => $('[data-hint="knowledge.what"]'));
-                  if (!i) await until(() => seen('knowledge.what'));
+                  await hit('学习记录');
+                  await until(() => $('.knowledge-changes'));
                   await hit('图谱');
                   await until(() => $('[data-hint="graph.moves"]'));
                 }
@@ -51,30 +50,27 @@ extension AppCheck {
                 const {mode, hit, graph} = nativeExtras;
                 await mode('仅初次显示');
                 await until(() => !$('[data-hint="talk.first"]') && !$('[data-hint="graph.moves"]'));
-                await hit('知识');
-                await until(() => $('.knowledge-search') && !$('[data-hint="knowledge.what"]'));
+                await hit('学习记录');
+                await until(() => $('.knowledge-changes'));
                 await hit('图谱'); await until(graph);
                 """)
         }
-        await step("重置已读后当前画面恢复说明，下一次打开知识区能再看到一次") {
+        await step("重置后当前图谱恢复说明，再次打开时不再打扰") {
             try await page("""
-                const {settings, hit, modal, seen, check} = nativeExtras;
+                const {settings, hit, modal, seen} = nativeExtras;
                 await settings();
                 await hit('重新显示初次说明', modal);
-                await until(() => !seen('knowledge.what'));
+                await until(() => !seen('graph.moves'));
                 await hit('关闭设置', modal); await until(() => !modal());
                 await until(() => $('[data-hint="talk.first"]') && $('[data-hint="graph.moves"]'));
-                await hit('知识'); await until(() => $('[data-hint="knowledge.what"]'));
-                await until(() => seen('knowledge.what'));
-                check($('.knowledge-search'), '没有打开知识区');
+                await until(() => seen('graph.moves'));
                 """)
             try await shot("说明-重新显示初次说明")
             try await page("""
                 const {hit} = nativeExtras;
+                await hit('学习记录'); await until(() => $('.knowledge-changes'));
                 await hit('图谱'); await until(nativeExtras.graph);
-                await hit('知识');
-                await until(() => $('.knowledge-search') && !$('[data-hint="knowledge.what"]'));
-                await hit('图谱'); await until(nativeExtras.graph);
+                await until(() => !$('[data-hint="graph.moves"]'));
                 """)
         }
         await step("只复制离线演示模板，不添加服务地址或密钥") {
@@ -98,13 +94,13 @@ extension AppCheck {
                 """)
             try await shot("模板-离线副本")
         }
-        await step("只把摘要和知识卡交给副本，默认对话不变，向量不能误选离线对话") {
+        await step("只把摘要和追问交给副本，默认对话不变，向量不能误选离线对话") {
             try await page("""
                 const s = nativeExtras, {tasks, field, assign, check} = s;
                 await tasks();
                 check(field('默认模型').value === s.defaultId && !field('对话').value, '对话没有跟随原来的默认模型');
                 check(field('向量').options.length === 1 && !field('向量').value, '离线模板不支持向量');
-                assign('早期对话摘要', s.copyId); assign('知识卡', s.copyId);
+                assign('早期对话摘要', s.copyId); assign('追问', s.copyId);
                 const before = await s.load();
                 check(!Object.keys(before.tasks).length, '没有点保存就写入了任务分配');
                 """)
@@ -113,12 +109,12 @@ extension AppCheck {
                 const s = nativeExtras, {saveTasks, check, load, copyCard, hit, modal} = s;
                 await saveTasks();
                 const after = await load(), keys = Object.keys(after.tasks).sort();
-                check(keys.join() === 'knowledge,summary' && keys.every(k => after.tasks[k] === s.copyId) &&
+                check(keys.join() === 'followUps,summary' && keys.every(k => after.tasks[k] === s.copyId) &&
                   after.defaultId === s.defaultId && byText('删除', copyCard())?.disabled, '任务范围不对或可以删除在用模板');
-                await hit('关闭模型模板与任务分配', modal); await until(() => !modal());
+                await hit('关闭设置', modal); await until(() => !modal());
                 const active = await s.read('settings/model?includeVersion=true');
                 check(active.provider === 'fake' && !active.keyOrigins.length &&
-                  active.taskModels?.knowledge?.profileName === s.copyName && active.taskModels?.summary?.profileName === s.copyName,
+                  active.taskModels?.followUps?.profileName === s.copyName && active.taskModels?.summary?.profileName === s.copyName,
                   '当前对话与任务设置不一致');
                 """)
         }
@@ -126,8 +122,8 @@ extension AppCheck {
             try await page("""
                 const s = nativeExtras, {profiles, tasks, field, check} = s;
                 await profiles(); await tasks();
-                check(field('早期对话摘要').value === s.copyId && field('知识卡').value === s.copyId &&
-                  !field('追问').value && !field('图示').value, '重新打开时任务分配丢失或影响了其他任务');
+                check(field('早期对话摘要').value === s.copyId && field('追问').value === s.copyId &&
+                  !field('融合').value && !field('静态图示').value && !field('意图识别').value, '重新打开时任务分配丢失或影响了其他任务');
                 await s.undoTemplate();
                 """)
             try await shot("模板-恢复单一离线模型")
@@ -139,9 +135,9 @@ extension AppCheck {
                 await send('步长太大会来回震荡吗'); await answered(1);
                 s.fork = $('.message.assistant').dataset.messageId;
                 await send('后来才提到的损失曲线'); await answered(2);
-                await hit('添加同级起点', graph);
-                fill(await until(() => $('[aria-label="同级主题"]')), peer);
-                await hit('创建起点');
+                await hit('新思路');
+                fill(await until(() => $('[aria-label="思路名称"]')), peer);
+                await hit('开始对话');
                 await until(() => title() === peer && !$('.message.user'));
                 await send(idea); await answered(1);
                 const nodes = await get('nodes');
@@ -260,8 +256,12 @@ extension AppCheck {
         };
         const hints = () => JSON.parse(localStorage.getItem('mindnova_hints') || '{"mode":"first","seen":{}}');
         const seen = key => !!hints().seen[key];
+        const settingsPage = async key => (await until(() => modal()?.querySelector('nav [data-page="' + key + '"]'))).click();
+        const templates = async () => (await until(() => modal()?.querySelector('.model-heading button'))).click();
         const settings = async () => {
           (await until(() => $('.settings-button'))).click();
+          await until(() => modal()?.querySelector('.settings-menu'));
+          await settingsPage('appearance');
           await until(() => modal()?.querySelector('input[name="hints"]'));
         };
         const mode = async name => {
@@ -270,8 +270,8 @@ extension AppCheck {
           await hit('关闭设置', modal); await until(() => !modal());
         };
         const profiles = async () => {
-          await settings();
-          (await until(() => modal()?.querySelector('.model-profile-link'))).click();
+          (await until(() => $('.settings-button'))).click();
+          await templates();
           await until(() => modal()?.querySelector('.profile-card'));
         };
         const close = async () => {
@@ -280,23 +280,27 @@ extension AppCheck {
           await until(() => !modal());
         };
         const status = text => until(() => $('.profile-manager [role="status"]')?.textContent.includes(text));
-        const field = key => [...document.querySelectorAll('.profile-editor label')]
-          .find(label => label.firstChild?.textContent.trim() === key)?.querySelector('select');
-        const tasks = async () => { await hit('任务分配', modal); await until(() => field('对话')); };
+        const field = key => [...document.querySelectorAll('.task-row select')]
+          .find(select => select.getAttribute('aria-label') === key && select.getClientRects().length);
+        const tasks = async () => { await settingsPage('tasks'); await until(() => field('对话')); };
         const assign = (key, value) => {
           const input = field(key);
           check(input && [...input.options].some(o => o.value === value && !o.disabled), '没有可用的' + key + '模板');
           input.value = value;
           input.dispatchEvent(new Event('change', {bubbles: true}));
         };
-        const saveTasks = async () => { await hit('保存分配', modal); await status('任务分配已保存'); };
+        const saveTasks = async () => {
+          await hit('保存分配', modal); await status('任务分配已保存');
+          await settingsPage('model'); await templates();
+          await until(() => modal()?.querySelector('.profile-card')?.getClientRects().length);
+        };
         const copyCard = () => [...document.querySelectorAll('.profile-card')].find(c => c.getAttribute('aria-label') === copyName);
         const undoTemplate = async () => {
           const state = await load(), copy = state.profiles.find(p => p.name === copyName);
           check(copy && copy.id !== base.defaultId && (!s.copyId || copy.id === s.copyId), '拒绝删除非测试模板');
           if (Object.keys(state.tasks).length) {
             await tasks();
-            assign('早期对话摘要', ''); assign('知识卡', '');
+            assign('早期对话摘要', ''); assign('追问', '');
             await saveTasks();
           }
           await hit('删除', copyCard);
@@ -319,8 +323,7 @@ extension AppCheck {
           ids: areas.map(r => r.id).sort(), defaultId: base.defaultId, faults: problems.length,
           layout: JSON.stringify(await read('regions/' + original + '/layout'))
         };
-        if (!$('[aria-label="区域名称"]')) await hit('＋ 新建');
-        fill(await until(() => $('[aria-label="区域名称"]')), topic); await hit('创建区域');
+        fill(await regionInput(), topic); await hit('创建区域');
         await until(() => title() === topic && $('.region-row.active')?.dataset.flip !== original);
         s.id = $('.region-row.active').dataset.flip;
         check(!s.ids.includes(s.id), '演练需要独立区域');
@@ -331,7 +334,7 @@ extension AppCheck {
     private func cleanNativeExtras() async throws {
         try await page("""
             if (!window.nativeExtras) return;
-            const s = nativeExtras, {check, close, modal, hit, topic, read, region, row, original, selected} = s;
+            const s = nativeExtras, {check, close, modal, hit, topic, read, row, original, selected} = s;
             await close();
             if ((await s.load()).profiles.some(p => p.name === s.copyName)) {
               await s.profiles(); await s.undoTemplate(); await close();
@@ -343,12 +346,11 @@ extension AppCheck {
             check(s.hints().mode === s.startMode, '未恢复原说明档位');
             const area = (await read('regions')).regions.find(r => r.id === s.id);
             check(!s.ids.includes(s.id) && area?.name === topic, '不删除非测试区域');
-            await hit('删除区域 ' + topic, row);
+            await requestRegionDeletion(s.id, topic);
             await until(() => modal()?.textContent.includes('确定删除「' + topic + '」'));
             await hit('确认删除', modal);
             await until(() => !row() && !modal());
-            if (!region(original).classList.contains('active')) region(original).querySelector('.region-select').click();
-            await until(() => $('.region-row.active')?.dataset.flip === original);
+            await pickRegion(original);
             const node = await until(() => [...document.querySelectorAll('.tree-row')].find(n => n.dataset.testid === selected));
             if (node.dataset.selected !== 'true') node.querySelector('.tree-select').click();
             await until(() => $('.tree-row.active')?.dataset.testid === selected && s.title());

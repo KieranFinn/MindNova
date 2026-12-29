@@ -13,10 +13,11 @@ from app.main import app
 from domain.model_settings import ModelSettings
 from domain.ports import LLMError
 from infra.model_probe import LocalEmbeddingClient
+from tests.http_helpers import LoopbackProvider
 from tests.test_model_profiles import FULL, KEY, PROFILES, ROOT, put, route, state
 
 
-class Provider:
+class Provider(LoopbackProvider):
     """根据收到的 URL 与请求体回复，保留每次调用用于断言。"""
 
     def __init__(self):
@@ -30,15 +31,9 @@ class Provider:
         self.pause.set()
         self.requested = asyncio.Event()
 
-    async def __aenter__(self):
-        self.server = await asyncio.start_server(self.handle, "127.0.0.1", 0)
-        self.url = f"http://127.0.0.1:{self.server.sockets[0].getsockname()[1]}/v1"
-        return self
-
-    async def __aexit__(self, *_):
+    async def __aexit__(self, *args):
         self.pause.set()
-        self.server.close()
-        await self.server.wait_closed()
+        await super().__aexit__(*args)
 
     async def handle(self, reader, writer):
         try:
@@ -77,7 +72,7 @@ class Provider:
 
 @pytest.mark.parametrize("task", [
     "RELATION_JUDGE_JSON", "GROUP_JSON", "DIAGRAM_JSON", "MERGE_POINTS_JSON", "MERGE_JSON",
-    "ABSTRACTION_JSON", "FOLLOW_UPS_JSON", "KNOWLEDGE_JSON", "BIGBANG_JSON",
+    "ABSTRACTION_JSON", "FOLLOW_UPS_JSON", "BIGBANG_JSON",
 ])
 async def test_one_call_promises_do_not_resend_if_the_provider_rejects_structured_output(task, monkeypatch):
     from infra import llm_client

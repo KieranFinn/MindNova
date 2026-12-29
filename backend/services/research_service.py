@@ -9,7 +9,7 @@ import time
 from uuid import uuid4
 
 from domain.datetime_utils import naive_utc, utc_now
-from domain.mtl import Invalid, MAX_FILE, canonical, decode, digest, fields, header, insist, integer, key, plan, word
+from domain.mtl import MAX_FILE, canonical, decode, digest, fields, header, insist, integer, key, plan, word
 from domain.mtl_select import resolve
 from domain.research import Connection, ResearchStore
 

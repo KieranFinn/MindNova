@@ -2,8 +2,6 @@ import { request, type Status } from './core';
 import { track } from '../pending';
 import type { Scope } from './inspiration';
 
-export type Relation = 'depends' | 'supports' | 'contrasts' | 'boundary' | 'example' | 'shared';
-
 export interface Reference {
   practiceId: string; questionId: string; questionVersion: number; messageId: string;
   number?: number; round?: number; group?: number; example?: string;
@@ -17,13 +15,12 @@ export interface Reference {
 }
 
 export interface Unit {
-  id: string; version: number; nodeId: string; kind: string; claim: string; locked: boolean;
-  origin: string; cardIds: string[]; change: string;
-  conditions: string[]; boundaries: string[]; examples: string[];
+  id: string; claim: string;
+  examples: string[];
   sources: { nodeId: string; messageId: string; sourceRevision: string;
-    quote?: string; cardId?: string; cardVersion?: number; verified?: boolean }[];
-  relations: { type: Relation; targetId: string; targetVersion: number; reason: string }[];
+    quote?: string }[];
   links: Reference[]; evidenceSeqs: number[];
+  law?: {figureId:string; framework:string; ruleId:string};
 }
 
 export interface Anchor { seq: number; label: string }
@@ -35,7 +32,7 @@ export interface Observation {
   followUp?: { messageId: string; seq: number; edited: boolean; result: string; evidence: Anchor[] } | null;
 }
 export interface Reading { enabled: boolean; observe: boolean; through: number; observations: Observation[] }
-export interface Units { maintenancePending?: boolean; schemaVersion: number; units: Unit[]; truncated: boolean }
+export interface Units { schemaVersion: number; units: Unit[]; truncated: boolean }
 
 const base = (s: Scope) => '/nodes/' + encodeURIComponent(s.nodeId);
 const query = (s: Scope) => '?regionId=' + encodeURIComponent(s.regionId);
@@ -47,7 +44,3 @@ export const setObservation = (s: Scope, policy: Partial<Pick<Reading, 'enabled'
   track(request<Status>(base(s) + '/inspiration', 'PUT', { regionId: s.regionId, ...policy }), [s.nodeId]);
 export const correctObservation = (s: Scope, token: string, action: 'reject' | 'restore') =>
   track(request<Status>(base(s) + '/inspiration', 'POST', { regionId: s.regionId, token, action }), [s.nodeId]);
-export const setRelation = (s: Scope, unit: Unit, target: Unit, type: Relation, remove: boolean) =>
-  track(request<Status>(base(s) + '/knowledge/units/' + encodeURIComponent(unit.id) + '/relations', 'POST',
-    { regionId: s.regionId, version: unit.version, targetId: target.id, targetVersion: target.version, type, remove }),
-  [s.nodeId, target.nodeId]);

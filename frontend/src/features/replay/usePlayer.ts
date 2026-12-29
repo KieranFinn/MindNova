@@ -5,7 +5,7 @@ import { calm, timing } from '../../shared/motion';
 import { windowShown } from '../../shared/shell';
 import { stayOn } from './frames';
 
-export const SPEEDS = [1, 2, 4, 0.5];
+const SPEEDS = [1, 2, 4, 0.5];
 
 /** 只计入前台播放时间。暂停、切回窗口或换挡时都从这一步原有的进度继续。 */
 export function usePlayer(count: number, start?: number) {

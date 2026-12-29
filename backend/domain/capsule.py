@@ -1,4 +1,4 @@
-"""灵感胶囊：不属于任何区域的临时会话。
+"""灵感胶囊：不属于任何区域的独立会话。
 
 它就是一个节点，只是归在一个并不存在的区域下面，所以提问、停止、重试都和普通节点一样；
 放进区域时改一下归属，对话原样跟过去。区域列表里没有这个编号，旧版本打开也只是看不见它。
@@ -14,11 +14,10 @@ from domain.node import Node
 from domain.operation import fingerprint_of
 
 CAPSULES = "capsules"
-CAPSULE_LIMIT = 20
 
 
 def in_queue_order(capsules: list[Node]) -> list[Node]:
-    """最近聊过的排在前面，超出数量时从队尾开始消失。"""
+    """最近聊过或取回的排在前面。显示范围由界面决定。"""
 
     def active(node: Node) -> datetime:
         return max(node.created_at, node.last_active_at or node.created_at)
@@ -37,13 +36,13 @@ class Adoption:
 
 
 class Adoptions(Protocol):
+    async def matching(self, query: str) -> list[tuple[str, str | None]]: ...
     async def record(self, node: Node, revision: str) -> int: ...
     async def current(self, node: Node) -> Adoption | None: ...
     async def returned(self, request_id: str) -> Adoption | None: ...
     async def close(self, adoption: Adoption, request_id: str) -> None: ...
     async def in_use(self, region_id: str) -> bool: ...
     async def referenced(self, node: Node) -> bool: ...
-    async def reading(self, node_id: str) -> bool: ...
     async def with_references(self, ids: list[str]) -> set[str]: ...
 
 

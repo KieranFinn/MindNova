@@ -228,7 +228,7 @@ export class CaseLibrary extends Changes {
                  reveal:Choice['reveal'],attempt:number,manual:boolean) {
     const next = active.source.get();
     const before = this.focus(messageId);
-    if (next.restoring || next.teaching || next.conflict || next.record.framework!==active.row.framework) {
+    if (next.teaching || next.conflict || next.record.framework!==active.row.framework) {
       if (before && before.active.row.questionId!==active.row.questionId) this.back(messageId);
       return;
     }

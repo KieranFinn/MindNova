@@ -2,6 +2,10 @@ import { tellShell } from './shell.ts';
 import { preferences } from './preferences.ts';
 import { calm, timing } from './motion.ts';
 
+export function defaultLampColor() {
+  return getComputedStyle(document.documentElement).getPropertyValue('--lamp-default').trim();
+}
+
 export const THEMES = [
   { id: 'light', label: '明亮' },
   { id: 'archive', label: '档案' },
@@ -10,19 +14,39 @@ export const THEMES = [
 ] as const;
 
 export type ThemeId = (typeof THEMES)[number]['id'];
+export const APPEARANCES = [{ id:'system', label:'跟随系统' }, ...THEMES] as const;
+type Appearance = (typeof APPEARANCES)[number]['id'];
 
 const KEY = 'deep_mind_hybrid_theme';
 
-export function readTheme(): ThemeId {
+export function readAppearance(): Appearance {
   const saved = preferences.getItem(KEY);
-  return THEMES.find((theme) => theme.id === saved)?.id ?? 'light';
+  return APPEARANCES.find(theme => theme.id === saved)?.id ?? 'system';
 }
 
+const scheme = () => typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : undefined;
+export const resolveTheme = (choice: Appearance, dark: boolean): ThemeId =>
+  choice === 'system' ? dark ? 'workshop' : 'light' : choice;
+export const readTheme = () => resolveTheme(readAppearance(), !!scheme()?.matches);
 const isDark = (value: string) => value === 'workshop' || value === 'hologram';
 let shifting: ReturnType<typeof setTimeout> | undefined;
+let detach: (() => void) | undefined;
 
-export function applyTheme(theme: ThemeId): void {
-  preferences.setItem(KEY, theme);
+/** 只有人主动选择才存偏好。系统切换、启动和离线导出只使用解析出的实际配色。 */
+export function applyTheme(choice: Appearance = readAppearance(), save = true) {
+  detach?.();
+  detach = undefined;
+  if (save) preferences.setItem(KEY, choice);
+  const media = choice === 'system' && scheme();
+  if (media) {
+    const update = () => paint(resolveTheme(choice, media.matches), true);
+    media.addEventListener('change', update);
+    detach = () => media.removeEventListener('change', update);
+    update();
+  } else paint(resolveTheme(choice, false), choice === 'system');
+}
+
+function paint(theme: ThemeId, system: boolean) {
   const { dataset } = document.documentElement;
   // 第一次上色不过渡，应用一打开就是对的颜色
   if (dataset.theme && dataset.theme !== theme) {
@@ -34,5 +58,5 @@ export function applyTheme(theme: ThemeId): void {
   dataset.theme = theme;
   // 窗口边框和打开瞬间的底色也跟着换
   const style = getComputedStyle(document.documentElement);
-  tellShell({ kind: 'theme', background: style.getPropertyValue('--window-side').trim(), dark: style.colorScheme === 'dark' });
+  tellShell({ kind: 'theme', background: style.getPropertyValue('--window-side').trim(), dark: style.colorScheme === 'dark', system });
 }

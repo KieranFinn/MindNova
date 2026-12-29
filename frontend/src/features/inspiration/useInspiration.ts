@@ -8,6 +8,8 @@ import { useEvent } from '../../shared/useEvent';
 import { useQuiet } from './useQuiet';
 
 interface Options {
+  /** 同一轮的模型联想只可借用空闲展示位，不能替代有证据的候选。 */
+  related?: { title: string; notice: boolean; open: () => void; dismiss: () => void };
   regionId: string | null;
   node?: ConversationNode;
   drafts: StoreApi<Record<string, string>>;
@@ -53,11 +55,11 @@ function valid(idea: Idea, through: number) {
 }
 
 /** 不创建临时对话、节点或草稿。只有主动补全会调用 setDraft，撤销关联永远不改正文。 */
-export function useInspiration({ node, regionId, drafts, answer, paused, focus, setDraft, canPrefill }: Options) {
+export function useInspiration({ node, regionId, drafts, answer, paused, focus, setDraft, canPrefill, related }: Options) {
   const nodeId = node?.id;
   const key = regionId && nodeId && answer && regionId === node?.regionId && !node.virtual && !node.lockedBy
     ? JSON.stringify([regionId, nodeId, node.adoptionVersion, node.parentId, node.sources, node.rounds, answer]) : '';
-  const [result, set] = useState<{ key: string; ticket?: Ticket }>();
+  const [result, set] = useState<{ key: string; ticket?: Ticket; available?: boolean }>();
   const [stage, enter] = useState<'rest' | 'preview' | 'draft'>('rest');
   // 常态只看有没有草稿。补全后才逐字核对，保证引用的确是用户自己编辑的这一份。
   const draft = useStore(drafts, texts => {
@@ -69,7 +71,7 @@ export function useInspiration({ node, regionId, drafts, answer, paused, focus, 
   const seen = useRef(new Set<string>());
   const pending = useRef(new Map<string, Promise<void>>());
   const ticket = key && result?.key === key ? result.ticket : undefined;
-  const waiting = result?.key !== key || !!ticket;
+  const waiting = result?.key !== key || !!ticket || Boolean(related && result.available);
   const { rail, composing, idle, defer } = useQuiet(Boolean(key && waiting && !paused && !draft && stage === 'rest'));
   const notify = useEvent((item: Ticket, action: Activity) => {
     const { token } = item.idea;
@@ -121,6 +123,10 @@ export function useInspiration({ node, regionId, drafts, answer, paused, focus, 
         if (enabled === true && idea && deadline && deadline > Date.now() && valid(idea, through) &&
             !['dismiss', 'reject', 'sent'].some(event => seen.current.has(event + '/' + idea.token))) {
           set({ key, ticket: { ...scope, key, idea, deadline } });
+          return;
+        }
+        if (enabled === true && !idea) {
+          set({ key, available: true });
           return;
         }
       } catch { /* 暂时读不到可靠依据时安静退出。 */ }
@@ -206,12 +212,18 @@ export function useInspiration({ node, regionId, drafts, answer, paused, focus, 
     };
   }, [ticket, stage, paused, close, complete, typed, remove, validNow]);
   const offer = useMemo(() => {
+    if (idle && related && !ticket && result?.key === key && result.available) {
+      return { id:related.notice ? key + '/' + related.title : undefined, title: related.title, defer, shown: () => undefined, dismiss: related.dismiss,
+        open: () => {
+          if (!composing.current && nodeId && canPrefill(nodeId)) related.open();
+        } };
+    }
     if (!idle || !ticket || ticket.deadline <= Date.now()) return;
     return {
-      title: ticket.idea.title, defer,
+      id:ticket.idea.token, title: ticket.idea.title, defer,
       shown: () => shown(ticket), open: () => open(ticket), dismiss: () => remove(ticket, 'dismiss'),
     };
-  }, [ticket, idle, shown, open, remove, defer]);
+  }, [ticket, idle, shown, open, remove, defer, related, key, result, nodeId, composing, canPrefill]);
   return { rail, offer, preview, close, take };
 }
 export type Inspiration = ReturnType<typeof useInspiration>;

@@ -1,3 +1,5 @@
+import { androidChannel } from './androidChannel';
+import { expandRegions } from './helpers';
 import { expect, test, type Page } from '@playwright/test';
 import { addRoot, composer, createRegion, currentTitle, nodeId, nodeMenu, regionId, selectTreeNode, send } from './helpers';
 
@@ -144,7 +146,8 @@ const drawnAt = (page: Page, title: string) => node(page, title).evaluate(el => 
   return [Math.round(point.e), Math.round(point.f)];
 });
 
-test('拖出自由区时切到另一区域，旧区域失败不能抹掉已打开的布局', async ({ page }) => {
+test('Android · 拖出自由区时切到另一区域，旧区域失败不能抹掉已打开的布局', async ({ page }) => {
+  await androidChannel(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   await createRegion(page, '保留坐标');
@@ -175,6 +178,7 @@ test('拖出自由区时切到另一区域，旧区域失败不能抹掉已打�
     await expect(area(page).locator('.shelf-item')).toHaveCount(0);
     await requested.promise;
     await button(page, '退出全屏').click();
+    await expandRegions(page);
     await page.getByTestId(`region-${next}`).locator('.region-select').click();
     await expect(currentTitle(page)).toHaveText('保留坐标');
     await expect.poll(() => drawnAt(page, '保留坐标')).toEqual([keep.x, keep.y]);
@@ -184,12 +188,14 @@ test('拖出自由区时切到另一区域，旧区域失败不能抹掉已打�
   await expect(page.getByRole('alert').filter({ hasText: '拖动写入失败' })).toBeVisible();
   await expect.poll(() => drawnAt(page, '保留坐标')).toEqual([keep.x, keep.y]);
   expect(await (await page.request.get(layout)).json()).toEqual({ positions: [keep] });
+  await expandRegions(page);
   await page.getByTestId(`region-${old}`).locator('.region-select').click();
   await expect.poll(() => within(page, '待放回')).toBe(true);
   expect(await (await page.request.get(`/api/v1/regions/${old}/layout`)).json()).toEqual({ positions: [] });
 });
 
-test('整理失败只还原原位，等待时又拖动过的节点保留最新落点', async ({ page }) => {
+test('Android · 整理失败只还原原位，等待时又拖动过的节点保留最新落点', async ({ page }) => {
+  await androidChannel(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   await createRegion(page, '手动摆放');
@@ -351,4 +357,31 @@ test('自由区手动位置、重组上下层与撤销均保留原来源', async
   await selectTreeNode(page, '原思路');
   await expect(page.locator('.message.user')).toHaveCount(1);
   await expect(page.locator('.message.user p')).toHaveText('初始提问');
+});
+
+test('星图唯一的起点可以跨栏放在左侧空自由区的标题上，拖回后仍是原对话', async ({ page }) => {
+  const title='跨栏暂存';
+  await page.setViewportSize({width:1280,height:1034});
+  await page.goto('/');
+  await createRegion(page,title);
+  await send(page,'从这里开始');
+  const id=await nodeId(page,title);
+  const left=page.locator('.tree-shelf');
+  const heading=left.locator('.shelf-heading');
+  await expect(heading).toBeDisabled();
+  const box=(await heading.boundingBox())!;
+  await drag(page,title,{x:box.x+box.width/2,y:box.y+box.height/2});
+  await expect(page.locator('.move-shadow')).toHaveCount(0,{timeout:2500});
+  await expect(left.locator('.tree-select')).toHaveText(title,{timeout:3000});
+  await expect(parked(page,title)).toBeVisible();
+  await expect(node(page,title)).toHaveCount(0);
+  await expect(page.locator('.message.user p')).toHaveText('从这里开始');
+  await page.reload();
+  await expect(left.locator('.tree-select')).toHaveText(title);
+  const tree=page.locator('.tree-section > .node-tree');
+  await left.locator('.tree-select').dragTo(tree);
+  await expect(node(page,title)).toBeVisible();
+  await expect(tree.locator('[data-space-node="'+id+'"]')).toBeVisible();
+  await expect(parked(page,title)).toHaveCount(0);
+  await expect(page.locator('.message.user p')).toHaveText('从这里开始');
 });

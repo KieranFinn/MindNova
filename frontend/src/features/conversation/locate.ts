@@ -22,6 +22,14 @@ function occurrence(text: string, { original, start, end }: Position): number {
 
 /** 一句原文在排好版的文字里从哪到哪；找不到就是 null。 */
 export function findQuote(shown: string, quote: string, position?: Position): [number, number] | null {
+  // 排版未改变的原文可逐字定位，保留首尾标点、符号和非 BMP 字符。
+  if (position && quote && shown === position.original && position.start >= 0) {
+    const chars = Array.from(shown);
+    if (position.end <= chars.length && chars.slice(position.start,position.end).join('') === quote) {
+      const at = chars.slice(0,position.start).join('').length;
+      return [at,at + quote.length];
+    }
+  }
   const page = flatten(shown, LETTERS);
   const { flat } = flatten(quote, LETTERS);
   if (!flat) return null;

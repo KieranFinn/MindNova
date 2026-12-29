@@ -6,16 +6,14 @@ import pytest
 
 from app.deps import get_llm_client
 from app.main import app
-from domain.analysis import KnowledgeCard
 from domain.context_policy import Restrictions
 from domain.datetime_utils import utc_now
 from domain.evidence import content_revision
-from domain.mkl import Relation
 from domain.model_profiles import ModelProfiles
 from domain.model_settings import ModelSettings
 from domain.node_summary import NodeSummary
 from domain.study import StudyChoice
-from infra.repositories import KnowledgeRepository, MessageRepository, NodeRepository, NodeSummaryRepository
+from infra.repositories import MessageRepository, NodeRepository, NodeSummaryRepository
 from infra.repositories.study import StudyRepository
 from infra.unit_of_work import SQLAlchemyUnitOfWork
 from services.context_estimate import ContextEstimator
@@ -40,7 +38,7 @@ def local(db, budget=4000, version=0):
     profiles = replace(ModelProfiles.single(ModelSettings("fake", "", "")), version=version)
     return NativeContext(MessageRepository(db), NodeSummaryRepository(db), MessageSummarizer(Blocked()),
                          SQLAlchemyUnitOfWork(db), NodeRepository(db), ContextWindowConfig(10, budget),
-                         knowledge_repo=KnowledgeRepository(db), study=StudyContext(StudyRepository(db), profiles))
+                         study=StudyContext(StudyRepository(db), profiles))
 
 
 async def exchange(db, node, question, answer):
@@ -94,7 +92,7 @@ async def test_unrelated_topic_private_records_and_disputed_evidence(db):
     ctx, node = local(db), region.root_node_id
     fact = await exchange(db, node, "分析英语语法", "限定动词与时态")
     store = ctx.study.store
-    await store.preferences(region.id, ctx.study.receiver, True, False)
+    await store.preferences(region.id, ctx.study.receiver, True)
     async def mark(kind, deck, op):
         return await store.record(region_id=region.id, node_id=node, message_id=fact.id, source_revision=content_revision(fact.content),
                                   kind=kind, subject_id=deck, version=1, operation_id=op,
@@ -157,25 +155,6 @@ async def test_branch_boundary_and_stale_summary(db, root):
         await ctx.recheck_scope(child.id, trace)
 
 
-async def test_card_item_and_source_are_different(db):
-    region = await create_region(db)
-    node = region.root_node_id
-    answer = await exchange(db, node, "求加速度", "独立原话")
-    text = "加速度随合力变化"
-    await KnowledgeRepository(db).save(KnowledgeCard("card1",region.id,node,answer.id,text,text,utc_now()))
-    scoped = Restrictions(items=("turn:" + answer.id,))
-    trace, sent = await inspect(db, local(db), node, "加速度", scoped)
-    assert trace.knowledge_ids == ("card1",) and text in sent and "独立原话" not in sent
-    _, sent = await inspect(db, local(db), node, "加速度", Restrictions(items=("card:card1",)))
-    assert text not in sent and "独立原话" in sent
-    await NodeSummaryRepository(db).save(NodeSummary(str(uuid4()), node, "独立原话缓存", 2, utc_now(), answer.seq))
-    again = await exchange(db, node, "跟进", "依据第一张卡得出的私有判断")
-    await MessageRepository(db).update(replace(again, context=trace))
-    trace, sent = await inspect(db, local(db), node, "加速度", Restrictions((answer.id,)))
-    assert trace.own_messages == 0 and not trace.knowledge_ids
-    assert all(value not in sent for value in ("独立原话", "私有判断", text))
-
-
 async def test_real_transport_single_call_and_no_hidden_repeat(client):
     class Mock:
         def __init__(self):
@@ -199,31 +178,6 @@ async def test_real_transport_single_call_and_no_hidden_repeat(client):
     assert len(fake.calls) == 2 and "上一轮专属语句" not in str(fake.calls[-1])
     trace = (await client.get(api + "/messages")).json()[-1]["context"]["audit"]
     assert trace["chatCalls"] == 1 and trace["summaryCalls"] == 0 and trace["firstTokenMs"] <= trace["elapsedMs"]
-
-
-
-async def test_confirmed_relation_is_only_one_hop_and_removal_is_immediate(db):
-    region = await create_region(db)
-    node = region.root_node_id
-    one = await exchange(db, node, "界面动作", "点击后直接开始。")
-    two = await exchange(db, node, "可用性", "尽量减少选项。")
-    three = await exchange(db, node, "改天再看", "暂不讨论。")
-    repo = KnowledgeRepository(db)
-    for key, answer, text in (("first", one, "重复按钮过多"), ("second", two, "降低决策成本"),
-                              ("third", three, "不能越过一层联动")):
-        await repo.save(KnowledgeCard(key,region.id,node,answer.id,text,text,utc_now()))
-    edge = Relation("first","first",1,"second","second",1,"supports",seq=1)
-    await repo.context_cards.save_edge(region.id,node,edge)
-    await repo.context_cards.save_edge(region.id,node,Relation("second","second",1,"third","third",1,"supports",seq=2))
-    ctx = local(db)
-    trace, sent = await inspect(db, ctx, node, "重复按钮")
-    assert "降低决策成本" in sent and "不能越过一层联动" not in sent
-    _, exc = await inspect(db, ctx, node, "重复按钮", Restrictions((two.id,)))
-    assert "降低决策成本" not in exc
-    await repo.context_cards.save_edge(region.id,node,replace(edge,removed=True,seq=3))
-    with pytest.raises(ConflictError):
-        await ctx.recheck_scope(node,trace)
-    assert "降低决策成本" not in (await inspect(db, ctx, node, "重复按钮"))[1]
 
 
 async def test_dropped_request_interruption_never_restores_omitted_source(client):

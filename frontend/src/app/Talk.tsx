@@ -3,13 +3,13 @@ import { useEvent } from '../shared/useEvent';
 import { inertRef } from '../shared/Linger';
 import { useLayoutEffect, useRef, type ReactElement } from 'react';
 import { ReturnCapsule } from '../features/capsule/CapsuleActions';
-import { useReferencePicker } from '../features/capsule/ReferencePicker';
 import { ConversationPanel } from '../features/conversation/ConversationPanel';
 import { ModelPending } from '../features/settings/ModelPending';
 import { localAddress } from '../shared/profileTemplate';
 import type { Message } from '../shared/types';
 import type { AppModel } from './useApp';
 import { Welcome } from './Welcome';
+import { useNodeDrift } from '../features/intent/useNodeDrift';
 
 const NO_MESSAGES: Message[] = [];
 
@@ -20,13 +20,14 @@ type Kept = { view: ReactElement; slot: number; id: string };
  * 隐藏时暂停，切回原节点时重新接收当前数据。切换区域、删除来源或替换固定项即释放。
  */
 export function Talk({ app }: { app: AppModel }) {
+  const drift = useNodeDrift(app);
   const activeSlot = useRef(0);
   const kept = useRef<Kept>();
   const { saved, item } = app.dock;
   const exists = saved && (app.nodes[saved.nodeId] || app.capsules.some(c => c.id === saved.nodeId));
   const retained = exists && kept.current?.id === saved.id ? kept.current : undefined;
   const slot = retained ? (item ? retained.slot : 1 - retained.slot) : activeSlot.current;
-  const view = <ActiveTalk app={app} />;
+  const view = <ActiveTalk app={app} drift={drift} />;
   useLayoutEffect(() => {
     activeSlot.current = slot;
     if (item && app.activeNode?.id === item.nodeId) kept.current = { view: <ActiveTalk app={app} parked />, slot, id: item.id };
@@ -42,32 +43,27 @@ export function Talk({ app }: { app: AppModel }) {
 }
 
 /** 中间：正在看的这段对话。一个区域都没有时是欢迎页。 */
-function ActiveTalk({ app, parked = false }: { app: AppModel; parked?: boolean }) {
+function ActiveTalk({ app, parked = false, drift }: { app: AppModel; parked?: boolean; drift?:ReturnType<typeof useNodeDrift> }) {
   const { activeNode: node, activeRegion, capsule, chat, composer, workspace } = app;
   const summary = app.settings?.taskModels?.summary;
   const summaryNote = summary?.provider === 'openai'
     ? `长对话可能把早期内容发送给摘要模板「${summary.profileName ?? summary.model}」${localAddress(summary.baseUrl) ? '。' : '，可能收费。'}`
     : undefined;
   const draft = useStore(composer.drafts, texts => node ? texts[node.id] ?? '' : '');
-  const references = useReferencePicker(app.regions, capsule ? draft : '', capsule?.id);
+  const panes = { ...app.sides, docked:!!app.dock.item, search:app.openSearch };
   const retry = useEvent((nodeId: string, requestId?: string) => {
-    if (!node || parked) return;
+    if (!node || nodeId !== node.id || parked) return;
     const original = chat.prepareRetry(nodeId, requestId, node);
     if (!original) return;
-    if (!original.ids.length) return original.onConfirm();
-    if (!capsule) {
-      app.setNotice('这次提问参考过研究区域。收纳后不能再次读取原资料，请另发一问。');
-      return;
-    }
-    references.open(original.prompt, original);
+    if (!original.restricted) return original.onConfirm();
+    app.setNotice('这次提问引用过旧资料，请核对内容后另发一问。');
   });
   if (!node) {
     return (
       <Welcome
         loading={workspace.nodesLoading || (workspace.regionsLoading && !app.regions.length)}
-        error={workspace.nodeError}
-        hasRegions={app.regions.length > 0}
-        onOpenRegions={() => app.setDrawer('left')}
+        error={workspace.nodeError || workspace.regionError}
+        app={app} panes={panes}
         onRetry={workspace.load}
       />
     );
@@ -75,8 +71,8 @@ function ActiveTalk({ app, parked = false }: { app: AppModel; parked?: boolean }
   const page = chat.pages[node.id];
   return (
     <>
-    {capsule && references.dialog}
     <ConversationPanel
+      drift={drift}
       node={node}
       parked={parked}
       nodes={app.nodes}
@@ -85,34 +81,30 @@ function ActiveTalk({ app, parked = false }: { app: AppModel; parked?: boolean }
       loading={page?.loading ?? true}
       loadError={page?.error}
       draft={draft}
+      intentEngine={parked ? undefined : app.intentEngine}
       inspiration={parked ? undefined : app.inspiration.preview}
       highlight={app.highlight}
       offline={app.offline}
-      modelWait={!app.settings && <ModelPending retry={app.retrySettings} />}
+      modelWait={app.starting === node.id ? <span role="status">正在创建研究区域…</span>
+        : !app.settings ? <ModelPending retry={app.retrySettings} />
+        : app.needsModel && <button type="button" className="text-button" onClick={() => app.setSettingsOpen('model')}>
+          连接模型后继续提问
+        </button>}
       summaryNote={summaryNote}
       focusRequest={composer.focusRequest}
-      onOpenRegions={() => app.setDrawer('left')}
-      onOpenTools={() => app.setDrawer('right')}
-      onOpenSettings={() => app.setSettingsOpen(true)}
-      onNavigate={app.openNode}
+      panes={panes}
+      onOpenSettings={page => app.setSettingsOpen(page ?? 'model')}
+      modelVersion={app.settings?.version}
+      onRepair={app.setSettingsOpen}
+      onNavigate={capsule ? app.openCapsule : app.openNode}
       onConfirmVirtual={workspace.confirmVirtual}
       onDraft={(value) => composer.setDraft(node.id, value)}
-      onSend={intent => {
-        if (!capsule) { app.sendDraft(undefined, intent); return true; }
-        if (!references.ready(intent)) return false;
-        app.sendDraft(references.selected, intent);
-        references.clear();
-        return true;
-      }}
+      onSend={intent => { app.sendDraft(intent); return true; }}
       onCancel={() => chat.cancel(node.id)}
-      onRetryLast={() => retry(node.id)}
       onRetryLoad={app.reloadMessages}
       onQuote={app.quoteText}
-      onBranchText={app.branchText}
-      onBranch={app.branch}
       onAsk={app.ask}
       onRetry={retry}
-      onKnowledge={capsule ? undefined : app.openKnowledge}
       merge={app.merging.side}
       returnAction={node.adoptionVersion && !node.parentId && !node.lockedBy && (
         <ReturnCapsule key={node.id} node={node} count={app.capsules.length} generating={app.generating.has(node.id)}
@@ -121,7 +113,6 @@ function ActiveTalk({ app, parked = false }: { app: AppModel; parked?: boolean }
       )}
       capsule={capsule && {
         regionName: activeRegion?.name, onAdopt: () => app.capsuleFlow.adopt(capsule, activeRegion!.id).land(),
-        trigger: references.trigger, selected: references.selected,
       }}
     />
     </>

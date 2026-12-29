@@ -123,7 +123,7 @@ def valid_tour(spec: Spec, raw: object) -> None:
             or raw.get("scripted", False) is not bool(spec.get("lesson") or spec.get("walk"))):
         raise ValueError("讲解状态无效")
     path = raw.get("path")
-    if not isinstance(path, list) or not 1 <= len(path) <= 32:
+    if not isinstance(path, list) or not 1 <= len(path) <= (96 if spec.get("logic") else 32):
         raise ValueError("讲解路径过长")
     graph = "nodes" in spec
     steps = spec.get("walk", {}).get("steps", [])
@@ -152,7 +152,7 @@ def valid_tour(spec: Spec, raw: object) -> None:
 
 
 def align_lesson(spec: Spec, state: Spec) -> Spec:
-    """离线导览换成模型讲解后，历史版本仍按原节点或物理时间定位。"""
+    """离线导览换成模型讲解后，当前现场按原节点或物理时间定位。"""
     tour = state.get("tour") if isinstance(state, dict) else None
     if not spec.get("lesson") or not isinstance(tour, dict) or tour.get("scripted"):
         return state

@@ -10,15 +10,18 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 
 from app.deps import get_database_path, get_operations, get_profile_service, get_settings_service
+from app.deps_study import get_embedded_intent
 from domain.model_profiles import ID, ModelProfiles
 from services.drafts import Drafts
+from services.embedded_intent import EmbeddedIntent
 from services.operations import Operations, Settle
 from services.profile_service import ProfileService
 from services.settings_service import ConnectionCheck, SettingsService
-from web.errors import http_error
+from web.errors import api_errors, http_error
 from web.run_task import run_task
 from web.schemas.settings import (
-    ConnectionCheckResponse, ConnectionRequest, ModelSettingsRequest, ModelSettingsResponse,
+    CatalogRequest, CatalogResponse, ConnectionCheckResponse, ConnectionRequest, ModelSettingsRequest, ModelSettingsResponse,
+    LocalRequest, LocalResponse,
     ProbeRequest, ProfileRequest, ProfileResponse, ProfilesResponse, StorageResponse, TaskModelResponse, TaskRequest,
 )
 
@@ -45,13 +48,32 @@ ProfileId = Annotated[str, Path(pattern=ID)]
 _checks = Drafts[ConnectionCheck]()
 _SCOPE = "@settings"
 _SESSION = secrets.token_bytes(32)
+Local = Annotated[EmbeddedIntent | None, Depends(get_embedded_intent)]
+
+
+@router.get("/local-intent", response_model=LocalResponse, response_model_exclude_none=True)
+async def local_status(local: Local, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    if not local:
+        raise HTTPException(404, "当前环境没有本机意图引擎。")
+    return local.status()
+
+
+@router.post("/local-intent", response_model=LocalResponse, response_model_exclude_none=True)
+async def manage_local(req: LocalRequest, local: Local, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    if not local:
+        raise HTTPException(404, "当前环境没有本机意图引擎。")
+    with api_errors():
+        return await local.manage(req.command, req.variant, req.revision)
 
 
 @router.get("/model", response_model=ModelSettingsResponse, response_model_exclude_none=True)
 async def get_model_settings(
+    local: Local,
     service: SettingsService = Depends(get_settings_service), include_version: bool = Query(False, alias="includeVersion"),
 ):
-    return _response(service, include_version)
+    return _response(service, include_version, local)
 
 
 @router.get("/storage", response_model=StorageResponse)
@@ -62,10 +84,18 @@ async def get_storage(database: str = Depends(get_database_path)):
 @router.put("/model", response_model=ModelSettingsResponse, response_model_exclude_none=True)
 async def save_model_settings(
     req: ModelSettingsRequest,
+    local: Local,
     service: SettingsService = Depends(get_settings_service),
 ):
     service.save(req.provider, req.model, req.base_url, req.api_key, req.expected_version)
-    return _response(service, req.expected_version is not None)
+    return _response(service, req.expected_version is not None, local)
+
+
+@router.post("/model/catalog", response_model=CatalogResponse, response_model_exclude_none=True)
+async def model_catalog(req: CatalogRequest, response: Response, service: SettingsService = Depends(get_settings_service)):
+    response.headers["Cache-Control"] = "no-store"
+    with api_errors(model_errors=True):
+        return await service.catalog(**req.model_dump())
 
 
 @router.post("/model/test", response_model=ConnectionCheckResponse)
@@ -84,7 +114,7 @@ async def test_model_settings(
     )
 
 
-def _response(service: SettingsService, include_version: bool) -> ModelSettingsResponse:
+def _response(service: SettingsService, include_version: bool, local: EmbeddedIntent | None = None) -> ModelSettingsResponse:
     state = service.store.load_profiles()
     settings = state.chat.settings
     return ModelSettingsResponse(
@@ -92,6 +122,8 @@ def _response(service: SettingsService, include_version: bool) -> ModelSettingsR
         model=settings.model,
         base_url=settings.base_url,
         key_origins=service.key_origins(),
+        local_intent=LocalResponse.model_validate(local.status()) if local and include_version else None,
+        intent_source=state.intent_source if include_version else None,
         locked=state.locked,
         version=state.version if include_version else None,
         profile_name=state.chat.name if include_version else None,
@@ -126,7 +158,7 @@ async def delete_profile(
 
 @router.put("/model-tasks", response_model=ProfilesResponse)
 async def assign_tasks(req: TaskRequest, service: ProfileService = Depends(get_profile_service)):
-    return _public(service.assign(req.expected_version, req.default_id, req.tasks))
+    return _public(service.assign(req.expected_version, req.default_id, req.tasks, req.intent_source))
 
 
 @router.post("/model-profiles/{profile_id}/test", response_model=ConnectionCheckResponse)
@@ -166,5 +198,28 @@ def _public(state: ModelProfiles) -> ProfilesResponse:
     ]
     return ProfilesResponse(
         profiles=items, default_id=state.default_id, tasks=dict(state.tasks), version=state.version,
+        intent_source=state.intent_source,
         locked=state.locked, problem=state.problem,
     )
+
+
+@router.get("/graphic-packs")
+async def graphic_catalog(request: Request):
+    library = getattr(request.app.state, "graphics", None)
+    if library is None:
+        raise HTTPException(404, "当前环境没有可用的图形包源。")
+    return library.listing()
+
+
+@router.post("/graphic-packs/{key}")
+@router.delete("/graphic-packs/{key}")
+async def change_graphic_pack(key: str, request: Request):
+    library = getattr(request.app.state, "graphics", None)
+    if library is None or key not in library.catalog:
+        raise HTTPException(404, "没有这个可选图形包。")
+    try:
+        return await library.change(key, request.method == "POST")
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    except OSError:
+        raise HTTPException(503, "无法读取或保存图形包，请检查本机包源与目录权限。") from None

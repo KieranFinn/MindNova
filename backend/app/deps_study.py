@@ -1,13 +1,15 @@
 """个人学习相关服务的装配。"""
-from fastapi import Depends
+from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.deps import get_history_service, get_model_profiles
+from app.deps import get_llm_client, get_operations, get_model_profiles, get_settings_store
+from app.node_reviews import NodeReviews
+from app.light_tasks import once
 from app.sync_owner import SyncOwner
 from domain.model_profiles import ModelProfiles
 from infra.db import get_db
-from infra.repositories import KnowledgeRepository, MessageRepository, NodeRepository
-from infra.repositories.cards import CardRepository
+from infra.repositories import GenerationRepository, MessageRepository, NodeRepository, RegionRepository
+from infra.repositories.mkl_material import MaterialReader
 from infra.repositories.figures import FigureRepository
 from infra.repositories.practice import PracticeRepository
 from infra.repositories.practice_cases import CaseRepository
@@ -18,11 +20,25 @@ from services.research_region import ResearchRegions
 from services.research_service import ResearchService
 from infra.repositories.inspiration import InspirationRepository
 from services.insight_service import InsightService
+from services.intent_service import IntentService
+from services.embedded_intent import EmbeddedIntent
 from infra.unit_of_work import SQLAlchemyUnitOfWork
 from services.study_context import StudyContext
-from services.card_editor import CardEditor
-from services.history_service import HistoryService
+from infra.repositories.node_basis import BasisRepository
+from services.knowledge_units import KnowledgeUnits
 from services.study_service import StudyService
+
+
+def get_embedded_intent(request: Request) -> EmbeddedIntent | None:
+    return getattr(request.app.state, "embedded_intent", None)
+
+
+def get_intent_service(request: Request, node_id: str, db: AsyncSession = Depends(get_db),
+                       profiles=Depends(get_model_profiles)) -> IntentService:
+    reviews = getattr(request.app.state, "node_reviews", None)
+    return IntentService(NodeRepository(db), MessageRepository(db), GenerationRepository(db), RegionRepository(db),
+                         BasisRepository(db), StudyContext(StudyRepository(db), profiles),
+                         reviews.joins.get((db.bind, node_id)) if reviews else None)
 
 
 def get_research_regions(db: AsyncSession = Depends(get_db)) -> ResearchRegions:
@@ -46,6 +62,25 @@ def get_study(db: AsyncSession = Depends(get_db), profiles: ModelProfiles = Depe
                         PracticeRepository(db), CaseRepository(db), SQLAlchemyUnitOfWork(db))
 
 
-def get_card_editor(db: AsyncSession = Depends(get_db), history: HistoryService = Depends(get_history_service)) -> CardEditor:
-    return CardEditor(NodeRepository(db), MessageRepository(db), KnowledgeRepository(db),
-                      CardRepository(db), StudyRepository(db), history, SQLAlchemyUnitOfWork(db))
+def get_knowledge_units(db: AsyncSession = Depends(get_db)) -> KnowledgeUnits:
+    return KnowledgeUnits(NodeRepository(db), MessageRepository(db), StudyRepository(db), MaterialReader(db))
+
+
+def get_node_reviews(request: Request, db: AsyncSession = Depends(get_db), settings=Depends(get_settings_store),
+                     profiles=Depends(get_model_profiles), client=Depends(get_llm_client),
+                     local=Depends(get_embedded_intent)):
+    reviews = getattr(request.app.state, "node_reviews", None)
+    if not reviews or reviews.closed:
+        request.app.state.node_reviews = reviews = NodeReviews()
+
+    def register(service, version, plan):
+        listener = reviews.dispatch(db, settings, profiles, client, local, version, plan, service=service)
+        service.event_bus.subscribe("MessageAppended", listener)
+    return register
+
+
+def get_practice_analysis(settings=Depends(get_settings_store), profiles=Depends(get_model_profiles),
+                          client=Depends(get_llm_client), operations=Depends(get_operations)):
+    def analyze(scope, region, version, work):
+        return once("coach", scope, region, version, profiles, settings, client, operations, work)
+    return analyze

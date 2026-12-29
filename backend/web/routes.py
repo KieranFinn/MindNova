@@ -111,7 +111,7 @@ async def list_nodes(
     if await service.get_region(region_id) is None:
         raise HTTPException(404, "区域不存在，可能已被删除")
     nodes = await service.list_nodes_by_region(region_id)
-    stats = await service.node_stats(region_id, nodes)
+    rounds = await service.node_rounds(nodes)
     counts = {}
     if local_research(request):
         counts = await research.counts(region_id)
@@ -120,8 +120,7 @@ async def list_nodes(
     return [
         NodeResponse.model_validate({
             **node.__dict__,
-            "rounds": stats[node.id].rounds,
-            "knowledge_count": stats[node.id].knowledge,
+            "rounds": rounds.get(node.id, 0),
             "research_count": counts.get(node.id),
         })
         for node in nodes
@@ -145,7 +144,7 @@ async def create_child_node(
     service: NodeService = Depends(get_node_service),
 ):
     with api_errors():
-        return await service.create_child_node(parent_node_id, req.title, req.fork_message_id, req.id)
+        return await service.create_child_node(parent_node_id, req.title, req.fork_message_id, req.id, selection=req.selection)
 
 
 @router.post("/regions/{region_id}/roots", response_model=NodeResponse)

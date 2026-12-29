@@ -1,8 +1,7 @@
 """沿用 region_steps 的单一提交顺序。活动正文拆开，以便按需读和彻底撤回。"""
 import json
-import logging
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import aliased
 
@@ -13,7 +12,7 @@ from domain.ports import RepositoryIntegrityError
 from domain.study import StudyFact, StudyPolicy, caption
 from infra.db import DBCapsuleAdoption, DBMessage, DBNode, DBStep
 from infra.repositories.base import SQLiteRepository
-from infra.schema import DBCardDraft, DBMaintenance, DBStudy as Row, DBStudyPolicy
+from infra.schema import DBStudy as Row, DBStudyPolicy
 
 
 def _unpack(row, at) -> StudyFact | None:
@@ -118,14 +117,32 @@ class StudyRepository(SQLiteRepository):
         rows = await self.db.execute(query.order_by(Row.seq.desc()).limit(max(0, min(limit, 5000))))
         return [item for row, at in rows if (item := _unpack(row, at))]
 
-    async def by_seq(self, region_id: str, seq: int) -> StudyFact | None:
+    async def by_seq(self, region_id: str, seq: int, *, for_chat: bool = False) -> StudyFact | None:
         query = _scope(region_id).add_columns(DBMessage.content).where(Row.seq == seq)
+        if for_chat:
+            query = query.where(Row.kind.notin_(("practice.answered", "practice.hint", "practice.revealed"))
+                                | ~practice_disputed(region_id))
         match = (await self.db.execute(query)).one_or_none()
         if not match:
             return None
         row, at, source = match
         fact = _unpack(row, at)
         return fact if fact and source and content_revision(source) == fact.source_revision else None
+
+    async def chat_sources(self, region_id: str, node_id: str, seqs: set[int]) -> dict[int, StudyFact]:
+        """按回执批量复核，不按当前时间补取答题现场。原文版本由调用方用同一批可见消息核对。"""
+        ids = sorted(seqs)
+        result = {}
+        for start in range(0, len(ids), 500):
+            rows = await self.db.execute(_scope(region_id).where(
+                Row.node_id == node_id, Row.seq.in_(ids[start:start + 500]),
+                Row.kind.in_(("practice.answered", "practice.hint", "practice.revealed", "figure.experiment")),
+                (Row.kind == "figure.experiment") | ~practice_disputed(region_id)))
+            for row, at in rows:
+                fact = _unpack(row, at)
+                if fact and fact.actor == "user":
+                    result[fact.seq] = fact
+        return result
 
     async def boundary(self, region_id: str, node_id: str, question_id: str) -> int | None:
         if region_id == CAPSULES:
@@ -146,49 +163,17 @@ class StudyRepository(SQLiteRepository):
         return row.seq - 1
 
     async def policy(self, region_id: str, receiver: str, node_id: str | None = None) -> StudyPolicy:
-        row = (await self.db.execute(select(DBStudyPolicy.chat_version, DBStudyPolicy.suggest_cards)
-                                     .where(DBStudyPolicy.region_id == region_id))).one_or_none()
+        version = await self.db.scalar(select(DBStudyPolicy.chat_version).where(DBStudyPolicy.region_id == region_id))
         exists = False
         if node_id:
             exists = bool(await self.db.scalar(select(Row.seq).where(
                 Row.region_id == region_id, Row.node_id == node_id,
                 Row.kind.in_(("practice.answered", "figure.experiment", "practice.hint", "practice.revealed"))).limit(1)))
-        return StudyPolicy(region_id, bool(row and receiver and row[0] == receiver), bool(row and row[1]),
-                           has_study=exists)
+        return StudyPolicy(region_id, bool(receiver and version == receiver), has_study=exists)
 
-    async def preferences(self, region_id: str, receiver: str, chat: bool | None, cards: bool | None) -> None:
-        changes = {}
-        if chat is not None:
-            changes["chat_version"] = receiver if chat else None
-        if cards is not None:
-            changes["suggest_cards"] = int(cards)
-        if changes:
-            await self.db.execute(insert(DBStudyPolicy).values(region_id=region_id, **changes)
-                                  .on_conflict_do_update(index_elements=["region_id"], set_=changes))
-        if cards is False:
-            await self.db.execute(delete(DBMaintenance).where(DBMaintenance.region_id == region_id))
-            await self.db.execute(delete(DBCardDraft).where(DBCardDraft.region_id == region_id,
-                                                           DBCardDraft.state == "pending"))
-
-    async def enqueue(self, node_id: str, message_id: str, revision: str) -> None:
-        try:
-            async with self.db.begin_nested():
-                await self._enqueue(node_id, message_id, revision)
-        except Exception:
-            logging.getLogger(__name__).warning("无法登记本机摘录，对话照常完成。")
-
-    async def _enqueue(self, node_id: str, message_id: str, revision: str) -> None:
-        region = await self.db.scalar(select(DBNode.region_id).join(DBStudyPolicy,
-            DBStudyPolicy.region_id == DBNode.region_id).where(DBNode.id == node_id,
-            DBStudyPolicy.suggest_cards == 1, DBNode.region_id != CAPSULES))
-        if not region:
+    async def preferences(self, region_id: str, receiver: str, chat: bool | None) -> None:
+        if chat is None:
             return
-        count = await self.db.scalar(select(func.count()).select_from(DBMaintenance).where(
-            DBMaintenance.kind == "card.local", DBMaintenance.state.in_(("pending", "working"))))
-        if count >= 128:
-            return
-        await self.db.execute(insert(DBMaintenance).values(
-            key=f"card:{message_id}:{revision}", region_id=region, node_id=node_id,
-            message_id=message_id, revision=revision, kind="card.local", state="pending",
-            attempts=0, priority=10, created_at=naive_utc(utc_now()),
-        ).on_conflict_do_nothing())
+        changes = {"chat_version": receiver if chat else None}
+        await self.db.execute(insert(DBStudyPolicy).values(region_id=region_id, **changes)
+                              .on_conflict_do_update(index_elements=["region_id"], set_=changes))

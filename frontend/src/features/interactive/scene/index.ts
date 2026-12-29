@@ -1,5 +1,6 @@
 import type { CreateScene, Frame, Readout } from '../contract.ts';
 import { visiblePin } from '../cameraMotion.ts';
+import { canvasFamily, canvasScale } from '../canvasFont.ts';
 import { Annotations } from './annotations.ts';
 import { Device, type DrawItem } from './device.ts';
 import { Director } from './director.ts';
@@ -36,13 +37,15 @@ export const createScene: CreateScene = ({ctx,gpu,invalidate,displayed},spec)=>{
     return 'Canvas 3D';
   }
   return {
+    prepareInput: params=>model.prepareInput(params),
     draw(frame:Frame): Readout {
       last=undefined;
       if(frame.width<80||frame.height<80){gpu.hidden=true;return {text:'扩大画面继续观察'};}
       const d = frame.direction;
       const guided = d?.tour.mode === 'guide' && !d.tour.manual;
       const focus = guided && d ? d.chapter.focus : empty;
-      const key = guided && d ? (d.tour.compare===undefined ? d.chapter.id : 1000+d.chapter.id*32+d.tour.compare) : -1;
+      const shot = d?.chapter.decision?.group ?? d?.chapter.id ?? -1;
+      const key = guided && d ? (d.tour.compare===undefined ? shot : 1000+shot*32+d.tour.compare) : -1;
       let mask = masks.get(key);
       if (!mask) {
         mask = spec.objects.map((_,id)=>focus.some(root=>marks.related(id,root)>0));
@@ -75,10 +78,10 @@ export const createScene: CreateScene = ({ctx,gpu,invalidate,displayed},spec)=>{
       } catch {
         gpu.hidden=true;
         ctx.save();
-        ctx.font='13px -apple-system, sans-serif';ctx.fillStyle=frame.palette.ink;ctx.textAlign='center';
+        ctx.font=13*canvasScale(ctx)+'px '+canvasFamily(ctx);ctx.fillStyle=frame.palette.ink;ctx.textAlign='center';
         ctx.fillText('当前参数超出模型的可绘制范围',frame.width/2,frame.height/2);
         ctx.restore();
-        return {text:'请调整参数或复位，之前的版本已保留。',done:true};
+        return {text:'请调整参数，或点复位后重试。',done:true};
       }
       const renderer=render(cam,frame); last=cam;
       marks.draw(ctx,shown,items,cam,lit,director.framing);

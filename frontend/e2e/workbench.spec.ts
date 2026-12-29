@@ -1,6 +1,7 @@
+import { androidChannel } from './androidChannel';
 import { expect, test } from '@playwright/test';
 import {
-  rootAction, artifact, branchLast, createRegion, nodeId, openRegions, regionId, selectRegion, selectTreeNode, send,
+  rootAction, artifact, branchLast, createRegion, nodeActions, nodeId, openRegions, regionId, selectRegion, selectTreeNode, send,
 } from './helpers';
 import { compare, openBigBang, test as reportTest } from './report-session';
 
@@ -16,7 +17,7 @@ test('T4 切换区域后迟到片段仍隔离，失败不显示完成', async ({
   await expect(page.locator('.message.assistant[data-status="completed"]').last()).not.toContainText('B_FLOW_MARKER');
 
   await send(page, '[模拟中断] 中断测试');
-  await expect(page.getByRole('alert').filter({ hasText: '模拟回答中途断开' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: '只收到部分回答' })).toBeVisible();
   await expect(page.locator('.message.assistant[data-status="completed"]')).toHaveCount(1);
   await page.reload();
   await expect(page.locator('.message.assistant[data-status="interrupted"]')).toContainText('未完成');
@@ -27,6 +28,7 @@ test('T4 切换区域后迟到片段仍隔离，失败不显示完成', async ({
 test('T5 390px 窄屏抽屉、刷新与草稿', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
+  await expect(page.locator('.left-sidebar')).toBeAttached();
   await createRegion(page, '移动研究');
   await send(page, '移动端根问题');
   await branchLast(page, '移动子分支');
@@ -42,7 +44,8 @@ test('T5 390px 窄屏抽屉、刷新与草稿', async ({ page }) => {
   await page.screenshot({ path: artifact('T5-mobile-390.png'), fullPage: true });
 });
 
-test('T6 图谱联动、祖先高亮、拖拽持久化、整理与删除', async ({ page }) => {
+test('Android · T6 图谱联动、祖先高亮、拖拽持久化、整理与删除', async ({ page }) => {
+  await androidChannel(page);
   await page.goto('/');
   await createRegion(page, '图谱区域');
   await send(page, '根回答');
@@ -97,6 +100,7 @@ test('T6 图谱联动、祖先高亮、拖拽持久化、整理与删除', async
     beforeNodes.map((node: { id: string; parentId: string }) => [node.id, node.parentId]),
   );
   await selectTreeNode(page, '图谱 C');
+  await nodeActions(page, '图谱 C');
   await page.getByRole('button', { name: '删除节点 图谱 C' }).click();
   await page.getByRole('button', { name: '确认删除' }).click();
   await page.reload();
@@ -222,7 +226,7 @@ test('在手机上取消抽象或找不到联系时，原来的起点保持独�
   await expect(tree.locator('.tree-row')).toHaveCount(2);
 });
 
-reportTest('T7 追问仅执行一次、知识去重、报告刷新与引用回跳', async ({ page, reports }) => {
+reportTest('T7 追问仅执行一次、报告刷新与引用回跳', async ({ page, reports }) => {
   const posts: string[] = [];
   page.on('request', request => {
     if (request.url().endsWith('/analysis/bigbang') && request.method() === 'POST') posts.push(request.postDataJSON().requestId);
@@ -252,21 +256,6 @@ reportTest('T7 追问仅执行一次、知识去重、报告刷新与引用回�
   expect(childMessages.filter((message: { role: string }) => message.role === 'assistant')).toHaveLength(1);
 
   await selectTreeNode(page, '分析区域');
-  await page.locator('.message.assistant[data-status="completed"]').getByRole('button', { name: '知识卡' }).click();
-  await page.getByRole('button', { name: '从所选回答提取 / 刷新' }).click();
-  await expect(page.locator('.knowledge-card')).toHaveCount(1);
-  await page.getByRole('button', { name: '从所选回答提取 / 刷新' }).click();
-  await expect(page.locator('.knowledge-card')).toHaveCount(1);
-  await page.getByRole('textbox', { name: '知识关键词' }).fill('分析根问题');
-  await page.getByRole('button', { name: '检索', exact: true }).click();
-  await expect(page.locator('.knowledge-card')).toHaveCount(1);
-  await expect(page.locator('.match-keywords')).toContainText('分析根问题');
-  await page.getByRole('textbox', { name: '知识关键词' }).fill('不相关主题');
-  await page.getByRole('button', { name: '检索', exact: true }).click();
-  await expect(page.locator('.empty-panel')).toContainText('没有匹配');
-  await page.getByRole('button', { name: '全部', exact: true }).click();
-  await expect(page.locator('.knowledge-card')).toHaveCount(1);
-
   await send(page, '第三轮');
   await page.locator('.tool-tabs').getByRole('button', { name: '图谱', exact: true }).click();
   await compare(page, reports.examples[0]);

@@ -2,19 +2,9 @@
 
 import asyncio
 
-from sqlalchemy import text
-
-from app.main import app
-from infra.db import get_db, init_db
 from tests.bigbang_helpers import report_body, saved_report
-from tests.http_helpers import ask
+from tests.http_helpers import ask, restart, run_sql
 from tests.merge_helpers import call, everything, forbid, merge, new_id, nodes_of, pick, preview, two, watch
-
-
-async def run_sql(statement: str) -> None:
-    async for session in app.dependency_overrides[get_db]():
-        await session.execute(text(statement))
-        await session.commit()
 
 
 # ── 只能看 ──
@@ -23,7 +13,6 @@ async def test_sources_are_read_only_until_dissolved(client):
     region, a, b = await two(client)
     root = next(key for key, node in (await nodes_of(client, region)).items() if key not in (a, b))
     answers = [item for item in await call(client, "GET", f"/nodes/{a}/messages") if item["role"] == "assistant"]
-    card, = await call(client, "POST", f"/nodes/{a}/knowledge", message_id=answers[0]["id"])
     child = (await call(client, "POST", f"/nodes/{a}/children", title="已有的分支", forkMessageId=answers[0]["id"]))["id"]
     done = await merge(client, region, a, b)
     result = done["resultId"]
@@ -41,14 +30,10 @@ async def test_sources_are_read_only_until_dissolved(client):
         await refused("DELETE", f"/nodes/{source}", 400)
     await refused("DELETE", f"/nodes/{root}", 400)  # 整棵子树里有来源
     await refused("DELETE", f"/nodes/{result}", 400)
-    upstream = await call(client, "DELETE", f"/nodes/{child}/knowledge/{card['id']}", 409)
-    assert "回到来源节点" in upstream["detail"]
-    await refused("DELETE", f"/nodes/{a}/knowledge/{card['id']}")
     await refused("POST", f"/regions/{region}/abstract")
     await preview(client, region, a, root, status=409)
     assert await everything() == before
     watch()
-    await refused("POST", f"/nodes/{a}/knowledge", message_id=answers[1]["id"])
 
     # 别的照常：已有的分支接着聊，拖动位置，新节点接着聊
     await ask(client, child, "分支接着问")
@@ -108,20 +93,14 @@ async def test_deleting_the_result_or_the_region_leaves_nothing_behind(client):
     assert {name: rows for name, rows in (await everything()).items() if rows} == {}
 
 
-async def reopen() -> None:
-    """像重新打开应用那样，再走一遍启动时的检查。"""
-    async for session in app.dependency_overrides[get_db]():
-        await init_db(session.bind)
-
-
 async def test_an_older_version_deleting_nodes_never_leaves_anyone_stuck(client):
     region, a, b = await two(client)
     done = await merge(client, region, a, b)
     before = await everything()
-    await reopen()
+    await restart()
     assert await everything() == before  # 好好的融合，重开多少次都不动
     await run_sql(f"DELETE FROM nodes WHERE id = '{a}'")
-    await reopen()
+    await restart()
     nodes = await nodes_of(client, region)
     assert nodes[b]["lockedBy"] is None and nodes[done["resultId"]]["mergeId"] == done["id"]
     assert not (await call(client, "GET", f"/regions/{region}/merges/{done['id']}"))["active"]
@@ -130,7 +109,7 @@ async def test_an_older_version_deleting_nodes_never_leaves_anyone_stuck(client)
     await ask(client, again["id"], "步长太大会来回震荡吗")
     second = await merge(client, region, again["id"], b)
     await run_sql(f"DELETE FROM nodes WHERE id = '{second['resultId']}'")
-    await reopen()
+    await restart()
     assert not any(node["lockedBy"] for node in (await nodes_of(client, region)).values())
     await ask(client, b, "又能问了")
 

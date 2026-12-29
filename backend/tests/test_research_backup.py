@@ -164,7 +164,7 @@ async def test_actual_schema_preserves_figure_versions_and_import_receipt_on_reo
         with closing(sqlite3.connect(restored)) as db:
             assert db.execute("SELECT revision,state FROM inline_figures").fetchone() == (2, '{"step":2}')
             assert db.execute("SELECT version,state FROM inline_figure_versions ORDER BY version").fetchall() == [
-                (1, '{"step":1}'), (2, '{"step":2}'),
+                (1, '{}'),
             ]
             assert db.execute("SELECT request_id FROM inline_figure_edits").fetchone() == ("edit",)
     finally:

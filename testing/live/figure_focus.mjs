@@ -91,8 +91,7 @@ async function begin(kind, title, prompt, settings) {
     await field(original, label).blur();
   }
   for (let i = 0; i < 2; i++) await b(original, '单步').click();
-  await b(original, '保存版本').click();
-  await still(kind, 2, settings);
+  await still(kind, 1, settings);
 }
 async function shot(title, explanation = false) {
   const label = String(completed.length + 1).padStart(2, '0') + ' ' + title;
@@ -116,32 +115,32 @@ try {
   await shot('二次函数手动调至震荡发散');
   const gradientRevision = await original.getAttribute('data-revision');
   await ask('为什么现在出现了震荡？请根据当前学习率和曲率，算出每一步的倍率并解释收敛性。只解释，不改动，100 字以内。');
-  await still('gradient', 2, values);
+  await still('gradient', 1, values);
   assert.equal(await original.getAttribute('data-revision'), gradientRevision);
   await shot('只解释震荡，保留进度和原值', true);
   await ask('把学习率改成 0.1，其他条件保持不变。');
-  await still('gradient', 3, { ...values, '学习率 η': .1 });
+  await still('gradient', 2, { ...values, '学习率 η': .1 });
   await shot('仅改变学习率');
   await ask('把学习率调大十倍。');
-  await still('gradient', 4, { ...values, '学习率 η': 1 });
+  await still('gradient', 3, { ...values, '学习率 η': 1 });
   await shot('根据现有值计算十倍');
   const orbit = { '时间流速': 2, '地球质量': 1, '地球初速': 1 };
   await begin('solar', '质量与速度', '用简短说明和可旋转的三维太阳系交互图演示地球轨道，支持调地球质量和初始速度。', orbit);
   await shot('固定播放倍率与日期');
   await ask('把地球质量增加到当前的十倍，保留其他条件。');
-  await still('solar', 3, { ...orbit, '地球质量': 10 });
+  await still('solar', 2, { ...orbit, '地球质量': 10 });
   await shot('增加地球质量');
   await ask('保留其他条件，只修改初始速度，把地球初速倍率改为 1.1。');
   const final = { ...orbit, '地球质量': 10, '地球初速': 1.1 };
-  await still('solar', 4, final);
+  await still('solar', 3, final);
   await shot('只修改初始速度，地球质量保持十倍');
   const revision = await latest.getAttribute('data-revision');
   await ask('为什么地球质量达到原来的十倍后，对日地公转周期的影响仍然很小？仅解释，不修改，100 字以内。');
-  await still('solar', 4, final);
+  await still('solar', 3, final);
   assert.equal(await latest.getAttribute('data-revision'), revision);
   await shot('只解释质量对公转周期的影响', true);
   await page.reload();
-  await still('solar', 4, final);
+  await still('solar', 3, final);
   assert.equal(messages.length, 8);
   assert.deepEqual(errors, []);
   assert.deepEqual(outside, []);

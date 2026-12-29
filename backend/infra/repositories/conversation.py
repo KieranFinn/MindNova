@@ -6,9 +6,10 @@ from datetime import datetime
 from sqlalchemy import case, delete, func, or_, select, update
 
 from domain.history import MessageOutline
-from domain.message import ContextTrace, Message
+from domain.capsule import CAPSULES
+from domain.message import ContextTrace, Message, MessageHit
 from domain.node_summary import NodeSummary
-from infra.db import DBGeneration, DBMessage, DBNode, DBNodeSummary
+from infra.db import DBGeneration, DBMessage, DBNode, DBNodeSummary, DBRegion
 from infra.repositories.base import SQLiteRepository
 from infra.schema import DBPractice, DBPracticeCase
 
@@ -63,6 +64,26 @@ def _load_trace(text: str | None) -> ContextTrace | None:
 
 
 class MessageRepository(SQLiteRepository):
+    async def search(self, query: str, node_id: str | None, region_id: str | None,
+                     offset: int, limit: int) -> list[MessageHit]:
+        # SQLite 在后台线程按字面查找，即使输入 %、_ 和反斜杠也不会扩大命中范围。
+        # 在同一快照核对节点归属。胶囊没有区域，已删除的消息、系统提示、回放和外部资料不参与。
+        m, n, r = DBMessage, DBNode, DBRegion
+        at = func.instr(func.lower(m.content), func.lower(query))
+        first = func.max(1, at - 32)
+        statement = (
+            select(n.id, m.id, r.id, r.name, n.title, m.seq, m.role,
+                   func.substr(m.content, first, at - first), func.substr(m.content, at, len(query)),
+                   func.substr(m.content, at + len(query), 56), at - 1, n.created_at)
+            .select_from(m).join(n, n.id == m.node_id).outerjoin(r, n.region_id == r.id)
+            .where(or_(n.region_id == CAPSULES, r.id.is_not(None)),
+                   m.role.in_(("user", "assistant")), m.status.in_(("completed", "interrupted")), at > 0)
+            .order_by(m.created_at.desc(), m.seq.desc(), m.id.desc()).offset(offset).limit(limit)
+        )
+        if node_id is not None:
+            statement = statement.where(m.node_id == node_id, n.region_id == region_id)
+        return [MessageHit(*row) for row in await self.db.execute(statement)]
+
     async def next_seq(self, node_id: str) -> int:
         result = await self.db.execute(select(func.max(DBMessage.seq)).where(DBMessage.node_id == node_id))
         return int(result.scalar() or 0) + 1
@@ -213,9 +234,6 @@ class MessageRepository(SQLiteRepository):
             await self.db.execute(delete(DBMessage).where(DBMessage.node_id.in_(node_ids)))
             await self._flush()
 
-    async def delete_by_node(self, node_id: str) -> None:
-        await self.delete_by_nodes([node_id])
-
     @staticmethod
     def _to_domain(row: DBMessage) -> Message:
         return Message(
@@ -268,17 +286,10 @@ class NodeSummaryRepository(SQLiteRepository):
         )
         return [self._to_domain(row) for row in result.scalars().all()]
 
-    async def get_latest_by_node(self, node_id: str) -> NodeSummary | None:
-        summaries = await self.list_by_node(node_id)
-        return summaries[-1] if summaries else None
-
     async def delete_by_nodes(self, node_ids: list[str]) -> None:
         if node_ids:
             await self.db.execute(delete(DBNodeSummary).where(DBNodeSummary.node_id.in_(node_ids)))
             await self._flush()
-
-    async def delete_by_node(self, node_id: str) -> None:
-        await self.delete_by_nodes([node_id])
 
     @staticmethod
     def _to_domain(row: DBNodeSummary) -> NodeSummary:

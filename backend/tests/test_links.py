@@ -11,7 +11,7 @@ from domain.message import Message
 from domain.node import Node
 from infra.db import init_db
 from infra.llm_client import FakeLLMClient
-from infra.repositories import KnowledgeRepository, MessageRepository, NodeRepository, NodeSummaryRepository
+from infra.repositories import MessageRepository, NodeRepository, NodeSummaryRepository
 from infra.unit_of_work import SQLAlchemyUnitOfWork
 from services.context_manager import ContextManager, ContextWindowConfig
 from services.node_summaries import MessageSummarizer
@@ -89,7 +89,7 @@ async def test_the_model_reads_both_sources_up_to_the_chosen_answers(db):
     await db.commit()
     context = ContextManager(
         messages, NodeSummaryRepository(db), MessageSummarizer(FakeLLMClient(chunk_delay=0)), SQLAlchemyUnitOfWork(db),
-        nodes, config=ContextWindowConfig(20, 8000), knowledge_repo=KnowledgeRepository(db),
+        nodes, config=ContextWindowConfig(20, 8000),
     )
 
     built = await context.build("合")

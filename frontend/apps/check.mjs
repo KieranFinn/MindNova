@@ -4,7 +4,7 @@
 // 安卓只使用空白模拟器，退出时卸载本次测试包。动态分配的本机端口仅用于 WebView 和合成服务。
 // 如需固定端口，分别设置 MINDNOVA_ANDROID_WEBVIEW_PORT 和 MINDNOVA_ANDROID_MODEL_PORT。
 import { openAndroid } from './android-device.mjs';
-import { androidReport } from './android-report.mjs';
+import { appReport } from './android-report.mjs';
 import { chromium, expect } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
@@ -41,7 +41,7 @@ async function typeFile(done) {
 
 async function openWindows() {
   const data = path.join(process.env.USERPROFILE, '.deepmind-query');
-  if (process.env.CI) rmSync(data, { recursive: true, force: true });
+  if (existsSync(data)) throw new Error('请使用空白 Windows 测试账户。已保留此账户的全部 MindNova 数据。');
   const app = spawn(target, { env: { ...process.env, DMQ_BROWSER_ARGUMENTS: '--remote-debugging-port=9333', UPDATE_URL: 'http://127.0.0.1:9/' } });
   const browser = await until('窗口', () => chromium.connectOverCDP('http://127.0.0.1:9333'));
   const page = await until('页面', () => browser.contexts()[0].pages().find((item) => item.url().includes('deepmind-query')));
@@ -49,7 +49,7 @@ async function openWindows() {
     rmSync(file, { force: true });
     return typeFile(() => until('备份文件', () => existsSync(file) && statSync(file).size > 10_000, 20_000));
   };
-  return { page, saveBackup, openBackup: () => typeFile(() => sleep(1500)), close: async () => {
+  return { page, back: () => page.keyboard.press('Escape'), saveBackup, openBackup: () => typeFile(() => sleep(1500)), close: async () => {
     execFileSync('powershell', ['-c', `(Get-Process -Id ${app.pid}).CloseMainWindow()`]);
     await until('应用退出', () => app.exitCode !== null, 15_000);
     const left = execFileSync('powershell', ['-c', '@(Get-Process python -ErrorAction Ignore | Where-Object Path -like "*MindNova*").Count'], { encoding: 'utf8' }).trim();
@@ -93,13 +93,14 @@ const box = page.getByRole('textbox', { name: '输入消息' });
 async function press(name) {
   const button = page.getByRole('button', { name, exact: true });
   if (phone && name === '发送') {
+    await box.blur();
     await soon(button).toBeEnabled();
     await button.evaluate(element => new Promise((resolve, reject) => {
       let position = '', start = performance.now(), since = start;
       function check() {
         if (!element.isConnected || performance.now() - start > 6000) return reject(Error('输入栏没有稳定'));
         const { x, y, width, height } = element.getBoundingClientRect();
-        const next = [innerHeight, x, y, width, height].join('/');
+        const next = [innerHeight, visualViewport?.height, visualViewport?.offsetTop, x, y, width, height].join('/');
         if (next !== position) { position = next; since = performance.now(); }
         if (performance.now() - since > 420) resolve(true);
         else requestAnimationFrame(check);
@@ -135,7 +136,9 @@ try {
       await soon(page.locator('.settings-model')).toHaveText('离线演示');
       await page.getByRole('button', { name: /创建第一个研究区域|打开区域栏|选择研究区域/ }).first().click();
     }
-    await soon(page.getByRole('textbox', { name: '区域名称' })).toBeVisible();
+    const input = page.getByRole('textbox', { name: '区域名称' });
+    if (!await input.isVisible()) await press('＋ 新建');
+    await soon(input).toBeVisible();
     if (!(await page.evaluate(() => isSecureContext))) throw new Error('页面不是安全环境');
   });
   await step('新建区域、提问，回答一段一段出来', async () => {
@@ -143,15 +146,32 @@ try {
     await press('创建区域');
     await soon(page.locator('.breadcrumbs .current')).toHaveText('光合作用');
     await page.evaluate(() => {
-      window.lengths = new Set();
-      new MutationObserver(() => {
-        const now = document.querySelector('.streaming .markdown')?.textContent.length;
-        if (now) window.lengths.add(now);
-      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+      const lengths = new Set();
+      let checked;
+      const observer = new MutationObserver(() => {
+        const reply = document.querySelector('.streaming .markdown');
+        if (!reply) return;
+        lengths.add(reply.textContent.length);
+        const code = reply.querySelector('pre');
+        const math = reply.querySelector('.katex');
+        if (!checked && code && math && reply.textContent.includes('追加说明')) {
+          code.scrollLeft = 137;
+          checked = { code, math, left: code.scrollLeft, first: lengths.size };
+        }
+      });
+      observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+      window.checkStream = () => {
+        observer.disconnect();
+        return { steps: lengths.size, retained: !!checked && checked.first < lengths.size
+          && checked.left > 0 && checked.code.scrollLeft === checked.left
+          && checked.code.isConnected && checked.math.isConnected };
+      };
     });
-    // 回答要够长：慢的机器会把挨得近的几次更新合成一次画出来
-    await send(`能量去哪了？${'再说细一点。'.repeat(300)}`);
-    const steps = await page.evaluate(() => window.lengths.size);
+    await send('先读 $x^2$。\n\n```js\nconst row = "' + 'a'.repeat(280) + '";\n```\n\n'
+      + '**追加说明**\n\n- 分析输入\n- 检查输出\n\n'.repeat(60) + '最后一段');
+    await soon(answers.last()).toContainText('最后一段');
+    const { steps, retained } = await page.evaluate(() => window.checkStream());
+    if (!retained) throw new Error('后文到达时公式或代码滚动位置丢失');
     if (steps < 4) throw new Error(`应该逐段出现，只看到 ${steps} 次变化`);
   });
   await step('公式和代码', async () => {
@@ -181,14 +201,7 @@ try {
     await drawer('打开探索工具');
     await soon(page.locator('.react-flow__node')).toHaveCount(2);
     await picture('图谱');
-    if (phone) {
-      await soon(page.locator('.tool-tabs [data-panel="report"], .insight-offer')).toHaveCount(0);
-    } else {
-      await press('报告');
-      await press('生成区域报告');
-      await soon(page.getByTestId('bigbang-report')).toBeVisible();
-      await picture('报告');
-    }
+    await soon(page.locator('.tool-tabs [data-panel="report"], .insight-offer')).toHaveCount(0);
     await drawer('关闭探索工具');
   });
   if (phone) {
@@ -208,20 +221,8 @@ try {
       device.rotate(0);
       await soon.poll(() => page.evaluate(() => innerWidth < innerHeight)).toBe(true);
     });
-    await androidReport({ device, step, drawer, press, picture, send, soon });
-  } else await step('连外面的服务：加密连接正常，错误说得清楚', async () => {
-    await drawer('打开区域栏');
-    await page.getByRole('button', { name: /^设置/ }).click();
-    const dialog = page.getByRole('dialog', { name: '设置' });
-    await dialog.getByText('接入真正的模型', { exact: true }).click();
-    await dialog.getByLabel('API 密钥').fill('not-a-real-key');
-    await dialog.getByRole('button', { name: '测试连接' }).click();
-    await soon(dialog.getByRole('status')).toContainText('密钥无效');
-    await dialog.getByText('工坊').click();
-    await picture('设置');
-    await dialog.getByText('明亮').click();
-    await soon(dialog.getByRole('button', { name: '备份对话…' })).toBeVisible();
-  });
+  }
+  await appReport({ device, step, drawer, press, picture, send, soon, phone });
   if (!phone) {
     await step('快捷键', async () => {
       await page.keyboard.press('Escape');
@@ -235,6 +236,7 @@ try {
     });
   }
   await step('备份，再从备份恢复，都走系统自己的选文件窗口', async () => {
+    if (!phone) await press('数据与版本');
     await press('备份对话…');
     await saveBackup();
     if (phone) await press('关闭设置');
@@ -251,6 +253,7 @@ try {
     await soon(page.locator('.breadcrumbs .current')).toHaveText('备份之后建的');
     await drawer('打开区域栏');
     await page.getByRole('button', { name: /^设置/ }).click();
+    await press('数据与版本');
     await press('从备份恢复…');
     const reload = phone ? page.waitForEvent('domcontentloaded', {timeout: 90_000}) : null;
     // 在系统选择器打开前登记重载事件。只有引擎恢复成功才会重载 WebView。
@@ -258,8 +261,11 @@ try {
       await Promise.all([openBackup(), reload]);
       await soon(page.locator('html')).toHaveAttribute('data-shell', 'android');
       await soon(page.locator('.settings-model')).toHaveText('离线演示');
-      await soon(names.filter({ hasText: '电路对照' })).toHaveCount(1);
     } else await openBackup();
+    await drawer('打开区域栏');
+    const regions = page.getByRole('button', { name: '切换研究区域' });
+    if (await regions.getAttribute('aria-expanded') === 'false') await regions.click();
+    await soon(names.filter({ hasText: '电路对照' })).toHaveCount(1);
     await soon(names.filter({ hasText: '光合作用' })).toHaveCount(1);
     await soon(names.filter({ hasText: '备份之后建的' })).toHaveCount(0);
   });

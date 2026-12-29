@@ -66,6 +66,6 @@ export function GraphTools({open, home, overview, focus, dock, scrolls, mini, re
   );
   return <>
     {dock ? createPortal(<>{scrolls && <span>上下滚动</span>}{tools}</>, dock) : tools}
-    {corner && <MiniMap position={corner} pannable zoomable />}
+    {corner && <MiniMap position={corner} pannable />}
   </>;
 }

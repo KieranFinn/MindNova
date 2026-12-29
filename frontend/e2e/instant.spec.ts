@@ -1,3 +1,5 @@
+import { nodeActions } from './helpers';
+import { expandRegions } from './helpers';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { answers, branchLast, composer, createRegion, currentTitle, regionId, selectTreeNode, send, rootAction } from './helpers';
 
@@ -70,6 +72,7 @@ test('后台再慢，点下去图谱也马上就动：新建、分支、追问�
   await page.waitForTimeout(SLOW + 500);
   await page.reload();
   await expect(drawn(page, own('马上建'))).toBeVisible();
+  await expandRegions(page);
   await page.locator('.region-select').filter({ has: page.getByText(own('马上动'), { exact: true }) }).click();
   await expect(graph(page).locator('.react-flow__node')).toHaveCount(4);
   expect(refused).toEqual([]);
@@ -103,6 +106,7 @@ test('抽象：点开始线就往上汇，点采用图谱就长；确认关联�
   await expect(page.locator('.confirm-link')).toHaveCount(0, SOON);
 
   await make(page, '**/nodes/*', 'slow');
+  await nodeActions(page, title);
   await page.getByRole('button', { name: `删除节点 ${title}` }).click();
   await page.getByRole('button', { name: '确认删除' }).click();
   await expect(drawn(page, title)).toHaveCount(0, SOON);
@@ -159,6 +163,7 @@ test('没存成就退回原样，说明原因，写过的字不丢', async ({ pa
   await page.getByRole('button', { name: '关闭提示' }).click();
 
   await selectTreeNode(page, '原来就有');
+  await nodeActions(page, '原来就有');
   await page.getByRole('button', { name: '删除节点 原来就有' }).click();
   await page.getByRole('button', { name: '确认删除' }).click();
   await expect(drawn(page, '原来就有')).toHaveCount(0, SOON);
@@ -250,6 +255,7 @@ test('刷新后的复查还没返回，仍然能直接切换区域并输入', as
   await reading;
   const late = page.waitForResponse(response => response.url().endsWith(count.url));
   try {
+    await expandRegions(page);
     await page.locator('.region-select').filter({ hasText: alternate }).click();
     await expect(currentTitle(page)).toHaveText(alternate, { timeout: 1500 });
     await composer(page).fill('这份草稿在另一个区域');

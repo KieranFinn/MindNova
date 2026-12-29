@@ -21,13 +21,14 @@ export function useRegions({ regions, setRegions, openRegion, showNew, closeRegi
     setUnfoldingId(region.id);
     showNew(region, newNode(region.rootNodeId, region.id, name));
     openNode(region.rootNodeId);
-    void saved(work, () => {
+    const ready = saved(work, () => {
       forgetRegion(region.id);
       setRegions((current) => current.filter((item) => item.id !== region.id));
       if (useAppStore.getState().activeRegionId !== region.id) return;
       if (before) void openRegion(before);
       else closeRegion();
     }, `「${region.name}」没建成，请重试`);
+    return { rootNodeId:region.rootNodeId, ready };
   });
   useEffect(() => {
     if (!unfoldingId) return;

@@ -232,3 +232,18 @@ async def test_profile_writes_are_atomic_on_failure(client, tmp_path, monkeypatc
     result = await put(client, "second", version=1, model="new-model")
     assert result.status_code == 500 and KEY not in result.text
     assert saved == path.read_bytes() and not list(tmp_path.glob("*.tmp"))
+
+
+def test_retired_binding_cannot_disable_other_profiles_or_rewrite_the_store(tmp_path):
+    store = FileModelSettingsStore(tmp_path / "model.json", FAKE)
+    saved = store.save_profiles(store.load_profiles())
+    raw = json.loads(store.path.read_text())
+    raw["tasks"] = {"knowledge": "default", "followUps": "default"}
+    store.path.write_text(json.dumps(raw))
+    before = store.path.read_bytes()
+    current = store.load_profiles()
+    assert current.profiles == saved.profiles and current.version == saved.version
+    assert current.tasks == {"followUps": "default"} and store.path.read_bytes() == before
+    raw["tasks"]["unknown"] = "default"
+    store.path.write_text(json.dumps(raw))
+    assert store.load_profiles().problem

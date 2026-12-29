@@ -15,7 +15,7 @@ TITLES = {
     "figure-focus": "解释现象与连续局部修改",
     "figure-grounded": "逐轮核算学习率和日地质量比",
     "figures": "七项图示真实模型互动", "figure-extras": "扩展画布、流程和文字对照",
-    "roots": "起点抽象、改写虚影与确认关联", "analysis": "知识卡、追问与三轮区域报告",
+    "roots": "起点抽象、改写虚影与确认关联", "analysis": "追问与区域报告",
     "discovery": "找联系、分组、图示与融合", "quality": "五组关系标注及对照题",
     "rules": "工程规矩", "runner": "测试系统自测", "backend": "引擎测试",
     "unit": "界面单元测试", "browser": "浏览器回归", "native": "macOS 应用自检",

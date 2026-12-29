@@ -1,6 +1,6 @@
 /* 触摸与外接鼠标可以随时切换，应用内的常用入口始终保留手指所需的空间。 */
 [data-shell="android"] :is(.button, .text-button, .small-button, .icon-button, .context-line, .breadcrumbs button,
-  .knowledge-search input, .capsule-input input, .source-banner button, .choice, .preset,
+  .capsule-input input, .source-banner button, .choice, .preset,
   .tool-tabs button, .rs-nav button, .research-workspace select, .share-range select,
   .replay-finder input, .replay-finder select, .timeline-track input, .space-menu button) {
   min-height: var(--touch);
@@ -30,7 +30,6 @@
   min-width: var(--touch);
   min-height: var(--touch);
 }
-[data-shell="android"] .knowledge-search .text-button { inset-block: 0; }
 [data-shell="android"] .capsule-section:has(.capsule-row) { min-height: 180px; }
 
 /* 只扩大分隔条中央把手的命中区，免得盖住两侧边缘的按钮。 */

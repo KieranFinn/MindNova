@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build, transform } from 'esbuild';
+import postcss from 'postcss';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const prefix = 'virtual:mindnova-file-';
@@ -10,7 +12,7 @@ const stylePrefix = 'virtual:mindnova-style-';
 const groups = {
   base: ['src/styles/tokens.css','scripts/standalone-base.css'],
   frame: ['scripts/standalone.css'],
-  figure: ['src/styles/interactive.css','scripts/standalone-figure.css'],
+  figure: ['src/styles/interactive.css','scripts/standalone-figure.css','src/styles/lessonTranscript.css'],
   practice: ['src/features/practice/practice.css','scripts/standalone-practice.css'],
   journey: ['scripts/standalone-journey.css'],
 };
@@ -19,8 +21,8 @@ const parserEntry = '/src/features/interactive/html/prepare.worker.ts';
 const pageStyles = ['base', 'frame'];
 const figureStyles = [...pageStyles, 'figure'];
 const families = {
-  scene: { styles: figureStyles, entry: renderer('scene', 'createScene') },
-  plots: { styles: figureStyles, entry: renderer('plots', 'createPlot') },
+  scene: { styles: figureStyles, entry: renderer('scene', 'createScene'), onlyScene: true, pack: true },
+  plots: { styles: figureStyles, entry: renderer('plots', 'createPlot'), pack: true },
   practice: { styles: ['base', 'practice'], entry: "import './scripts/standalone-practice.ts';" },
   journey: { styles: [...figureStyles, 'journey'], entry: journey(true) },
   'journey-text': { styles: [...pageStyles, 'journey'], entry: journey(false) },
@@ -53,25 +55,64 @@ function journey(illustrated) {
     + "import { createPlot } from './src/features/interactive/plots';"
     + "bootJourney((parent, data) => bootScene(parent, data.spec.kind === 'scene' ? createScene : createPlot, data));";
 }
-async function minifyStyle(files) {
-  const source = await Promise.all(files.map(path => readFile(path, 'utf8')));
-  return (await transform(source.join('\n'), { loader: 'css', charset: 'utf8', minify: true })).code.trim();
+/** 独立文件固定主题。内联不随主题变化的尺寸，保留 CSS 以及画布实际读取的颜色。 */
+async function compactSheets() {
+  const rules = new Map();
+  const constants = new Map();
+  const used = new Set(['side','ink','muted','line','accent','figure-second','figure-warm','danger'].map(k => '--'+k));
+  for (const [group, files] of Object.entries(groups)) {
+    const source = await Promise.all(files.map(name => readFile(join(root,name), 'utf8')));
+    const css = postcss.parse(source.join('\n'));
+    css.walkAtRules('property', rule => { rule.remove(); });
+    css.walkDecls(d => {
+      if (d.parent.selector === ':root' && /^--(?:[sfrzt]-|touch$|measure$)/.test(d.prop)) {
+        constants.set(d.prop,d.value);
+        d.remove();
+      }
+      for (const m of d.value.matchAll(/var\(\s*(--[\w-]+)/g)) used.add(m[1]);
+    });
+    rules.set(group,css);
+  }
+  return new Map(await Promise.all([...rules].map(async ([name,css]) => {
+    css.walkDecls(d => {
+      if (d.prop.startsWith('--') && !used.has(d.prop)) d.remove();
+      else d.value = d.value.replace(/var\((--[\w-]+)\)/g, (original,key) => constants.get(key) ?? original);
+    });
+    const result = await transform(css.toString(),{loader:'css',charset:'utf8',minify:true});
+    return [name,result.code.trim()];
+  })));
 }
 function sheet(name, watch, cache) {
-  const files = groups[name].map(path => join(root, path));
-  // 每个使用方都要监听原文件，让内联内容和摘要在同一次重建中更新。
-  files.forEach(watch);
-  if (!cache) return minifyStyle(files);
-  if (!cache.has(name)) cache.set(name, minifyStyle(files));
-  return cache.get(name);
+  // 各组共享变量表，每个使用方监听所有声明，保证摘要和内容同步。
+  if (!cache.has('rules')) {
+    Object.values(groups).flat().forEach(path => watch(join(root,path)));
+    cache.set('rules',compactSheets());
+  }
+  return cache.get('rules').then(sheets => sheets.get(name));
 }
-async function runtime({ styles, entry }, watch, cache) {
-  const css = (await Promise.all(styles.map(name => sheet(name, watch, cache)))).join('');
+/** 构建时仅压缩固定的单图播放器，案例 JSON 不进入脚本。引导和解压结果分别受 CSP 摘要约束。 */
+function packPlayer(source) {
+  const payload = gzipSync(source, { level: 9 }).toString('base64');
+  return `(async()=>{try{
+    const bytes=Uint8Array.from(atob('${payload}'),c=>c.charCodeAt(0));
+    const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    const script=document.createElement('script');
+    script.textContent=await new Response(stream).text();
+    document.body.append(script);
+  }catch{
+    document.querySelector('main').textContent='无法解压图解播放器。请用新版 Safari、Chrome 或 Firefox 离线打开。';
+  }})();`;
+}
+async function runtime({ styles, entry, onlyScene = false, pack = false }, watch, cache) {
+  const shared = cache ?? new Map();
+  const css = (await Promise.all(styles.map(name => sheet(name, watch, shared)))).join('');
   if (/<\/style|@import\b|url\s*\(/i.test(css)) throw new Error('单文件图示样式必须独立且无外链');
   const js = singleFile(await build({
-    ...options, stdin: { resolveDir: root, loader: 'ts', contents: entry },
+    ...options, target: 'es2022', define: { 'import.meta.mindnovaSceneOnly': String(onlyScene) },
+    stdin: { resolveDir: root, loader: 'ts', contents: entry },
   }), watch).replace(/<\/script/gi, '<\\/script').trimEnd();
-  const body = { js, cssHash: digest(css), jsHash: digest(js) };
+  const script = pack ? packPlayer(js) : js;
+  const body = { js: script, cssHash: digest(css), jsHash: digest(script), ...(pack && { playerHash: digest(js) }) };
   if (!cache) return 'export default ' + JSON.stringify({ css, ...body });
   // 打包时只复用静态文本。导出的 HTML 仍内联原顺序的完整样式，摘要由同一份内容计算。
   const imports = styles.map(name => `import ${name} from '${stylePrefix}${name}';`).join('\n');

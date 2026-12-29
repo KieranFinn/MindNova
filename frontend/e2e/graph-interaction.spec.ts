@@ -1,0 +1,343 @@
+import { androidChannel } from './androidChannel';
+import { expect, test, type Page } from '@playwright/test';
+import { wheelPolicy } from './graph-wheel';
+import { addRoot, createRegion, currentTitle, nodeActions, nodeId, regionId, selectTreeNode, send } from './helpers';
+
+const graph = (page: Page) => page.locator('.graph-section');
+const board = (page: Page) => graph(page).locator('.graph-canvas');
+const click = (page: Page, name: string) => graph(page).getByRole('button', { name, exact: true }).click();
+const card = (page: Page, text: string) => board(page).locator('.react-flow__node:not(.leaving)').filter({ hasText: text });
+async function coordinates(page: Page) {
+  return board(page).locator('.react-flow__node:not(.leaving)').evaluateAll(nodes => Object.fromEntries(nodes.map(node => {
+    const { x, y } = node.getBoundingClientRect();
+    return [node.getAttribute('data-id'), [getComputedStyle(node).transform, Math.round(x), Math.round(y)]];
+  })));
+}
+
+test('Android · 十三项收纳胶囊并放入自由区，侧栏和全屏中其余卡片的画布坐标及屏幕位置稳定', async ({ page }) => {
+  await androidChannel(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const title = '初始研究';
+  await createRegion(page, title);
+  const url = '/api/v1/regions/' + await regionId(page, title);
+  for (let i = 1; i < 13; i++) {
+    expect((await page.request.post(url + '/roots', { data: { title: '观察记录' + i } })).ok()).toBeTruthy();
+  }
+  await page.reload();
+  await expect(board(page)).toHaveAttribute('data-node-count', '13');
+  const text = '风力与降雨变化的联系';
+  const pill = page.getByLabel('新的灵感');
+  await pill.fill(text);
+  await pill.press('Enter');
+  await expect(currentTitle(page)).toHaveText(text);
+  await expect(page.locator('.message.assistant[data-status="completed"]')).toHaveCount(1);
+  await selectTreeNode(page, title);
+  const before = await coordinates(page);
+  await page.locator('.capsule-row .capsule').filter({ hasText: text }).click({ button: 'right' });
+  await page.getByRole('button', { name: '在思维星图展开' }).click();
+  await expect(board(page)).toHaveAttribute('data-node-count', '14');
+  expect(await coordinates(page)).toMatchObject(before);
+  await click(page, '全屏');
+  await expect(card(page, text)).toBeInViewport();
+  const full = await coordinates(page);
+  delete full[(await card(page, text).getAttribute('data-id'))!];
+  await card(page, text).click({ button: 'right' });
+  await page.getByRole('button', { name: '暂存到自由区' }).click();
+  await expect(board(page)).toHaveAttribute('data-node-count', '13');
+  expect(await coordinates(page)).toEqual(full);
+  await click(page, '退出全屏');
+  await expect.poll(() => coordinates(page)).toEqual(before);
+  expect(await (await page.request.get(url + '/layout')).json()).toEqual({ positions: [] });
+  await page.setViewportSize({ width: 1060, height: 810 });
+  await expect(board(page)).toBeVisible();
+  await click(page, '全屏');
+  const earlier = await coordinates(page);
+  await addRoot(page, '新风向');
+  expect(await coordinates(page)).toMatchObject(earlier);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const point = card(page, '新风向');
+  const frames = await point.evaluateHandle(el => {
+    const seen = new Set([getComputedStyle(el).transform]);
+    const observer = new MutationObserver(() => seen.add(getComputedStyle(el).transform));
+    observer.observe(el, { attributes: true, attributeFilter: ['style'] });
+    return () => {
+      if (seen.size > 2) observer.disconnect();
+      return seen.size;
+    };
+  });
+  await click(page, '重新整理');
+  await expect.poll(() => frames.evaluate(count => count())).toBeGreaterThan(2);
+});
+
+test('三种视图在窄侧栏保持同一组坐标，滚轮平移、修饰键缩放，关系网筛选入口完整可见', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await createRegion(page, '初始化能不能代替缩放');
+  await addRoot(page, 'Pre-LN 为什么更好训练');
+  const headers = graph(page).locator('.map-toolbar :is(.map-window, .view-switch) button');
+  for (const width of [1060, 1440]) {
+    await page.setViewportSize({ width, height: 810 });
+    const positions = () => headers.evaluateAll(items => items.map(el => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return [Math.round(x), Math.round(y), Math.round(width), Math.round(height)];
+    }));
+    // 侧栏用 ResizeObserver 在下一帧收拢，不能拿旧窗口的坐标作基线。
+    await board(page).evaluate(() => new Promise<void>(ok => requestAnimationFrame(() => requestAnimationFrame(() => ok()))));
+    const before = await positions();
+    expect(new Set(before.slice(0, 3).map(item => item[1])).size).toBe(1);
+    for (const label of ['思维星图', '知识层级', '关系网']) {
+      const tab = graph(page).getByRole('button', { name: label, exact: true });
+      await tab.dblclick();
+      await expect(tab).toHaveAttribute('aria-pressed', 'true');
+      await expect(board(page).locator('.graph-node')).toHaveCount(2);
+      expect(await positions()).toEqual(before);
+      await wheelPolicy(board(page));
+      if (label === '知识层级') await graph(page).locator('.map-actions').evaluate(el => { el.scrollLeft = el.scrollWidth; });
+      if (label === '关系网') {
+        const filter = graph(page).getByRole('button', { name: '筛选' });
+        expect(await filter.evaluate(el => {
+          const b = el.getBoundingClientRect(), parent = el.closest('.map-actions')!.getBoundingClientRect();
+          return b.left >= parent.left && b.top >= parent.top && b.bottom <= parent.bottom && b.right <= parent.right;
+        })).toBe(true);
+      }
+    }
+  }
+  await click(page, '思维星图');
+  await page.getByRole('button', { name: '收起区域栏', exact: true }).click();
+  await expect(graph(page).getByRole('button', { name: '新思路', exact: true })).toBeVisible();
+  await expect(graph(page).getByRole('button', { name: '向上归纳', exact: true })).toBeVisible();
+});
+
+test('主画布只有一个停靠点，移动焦点不切换对话，Shift+F10 唤出所指节点的菜单，回车才选择', async ({ page }) => {
+  await page.goto('/');
+  await createRegion(page, '从主线开始');
+  await addRoot(page, '下一步');
+  const map = board(page);
+  await expect(map).toHaveAttribute('tabindex', '0');
+  await expect(map.locator('.react-flow__node [tabindex="0"]')).toHaveCount(0);
+  await map.focus();
+  await map.press('Home');
+  await expect(map.locator('.key-current')).toContainText('从主线开始');
+  await expect(currentTitle(page)).toHaveText('下一步');
+  await map.press('Shift+F10');
+  await expect(page.locator('.space-menu strong')).toHaveText('从主线开始');
+  await page.keyboard.press('Escape');
+  await expect(map).toBeFocused();
+  await map.press('Enter');
+  await expect(currentTitle(page)).toHaveText('从主线开始');
+  await map.press('ArrowDown');
+  await expect(map.locator('.key-current')).toContainText('下一步');
+  await map.press('Enter');
+  await expect(currentTitle(page)).toHaveText('下一步');
+});
+
+test('回答分支拖到目标时提示层级固定，空对话没有无效落点，双方有内容时保留融合和延伸', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await createRegion(page, '投影方向');
+  await send(page, '怎样测量光源的高度');
+  const id = await nodeId(page, '投影方向');
+  expect((await page.request.post('/api/v1/nodes/' + id + '/children', { data: { title: '投影长度' } })).ok()).toBeTruthy();
+  await page.reload();
+  const carry = async () => {
+    const from = (await card(page, '投影长度').boundingBox())!;
+    const to = (await card(page, '投影方向').boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 });
+    await expect(board(page).locator('.graph-carry')).toContainText('从回答分出的分支，层级固定');
+  };
+  await carry();
+  const badge = board(page).locator('.graph-carry');
+  expect(await badge.evaluate(el => {
+    const title = el.querySelector('strong')!.getBoundingClientRect();
+    const note = el.querySelector('small')!.getBoundingClientRect();
+    return title.bottom > note.top && note.bottom > title.top;
+  })).toBe(true);
+  const bar = (await badge.boundingBox())!;
+  const target = (await card(page, '投影方向').boundingBox())!;
+  expect(bar.y + bar.height <= target.y || bar.y >= target.y + target.height).toBe(true);
+  await expect(card(page, '投影方向')).toHaveClass(/drop-target/);
+  expect(await card(page, '投影方向').evaluate(el => {
+    const b = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+  })).toBe(true);
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height + 16);
+  await expect(badge).toHaveCount(0);
+  await expect(card(page, '投影长度').locator('.graph-node')).toHaveCSS('opacity', '1');
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2);
+  await expect(badge).toBeVisible();
+  await page.waitForTimeout(470);
+  await expect(board(page).locator('[data-zone], .meeting')).toHaveCount(0);
+  await page.mouse.up();
+  await expect(page.locator('.space-menu')).toHaveCount(0);
+  await selectTreeNode(page, '投影长度');
+  await send(page, '把灯升高后，投影为什么缩短');
+  await carry();
+  await page.mouse.up();
+  await expect(page.locator('.space-menu button')).toHaveText(['融合', '延伸', '取消']);
+  await page.keyboard.press('Escape');
+  await carry();
+  await expect(board(page).locator('[data-zone]')).toHaveText(['融合', '延伸']);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(board(page).locator('.graph-carry, [data-zone]')).toHaveCount(0);
+});
+
+test('Android · 中英文节点按词折行且字号一致，实际高度随行数变化，长数字保住轮次', async ({ page }) => {
+  await androidChannel(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const titles = ['风速', '初始化能不能代替缩放', 'Pre-LN 为什么更好训练', '海岸样方的观察结果能不能用于内陆植物的研究'];
+  await createRegion(page, titles[0]);
+  const url = '/api/v1/regions/' + await regionId(page, titles[0]) + '/nodes';
+  const [root] = await (await page.request.get(url)).json();
+  const nodes = titles.map((title, i) => ({ ...root, title, id: i ? 'row-' + i : root.id, rounds: 123456 }));
+  await page.route('**' + url, route => route.fulfill({ json: nodes }));
+  await page.reload();
+  await expect(board(page).locator('.graph-node')).toHaveCount(titles.length);
+  const labels = await Promise.all(titles.map(text => card(page, text).evaluate(node => {
+    const el = node.querySelector<HTMLElement>('.graph-node')!;
+    const heading = el.querySelector<HTMLElement>('strong')!;
+    const lines: string[] = [];
+    let last = -Infinity;
+    for (const part of Array.from(heading.childNodes)) {
+      if (part.nodeType !== Node.TEXT_NODE || !part.textContent?.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(part);
+      const top = Math.round(range.getBoundingClientRect().top);
+      if (top !== last) lines.push('');
+      lines[lines.length - 1] += part.textContent.trim();
+      last = top;
+    }
+    const meta = el.querySelector<HTMLElement>('.graph-node-meta')!;
+    const row = meta.getBoundingClientRect();
+    const turns = meta.lastElementChild!.getBoundingClientRect();
+    return { font: getComputedStyle(heading).fontSize, height: el.offsetHeight, lines,
+      label: el.getAttribute('aria-label'),
+      fits: turns.left >= row.left && turns.right <= row.right && turns.top >= row.top && turns.bottom <= row.bottom + .1 };
+  })));
+  expect(new Set(labels.map(l => l.font)).size).toBe(1);
+  expect(labels[1].lines).toEqual(['初始化能不能', '代替缩放']);
+  expect(labels[2].lines).toEqual(['Pre-LN为什么', '更好训练']);
+  expect(labels[0].height).toBeLessThan(labels[1].height);
+  expect(labels[1].height).toBeLessThan(labels[3].height);
+  for (const l of labels) {
+    expect(l.label).toContain('123456 轮');
+    expect(l.fits).toBeTruthy();
+  }
+});
+
+test('Android · 稳定的侧栏全图跨过聚焦阈值时不收起已有节点，可主动切换聚焦和全图', async ({ page }) => {
+  await androidChannel(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await createRegion(page, '连续观测');
+  const url = '/api/v1/regions/' + await regionId(page, '连续观测') + '/nodes';
+  await page.route('**' + url, async route => {
+    const response = await route.fetch();
+    const [root, ...extra] = await response.json();
+    const samples = Array.from({ length: 30 }, (_, i) => ({ ...root, title: '样本' + i, id: 'sample-' + i }));
+    await route.fulfill({ response, json: [root, ...samples, ...extra] });
+  });
+  await page.reload();
+  await expect(board(page)).toHaveAttribute('data-node-count', '31');
+  const before = await coordinates(page);
+  await addRoot(page, '新的样本');
+  await expect(board(page)).toHaveAttribute('data-node-count', '32');
+  const after = await coordinates(page);
+  for (const [id, point] of Object.entries(before)) expect(after[id][0]).toEqual(point[0]);
+  await click(page, '聚焦当前');
+  await expect(board(page)).not.toHaveAttribute('data-node-count', '32');
+  await click(page, '看全部');
+  await expect(board(page)).toHaveAttribute('data-node-count', '32');
+});
+
+const cached = (page: Page) => page.evaluate(() => localStorage.getItem('mindnova_map_spots_v1') ?? '');
+test('重开后按尺寸恢复增量星图，不写标题到偏好，不将自动坐标存为手调点', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const title = '只留自动位置';
+  await createRegion(page, title);
+  const id = await regionId(page, title);
+  const url = '/api/v1/regions/' + id;
+  for (let i = 1; i < 13; i++) {
+    expect((await page.request.post(url + '/roots', { data: { title: '观测样本' + i } })).ok()).toBeTruthy();
+  }
+  await page.reload();
+  await expect(board(page)).toHaveAttribute('data-node-count', '13');
+  const created = page.waitForResponse(r => r.url().endsWith('/roots'));
+  await addRoot(page, '实时风向');
+  expect((await created).ok()).toBeTruthy();
+  await expect(board(page)).toHaveAttribute('data-node-count', '14');
+  await selectTreeNode(page, title);
+  const before = await coordinates(page);
+  // 紧接操作刷新也应保住待写入的坐标。随后重开全屏，再切去另一尺寸。
+  await page.reload();
+  await expect.poll(() => coordinates(page)).toEqual(before);
+  expect(await cached(page)).toContain(id);
+  expect(await cached(page)).not.toMatch(/只留自动位置|观测样本|实时风向/);
+  await click(page, '全屏');
+  const full = await coordinates(page);
+  await click(page, '退出全屏');
+  await page.reload();
+  await expect.poll(() => coordinates(page)).toEqual(before);
+  await click(page, '全屏');
+  await expect.poll(() => coordinates(page)).toEqual(full);
+  await click(page, '退出全屏');
+  await page.setViewportSize({ width: 1060, height: 810 });
+  await expect.poll(() => coordinates(page)).not.toEqual(before);
+  await expect.poll(async () => {
+    const entries = JSON.parse(await cached(page)) as [string, string][];
+    return entries.filter(([key, frame]) => key === id && frame.endsWith('/false')).length;
+  }).toBe(2);
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await expect.poll(() => coordinates(page)).toEqual(before);
+  expect(await (await page.request.get(url + '/layout')).json()).toEqual({ positions: [] });
+});
+
+test('旧手调坐标可以切回，删除节点与区域清除各尺寸下的缓存，整理后不再复现旧位置', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const title = '边缘距离';
+  await createRegion(page, title);
+  const region = await regionId(page, title);
+  const url = '/api/v1/regions/' + region + '/layout';
+  await addRoot(page, '二号对照');
+  await addRoot(page, '三号对照');
+  const point = { nodeId: await nodeId(page, title), x: 25, y: 34 };
+  const deleted = await nodeId(page, '二号对照');
+  await expect.poll(() => cached(page)).toContain(deleted);
+  expect((await page.request.put(url, { data: { positions: [point] } })).ok()).toBeTruthy();
+  await page.reload();
+  const drawn = () => card(page, title).evaluate(el => {
+    const matrix = new DOMMatrixReadOnly(getComputedStyle(el).transform);
+    return [matrix.e, matrix.f];
+  });
+  await expect.poll(drawn).not.toEqual([point.x, point.y]);
+  await click(page,'手动位置');
+  await expect.poll(drawn).toEqual([point.x, point.y]);
+  expect((await (await page.request.get(url)).json()).positions).toEqual([point]);
+  await click(page, '全屏');
+  await expect.poll(drawn).toEqual([point.x, point.y]);
+  await click(page, '退出全屏');
+  await nodeActions(page, '二号对照');
+  await page.getByRole('button', { name: '删除节点 二号对照' }).click();
+  await page.getByRole('button', { name: '确认删除' }).click();
+  await expect.poll(() => cached(page)).not.toContain(deleted);
+  expect((await (await page.request.get(url)).json()).positions).toEqual([point]);
+  const reset = page.waitForResponse(r => r.url().endsWith('/layout') && r.request().method() === 'DELETE');
+  await click(page, '重新整理');
+  expect((await reset).ok()).toBeTruthy();
+  await expect(graph(page).getByRole('button',{name:'手动位置'})).toHaveCount(0);
+  await expect.poll(drawn).not.toEqual([point.x,point.y]);
+  const automatic=await drawn();
+  await page.reload();
+  await expect.poll(drawn).toEqual(automatic);
+  await expect.poll(() => cached(page)).toContain(region);
+  await page.getByRole('button', { name: '区域操作 ' + title }).click();
+  await page.getByRole('button', { name: '删除区域 ' + title }).click();
+  await page.getByRole('button', { name: '确认删除' }).click();
+  await expect.poll(() => cached(page)).not.toContain(region);
+});

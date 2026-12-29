@@ -73,9 +73,12 @@ class FileModelSettingsStore:
                 return ModelProfiles.single(self._settings(raw))
             if raw["schema"] != 2:
                 raise ValueError("不认识的设置版本")
+            # 旧版任务分配可能仍有知识卡。仅在内存中过滤，不重写凭据和其他任务。
+            raw["tasks"].pop("knowledge", None)
             return ModelProfiles(
                 tuple(self._profile(item) for item in raw["profiles"]),
                 raw["default_id"], raw["tasks"], raw["version"],
+                intent_source=raw.get("intent_source"),
             )
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
             # 不因损坏或版本太新自动改用另一家在线服务，也不覆盖原件。
@@ -118,6 +121,7 @@ class FileModelSettingsStore:
                 "schema": 2, "version": updated.version,
                 "profiles": [self._encode(profile) for profile in updated.profiles],
                 "default_id": updated.default_id, "tasks": dict(updated.tasks),
+                **({"intent_source": updated.intent_source} if updated.intent_source else {}),
             })
             return updated
 

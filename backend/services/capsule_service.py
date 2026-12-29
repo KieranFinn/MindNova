@@ -1,7 +1,7 @@
 from dataclasses import replace
 
 from domain.analysis import LayoutPosition
-from domain.capsule import CAPSULE_LIMIT, CAPSULES, Adoptions, conversation_revision, in_queue_order, return_blocker
+from domain.capsule import CAPSULES, Adoptions, conversation_revision, in_queue_order, return_blocker
 from domain.datetime_utils import naive_utc, utc_now
 from domain.history import MessageOutline, asked_data, rounds_of
 from domain.message import Message
@@ -17,11 +17,10 @@ from domain.ports import (
     ReportRepository,
     UnitOfWork,
 )
-from services.capsule_references import ReferenceDrafts
 from services.errors import ConflictError, NotFoundError
 from services.node_service import NodeService
 
-_GONE = "这条灵感胶囊不在了，可能已经被新的顶掉"
+_GONE = "这条灵感胶囊已不存在，请刷新后重试"
 
 
 class CapsuleService:
@@ -38,7 +37,6 @@ class CapsuleService:
         unit_of_work: UnitOfWork,
         adoptions: Adoptions,
         steps: HistoryRepository,
-        reference_drafts: ReferenceDrafts,
     ):
         self.node_repo = node_repo
         self.message_repo = message_repo
@@ -51,34 +49,47 @@ class CapsuleService:
         self.unit_of_work = unit_of_work
         self.adoptions = adoptions
         self.steps = steps
-        self.reference_drafts = reference_drafts
 
     async def queue(self) -> list[tuple[Node, int]]:
-        """每条胶囊和它聊了几轮。"""
-        capsules = await self._ordered()
-        rounds = await self.message_repo.count_rounds([node.id for node in capsules])
-        referenced = await self.adoptions.with_references([node.id for node in capsules])
-        return [(replace(node, has_references=node.id in referenced), rounds.get(node.id, 0)) for node in capsules]
+        """只读取清单，保留打开中、固定中和草稿所关联的全部编号。"""
+        return await self._summaries(await self._ordered())
+
+    async def _summaries(self, capsules: list[Node]) -> list[tuple[Node, int]]:
+        # 清单不再限长，分批查询以兼容旧版 SQLite 的参数上限。
+        rows = []
+        for start in range(0, len(capsules), 500):
+            batch = capsules[start:start + 500]
+            ids = [node.id for node in batch]
+            rounds = await self.message_repo.count_rounds(ids)
+            referenced = await self.adoptions.with_references(ids)
+            rows.extend((replace(node, has_references=node.id in referenced), rounds.get(node.id, 0)) for node in batch)
+        return rows
+
+    async def search(self, query: str) -> list[tuple[str, str | None]]:
+        query = query.strip()
+        if not query or "\x00" in query:
+            raise ValueError("请输入要查找的标题或对话内容")
+        return await self.adoptions.matching(query)
+
+    async def recall(self, capsule_id: str) -> tuple[Node, int]:
+        """显式取回只更新活跃时间。旧窗口不能把已收进区域的节点重新带出。"""
+        node = await self._capsule(capsule_id)
+        now = utc_now()
+        await self.node_repo.touch(node.id, now)
+        row, = await self._summaries([replace(node, last_active_at=now)])
+        await self.unit_of_work.commit()
+        return row
 
     async def create(self, title: str, capsule_id: str | None = None) -> Node:
         node = Node.create_root(await self.nodes.fresh_id(capsule_id), CAPSULES, checked_title(title))
         await self.node_repo.save(node)
-        evicted = []
-        for old in (await self._ordered())[CAPSULE_LIMIT:]:
-            # 正在回答的先留着，下次再轮到它
-            if not await self.generation_repo.get(old.id):
-                await self.nodes.erase([old.id])
-                evicted.append(old.id)
         await self.unit_of_work.commit()
-        for old_id in evicted:
-            self.reference_drafts.revoke(old_id)
         return node
 
     async def delete(self, capsule_id: str) -> None:
         await self._capsule(capsule_id)
         await self.nodes.erase([capsule_id])
         await self.unit_of_work.commit()
-        self.reference_drafts.revoke(capsule_id)
 
     async def adopt(
         self, capsule_id: str, region_id: str, place: tuple[float, float] | None = None, confirm_references: bool = False,
@@ -88,8 +99,6 @@ class CapsuleService:
         if await self.region_repo.get_by_id(region_id, for_update=True) is None:
             raise NotFoundError("区域不存在，可能已被删除")
         capsule = await self._capsule(capsule_id)
-        if await self.adoptions.reading(capsule_id):
-            raise ConflictError("正在参考研究区域，等本轮回答结束后再放入", "references_in_use")
         if not confirm_references and await self.adoptions.with_references([capsule_id]):
             raise ConflictError("历史对话可能引用了研究资料，请重新确认收纳", "references_unconfirmed")
         # 从放进来的这一刻算起，图谱上才会排在已有起点的后面
@@ -114,13 +123,12 @@ class CapsuleService:
             await self.layout_repo.upsert_many([LayoutPosition(region_id, node.id, *place)])
         await self.report_repo.mark_region_stale(region_id)
         await self.unit_of_work.commit()
-        self.reference_drafts.revoke(capsule_id)
         return _summary(replace(node, adoption_version=version), messages)
 
     async def return_to_queue(
         self, node_id: str, expected: int, request_id: str, *, allow_continued: bool = False,
     ) -> tuple[Node, int]:
-        """先锁定节点，再核对步骤、版本、引用和队列容量。撤回不是新建，绝不挤掉队尾。"""
+        """先锁定节点，再核对步骤、版本和引用。撤回不改变其他胶囊。"""
         node = await self.node_repo.get_by_id(node_id, for_update=True)
         if node is None:
             raise NotFoundError("这个节点已经不在了")
@@ -140,7 +148,7 @@ class CapsuleService:
             raise ConflictError("正在回答或分析，等它完成后再撤回", "capsule_busy")
         nodes = await self.node_repo.get_by_region(region.id)
         if node.merge_id or node.locked_by:
-            raise _blocked("收纳后参与过融合，需要保留融合来源，不能转回临时队列")
+            raise _blocked("收纳后参与过融合，需要保留融合来源，不能退回灵感胶囊")
         if node.parent_id and any(link.kind == "lift" and link.source_id == node.parent_id for link in node.sources):
             raise _blocked("请先移回星图，右键选「独立成一条思路」，再退回胶囊")
         if any(item.parent_id == node.id and any(link.source_id == node.id and link.kind == "lift"
@@ -185,11 +193,7 @@ class CapsuleService:
         if any(ids.intersection(report.content.get("source_ids", [])) for report in reports):
             raise _blocked("Big Bang 引用了这段对话，需要保留来源")
         if await self.adoptions.referenced(node):
-            raise _blocked("检查关系网和知识层级中的分组。仍有知识卡、来源或静态图示引用时，请留在本区域")
-        if len(await self.node_repo.get_by_region(CAPSULES)) >= CAPSULE_LIMIT:
-            # 旧客户端仍按旧名称引导到同一处长期存放位置。
-            area = "自由区" if allow_continued else "独立区"
-            raise _blocked(f"灵感胶囊已满 {CAPSULE_LIMIT} 条，请先腾出位置，或在本区的{area}暂存")
+            raise _blocked("检查关系网和知识层级中的分组。仍有历史摘录、来源或静态图示引用时，请留在本区域")
 
         root = roots[0] if region.root_node_id == node.id else region.root_node_id
         moved = replace(node, region_id=CAPSULES, created_at=utc_now(), placement="main", adoption_version=None)
@@ -207,7 +211,6 @@ class CapsuleService:
         except Exception:
             await self.unit_of_work.rollback()
             raise
-        self.reference_drafts.revoke(node_id)
         return _summary(moved, messages)
 
     async def _ordered(self) -> list[Node]:

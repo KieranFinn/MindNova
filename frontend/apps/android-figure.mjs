@@ -18,7 +18,7 @@ const exercise = {
 let sample;
 function gradient() {
   const source = fileURLToPath(new URL('../../backend/tests/graphics_examples.py', import.meta.url));
-  return sample ??= JSON.parse(execFileSync('python3', ['-ISB', '-c', `
+  return sample ??= JSON.parse(execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['-ISB', '-c', `
 import json, runpy, sys
 data = runpy.run_path(sys.argv[1])
 print(json.dumps([data['description']('gradient'), data['explanation']('gradient')]))
@@ -28,18 +28,17 @@ print(json.dumps([data['description']('gradient'), data['explanation']('gradient
 export function figureReply(body, n) {
   const [system] = body.messages, last = body.messages.at(-1);
   if (n === 0 && last.content === question) return answer;
-  const task = [null, 'DIAGRAM_JSON', 'DIAGRAM_CASE_JSON', 'PRACTICE_JSON', 'PRACTICE_PATHS_JSON'][n];
+  const task = [null, 'DIAGRAM_JSON', 'PRACTICE_JSON', 'PRACTICE_PATHS_JSON'][n];
   if (!task || system.role !== 'system' || !system.content.startsWith(task + '\n')) throw Error('未预期的图解请求');
   const data = JSON.parse(last.content);
   if (data.target?.question !== question || data.target.answer !== answer || data.history.length) {
     throw Error('本次材料应只包含独立区域内的问答');
   }
   const [scene, lesson] = gradient();
-  if (n === 1) return JSON.stringify(scene);
-  const view = n === 2 ? data.figure : data.views?.[0];
+  if (n === 1) return JSON.stringify({ ...scene, mel: lesson });
+  const view = data.views?.[0];
   if (view?.title !== scene.title || !view.objects?.some(o => o.id === 'marker')) throw Error('缺少三维标记点');
-  if (n === 2) return JSON.stringify(lesson);
-  if (n === 3) return JSON.stringify({ title: '两步迭代', insufficient: true, items: [exercise] });
+  if (n === 2) return JSON.stringify({ title: '两步迭代', insufficient: true, items: [exercise] });
   const item = data.exercises?.[0];
   if (item?.question !== exercise.prompt || item.answer.text !== exercise.answer.text) throw Error('练习没有对应原题');
   return JSON.stringify({ routes: [{
@@ -66,7 +65,12 @@ export async function androidFigure({ device, drawer, press, picture, send, soon
   const figure = page.locator('figure[data-figure-id]');
   const body = figure.locator('.figure-body');
   const progress = figure.getByLabel('演示进度');
-  const tool = name => figure.getByRole('button', { name, exact: true }).click();
+  const tool = async name => {
+    const button = figure.getByRole('button', { name, exact: true });
+    const more = figure.getByRole('button', { name: '更多', exact: true });
+    if (!await button.isVisible() && await more.isVisible()) await more.click();
+    await button.click();
+  };
   await figure.scrollIntoViewIfNeeded();
   await soon(body).toHaveAttribute('data-ready', 'true');
   await soon(body).toHaveAttribute('data-kind', 'scene');
@@ -99,6 +103,9 @@ export async function androidFigure({ device, drawer, press, picture, send, soon
   await press('生题');
   const card = page.locator('.practice-card');
   await soon(card.locator('.practice-stem')).toHaveText(exercise.prompt);
+  // 本组只有一道固定题。用正式入口暂停补题，再验证解析和题目与图解的对应关系。
+  await press('连续练习 · 暂停');
+  await soon(card.getByRole('button', { name: '恢复连续练习' })).toBeVisible();
   await press('给点提示');
   await soon(card.locator('.practice-cue')).toHaveText(exercise.clue);
   await card.locator('.practice-option').filter({ hasText: exercise.answer.text }).click();

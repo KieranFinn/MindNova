@@ -52,7 +52,7 @@ CASE = {
 
 
 class Plans:
-    """只提供两次结构化回答。审图、案例验证、锚点和提交均使用正式入口。"""
+    """只提供一次结构化回答。审图、案例验证、锚点和提交均使用正式入口。"""
     def __init__(self, companion=False):
         self.companion = companion
         self.calls = []
@@ -61,18 +61,13 @@ class Plans:
         body = json.loads(messages[1]["content"])
         self.calls.append(body)
         assert "每秒前进1米" in body["target"]["answer"]
-        if "figure" not in body:
-            result = {**SCENE, "review": "已检查时间、速度和位移单位。"}
-            if self.companion:
-                result["companions"] = [{**FLOW, "review": "已核实初始位置和运动方向。"}]
-        else:
-            assert body["figure"]["kind"] == "scene" and body["current"] == {"speed": 1}
-            result = dict(CASE)
-            if self.companion:
-                steps = []
-                for i, step in enumerate(CASE["steps"][::2]):
-                    steps.append({"node": i, **{k: step[k] for k in ("clue", "why", "result", "reject")}})
-                result["otherWalks"] = [{**CASE, "view": 1, "steps": steps}]
+        assert "figure" not in body and "mel" in messages[0]["content"]
+        result = {**SCENE, "review": "已检查时间、速度和位移单位。", "mel": CASE}
+        if self.companion:
+            steps = []
+            for i, step in enumerate(CASE["steps"][::2]):
+                steps.append({"node": i, **{k: step[k] for k in ("clue", "why", "result", "reject")}})
+            result["companions"] = [{**FLOW, "review": "已核实初始位置和运动方向。", "mel": {**CASE, "steps": steps}}]
         yield json.dumps(result, ensure_ascii=False)
 
 
@@ -99,7 +94,7 @@ async def draw(client, node, region, companion=False):
     assert saved.json()["anchors"] == [{"messageId": body["messageId"], "slot": ANSWER_SLOT, "version": 1}]
     assert saved.json()["spec"]["walk"]["steps"][-1]["result"] == "位移2米"
     assert (await illustrate(client, node, body, plans)).json() == saved.json()
-    assert len(plans.calls) == 2
+    assert len(plans.calls) == 1
 
 
 async def counts():
@@ -166,13 +161,13 @@ async def test_two_clients_racing_the_same_revision(client, same):
     record, = await figures(client, node)
     path = route(node) + "/figures/" + record["id"]
     first_id = key()
-    first = change(client, path, 1, "save", state={"params": {"speed": 2}}, requestId=first_id)
-    second = change(client, path, 1, "save", state={"params": {"speed": 2 if same else 3}}, requestId=first_id if same else key())
+    first = change(client, path, 1, "draft", state={"params": {"speed": 2}}, requestId=first_id)
+    second = change(client, path, 1, "draft", state={"params": {"speed": 2 if same else 3}}, requestId=first_id if same else key())
     both = await asyncio.gather(first, second)
     assert sorted(res.status_code for res in both) == ([200, 200] if same else [200, 409])
     final, = await figures(client, node)
     assert all(r.json() == final for r in both if r.status_code == 200)
-    assert await counts() == [1, 2, 1]
+    assert await counts() == [1, 1, 1]
 
 
 async def test_merge_freezes_manual_writes_but_keeps_read_access(client):
@@ -181,10 +176,10 @@ async def test_merge_freezes_manual_writes_but_keeps_read_access(client):
     original, = await figures(client, a)
     await merge(client, reg, a, b)
     path = route(a) + "/figures/" + original["id"]
-    assert (await change(client, path, 1, "save", state={})).status_code == 409
+    assert (await change(client, path, 1, "draft", state={})).status_code == 409
     assert (await chat(client, a, "怎么调整", figure={"id": original["id"], "revision": 1})).status_code == 409
     assert await figures(client, a) == [original]
-    assert (await client.get(path + "/versions")).status_code == 200
+    assert (await client.get(path + "/versions")).status_code == 404
 
 
 async def test_capsule_keeps_figures_across_adoption_and_return(client):
@@ -198,7 +193,7 @@ async def test_capsule_keeps_figures_across_adoption_and_return(client):
     path = route(node) + "/figures"
     assert (await client.get(path, params={"regionId": capsule["regionId"]})).status_code == 404
     assert (await client.get(path, params={"regionId": region["id"]})).json() == [record]
-    updated = await change(client, path + "/" + record["id"], 1, "save", state={"params": {"speed": 1.1}})
+    updated = await change(client, path + "/" + record["id"], 1, "draft", state={"params": {"speed": 1.1}})
     undo = await client.post(route(node) + "/return-to-capsules", json={
         "expectedVersion": adopted.json()["adoptionVersion"], "requestId": key(),
     })
@@ -211,7 +206,7 @@ async def test_capsule_keeps_figures_across_adoption_and_return(client):
 
 
 @pytest.mark.parametrize("old_versions", [False, True])
-async def test_backup_restores_versions_and_cleanup_detects_legacy_deletions(client, tmp_path, old_versions):
+async def test_backup_restores_latest_and_anchors_and_cleanup_detects_legacy_deletions(client, tmp_path, old_versions):
     region = await new_region(client)
     node = region["rootNodeId"]
     await draw(client, node, region["id"])
@@ -223,8 +218,14 @@ async def test_backup_restores_versions_and_cleanup_detects_legacy_deletions(cli
     response("已将速度增加到 5。" + fence("patch", params={"speed": 5}))
     result = await chat(client, node, "把速度改成 5", figure={"id": record["id"], "revision": 2})
     assert "event: done" in result.text
-    assert await counts() == [1, 3, 1]
+    assert await counts() == [1, 2, 1]
     saved = backup.back_up(tmp_path / "api.db", tmp_path / "saved.db")
+    with closing(sqlite3.connect(saved)) as raw, raw:
+        raw.execute("UPDATE inline_figure_versions SET state='OLD'")
+        raw.execute("""INSERT INTO inline_figure_versions(figure_id,version,source,state)
+            SELECT id,3,'snapshot','OBSOLETE' FROM inline_figures""")
+        if not old_versions:
+            raw.execute("UPDATE inline_figure_versions SET spec='SECRET'")
     if old_versions:
         # 早期图解只在主表保存一份结构。删除空列模拟旧格式，保留三版现场、来源及操作编号。
         with closing(sqlite3.connect(saved)) as raw, raw:
@@ -241,15 +242,16 @@ async def test_backup_restores_versions_and_cleanup_detects_legacy_deletions(cli
         async with AsyncSession(engine) as session:
             store = FigureRepository(session)
             original, = await store.list_for(node)
-            assert original.id == record["id"] and original.version == 3 and original.state["params"]["speed"] == 5
+            assert original.id == record["id"] and original.version == 2 and original.state["params"]["speed"] == 5
             assert original.spec == record["spec"] and len(original.anchors) == 2
             assert await store.fingerprint(original.id, request_id)
-            history = await store.versions(original)
-            assert [version.source for version in history] == ["initial", "snapshot", "patch"]
-            assert all(version.spec == original.spec for version in history)
-            assert history[1].state == state and history[2].state == {**state, "params": {"speed": 5}}
+            assert original.state == {**state, "params": {"speed": 5}}
+            assert [a.version for a in original.anchors] == [1, 2]
             assert [a.slot for a in original.anchors] == [ANSWER_SLOT, 0]
         with closing(sqlite3.connect(restored)) as raw, raw:
+            assert raw.execute("SELECT version,state,spec FROM inline_figure_versions ORDER BY version").fetchall() == [
+                (1, "{}", None), (2, "{}", None),
+            ]
             raw.execute("DELETE FROM nodes")
         await init_db(engine)
         with closing(sqlite3.connect(restored)) as raw, raw:
@@ -308,7 +310,7 @@ async def test_many_figures_use_a_constant_number_of_history_queries(client):
     saves = []
     for i in range(20):
         started = perf_counter()
-        assert (await change(client, path, i + 1, "save", state={"params": {"scale": 1 + i / 40}})).status_code == 200
+        assert (await change(client, path, i + 1, "draft", state={"params": {"scale": 1 + i / 40}})).status_code == 200
         saves.append((perf_counter() - started) * 1000)
     timings, queries = [], []
 
@@ -324,7 +326,7 @@ async def test_many_figures_use_a_constant_number_of_history_queries(client):
                 started = perf_counter()
                 history = await figures(client, node)
                 timings.append((perf_counter() - started) * 1000)
-                assert len(history) == 128 and history[-1]["version"] == 21
+                assert len(history) == 128 and history[-1]["revision"] == 21 and history[-1]["version"] == 1
         finally:
             event.remove(engine, "before_cursor_execute", capture)
     assert 0 < len(queries) <= 20 and len(model.seen) == calls
@@ -361,10 +363,10 @@ async def test_malformed_archive_does_not_replace_valid_live_state(client, tmp_p
     await draw(client, node, region["id"])
     row, = await figures(client, node)
     path = route(node) + "/figures/" + row["id"]
-    saved = await change(client, path, 1, "save", state={"params": {"speed": 2}})
+    saved = await change(client, path, 1, "draft", state={"params": {"speed": 2}})
     with closing(sqlite3.connect(tmp_path / "api.db")) as db, db:
         db.execute("UPDATE inline_figure_versions SET state = ? WHERE version=1", ('{"params":{"unknown":1}}',))
-    assert (await client.get(path + "/versions")).status_code == 422
+    assert (await client.get(path + "/versions")).status_code == 404
     assert (await change(client, path, 2, "restore", version=1)).status_code == 422
     assert await figures(client, node) == [saved.json()]
-    assert await counts() == [1, 2, 1]
+    assert await counts() == [1, 1, 1]

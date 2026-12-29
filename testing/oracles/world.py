@@ -12,7 +12,6 @@ from testing.oracles.knowledge import Knowledge
 from testing.oracles.receipt import expected as expected_audit
 
 CAPSULES = "capsules"
-CAPSULE_LIMIT = 20
 # 应用默认的上下文上限
 LIMIT = 16000
 
@@ -22,7 +21,6 @@ class World:
         self.regions: dict[str, dict[str, Any]] = {}
         self.nodes: dict[str, dict[str, Any]] = {}
         self.messages: dict[str, list[dict[str, Any]]] = {}
-        self.cards: dict[str, dict[str, Any]] = {}
         self.reports: dict[str, dict[str, Any]] = {}
         self.layout: dict[str, list[float]] = {}
         self.merges: dict[str, dict[str, Any]] = {}
@@ -115,7 +113,7 @@ class World:
 
     # ── 对话 ──
 
-    def ask(self, node: str, request: str, question: str, answer: str | None, text: str, status: str, reply: Any = None) -> None:
+    def ask(self, node: str, request: str, question: str, answer: str | None, text: str, status: str, reply: Any = None, *, rejection: str | None = None) -> None:
         """status 是这一轮的结果。同一个请求再来一次是重试：问题还是那一条，回答换成新的。"""
         said = self.messages.setdefault(node, [])
         asked = next((item for item in said if item["id"] == question), None)
@@ -126,13 +124,16 @@ class World:
         asked = asked or said[-1]
         before = [item for item in said if item["seq"] < asked["seq"]]
         # 首字前断线的记录留在提问上。成功重试后应清掉旧回执。
-        asked["receipt"] = None if answer else self._receipt(node, before, "unknown")
+        asked["receipt"] = None if answer else self._receipt(node, before, "unknown", asked["text"])
+        if rejection:
+            assert not answer and status == "interrupted"
+            asked["receipt"]["audit"].update(status="rejected", errorCode=rejection)
         if answer:
             done = status == "completed"
             entry = {
                 "id": answer, "role": "assistant", "status": status, "request": request,
                 "text": reply if reply is not None else Say(f"含有「{text[:20]}」", lambda value: bool(value) and (text in value or not done)),
-                "receipt": self._receipt(node, before, "completed" if done else "partial"),
+                "receipt": self._receipt(node, before, "completed" if done else "partial", asked["text"]),
             }
             old = next((item for item in said if item["id"] == answer), None)
             if old:
@@ -166,7 +167,7 @@ class World:
         path = [*(item for item, _ in self.visible(node)), node]
         return [merge for item in path if (merge := self.nodes[item]["mergeId"])]
 
-    def _receipt(self, node: str, before: list[dict[str, Any]], status: str) -> dict[str, Any]:
+    def _receipt(self, node: str, before: list[dict[str, Any]], status: str, prompt: str) -> dict[str, Any]:
         path = [(source, [m for m in self.messages.get(source, []) if m["seq"] <= last]) for source, last in self.visible(node)]
         turns, openings = [], []
         for source, messages in [*path, (node, before)]:
@@ -179,7 +180,7 @@ class World:
         return {
             "own_messages": own if sent else 0, "inherited_messages": len(turns) * 2 - own if sent else 0,
             "summarized_nodes": [], "knowledge_ids": [], "merge_ids": self.openings(node) if sent else [],
-            "audit": expected_audit(turns, openings, status),
+            "audit": expected_audit(turns, openings, status, prompt),
             # 具体多少，由 context.check 拿真正发出去的内容去对
             "used": Say("大于零", lambda value: type(value) is int and value > 0) if sent else None,
             "limit": LIMIT if sent else None, "shortened": [],
@@ -195,16 +196,6 @@ class World:
             self._step(region, action, node, **data)
 
     # ── 知识、报告、位置 ──
-
-    def know(self, node: str, source: str, cards: list[str]) -> None:
-        if cards:
-            for card in cards:
-                self.cards[card] = {"region": self.nodes[node]["region"], "node": node, "source": source}
-            self._step(self.nodes[node]["region"], "knowledge", node, cards=cards)
-
-    def forget(self, card: str) -> None:
-        gone = self.cards.pop(card)
-        self._step(gone["region"], "forget", gone["node"], cards=[card])
 
     def report(self, region: str, report: str) -> None:
         self.reports[report] = {"region": region, "stale": False}
@@ -231,8 +222,6 @@ class World:
     def capsule(self, node: str, title: str) -> None:
         self._node(node, CAPSULES, title)
         self.queue.insert(0, node)
-        gone, self.queue = self.queue[CAPSULE_LIMIT:], self.queue[:CAPSULE_LIMIT]
-        self._erase(gone)
 
     def drop_capsule(self, node: str) -> None:
         self.queue.remove(node)
@@ -243,7 +232,7 @@ class World:
         item = self.nodes[node]
         region = item["region"]
         peers = [key for key, value in self.nodes.items() if value["region"] == region and key != node and not value["parent"]]
-        if not peers or item["parent"] or item["lockedBy"] or item["sources"] or len(self.queue) >= CAPSULE_LIMIT:
+        if not peers or item["parent"] or item["lockedBy"] or item["sources"]:
             raise ValueError("不符合撤回条件")
         if self.regions[region]["root"] == node:
             self.regions[region]["root"] = peers[0]
@@ -297,7 +286,7 @@ class World:
         return {
             "regions": self.regions,
             "nodes": {key: {**item, "sources": sorted(item["sources"], key=str)} for key, item in self.nodes.items()},
-            "messages": {key: item for key, item in self.messages.items() if item}, "cards": self.cards, "reports": self.reports,
+            "messages": {key: item for key, item in self.messages.items() if item}, "cards": {}, "reports": self.reports,
             "layout": self.layout, "generating": [], "paid": self.paid,
             **self.knowledge.project(),
         }
@@ -308,7 +297,7 @@ class World:
             key: {
                 "title": item["title"], "parentId": item["parent"], "virtual": item["virtual"], "lockedBy": item["lockedBy"], "placement": item["placement"],
                 "rounds": sum(m["role"] == "assistant" and m["status"] == "completed" for m in self.messages.get(key, [])),
-                "knowledgeCount": sum(card["node"] == key for card in self.cards.values()), "sources": sorted(item["sources"], key=str),
+                "sources": sorted(item["sources"], key=str),
             }
             for key, item in self.nodes.items() if item["region"] == region
         }
@@ -323,7 +312,6 @@ class World:
         self.knowledge.remove(set(gone))
         self.nodes = {key: item for key, item in self.nodes.items() if key not in gone}
         self.messages = {key: item for key, item in self.messages.items() if key not in gone}
-        self.cards = {key: item for key, item in self.cards.items() if item["node"] not in gone}
         self.layout = {key: place for key, place in self.layout.items() if key.split("/")[1] not in gone}
         for item in self.nodes.values():
             item["sources"] = [line for line in item["sources"] if line[0] not in gone]

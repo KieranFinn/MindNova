@@ -1,10 +1,10 @@
 """可撤销的展示层操作。选父和分组从不调用真实起点的抽象写入口。"""
 import uuid
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 
 from domain.evidence import revision_of
 from domain.group_suggestions import MAX_SIZE
-from domain.graph_view import GraphView, Parent, Template, TopicGroup, ViewName, ViewRepository, supported_groups
+from domain.graph_view import GraphView, Parent, TopicGroup, ViewName, ViewRepository, supported_groups
 from domain.history import StepKind, positions_data
 from domain.operation import fingerprint_of
 from domain.ports import History, MessageRepository, NodeRepository, RegionRepository, RelationRepository
@@ -54,7 +54,9 @@ class GraphViews:
     async def read(self, region: str, view: ViewName, lock: bool = False) -> GraphView:
         if not await self.regions.get_by_id(region, for_update=lock):
             raise NotFoundError("区域已被删除")
-        return await self.views.get(region, view)
+        state = await self.views.get(region, view)
+        # 旧模板只在历史回放中生效。当前关系网始终先展示全部有效联系。
+        return replace(state, template="all") if view == "network" and state.template != "all" else state
 
     async def _snapshot(self, region: str, state: GraphView, scope: list[str] | None):
         available = {n.id: n.title for n in await self.nodes.get_by_region(region) if not n.virtual}
@@ -116,9 +118,9 @@ class GraphViews:
         try:
             keys, titles, _, revision = await self._snapshot(region, state, draft.scope)
         except ValueError as error:
-            raise ConflictError("预览中的节点已变动，请重新生成分类树", "view_changed") from error
+            raise ConflictError("预览中的节点已变动，请重新预览层级", "view_changed") from error
         if draft.revision != revision:
-            raise ConflictError("可用节点或包含关系有变化，请重新生成分类树", "view_changed")
+            raise ConflictError("可用节点或包含关系有变化，请重新预览层级", "view_changed")
         primary, pinned = list(draft.state.primary), dict(draft.state.pinned)
         # 局部调整只替换选中子节点的入边，其他节点保持原样。
         primary += [edge for edge in state.primary if edge.child not in keys]
@@ -129,18 +131,14 @@ class GraphViews:
 
     async def change(
         self, region: str, view: ViewName, version: int, positions: dict[str, tuple[float, float]] | None = None,
-        groups: list[TopicGroup] | None = None, template: Template | None = None, tidy: bool = False,
+        groups: list[TopicGroup] | None = None, tidy: bool = False,
     ) -> GraphView:
         state = await self.read(region, view, True)
         check_version(state, version)
-        if sum([positions is not None, groups is not None, template is not None, tidy]) != 1:
-            raise ValueError("每次只修改位置、分组或模板中的一项")
+        if sum([positions is not None, groups is not None, tidy]) != 1:
+            raise ValueError("每次只修改位置或分组中的一项")
         if tidy:
             return await self.save(replace(state, positions={}), "view_tidy")
-        if template is not None:
-            if view != "network":
-                raise ValueError("只有关系网可以切换网状模板")
-            return await self.save(replace(state, template=template), "view_tree")
         nodes = {n.id for n in await self.nodes.get_by_region(region) if not n.virtual}
         if groups is not None:
             if view != "hierarchy":

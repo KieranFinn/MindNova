@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { forgetMap } from '../features/graph/viewMemory';
 import { subtreeIds } from '../features/graph/layout';
 import { pendingDrafts } from '../features/interactive/pendingDrafts';
 import { isMerging } from '../features/merge/eligible';
@@ -51,6 +52,8 @@ export function useDeletion({ workspace, capsuleBox, chat, dropDrafts, leaveCaps
       leaveCapsule(target.capsule.id);
     }
     if (await done) {
+      if (target.type === 'region') forgetMap(target.region.id);
+      if (target.type === 'node' && target.node.regionId) forgetMap(target.node.regionId, target.subtree);
       pendingDrafts.remove(own, target.type === 'region' ? target.region.id : undefined);
       dropDrafts(own);
     }

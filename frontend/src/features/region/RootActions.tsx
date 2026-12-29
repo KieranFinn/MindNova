@@ -4,13 +4,14 @@ import { localAddress, originOf } from '../../shared/profileTemplate';
 import { ApiError, errorText, previewAbstraction } from '../../shared/api';
 import { Hint } from '../../shared/Hint';
 import { Modal } from '../../shared/Modal';
+import { realModelOnly } from '../../shared/shell';
 import type { AbstractionPreview, ConversationNode, ModelSettings, Region } from '../../shared/types';
 import { ModelPending } from '../settings/ModelPending';
 import { Converge } from './Converge';
 import type { SpaceViewProps } from '../../app/useSpaceActions';
 import { NameForm } from '../../shared/NameForm';
 
-export type RootAction = 'peer' | 'abstract';
+export type RootAction = 'peer' | 'abstract' | 'organize';
 
 /** 思维脉络和星图对同一区域的导航约定。 */
 export interface RegionNavigation extends SpaceViewProps {
@@ -24,24 +25,30 @@ export function RootActions({ onOpen }: { onOpen: (action: RootAction) => void }
   return (
     <>
       <button className="small-button" aria-label="新思路" title="新思路" onClick={() => onOpen('peer')}>＋ 新思路</button>
-      <button className="small-button" aria-label="向上归纳" title="从区域中所有起点归纳上层主题" onClick={() => onOpen('abstract')}>↑ 向上归纳</button>
+      <Induct onOpen={() => onOpen('abstract')} />
     </>
   );
 }
 
+export function Induct({ onOpen }: { onOpen: () => void }) {
+  return <button className="small-button" aria-label="向上归纳" title="归纳上层主题或整理已有层级" onClick={onOpen}>↑ 向上归纳</button>;
+}
+
 interface RootDialogProps {
-  action: RootAction;
+  action: Exclude<RootAction, 'organize'>;
+  onOrganize: () => void;
   region: Region;
   nodes: Record<string, ConversationNode>;
   model?: Pick<ModelSettings, 'provider' | 'model' | 'baseUrl'> | null;
   retrySettings?: () => void;
   onRefresh: () => Promise<void>;
   onAdd: (region: Region, title: string) => void;
+  hint?: {text?:string; partial?:boolean};
   onAdopt: (region: Region, preview: AbstractionPreview) => void;
   onClose: () => void;
 }
 
-export function RootDialog({ action, region, nodes, model, retrySettings, onRefresh, onAdd, onAdopt, onClose }: RootDialogProps) {
+export function RootDialog({ action, region, nodes, model, retrySettings, onRefresh, onAdd, onAdopt, onClose, onOrganize, hint }: RootDialogProps) {
   const [preview, setPreview] = useState<AbstractionPreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -65,7 +72,7 @@ export function RootDialog({ action, region, nodes, model, retrySettings, onRefr
       <Modal title="新思路" onClose={onClose}>
         <Hint id="root.peer">在「{region.name}」中开启一段独立对话。以后可以拖动它，决定归到哪里。</Hint>
         <NameForm
-          className="add-root-form" label="思路名称" placeholder="输入新主题，最多 20 个字"
+          className="add-root-form" label="思路名称" placeholder="输入新主题，最多 20 个字" hint={hint}
           submitLabel="开始对话" buttonClass="button primary"
           onSubmit={async (title) => onAdd(region, title)} onDone={onClose}
         />
@@ -106,17 +113,19 @@ export function RootDialog({ action, region, nodes, model, retrySettings, onRefr
           ? '尝试找出更上层的主题，并建议 1～2 个相关方向。虚线表示这些方向还需要你探索。'
           : '寻找能涵盖全部起点的共同主题。找不到明确联系时，起点会保持并列。'}</Hint>
       )}
+      {!busy && !preview && Object.values(nodes).filter(n => !n.virtual).length > 1 &&
+        <button className="text-button" onClick={onOrganize}>按已确认的联系整理层级</button>}
       <Converge titles={titles} preview={preview} searching={busy && !preview} />
       {!preview && !model && <ModelPending retry={retrySettings} />}
       {!preview && model && <p className="muted">{model.provider === 'fake'
-        ? '离线演示使用预设示例。采用前图谱保持原样。'
+        ? (realModelOnly ? '请先在设置中连接模型。' : '离线演示使用预设示例。采用前图谱保持原样。')
         : `向${remote ? '远程' : '本机'}模型 ${model.model}（${originOf(model.baseUrl)}）发送以上 ${titles.length} 个起点的标题和首尾问答摘录。最多调用 1 次${remote ? '，可能收费' : ''}。可点「停止归纳」中止，采用前图谱保持原样。`}</p>}
       {preview?.parent && <p className="muted">采用后，原有对话、分支和草稿会保留。各起点之间不共享对话。</p>}
       {error && <p role="alert" className="error-text">{error}</p>}
       <div className="modal-actions">
         <button className="button secondary" onClick={close}>{busy ? '停止归纳' : preview && !preview.parent ? '关闭' : '取消'}</button>
         {(!preview || preview.draftId) && (
-          <button className="button primary" disabled={busy || !roots.length || !model} aria-busy={busy} onClick={() => void proceed()}>
+          <button className="button primary" data-modal-focus disabled={busy || !roots.length || !model || (realModelOnly && model.provider === 'fake' && !preview)} aria-busy={busy} onClick={() => void proceed()}>
             {preview ? '采用归纳' : busy ? '正在寻找联系…' : '开始归纳'}
           </button>
         )}

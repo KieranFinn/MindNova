@@ -11,7 +11,7 @@ export function UnsentDrafts({ unsent, discard, setFinding }: Unsent) {
   const entries = Object.entries(unsent);
   return (
     <Modal title="未发送的草稿" onClose={() => setFinding(false)}>
-      <p>新节点没有保存成功。这些文字只暂存在当前窗口，关闭窗口前请复制留存。</p>
+      <p>这些文字没有发送成功，只暂存在当前窗口，关闭窗口前请复制留存。</p>
       {entries.map(([id, text], i) => (
         <section className="unsent-item" key={id}>
           <textarea aria-label={`未发送的草稿 ${i + 1}`} rows={4} readOnly value={text} />

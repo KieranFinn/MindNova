@@ -82,6 +82,26 @@ def main() -> None:
     from app.main import app  # 会读取配置，所以要等密钥就位
 
     app.state.research_owner = sys.platform == "darwin"
+    if sys.platform == "darwin":
+        from app.config import DATA_DIR, ROOT_DIR
+        from infra.graphics_library import GraphicsLibrary
+
+        depot = DATA_DIR / "graphics" / "depot"
+        origin = os.environ.get("MINDNOVA_GRAPHICS_URL", "")
+        try:
+            app.state.graphics = GraphicsLibrary(DATA_DIR / "graphics" / "installed", depot, origin)
+        except (ValueError, OSError):
+            # 独立包源的配置或清单损坏不能阻断应用启动。
+            app.state.graphics = None
+    if sys.platform == "darwin" and os.uname().machine == "arm64":
+        from infra.intent_weights import IntentWeights
+        from infra.metal_intent import MetalIntent
+        from services.embedded_intent import EmbeddedIntent
+
+        helper = ROOT_DIR.parent / "Helpers" / "mindnova-intent"
+        if ROOT_DIR.name == "Resources" and not (ROOT_DIR / "backend" / "preview_web.py").exists():
+            weights = IntentWeights(DATA_DIR / "models" / "intent", DATA_DIR / "local-intent.json")
+            app.state.embedded_intent = EmbeddedIntent(weights, MetalIntent(helper, weights))
     server = Server(uvicorn.Config(app, uds=socket, log_level="warning", timeout_graceful_shutdown=2))
     threading.Thread(target=_follow_window, args=(server,), daemon=True).start()
     try:

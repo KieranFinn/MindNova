@@ -1,16 +1,19 @@
-"""回答下的本机练习。续题要求明确的一次性授权，普通作答、提示、重练和查看不访问模型。"""
+"""练习保存、调序分析和授权补题为三个独立入口。查看、批改、提示和重练不访问模型。"""
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import ConfigDict, Field, StrictBool
 
 from app.deps import get_practices
+from app.deps_study import get_embedded_intent, get_practice_analysis
 from domain.practice import INITIAL, MAX_ITEMS, MAX_ROUNDS, Practice
 from domain.practice_queue import Move, can_extend, offer_preload
 from services.answer_practice import AnswerPractice, Refill
+from services.embedded_intent import EmbeddedIntent
 from services.errors import ConflictError
 from web.answer_task import AnswerRequest, Generation
 from web.errors import api_errors
+from web.run_task import run_task
 from web.schemas.base import UUID_TEXT, ApiModel, KnownId
 
 router = APIRouter(prefix="/api/v1/nodes/{node_id}/practices")
@@ -27,9 +30,30 @@ class ExtraQuestions(ApiModel):
     scope: Literal["focus_once"]
 
 
+class ContinuousQuestions(ApiModel):
+    model_config = ConfigDict(extra="forbid")
+    count: Number
+    revision: Revision
+    automatic: StrictBool
+    scope: Literal["continuous"]
+    lead: int = Field(ge=1, le=8, strict=True)
+    batch: int = Field(ge=2, le=INITIAL, strict=True)
+    coached: StrictBool
+
+
 class NewPractice(AnswerRequest):
     previous_id: KnownId | None = None
-    refill: ExtraQuestions | None = None
+    refill: ExtraQuestions | ContinuousQuestions | None = None
+
+
+class Coach(ApiModel):
+    model_config = ConfigDict(extra="forbid")
+    region_id: KnownId
+    revision: Revision
+    model_version: int | None = Field(None, ge=0, strict=True)
+    local_revision: str | None = Field(None, pattern=r"^[0-9a-f]{32}$")
+    memory_gb: Literal[3, 4] = 4
+    idle_seconds: Literal[60, 300, 600, 900] = 300
 
 
 class Header(ApiModel):
@@ -91,7 +115,7 @@ async def generate_practice(
     node_id: str, req: NewPractice, job: Generation, service: AnswerPractice = Depends(get_practices),
 ):
     extra = req.refill
-    refill = Refill(extra.count, extra.revision, extra.automatic) if extra else None
+    refill = Refill(**extra.model_dump(exclude={"scope"})) if extra else None
 
     async def recall(key: str | None) -> Practice:
         row = await service.read(node_id, req.region_id, key or "")
@@ -109,6 +133,26 @@ async def save_progress(node_id: str, practice_id: str, req: Progress, service: 
     with api_errors():
         move = Move(req.kind, req.revision, req.request_id, req.question_id, req.option_id, req.case_id, req.case_step)
         return _sheet(await service.save(node_id, req.region_id, practice_id, move))
+
+
+@router.post("/{practice_id}/coach")
+async def coach_practice(node_id: str, practice_id: str, req: Coach, request: Request,
+                         analyze=Depends(get_practice_analysis),
+                         service: AnswerPractice = Depends(get_practices),
+                         local: EmbeddedIntent | None = Depends(get_embedded_intent)):
+    if req.model_version is not None and not req.local_revision:
+        async def apply(model):
+            return await service.coach(node_id, req.region_id, practice_id, req.revision, None,
+                                       None, req.memory_gb, req.idle_seconds, api=model)
+        with api_errors():
+            pending = analyze(f"{node_id}:{practice_id}:{req.revision}", req.region_id, req.model_version, apply)
+            return {"applied": await run_task(request, pending, model_errors=True)}
+    if not local or not req.local_revision or req.model_version is not None:
+        return {"applied": False}
+    with api_errors():
+        pending = service.coach(node_id, req.region_id, practice_id, req.revision, local,
+                                req.local_revision, req.memory_gb, req.idle_seconds)
+        return {"applied": await run_task(request, pending)}
 
 
 class CaseResponse(ApiModel):

@@ -14,7 +14,7 @@ function tree(count: number, parent: (idx: number) => number | null) {
     const parentId = up === null ? null : 'n' + up;
     all[id] = {
       id, title: '条目 ' + i, createdAt: new Date(i).toISOString(), parentId, placement: 'main',
-      rounds: 0, lockedBy: null, knowledgeCount: 0,
+      rounds: 0, lockedBy: null,
       sources: parentId ? [{ sourceId: parentId, kind: 'lift', through: null }] : [],
     };
   }

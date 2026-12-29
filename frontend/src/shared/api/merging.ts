@@ -12,7 +12,7 @@ export const distillMerge = (
   paid((requestId) => request<MergePreview>(`/regions/${regionId}/merges/preview`, 'POST', {
     sourceIds, mode: 'model', requestId, previousDraftId, recentTurns,
   }, signal), { signal });
-export interface MergeOrder { id: string; nodeId: string; draftId: string; selectedIds: string[]; question: string }
+interface MergeOrder { id: string; nodeId: string; draftId: string; selectedIds: string[]; question: string }
 /** 生成融合节点，调用一次模型。写摘要要好几秒，别的读取不用等它。 */
 export const applyMerge = (regionId: string, order: MergeOrder, signal: AbortSignal) => track(
   paid(() => request<Merge>(`/regions/${regionId}/merges/apply`, 'POST', order, signal), {

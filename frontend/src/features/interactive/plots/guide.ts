@@ -2,7 +2,7 @@ import { calm } from '../../../shared/motion.ts';
 import type { Direction, Frame } from '../contract.ts';
 import { smoothStep } from '../scalar.ts';
 import {
-  arrow, clamp, disc, fill, label, mix, path, project, rect, visibleAnchor,
+  arrow, canvasScale, clamp, disc, fill, label, mix, path, project, rect, visibleAnchor,
   type Hit, type Pen, type Point,
 } from './paint.ts';
 
@@ -70,11 +70,13 @@ function node(c: Pen, f: Frame, b: Box, hits: Hit[]) {
   path(c,tone,primary ? 1.8 : 1.2,primary || active ? .98 : .95);
   const span = w - 15;
   if (span > 12 && h > 13) {
+    const scale = canvasScale(c);
     const sub = b.condition && b.condition !== name && h >= 42 ? b.condition : undefined;
-    const baseline = y + (sub ? 9 : 0);
-    if (sub) label(c,sub,x,y-11,active?p.accent:p.muted,11,'center',true,span);
-    const wrap = !sub && h > size * 2.4 ? 'guide' : undefined;
-    label(c,name,x,baseline,past?p.muted:p.ink,size,'center',primary,span,wrap);
+    const baseline = y + (sub ? Math.min(h*.24, 9*scale) : 0);
+    if (sub) label(c,sub,x,y-Math.min(h*.26,11*scale),active?p.accent:p.muted,11,'center',true,span);
+    const face = Math.min(size, h * (sub ? .44 : .8) / scale);
+    const wrap = !sub && h > face * scale * 2.4 ? 'guide' : undefined;
+    label(c,name,x,baseline,past?p.muted:p.ink,face,'center',primary,span,wrap);
   }
   hits.push({i:id,x,y,rx:w/2,ry:Math.max(h/2,18)});
 }

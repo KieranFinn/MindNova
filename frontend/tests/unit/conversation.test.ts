@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { receiptText } from '../../src/features/conversation/receipt.ts';
-import { checkReply, threadItems } from '../../src/features/conversation/thread.ts';
+import { lastTiming, previewLine, receiptText, scopeNotice } from '../../src/features/conversation/receipt.ts';
+import { checkReply, replyFeedback, threadItems } from '../../src/features/conversation/thread.ts';
 import { retainRows, without } from '../../src/shared/retain.ts';
 import { rememberPage, type ThreadPages } from '../../src/features/conversation/pages.ts';
 import type { Message, StreamState } from '../../src/shared/types/index.ts';
@@ -127,4 +127,48 @@ test('收到完成帧、仍生成或只剩本地半句时，禁止重复点击�
   assert.deepEqual(shape([q], current), [['q2', null], ['partial-r2', null]]);
   assert.equal(checkReply(current, [q, message('a2', 'assistant', 'r2', 'interrupted')])?.retryable, true);
   assert.equal(checkReply(current, [q])?.retryable, true);
+});
+
+test('明确被拒给单个修复动作，改完设置后只能本人用原编号再发', () => {
+  for (const [errorCode, field] of [['llm_auth_failed', 'secret'], ['llm_forbidden', 'secret'], ['llm_model_not_found', 'model']]) {
+    const issue = stream({status: 'error', errorCode, content: '', modelVersion: 5});
+    const question = message('q2', 'user', 'r2');
+    const failed = replyFeedback(question, issue, 5);
+    assert.equal(failed.field, field);
+    assert.doesNotMatch(failed.reason, /计费|重试/);
+    assert.equal(replyFeedback(question, issue, 6).action, '重试原请求');
+    const partial = replyFeedback(message('a2', 'assistant', 'r2', 'interrupted'), issue, 5);
+    assert.match(partial.reason, /计费/);
+    assert.equal(partial.field, undefined);
+  }
+});
+
+test('预览条一直展示用量，超出预算另行提醒', () => {
+  const view = { used: 80, limit: 100, missing: 0, parts: [] };
+  assert.equal(previewLine(view), '80 / 100');
+  assert.equal(previewLine({...view, used: 1404, limit: 16000}), '1,404 / 16,000');
+  assert.match(scopeNotice({...view, used: 110, missing: 10}), /10 token，无法发送/);
+});
+
+test('首字和全程仅来自本节点上次完整回执，未测量或旧消息不补数字', () => {
+  const prior = {...done[1], seq:2, context:{audit:{firstTokenMs:1200,elapsedMs:4312}}} as Message;
+  const newer = {...prior, seq:4, context:null};
+  assert.equal(lastTiming([prior], 'another'),undefined);
+  assert.equal(lastTiming([prior,newer], 'n'),undefined);
+  const actual = lastTiming([prior,{...newer,status:'generating'}], 'n');
+  assert.deepEqual([actual?.seq,actual?.first,actual?.elapsed], [2,'1.20 秒','4.31 秒']);
+});
+
+test('推理明细显示中断和拒绝的实际用时，未发送不计，收起时仍读最近完成的回答', () => {
+  const ok = {...done[1], seq:2, context:{audit:{firstTokenMs:170,elapsedMs:312}}} as Message;
+  const fail = {...done[0], seq:3, context:{audit:{status:'rejected',chatCalls:1,elapsedMs:89}}} as Message;
+  assert.equal(lastTiming([ok,fail], 'n')?.seq, 2);
+  const detail = lastTiming([ok,fail], 'n', true);
+  assert.deepEqual([detail?.issue,detail?.first,detail?.elapsed], ['已拒绝','','89 ms']);
+  const partial = {...done[1],status:'interrupted',seq:4,
+    context:{audit:{status:'partial',chatCalls:1,firstTokenMs:191,elapsedMs:480}}} as Message;
+  assert.equal(lastTiming([ok,fail,partial], 'n', true)?.issue,'已中断');
+  assert.equal(lastTiming([partial], 'other', true),undefined);
+  const unsent = {...fail,context:{audit:{status:'notSent',chatCalls:0,elapsedMs:12}}} as Message;
+  assert.equal(lastTiming([ok,unsent], 'n', true)?.seq,2);
 });

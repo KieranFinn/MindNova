@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { androidDocument, nativeShell, send, tellNative } from './transport.ts';
+import { isComposingKey } from './keyboard.ts';
+import { androidDocument, nativeShell, packagedDocument, send, tellNative } from './transport.ts';
 
 /**
  * 和应用外壳打交道的唯一地方。另一头：Mac 是 desktop/Sources/MainWindow.swift，
@@ -12,7 +13,7 @@ type ShellMessage =
   | { kind: 'backup' }
   | { kind: 'leave' }
   | { kind: 'restore' }
-  | { kind: 'theme'; background: string; dark: boolean }
+  | { kind: 'theme'; background: string; dark: boolean; system: boolean }
   | { kind: 'title'; text: string }
   /** 新版已经下载并核对好，请换上它再重新打开。 */
   | { kind: 'update' };
@@ -23,14 +24,27 @@ export function markShell(): void {
 }
 
 /** 菜单栏里需要界面来做的事。 */
-export type ShellCommand = 'settings' | 'check-update' | 'new-region' | 'export' | 'panel-graph' | 'panel-knowledge' | 'panel-report' | 'back';
+export type ShellCommand = 'settings' | 'check-update' | 'new-region' | 'export' | 'panel-graph' | 'panel-knowledge' | 'panel-report' | 'back'
+  | 'find' | 'search' | 'focus-composer';
 
 /** 没有菜单栏的系统，备份和恢复放在设置里。 */
 export const noMenuBar = Boolean(tellNative);
 export const onPhone = nativeShell === 'android';
 export const inMacPreview = () => typeof document !== 'undefined' && document.documentElement.dataset.preview === 'true';
-export const inMacWindow = () => typeof document !== 'undefined' && document.documentElement.dataset.shell === 'window';
-export const canReadResearch = () => inMacWindow() || androidDocument;
+const inMacWindow = () => typeof document !== 'undefined' && document.documentElement.dataset.shell === 'window';
+/** 主窗口载入前已标记外壳。全屏切换不改变模型策略，独立预览仍可跑隔离样例。 */
+export const realModelOnly = typeof document !== 'undefined' && document.documentElement.dataset.realModelOnly === 'true';
+export const canReadResearch = () => inMacWindow() || packagedDocument;
+
+/** 只在打开外观设置时向 Mac 主窗口取字体族名称，绝不传给模型。 */
+export async function macFontFamilies() {
+  // 原生全屏会切换 data-shell。信任边界取主文档及其令牌，与标题栏状态无关。
+  if (window.location.protocol !== 'dmq:' || window !== window.top) return [];
+  const response=await send('/_inline/font-families');
+  if (!response.ok) throw new Error('无法读取 Mac 字体列表');
+  const rows:{name:string;title:string}[]=await response.json();
+  return rows.sort((a,b)=>a.title.localeCompare(b.title,'zh-CN'));
+}
 
 /** 只让受信任的 Android 主文档调起文件选择器。内嵌网页没有文件权限。 */
 export async function pickResearchFile(signal: AbortSignal): Promise<File | null> {
@@ -73,13 +87,18 @@ const SHORTCUTS: Partial<Record<string, ShellCommand>> = {
   ',': 'settings', n: 'new-region', e: 'export', 1: 'panel-graph', 2: 'panel-knowledge', 3: 'panel-report',
 };
 
+const FIND: Partial<Record<string, ShellCommand>> = { f:'find', k:'search', l:'focus-composer' };
+
 export function useShellCommands(onCommand: (command: ShellCommand) => void): void {
   useEffect(() => {
     const listen = (event: Event) => onCommand((event as CustomEvent<ShellCommand>).detail);
     // Windows 没有菜单栏，快捷键由界面直接响应，和 Mac 的一一对应
     const shortcut = (event: KeyboardEvent) => {
-      const command = nativeShell === 'windows' && event.ctrlKey && !event.shiftKey && !event.altKey && SHORTCUTS[event.key];
+      if (event.defaultPrevented || event.shiftKey || event.altKey || event.metaKey === event.ctrlKey ||
+          event.repeat || isComposingKey(event)) return;
+      const command = FIND[event.key.toLowerCase()] ?? (nativeShell === 'windows' && event.ctrlKey && SHORTCUTS[event.key]);
       if (!command) return;
+      if (event.target instanceof Element && event.target.closest('dialog:modal') && !event.target.closest('.message-search')) return;
       event.preventDefault();
       onCommand(command);
     };
@@ -112,3 +131,10 @@ export function downloadFigure(name: string, text: string) {
 
 /** 窗口正露着，没有最小化、也没有切到别的标签页。 */
 export const windowShown = (): boolean => !document.hidden;
+
+export function sidebarHidden(side: 'left' | 'right') {
+  const panel = document.getElementById(side+'-sidebar');
+  return !!panel && getComputedStyle(panel).visibility === 'hidden';
+}
+
+export const windowHidden = () => document.hidden;

@@ -1,8 +1,9 @@
 import type { Definition, FigureSpec, Frame, Scene } from '../contract.ts';
+import { trace } from '../machine.ts';
 import { drawGuide, GuideMotion } from './guide.ts';
 import { connections, layout, skipAxis, type GraphType, type Plan } from './layout.ts';
 import {
-  arrow, clamp, clipping, disc, fill, fraction, header, label, mix, nearest, path, project, rect,
+  arrow, canvasScale, clamp, clipping, disc, fill, fraction, header, label, mix, nearest, path, project, rect,
   visibleAnchor, type Hit, type Pen, type Point,
 } from './paint.ts';
 
@@ -102,15 +103,17 @@ function drawNode(c: Pen, f: Frame, s: Shape, i: number, name: string, state: nu
   // 部分移出画布的节点只在其可见区域内排字，避免把截断的词误读为完整标签。
   const start = Math.max(1, x - w / 2), end = Math.min(f.width - 1, x + w / 2);
   const center = (start + end) / 2, span = end - start;
+  const scale = canvasScale(c);
   if (radius) {
     if (chosen) disc(c, x, y, radius + 5, tone, .13);
     disc(c, x, y, radius, p.bg);
     fill(c, tone, chosen ? 1 : state === 1 ? .22 : .08);
     path(c, state < 0 ? p.grid : tone, chosen ? 2 : 1.5, state < 0 ? 1 : .92);
     disc(c, x, y, radius * .39, chosen ? p.bg : state < 0 ? p.muted : tone);
-    const shift = Math.min(f.height - 8, y + radius + 10);
-    if (shift < 40 || shift < y + radius + 8 || span < 18 || y + radius < 31 || x + radius < 0 || x - radius > f.width) return;
-    rect(c, x - w / 2, shift - 8, w, 16, 3);
+    const half = Math.max(8, 8*scale);
+    const shift = Math.min(f.height - half, y + radius + half + 2);
+    if (shift < 40 || shift < y + radius + half || span < 18 || y + radius < 31 || x + radius < 0 || x - radius > f.width) return;
+    rect(c, x - w / 2, shift - half, w, 2*half, 3);
     fill(c, p.bg, .95);
     label(c, name, center, shift, chosen ? tone : state < 0 ? p.muted : p.ink, w > 72 ? 13 : 12, 'center', chosen, span - 3);
     return;
@@ -125,8 +128,9 @@ function drawNode(c: Pen, f: Frame, s: Shape, i: number, name: string, state: nu
     const size = h > 38 && w > 105 ? 15 : h > 28 ? 13 : 12;
     const ink = chosen ? p.bg : state < 0 ? p.muted : p.ink;
     const available = span - (compact ? 1 : 8);
-    const wrap = !compact && h >= 31 && y >= 46 && y <= f.height - 15 ? 'graph' : undefined;
-    label(c, value, center, y, ink, size, 'center', chosen, available, wrap);
+    const half = Math.max(15, 12*scale+3);
+    const wrap = !compact && h >= 2*half+1 && y >= 31+half && y <= f.height-half ? 'graph' : undefined;
+    label(c, value, center, y, ink, Math.min(size,h/scale), 'center', chosen, available, wrap);
   }
 }
 
@@ -157,7 +161,7 @@ export function graphScene(c: Pen, spec: FigureSpec, def: Definition): Scene {
       hits.length = 0;
       const { width: w, height: h, palette: p, view, step } = f;
       const d = f.direction;
-      const fixed = f.reuse && d?.tour.mode==='guide' && !!d.chapter.decision;
+      const fixed = (f.reuse||!!spec.logic) && d?.tour.mode==='guide' && !!d.chapter.decision;
       if (d?.tour.mode === 'guide' && !fixed) {
         anchor = drawGuide(c,f,d,nodes,directed,hits,motion);
         return { text:d.chapter.title, detail:d.chapter.text };
@@ -167,23 +171,29 @@ export function graphScene(c: Pen, spec: FigureSpec, def: Definition): Scene {
       const plan = cache.plan;
       const selected = view.selected >= 0 && view.selected < nodes.length ? view.selected : -1;
       const exploring = !!d?.chapter.decision && selected>=0;
-      const chosen = exploring ? selected : d?.chapter.id ?? (selected >= 0 ? selected : step > 0 && step <= nodes.length ? step-1 : -1);
+      const mapped=(chapter?:{id:number;focus:number[]})=>spec.logic?chapter?.focus[0]:chapter?.id;
+      const chosen = exploring ? selected : mapped(d?.chapter) ?? (selected >= 0 ? selected : step > 0 && step <= nodes.length ? step-1 : -1);
       const current = related[chosen], adjacent = new Set(current ? [...current.outgoing, ...current.incoming] : []);
       // 将滑块最大值对应到完整布局，用户只改间距时每个节点仍可触及。
-      const delta = (directed ? f.params.spacing : f.params.distance) - 1;
+      const delta = spec.logic?0:(directed ? f.params.spacing : f.params.distance) - 1;
       const spread = .92 + delta * (delta < 0 ? .64 : directed ? .2 : .16);
       const spots = plan.spots.map((pt, i) => shape(f, pt, plan, spread, related[i].outgoing.length));
       const active = d?.fraction ?? fraction(f, def.rate);
       const compare = fixed && d && d.tour.compare!==undefined ? d.chapter.decision?.reject[d.tour.compare]?.to : undefined;
-      const next = exploring ? undefined : compare ?? d?.next?.id;
+      const next = exploring ? undefined : compare ?? mapped(d?.next);
       const covered = fixed && d ? d.tour.path.slice(0,d.tour.index+1) : [];
+      if(spec.logic&&d){
+        const visited=trace(spec.logic,f.params);
+        covered.forEach((id,i)=>{covered[i]=spec.logic!.rules.find(r=>r.id===visited[id].id)!.node!;});
+      }
       const trail = fixed ? f.previousRoute : undefined;
       const follows = (route: number[]|undefined,a:number,b:number) => {
         if (!route) return false;
+        if(spec.logic)return route.some((id,i)=>id===a&&route[i+1]===b);
         const index = route.indexOf(a);
         return index>=0 && (route[index+1]===b || (!directed && route[index-1]===b));
       };
-      const prior = exploring ? undefined : d?.previous?.id;
+      const prior = exploring ? undefined : mapped(d?.previous);
       const compact = current && !spots[chosen].radius && (spots[chosen].w < 40 || spots[chosen].h < 20);
       clipping(c, 0, 31, w, h - 31);
       const drawEdge = ([a, b]: number[], focus: boolean) => {

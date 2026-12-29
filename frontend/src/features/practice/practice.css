@@ -154,15 +154,14 @@
 .practice-dot[data-state="disputed"]::after { background: var(--line-strong); }
 .practice-track:has(.practice-dots:empty) { margin-block: var(--s-4) var(--s-8); }
 .practice-support { display: flex; gap: var(--s-16); align-items: baseline; flex-wrap: wrap; margin-block-start: var(--s-4); }
-.practice-help, .practice-muted, .practice-assist, .practice-recap, .practice-coverage, .practice-permission {
+.practice-help, .practice-muted, .practice-assist, .practice-recap, .practice-coverage {
   color: var(--muted); font-size: var(--f-12);
 }
 .practice-card .practice-help {
   padding: var(--s-4) 0; background: transparent; border: 0; text-align: start;
 }
 .practice-card .practice-flag { margin-block-start: var(--s-8); }
-.practice-card .practice-help:hover, .practice-coverage summary:hover,
-.practice-permission summary:hover, .practice-permission button:hover { color: var(--accent); }
+.practice-card .practice-help:hover, .practice-coverage summary:hover { color: var(--accent); }
 .practice-question .practice-cue { color: var(--ink); background: var(--mark); border-radius: var(--r-6); }
 .practice-solution {
   padding: var(--s-8) var(--s-12); margin-block-end: var(--s-12);
@@ -171,9 +170,12 @@
 .practice-solution strong { color: var(--ink); }
 .practice-solution .practice-muted { display: block; margin-block-start: var(--s-4); }
 .practice-recap { color: var(--figure-second); margin-block: var(--s-4) var(--s-8); }
-.practice-actions .practice-permission[open], .practice-actions .practice-coverage[open] { flex: 1 1 100%; }
-.practice-actions .practice-permission p { margin: var(--s-4) 0; }
-.practice-actions .practice-permission button { color: var(--accent); display: block; }
+.practice-actions .practice-coverage[open] { flex: 1 1 100%; }
+.practice-actions .practice-auto[aria-pressed="true"]:enabled { color: var(--accent); }
+.practice-actions .practice-auto[aria-pressed="true"]:enabled::before {
+  display: inline-block; content: ""; background: currentColor; border-radius: var(--r-full);
+  width: var(--s-4); height: var(--s-4); margin-inline-end: var(--s-4); vertical-align: .14em;
+}
 .practice-card .practice-warning > button { margin-inline-start: var(--s-8); }
 .practice-card .practice-response .practice-assist { color: var(--ink-soft); }
 .practice-body[data-frozen] .practice-help { pointer-events: none; opacity: .55; }

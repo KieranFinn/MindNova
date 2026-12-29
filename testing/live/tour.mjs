@@ -138,13 +138,9 @@ async function analysis() {
   await button('追问建议').click();
   await expect(page.locator('.suggestion-list > button').first()).toBeVisible(wait);
   await shot('02 真实追问建议');
-  await button('知识卡', page.locator('.message.assistant').last()).click();
-  await button('从所选回答提取 / 刷新').click();
-  const cards = page.locator('.knowledge-card').first();
-  const empty = page.getByText('没有新的知识，已有的不会重复');
-  await expect(cards.or(empty).or(page.locator('[role=alert]')).first()).toBeVisible(wait);
-  await expect(cards).toBeVisible();
-  await shot('03 提取知识卡');
+  await button('学习记录').click();
+  await expect(page.getByRole('region', { name: '当前节点的学习记录' })).toBeVisible(wait);
+  await shot('03 回看学习记录');
   await button('✦ 生成 BigBang 区域报告').click();
   await expect(button('生成区域报告')).toBeDisabled();
   await expect(page.locator('.report-section .empty-panel')).toContainText('还差 2 轮');

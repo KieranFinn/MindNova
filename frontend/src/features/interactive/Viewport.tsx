@@ -30,7 +30,9 @@ export function useExpansion(label: string) {
       panel.setAttribute('open', '');
       reserve(0);
     }
-    panel.querySelector<HTMLElement>('[data-expand]')?.focus({ preventScroll: true });
+    const trigger = panel.querySelector<HTMLElement>(
+      !expand && panel.querySelector('.figure-body[data-extras="false"]') ? '.figure-more' : '[data-expand]');
+    trigger?.focus({ preventScroll: true });
   }, [capture]);
   const leave = useCallback(() => change(false), [change]);
   const props = {

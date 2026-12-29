@@ -4,13 +4,10 @@ import asyncio
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import text
 
-from app.main import app
-from infra.db import get_db
 from infra.repositories.structure import NodeRepository
 from tests.bigbang_helpers import report_consent, report_pair, saved_report
-from tests.http_helpers import ask, new_region
+from tests.http_helpers import ask, legacy_card, new_region, run_sql
 from tests.merge_helpers import everything
 from tests.test_capsules import URL, new_capsule, titles
 from tests.test_history import kinds, steps_of
@@ -35,12 +32,6 @@ async def adopt(client, region, n):
 async def withdraw(client, node, **change):
     body = {"expectedVersion": node["adoptionVersion"], "requestId": str(uuid4()), **change}
     return await client.post(f"/api/v1/nodes/{node['id']}/return-to-capsules", json=body)
-
-
-async def sql(statement, **values):
-    async for session in app.dependency_overrides[get_db]():
-        await session.execute(text(statement), values)
-        await session.commit()
 
 
 async def test_c01_return_preserves_conversation_and_closes_access_to_old_replay(client):
@@ -92,15 +83,15 @@ async def test_c01_unproven_or_no_longer_independent_cannot_move(client, change)
     r, n = region["id"], node["id"]
     url = f"/api/v1/nodes/{n}"
     if change == "lost":
-        await sql("DELETE FROM region_steps WHERE kind='capsule'")
+        await run_sql("DELETE FROM region_steps WHERE kind='capsule'")
     elif change == "inferred":
-        await sql("UPDATE region_steps SET inferred=1 WHERE kind='capsule'")
+        await run_sql("UPDATE region_steps SET inferred=1 WHERE kind='capsule'")
     elif change == "context":
-        await sql("UPDATE messages SET content='改过' WHERE id=:id", id=answer["id"])
+        await run_sql("UPDATE messages SET content='改过' WHERE id=:id", id=answer["id"])
     elif change == "child":
         assert (await client.post(f"{url}/children", json={"title": "分支"})).status_code == 200
     elif change == "knowledge":
-        assert (await client.post(f"{url}/knowledge", json={"messageId": answer["id"]})).status_code == 200
+        await legacy_card(r, n, answer["id"])
     elif change == "question":
         await ask(client, n, "新问题")
     elif change == "last":
@@ -111,7 +102,7 @@ async def test_c01_unproven_or_no_longer_independent_cannot_move(client, change)
     assert await everything() == before and await titles(client) == []
 
 
-async def test_c01_default_root_hand_off_and_queue_capacity_are_atomic(client):
+async def test_c01_default_root_hand_off_is_atomic_and_return_never_evicts(client):
     region, first, _ = await store(client)
     _, second, _ = await store(client, region)
     r = region["id"]
@@ -127,10 +118,11 @@ async def test_c01_default_root_hand_off_and_queue_capacity_are_atomic(client):
     assert (await client.get(f"/api/v1/regions/{r}")).json()["rootNodeId"] == remaining["id"]
     third = await client.post(f"/api/v1/regions/{r}/roots", json={"title": "另一起点"})
     assert third.status_code == 200
-    before = await everything()
-    refused = await withdraw(client, remaining)
-    assert refused.status_code == 409 and "独立区" in refused.text
-    assert await everything() == before
+    before = (await client.get(URL)).json()
+    returned = await withdraw(client, remaining)
+    assert returned.status_code == 200 and returned.json()["id"] == remaining["id"]
+    assert (await client.get(URL)).json()[1:] == before
+    assert (await client.get(f"/api/v1/regions/{r}")).json()["rootNodeId"] == third.json()["id"]
     assert (await withdraw(client, third.json() | {"adoptionVersion": 2})).status_code == 409
 
 
@@ -139,7 +131,7 @@ async def test_c01_staying_aside_is_not_temporary(client):
     await client.put(f"/api/v1/nodes/{node['id']}/placement", json={"placement": "independent"})
     for i in range(21):
         await new_capsule(client, f"新想法{i}")
-    assert len(await titles(client)) == 20
+    assert len(await titles(client)) == 21
     present = (await client.get(f"/api/v1/regions/{region['id']}/nodes")).json()
     assert present[1]["id"] == node["id"] and present[1]["placement"] == "independent"
 
@@ -164,10 +156,10 @@ async def test_c01_persisted_sources_block_return_even_when_no_step_was_recorded
     region, node, _ = await store(client)
     ids = dict(n=node["id"], r=region["id"], other=region["rootNodeId"])
     if source == "diagram":
-        await sql("""INSERT INTO diagrams(id,node_id,region_id,schema_version,template,spec,source_refs,created_at)
+        await run_sql("""INSERT INTO diagrams(id,node_id,region_id,schema_version,template,spec,source_refs,created_at)
               VALUES ('d',:n,:r,1,'flow','{}','[]',CURRENT_TIMESTAMP)""", **ids)
     else:
-        await sql("""INSERT INTO semantic_relations(id,region_id,from_id,to_id,kind,reason,method,status,version,
+        await run_sql("""INSERT INTO semantic_relations(id,region_id,from_id,to_id,kind,reason,method,status,version,
               created_at,from_condition,to_condition,mechanism)
               VALUES ('edge',:r,:other,:n,'related','联系','manual','active',1,CURRENT_TIMESTAMP,'','','')""", **ids)
     before = await everything()
@@ -177,7 +169,7 @@ async def test_c01_persisted_sources_block_return_even_when_no_step_was_recorded
 
 async def test_c01_failure_rolls_back_history_layout_references_and_adoption(client, monkeypatch):
     region, node, _ = await store(client)
-    await sql("""INSERT INTO relation_dismissals(id,region_id,from_id,to_id,evidence_revision,created_at,refs)
+    await run_sql("""INSERT INTO relation_dismissals(id,region_id,from_id,to_id,evidence_revision,created_at,refs)
               VALUES ('skip',:r,:n,:other,'v',CURRENT_TIMESTAMP,'[]')""",
               r=region["id"], n=node["id"], other=region["rootNodeId"])
     before = await everything()

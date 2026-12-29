@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { adoptCapsule, createCapsule, deleteCapsule, errorText, getCapsules } from '../shared/api';
 import { retainRows } from '../shared/retain';
 import { settled } from '../shared/pending';
-import type { ConversationNode, Placement, ReferenceChoice } from '../shared/types';
+import type { ConversationNode, Placement } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
 import { newNode } from './drawn';
 
-/** 灵感胶囊：不属于任何区域的临时对话，顺序和数量由后端管。改动和图谱一样，先变，再存，没存成就退回去。 */
+/** 保留全量胶囊编号，供当前对话、草稿和固定内容关联。最近列表只负责显示。 */
 export function useCapsules(onError: (message: string) => void) {
   const [capsules, setCapsules] = useState<ConversationNode[]>([]);
   const changes = useRef(0);
@@ -37,10 +37,10 @@ export function useCapsules(onError: (message: string) => void) {
   const take = (capsule: ConversationNode) => change((current) => current.filter((item) => item.id !== capsule.id));
   /** 放回原来的位置。 */
   const putBack = (capsule: ConversationNode) => {
-    const after = capsules.slice(capsules.findIndex((item) => item.id === capsule.id) + 1).map((item) => item.id);
+    const after = new Set(capsules.slice(capsules.findIndex((item) => item.id === capsule.id) + 1).map((item) => item.id));
     change((current) => {
       if (current.some((item) => item.id === capsule.id)) return current;
-      const at = current.findIndex((item) => after.includes(item.id));
+      const at = current.findIndex((item) => after.has(item.id));
       return at < 0 ? [...current, capsule] : [...current.slice(0, at), capsule, ...current.slice(at)];
     });
   };
@@ -57,11 +57,11 @@ export function useCapsules(onError: (message: string) => void) {
     }
   };
 
-  const add = useEvent((title: string, picked?: ReferenceChoice) => {
-    const capsule = newNode(picked?.nodeId ?? crypto.randomUUID(), 'capsules', title);
+  const add = useEvent((title: string) => {
+    const capsule = newNode(crypto.randomUUID(), 'capsules', title);
     change((current) => [capsule, ...current]);
-    const done = saved(createCapsule(capsule, picked), () => take(capsule), '没记下来，请重试');
-    void done.then((ok) => { if (ok) void refresh(); }); // 看看谁被顶掉了
+    const done = saved(createCapsule(capsule), () => take(capsule), '没记下来，请重试');
+    void done.then((ok) => { if (ok) void refresh(); });
     return { capsule, saved: done };
   });
   const remove = useEvent((capsule: ConversationNode) => {
@@ -84,5 +84,16 @@ export function useCapsules(onError: (message: string) => void) {
     change((current) => [capsule, ...current.filter((item) => item.id !== capsule.id)]);
     void refresh();
   });
-  return { capsules, refresh, add, remove, adopt, restore };
+  /** 查找正文不更新活跃时间、不把早期记录推回最近列表。 */
+  const matchOwner = useEvent((node:ConversationNode) => {
+    const known = capsules.some(item=>item.id===node.id);
+    if (node.regionId==='capsules') {
+      if (known) change(list=>list.map(item=>item.id===node.id ? node : item));
+      else {
+        change(list=>[...list,node]);
+        void refresh();
+      }
+    } else if (known) take(node);
+  });
+  return { capsules, refresh, add, remove, adopt, restore, matchOwner };
 }

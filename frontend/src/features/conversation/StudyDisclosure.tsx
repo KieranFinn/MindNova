@@ -33,7 +33,7 @@ export function useStudyPolicy(nodeId: string, regionId?: string) {
     const stop = watchStudy(load);
     return () => { cancel?.(); stop(); };
   }, [nodeId, regionId, modelVersion, scope]);
-  async function change(next: Partial<Pick<Policy, 'chat' | 'suggestCards'>>) {
+  async function change(next: Pick<Policy, 'chat'>) {
     if (busy || !policy) return;
     const pending = { scope };
     mark(pending);
@@ -70,7 +70,7 @@ export function StudyDisclosure({ nodeId, part, settings }: {
   return <section className="study-disclosure">
     <label><input type="checkbox" checked={policy.chat} disabled={busy}
       onChange={e => void change({ chat: e.target.checked })} />追问时参考本分支的学习记录</label>
-    <div>仅限当前研究区域，接收方为 {policy.receiver}。开启后，相关题干、选择、解析及实验参数可能随问题发送。</div>
+    <div>仅限当前研究区域，接收方为 {policy.receiver}。开启后，相关题干、选择、解析及实验参数可能随问题发送。已启用的内置模型可在本机整理问答、参考练习变化做补全。此授权不适用于其他 API。</div>
     {error && <p role="alert">{error}</p>}
     {policy.chat && part?.studyDetails?.map((line, index) => {
       const seq = part.studySeqs?.[index];

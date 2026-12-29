@@ -25,10 +25,10 @@ class LessonRequest(GenerationRequest):
 
 @router.post("/nodes/{node_id}/figures/{figure_id}/lesson", response_model=FigureResponse)
 async def teach_illustration(
-    node_id: str, figure_id: str, req: LessonRequest, job: Generation,
+    node_id: str, figure_id: str, req: LessonRequest, job: Generation, rebuild: bool = False,
     service: AnswerIllustrations = Depends(get_answer_illustrations),
 ):
     return await job.run(req, "illustration",
-                         lambda model: service.teach(node_id, req.region_id, figure_id, req.figure_revision, model),
+                         lambda model: service.teach(node_id, req.region_id, figure_id, req.figure_revision, model, rebuild=rebuild),
                          lambda key: service.existing(node_id, req.region_id, key or ""),
-                         purpose="lesson", figureId=figure_id)
+                         purpose="rebuild" if rebuild else "lesson", figureId=figure_id)

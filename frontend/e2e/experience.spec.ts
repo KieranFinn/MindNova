@@ -1,13 +1,17 @@
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { compare, concurrentReports, offer, openBigBang, test } from './report-session';
 import {
   answers, artifact, branchLast, composer, createRegion, currentTitle, selectRegion,
-  selectText, selectTreeNode, send,
+  regionActions, selectText, selectTreeNode, send,
 } from './helpers';
 
-test('输入法选字时按回车不会发送，Shift+回车换行，回车才发送', async ({ page }) => {
+async function startRegion(page: Page, name: string) {
   await page.goto('/');
-  await createRegion(page, '输入法');
+  await createRegion(page, name);
+}
+
+test('输入法选字时按回车不会发送，Shift+回车换行，回车才发送', async ({ page }) => {
+  await startRegion(page, '输入法');
   await composer(page).fill('guanghe');
   for (const init of [{ key: 'Enter', isComposing: true }, { key: 'Enter', keyCode: 229 }]) {
     await composer(page).evaluate((box, event) => {
@@ -24,8 +28,7 @@ test('输入法选字时按回车不会发送，Shift+回车换行，回车才�
 });
 
 test('生成中可以写下一句，Esc 停止后半截还在，刷新后仍能重新生成且不重复提问', async ({ page }) => {
-  await page.goto('/');
-  await createRegion(page, '停止与重试');
+  await startRegion(page, '停止与重试');
   await composer(page).fill(`很长的问题${'，再补充一点背景'.repeat(300)}`);
   await composer(page).press('Enter');
   await expect(page.locator('.streaming .markdown')).toContainText('离线回答');
@@ -46,8 +49,7 @@ test('生成中可以写下一句，Esc 停止后半截还在，刷新后仍能�
 });
 
 test('刚按停止就点重新生成：后端还没收尾，也不会白点', async ({ page }) => {
-  await page.goto('/');
-  await createRegion(page, '停止后马上重试');
+  await startRegion(page, '停止后马上重试');
   await composer(page).fill(`很长的问题${'，再补充一点背景'.repeat(300)}`);
   await composer(page).press('Enter');
   await expect(page.locator('.streaming .markdown')).toContainText('离线回答');
@@ -64,8 +66,7 @@ test('刚按停止就点重新生成：后端还没收尾，也不会白点', as
 });
 
 test('后端没收下的问题退回输入框，不会凭空消失', async ({ page }) => {
-  await page.goto('/');
-  await createRegion(page, '被拒绝的问题');
+  await startRegion(page, '被拒绝的问题');
   await page.route('**/messages?stream=v2', (route) => route.fulfill({ status: 422, json: { detail: '这条消息太长，请拆开再发' } }));
   await composer(page).fill('一个太长的问题');
   await composer(page).press('Enter');
@@ -81,8 +82,7 @@ test('后端没收下的问题退回输入框，不会凭空消失', async ({ pa
 test('公式和代码能正确显示，模型给的图片不会自动加载', async ({ page }) => {
   const outside: string[] = [];
   page.on('request', (request) => { if (!request.url().startsWith('http://127.0.0.1')) outside.push(request.url()); });
-  await page.goto('/');
-  await createRegion(page, '公式与代码');
+  await startRegion(page, '公式与代码');
   await send(page, '\\(E=mc^2\\)\n\n```python\ndef f(x):\n    return x\n```\n\n![偷看](https://example.invalid/leak.png?q=secret)');
   const answer = answers(page).last();
   await expect(answer.locator('.katex')).toHaveCount(1);
@@ -93,8 +93,7 @@ test('公式和代码能正确显示，模型给的图片不会自动加载', as
 });
 
 test('选中一句话可以引用，也可以只针对它开分支', async ({ page }) => {
-  await page.goto('/');
-  await createRegion(page, '划词');
+  await startRegion(page, '划词');
   await send(page, '第一问');
   const sentence = answers(page).last().locator('.markdown p').last();
   await selectText(page, sentence, 180);
@@ -104,16 +103,20 @@ test('选中一句话可以引用，也可以只针对它开分支', async ({ pa
 
   await selectText(page, sentence, 180);
   await page.getByRole('button', { name: '就这句分支' }).click();
+  await expect(page.locator('.intent-source')).toContainText('这是离线演示');
+  await expect(composer(page)).toBeFocused();
+  await expect(composer(page)).toHaveValue('');
+  await composer(page).fill('重点是什么？');
+  await composer(page).press('Enter');
   await expect(page.locator('.source-banner')).toContainText('划词');
-  await expect(currentTitle(page)).toContainText('这是离线演示');
-  await expect(composer(page)).toHaveValue(/^> 这是离线演示/);
+  await expect(currentTitle(page)).toHaveText('重点是什么');
+  await expect(page.locator('.message.user')).toContainText('这是离线演示');
   await selectTreeNode(page, '划词');
   await expect(composer(page)).toHaveValue(/^> 这是离线演示/);
 });
 
 test('小票写明模型看到了什么，兄弟分支互不可见', async ({ page }) => {
-  await page.goto('/');
-  await createRegion(page, '小票');
+  await startRegion(page, '小票');
   await send(page, '根问题');
   await expect(answers(page).last().locator('.receipt')).toContainText('只有这个问题本身');
   await branchLast(page, '甲');
@@ -126,35 +129,26 @@ test('小票写明模型看到了什么，兄弟分支互不可见', async ({ pa
   await expect(answers(page).last().locator('.receipt')).toContainText('来源路径 4 条消息');
 });
 
-test('知识卡可以删除，切换节点后不会带着别处的提取按钮', async ({ page }) => {
-  await page.goto('/');
-  await createRegion(page, '知识整理');
+test('对话保留图解和练习，学习记录只读且不再请求旧卡', async ({ page }) => {
+  const writes: string[] = [];
+  page.on('request', req => {
+    if (req.method() !== 'GET' || /\/knowledge$/.test(req.url())) writes.push(req.url());
+  });
+  await startRegion(page, '记录回看');
   await send(page, '根问题');
-  await answers(page).last().getByRole('button', { name: '知识卡' }).click();
-  await page.getByRole('button', { name: '从所选回答提取 / 刷新' }).click();
-  await expect(page.locator('.knowledge-card')).toHaveCount(1);
-  await expect(page.locator('.analysis-section [role=status]')).toContainText('新增 1 条');
-  await branchLast(page, '知识分支');
-  const card = page.locator('.knowledge-card');
-  await expect(card).toHaveCount(1);
-  await expect(page.getByRole('button', { name: '从所选回答提取 / 刷新' })).toHaveCount(0);
-  await expect(card).toContainText('仅来源节点可改');
-  await expect(card.getByRole('button', { name: '管理' })).toHaveCount(0);
-  await card.getByRole('button', { name: '来自「知识整理」↗' }).click();
-  await expect(currentTitle(page)).toHaveText('知识整理');
-  await card.getByRole('button', { name: '管理' }).click();
-  await card.getByRole('button', { name: '删除', exact: true }).click();
-  await expect(card).toContainText('删除这张知识卡及其版本？');
-  await card.getByRole('button', { name: '确定删除' }).click();
-  await expect(card).toHaveCount(0);
-  await page.reload();
-  await page.getByRole('button', { name: '知识', exact: true }).click();
-  await expect(page.locator('.analysis-section .empty-panel')).toContainText('还没有知识卡');
+  const last = answers(page).last();
+  await expect(last.getByRole('button', { name: '知识卡' })).toHaveCount(0);
+  await expect(last.getByRole('button', { name: '图解', exact: true })).toBeVisible();
+  await expect(last.getByRole('button', { name: '生题', exact: true })).toBeVisible();
+  writes.length = 0;
+  await page.getByRole('button', { name: '学习记录', exact: true }).click();
+  await expect(page.getByRole('region', { name: '当前节点的学习记录' })).toContainText('完成练习或图解实验后');
+  await expect(page.getByRole('button', { name: '提取知识卡' })).toHaveCount(0);
+  expect(writes.filter(url => /\/(knowledge|operations|messages|study)(\/|\?|$)/.test(url))).toEqual([]);
 });
 
 test('按来源开分支，把报告的下一步放进草稿，主动发送后只更新本区域', async ({ page, reports }) => {
-  await page.goto('/');
-  await createRegion(page, '报告乙');
+  await startRegion(page, '报告乙');
   await createRegion(page, '报告甲');
   const archive = page.locator('.tool-tabs').getByRole('button', { name: 'Big Bang' });
   await compare(page, reports.examples[0], true);
@@ -192,8 +186,7 @@ for (const ending of ['断线', '停止']) {
 }
 
 test('重启后机会检查失联，仍可只读找回本区域已保存的最后一份成果', async ({ page, reports }) => {
-  await page.goto('/');
-  await createRegion(page, '中断后的归档');
+  await startRegion(page, '中断后的归档');
   await compare(page, reports.examples[0]);
   await openBigBang(page, reports);
   const report = page.getByTestId('bigbang-report');
@@ -209,11 +202,10 @@ test('重启后机会检查失联，仍可只读找回本区域已保存的最�
 
 test('分析任务显示各自远程收件方、材料和一次调用上限，停止后逐笔核对', async ({ page, reports }) => {
   reports.remoteLabels = true;
-  await page.goto('/');
-  await createRegion(page, '任务边界');
+  await startRegion(page, '任务边界');
   await compare(page, reports.examples[0]);
   const sent: string[] = [], cancelled: string[] = [], checked: string[] = [];
-  await page.route(/\/(follow-ups|knowledge|analysis\/bigbang)$/, async (route) => {
+  await page.route(/\/(follow-ups|analysis\/bigbang)$/, async (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     const body = route.request().postDataJSON();
     expect(body.modelVersion).toEqual(expect.any(Number));
@@ -246,18 +238,6 @@ test('分析任务显示各自远程收件方、材料和一次调用上限，�
   await last.getByRole('button', { name: '停止追问' }).click();
   await expect(last.getByRole('status')).toContainText('已停止生成追问建议');
 
-  await last.getByRole('button', { name: '知识卡', exact: true }).click();
-  const knowledge = page.getByRole('button', { name: '从所选回答提取 / 刷新', exact: true });
-  await expect(knowledge).toHaveAccessibleDescription(/所选问答和回答编号.*研究模板.*cards\.invalid.*最多 1 次.*可停止.*收费/);
-  await expect(page.locator('.analysis-section .analysis-access')).toBeVisible();
-  await expect(knowledge).toBeEnabled();
-  await page.screenshot({ path: artifact('外发范围-知识提取.png'), animations: 'disabled' });
-  await knowledge.click();
-  await expect.poll(() => sent.length).toBe(2);
-  await page.getByRole('button', { name: '停止提取' }).click();
-  await expect(page.locator('.analysis-section [role=status]')).toContainText('已停止提取知识');
-  await expect(knowledge).toBeEnabled();
-
   await page.locator('.tool-tabs').getByRole('button', { name: '图谱' }).click();
   await expect(offer(page)).toHaveAccessibleDescription(/本区域的思路名称与问答节选.*研究模板.*report\.invalid.*1 次.*可停止.*收费/);
   await page.getByText('查看发送内容', { exact: true }).click();
@@ -267,23 +247,22 @@ test('分析任务显示各自远程收件方、材料和一次调用上限，�
     await expect(rows.nth(i)).toContainText(answer);
   }
   await page.screenshot({ path: artifact('外发范围-区域报告.png'), animations: 'disabled' });
-  expect(sent).toHaveLength(2);
+  expect(sent).toHaveLength(1);
   await offer(page).click();
-  await expect.poll(() => sent.length).toBe(3);
+  await expect.poll(() => sent.length).toBe(2);
   await page.getByRole('button', { name: '停止生成', exact: true }).click();
   await expect(page.locator('.report-section [role=status]')).toContainText('已停止这次分析');
-  expect(new Set(sent).size).toBe(3);
+  expect(new Set(sent).size).toBe(2);
   expect(cancelled).toEqual(sent);
   expect(checked).toEqual(sent);
 });
 
-test('追问和知识在停止前已经保存，按原请求只读找回且不重复收费', async ({ page }) => {
-  await page.goto('/');
-  await createRegion(page, '停止时已保存');
+test('追问在停止前已经保存，按原请求只读找回且不重复收费', async ({ page }) => {
+  await startRegion(page, '停止时已保存');
   await send(page, '模拟一次停止和提交相撞');
   await expect(page.locator('.analysis-access')).toHaveCount(0);
   const committed: string[] = [];
-  await page.route(/\/(follow-ups|knowledge)$/, async (route) => {
+  await page.route(/\/follow-ups$/, async (route) => {
     if (route.request().method() !== 'POST') return route.continue();
     const response = await route.fetch();
     expect(response.ok()).toBeTruthy();
@@ -295,18 +274,12 @@ test('追问和知识在停止前已经保存，按原请求只读找回且不�
   await page.getByRole('button', { name: '停止追问' }).click();
   expect(new URL((await recall).url()).searchParams.get('requestId')).toBe(committed[0]);
   await expect(page.locator('.suggestion-list > button').first()).toBeVisible();
-  await answers(page).last().getByRole('button', { name: '知识卡', exact: true }).click();
-  await page.getByRole('button', { name: '从所选回答提取 / 刷新', exact: true }).click();
-  await expect.poll(() => committed.length).toBe(2);
-  await page.getByRole('button', { name: '停止提取' }).click();
-  await expect(page.locator('.knowledge-card')).toHaveCount(1);
-  await expect(page.getByText(/已停止提取知识|已停止生成追问建议/)).toHaveCount(0);
-  expect(committed).toHaveLength(2);
+  await expect(page.getByText(/已停止生成追问建议/)).toHaveCount(0);
+  expect(committed).toHaveLength(1);
 });
 
 test('停止结果未知时不给成功提示，也不自动重发分析', async ({ page }) => {
-  await page.goto('/');
-  await createRegion(page, '未知的收费状态');
+  await startRegion(page, '未知的收费状态');
   await send(page, '这是一段合成对话');
   let sent = 0;
   await page.route('**/follow-ups', () => { sent++; });
@@ -327,8 +300,7 @@ test('停止结果未知时不给成功提示，也不自动重发分析', async
 for (const late of ['空结果', '旧报告']) {
   test(`回看时的${late}迟到，不会盖掉刚完成的报告`, async ({ page, reports }) => {
     if (late === '空结果') await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.goto('/');
-    await createRegion(page, '旧读晚到');
+    await startRegion(page, '旧读晚到');
     await compare(page, reports.examples[0]);
     await openBigBang(page, reports);
     const report = page.getByTestId('bigbang-report');
@@ -355,39 +327,16 @@ for (const late of ['空结果', '旧报告']) {
   });
 }
 
-test('检查原有知识卡时停止，尚未发起的模型请求和取消操作都不发送', async ({ page }) => {
-  await page.goto('/');
-  await createRegion(page, '提取前停止');
-  await send(page, '一条新问题');
-  await answers(page).last().getByRole('button', { name: '知识卡', exact: true }).click();
-  const extract = page.getByRole('button', { name: '从所选回答提取 / 刷新', exact: true });
-  await expect(extract).toBeEnabled();
-  const writes: string[] = [];
-  page.on('request', (req) => {
-    if (req.method() === 'POST' && /\/(knowledge|cancel)$/.test(req.url())) writes.push(req.url());
-  });
-  let reading = false;
-  await page.route('**/knowledge', (route) => {
-    if (route.request().method() !== 'GET') return route.continue();
-    reading = true;
-  });
-  await extract.click();
-  await expect.poll(() => reading).toBeTruthy();
-  await page.getByRole('button', { name: '停止提取' }).click();
-  await expect(page.locator('.analysis-section [role=status]')).toContainText('已停止提取知识');
-  await expect(extract).toBeEnabled();
-  expect(writes).toEqual([]);
-});
-
 test('区域可以导出成 Markdown，主题刷新后保留', async ({ page }) => {
-  await page.goto('/');
-  await createRegion(page, '导出 与 主题');
+  await startRegion(page, '导出 与 主题');
   await send(page, '要导出的问题');
   const download = page.waitForEvent('download');
+  await regionActions(page);
   await page.getByRole('button', { name: '导出区域 导出 与 主题' }).click();
   expect((await download).suggestedFilename()).toBe('导出 与 主题.md');
 
   await page.getByRole('button', { name: /^设置/ }).click();
+  await page.getByRole('navigation',{name:'设置分类'}).getByRole('button',{name:'外观与提示'}).click();
   await page.getByText('工坊').click();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);

@@ -8,13 +8,13 @@ import { Thinking } from '../../shared/Thinking';
 import type { ConversationNode, EvidenceSpan, Proposal, RelationPreview, SearchOrder, SemanticRelation } from '../../shared/types';
 import { Judge, Scores, SearchPicker } from './Discovery';
 import { RelationEditor, type Editing, type Run } from './RelationEditor';
-import { Library, Manual } from './RelationLibrary';
+import { ComparePair, Library } from './RelationLibrary';
 import { Proof } from './RelationProof';
 import { evidenceSource } from './spans';
 import type { Search } from './useRelations';
 
 const FIRST = { focus: 3, region: 20 };
-const pages = { found: '线索', kept: '已确认', ignored: '已忽略', manual: '手动比较' };
+const pages = { found: '线索', kept: '已确认', ignored: '已忽略' };
 type Page = keyof typeof pages;
 
 export interface RelationsProps {
@@ -64,6 +64,7 @@ function Panel(props: PanelProps) {
   const [hidden, setHidden] = useState<string[]>([]);
   const active = useRef<AbortController | null>(null);
   const busy = Boolean(waiting);
+  const [choose, setChoose] = useState(false);
   const [more, setMore] = useState(false);
   const [windows, append] = useState([preview]);
   const items = windows.flatMap(({ draftId, items }) => items.map((item) => ({ draftId, item })))
@@ -108,7 +109,7 @@ function Panel(props: PanelProps) {
     onChange();
   };
   const saved = (value: SemanticRelation) => {
-    // 手动比较可以选另外两个节点。保存后要能立即看见刚才的判断。
+    // 允许指定其他节点。保存后要能看见刚才的判断。
     if (focusId && focusId !== value.fromId && focusId !== value.toId) setAll(true);
     done(value.status === 'review' ? '这组原话有两种不相容的判断，请复核。' : editing?.saved ? '已修改联系。' : '已保留联系，可在关系网中查看。');
     setEditing(null);
@@ -157,11 +158,17 @@ function Panel(props: PanelProps) {
           !nodes[editing.item.fromId] || !nodes[editing.item.toId]
             ? <button className="text-button" onClick={() => onFind(null)}>节点已删除，重新找</button>
             : <RelationEditor {...library} editing={editing} onSaved={saved} onBack={() => switchPage(page)} />
-        ) : page === 'manual' ? <Manual {...library} /> : page !== 'found' ? (
+        ) : page !== 'found' ? (
           <Library {...library} key={changed} ignored={page === 'ignored'} all={all} setAll={setAll} />
         ) : (
           <>
             <SearchPicker value={order} busy={busy} onChange={next => props.onFind(focusId, next)} />
+            {Object.values(nodes).filter(n => !n.virtual && n.rounds > 0).length >= 2 && <>
+              <button className="text-button" disabled={busy} aria-expanded={choose} onClick={() => setChoose(!choose)}>
+                {choose ? '收起选择' : '指定两个节点'}
+              </button>
+              {choose && <ComparePair {...library} />}
+            </>}
             {preview.note && <p className="notice-banner" role="status">{preview.note}</p>}
             {stale && (
               <div className="notice-banner">

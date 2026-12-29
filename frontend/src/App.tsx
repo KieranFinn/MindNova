@@ -1,5 +1,6 @@
 import { DockContext } from './features/interactive/Dock';
 import { InteractionDivider } from './app/InteractionDivider';
+import { SideLights } from './features/intent/SideLights';
 import { Dialogs } from './app/Dialogs';
 import { LeftSide } from './app/LeftSide';
 import { RightSide } from './app/RightSide';
@@ -13,16 +14,20 @@ export default function App() {
   const app = useApp();
   return (
     <div ref={app.shell} className={`app-shell ${app.drag.held || app.actions.drag.held ? 'dragging' : ''}`}
+      data-first={app.firstUse || undefined}
+      data-fold-left={app.sides.folded.left || undefined}
+      data-fold-right={app.sides.folded.right || undefined}
       data-dock={app.dock.item ? (app.dock.selected ? 'shown' : 'parked') : undefined} data-drawer={app.drawer ?? undefined}>
-      <LeftSide app={app} />
+      {!app.firstUse && <LeftSide app={app} />}
       <AnalysisSettings.Provider value={app.settings}>
         <DockContext.Provider value={app.dock}><Talk app={app} /></DockContext.Provider>
-        <RightSide app={app} />
+        {!app.firstUse && <RightSide app={app} />}
       </AnalysisSettings.Provider>
       {app.relations.search && !app.drawer && (
         <button className="button primary back-to-relations" onClick={() => app.showPanel('graph')}>回到比较</button>
       )}
-      {app.dock.item && !app.dock.narrow && <InteractionDivider />}
+      {!app.firstUse && <InteractionDivider {...app.sides} dock={!!app.dock.item} />}
+      {!app.firstUse && <SideLights app={app} />}
       <Dialogs app={app} />
       <CapsuleGhost held={app.drag.held} ghost={app.drag.ghost} />
     </div>

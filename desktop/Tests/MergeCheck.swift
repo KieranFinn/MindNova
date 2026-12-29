@@ -36,7 +36,9 @@ extension AppCheck {
                 $('.merge-card .citation').click();
                 await until(() => $('.held-bar') && CSS.highlights?.get('evidence')?.size === 1);
                 await press('消解融合'); await until(box);
-                $('[aria-label^="删除节点 光反应与"]').click(); await press('确认删除');
+                (await until(() => $('[aria-label^="节点操作 光反应与"]'))).click();
+                (await until(() => $('.space-menu [aria-label^="删除节点 光反应与"]'))).click();
+                await press('确认删除');
                 await until(() => document.querySelectorAll('.react-flow__node').length === 2 && !$('dialog'));
                 await press('光反应', $('.node-tree')); await until(() => $('.breadcrumbs .current')?.textContent === '光反应'); await answered(2);
                 """)

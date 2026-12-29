@@ -20,6 +20,8 @@ export function focusTree(nodes: Record<string, Topic>, active: string | null, s
   const trail: Topic[] = center ? [center] : [];
   // 只有单一子项的长路径，预留一半给后续步骤。多分支优先保留同组节点。
   const line = Boolean(center && peers.length === 1);
+  // 临时预测往往只有一层。窄长的右栏让每个标题单独占行，统一接到左侧的主干。
+  const column = !line && size.width < 410 && size.height >= 270 && peers.length > 0 && peers.every(n => n.predicted);
   const room = line ? Math.floor(rows / 2) : Math.max(rows >= 3 ? 2 : 1, rows - (across ? 1 : Math.ceil(peers.length / 2)));
   const previous = () => {
     const id = trail[0]?.parentId;
@@ -28,7 +30,8 @@ export function focusTree(nodes: Record<string, Topic>, active: string | null, s
     return true;
   };
   while (trail.length < room && previous()) { /* 沿父级回溯 */ }
-  const capacity = across ? peers.length : (rows - trail.length) * 2;
+  const capacity = column ? Math.max(1, Math.floor((size.height - PADDING * 2 - NODE_SIZE.height) / ROW))
+    : across ? peers.length : (rows - trail.length) * 2;
   const pages = Math.max(1, Math.ceil(peers.length / capacity));
   const selected = Math.max(0, peers.findIndex(n => n.id === current.id));
   const page = Math.max(0, Math.min(pages - 1, requested ?? Math.floor(selected / capacity)));
@@ -54,6 +57,7 @@ export function focusTree(nodes: Record<string, Topic>, active: string | null, s
   trail.forEach((node, i) => push(node, 0, i));
   items.forEach((node, i) => {
     if (line) push(node, 0, trail.length + i);
+    else if (column) push(node, SIDE, trail.length + i);
     else if (across) push(node, (i - (items.length - 1) / 2) * 192, trail.length);
     else {
       const alone = i % 2 === 0 && i === items.length - 1;
@@ -63,11 +67,11 @@ export function focusTree(nodes: Record<string, Topic>, active: string | null, s
   return {
     shown, positions, page, pages, across, hidden: list.length - positions.length,
     // 切换同一组内的叶子时保留镜头。不同组不把上一组的节点当成刚删除。
-    scope: JSON.stringify([across, ...positions.map(p => p.nodeId)]),
+    scope: JSON.stringify([across, column, ...positions.map(p => p.nodeId)]),
   };
 }
 
-export type FocusTree = NonNullable<ReturnType<typeof focusTree>>;
+type FocusTree = NonNullable<ReturnType<typeof focusTree>>;
 
 /** 缩放控制在标题栏，居中使用整块画布。极短时保住当前卡片。 */
 export function focusCamera(points: Point[], focus: Point | undefined, size: Size) {
@@ -76,7 +80,7 @@ export function focusCamera(points: Point[], focus: Point | undefined, size: Siz
   const height = Math.max(...points.map(p => p.y)) + NODE_SIZE.height;
   const room = Math.max(1, size.height - PADDING * 2);
   const width = Math.max(1, size.width - 20);
-  const zoom = Math.max(.5, Math.min(size.width < 400 ? .74 : 1.04, width / (right - left), room / height));
+  const zoom = Math.max(.5, Math.min(size.width < 400 && right - left > 300 ? .74 : 1.04, width / (right - left), room / height));
   const x = (size.width - (right + left) * zoom) / 2;
   const spare = size.height - height * zoom;
   const y = spare < 0 && focus

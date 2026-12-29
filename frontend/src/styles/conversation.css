@@ -25,7 +25,10 @@
   .path-all::before { position: absolute; content: ""; width: var(--touch); height: var(--touch); left: 50%; top: 50%; transform: translate(-50%, -50%); }
   .path-find { min-height: var(--touch); font-size: var(--f-16); }
 }
-.regions-button, .tools-button { flex: 0 0 auto; padding: var(--s-8) var(--s-12); border: 1px solid var(--line-strong); }
+.icon-button.pane-switch { display:inline-grid; place-items:center; flex:0 0 auto; padding:var(--s-4); width:32px; height:32px; color:var(--muted); }
+.icon-button.pane-switch:hover, .pane-switch[aria-expanded="false"] { color:var(--accent); }
+.conversation-header .regions-button { margin-left:calc(-1 * var(--s-8)); }
+.conversation-header .tools-button { margin-right:calc(-1 * var(--s-8)); }
 .source-banner { display: flex; align-items: center; justify-content: space-between; gap: var(--s-12); padding: var(--s-8) var(--s-24); border-bottom: 1px solid var(--line); background: var(--side); color: var(--ink-soft); font-size: var(--f-12); }
 .source-banner span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .source-banner button { flex: 0 0 auto; padding: var(--s-2) var(--s-8); border-radius: var(--r-6); color: var(--accent); }
@@ -35,7 +38,7 @@
 .message-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; }
 .message-column { position: relative; display: flow-root; width: min(calc(var(--measure) + 2 * var(--s-24)), 100%); margin: 0 auto; padding: var(--s-32) var(--s-24) var(--s-48); }
 .message { position: relative; margin: 0 0 var(--s-32); }
-.message.user { margin-left: 12%; padding: var(--s-12) var(--s-16); border-radius: var(--r-16) var(--r-16) var(--r-6) var(--r-16); background: var(--bubble); }
+.message.user { width: fit-content; max-width: 88%; margin-left: auto; padding: var(--s-12) var(--s-16); border-radius: var(--r-16) var(--r-16) var(--r-6) var(--r-16); background: var(--bubble); }
 .message-meta { display: flex; align-items: center; gap: var(--s-8); margin-bottom: var(--s-8); color: var(--muted); font-size: var(--f-12); }
 .message-meta > :first-child { font-weight: 650; }
 .status-badge { padding: var(--s-2) var(--s-8); border-radius: var(--r-6); background: var(--warn-soft); color: var(--warn); }
@@ -45,9 +48,14 @@
 .receipt { margin: var(--s-12) 0 0; color: var(--muted); font-size: var(--f-12); line-height: 1.6; }
 .message-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); margin: var(--s-8) 0 0 calc(-1 * var(--s-8)); }
 .message-actions > .muted { margin: 0 var(--s-4) 0 var(--s-8); }
+.message-feedback { display: flex; gap: var(--s-8); align-items: center; justify-content: flex-end; margin: calc(-1 * var(--s-24)) 0 var(--s-24); color: var(--warn); font-size: var(--f-13); line-height: 1.55; overflow-wrap: anywhere; }
+.message.assistant + .message-feedback { justify-content: flex-start; }
+.message-feedback button { flex: none; }
+.follow-up-toggle { min-width: calc(4em + 2 * var(--s-8)); white-space: nowrap; }
+/* 输出时预留一行依据。操作及接收方说明按当前屏宽与字体自然换行。 */
+.pending-footer { padding-top: calc(var(--s-12) + var(--f-12) * 1.6); visibility: hidden; pointer-events: none; }
+.pending-footer [data-label]::before { content: attr(data-label); }
 
-.branch-form { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-8); margin-top: var(--s-12); padding: var(--s-12); border: 1px solid var(--line-strong); border-radius: var(--r-10); background: var(--side); }
-.branch-form input { flex: 1; min-width: 150px; }
 /* 按钮排在一行，展开的列表用 order 排到它们下面，按钮不会跟着挪位置 */
 .suggestion-list { display: grid; flex: 0 0 calc(100% - 8px); order: 1; gap: var(--s-8); margin: var(--s-8) 0 0 var(--s-8); padding: var(--s-12); border: 1px solid var(--line); border-radius: var(--r-10); background: var(--side); }
 .suggestion-list > button { padding: var(--s-8) var(--s-12); border: 1px solid var(--line); border-radius: var(--r-10); background: var(--card); font-size: var(--f-13); line-height: 1.5; text-align: left; }
@@ -68,24 +76,12 @@
 .context-bar:empty::before { display: block; height: calc(var(--f-12) * 1.5 + var(--s-8)); content: ""; }
 .context-bar > * { width: min(var(--measure), 100%); margin-right: auto; margin-left: auto; }
 .context-bar + .composer { padding-top: var(--s-8); border-top: 0; }
-.context-line { display: flex; align-items: center; justify-content: space-between; gap: var(--s-12); padding: var(--s-4) 0; border-radius: var(--r-6); color: var(--muted); font-size: var(--f-12); line-height: 1.5; text-align: left; }
-.context-line:disabled { cursor: default; opacity: 1; }
-.context-line:not(:disabled):hover { color: var(--accent); }
-.context-line i { flex: 0 0 72px; overflow: hidden; height: 4px; border-radius: var(--r-full); background: var(--line); }
-.context-line b { display: block; height: 100%; border-radius: inherit; background: var(--accent); transform-origin: left; }
-.context-bar.over .context-line { color: var(--danger); }
-.context-bar.over b { background: var(--danger); }
-.context-parts { overflow-y: auto; max-height: 30vh; padding: var(--s-4) 0 var(--s-8); }
-.context-parts ul { display: grid; gap: var(--s-4); margin: 0; padding: 0; list-style: none; }
-.context-parts li { display: flex; align-items: center; justify-content: space-between; gap: var(--s-12); color: var(--ink-soft); font-size: var(--f-12); line-height: 1.6; }
-.context-parts li > :first-child { min-width: 0; padding-left: 0; overflow-wrap: anywhere; text-align: left; }
-.context-parts li > :last-child { flex: 0 0 auto; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .composer { flex: 0 0 auto; padding: var(--s-16) var(--s-24); border-top: 1px solid var(--line); }
 .composer > * { width: min(var(--measure), 100%); margin-right: auto; margin-left: auto; }
 .composer-row { display: flex; align-items: flex-end; gap: var(--s-8); }
+.composer-field { display: contents; }
 .composer textarea { flex: 1; field-sizing: content; min-height: 64px; max-height: 38vh; resize: vertical; padding: var(--s-8) var(--s-12); border-radius: var(--r-10); font-size: var(--f-15); line-height: 1.6; }
-.send-button { min-width: 72px; min-height: 40px; }
 .composer-hint { margin-top: var(--s-8); color: var(--muted); font-size: var(--f-12); }
 .composer-hint .text-button { padding: var(--s-2) var(--s-4); color: var(--accent); }
 .composer .composer-suggestion { color: var(--accent); }
@@ -99,7 +95,7 @@
   .conversation-title { margin-left: 0; }
   .source-banner, .conversation-panel > .warning-banner { padding-right: var(--s-16); padding-left: var(--s-16); }
   .message-column { padding: var(--s-24) var(--s-16) var(--s-32); }
-  .message.user { margin-left: 6%; }
+  .message.user { max-width: 94%; }
   .confirm-link { width: calc(100% - 2 * var(--s-16)); }
   .context-bar { padding-right: var(--s-16); padding-left: var(--s-16); }
   .composer { padding: var(--s-12) var(--s-16) max(var(--s-12), env(safe-area-inset-bottom)); }
@@ -118,6 +114,7 @@
 
 /* 默认仅用一行回执，点开后再看发送范围和响应时间。 */
 .audit-receipt > summary, .audit-panel summary { cursor: pointer; }
+.audit-receipt:not([open]) > summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; list-style-position: inside; }
 .audit-receipt > summary:hover, .audit-panel summary:hover { color: var(--accent); }
 .audit-panel {
   padding: var(--s-8) 0;
@@ -131,3 +128,9 @@
 .audit-row { display: flex; gap: var(--s-8); flex-wrap: wrap; align-items: center; }
 .audit-row > :first-child { flex: 1 1 auto; text-align: start; }
 .audit-row .text-button { font-size: inherit; }
+.audit-quote { display: grid; width: 100%; gap: var(--s-2); padding: var(--s-8) 0; text-align: left; color: var(--accent); }
+.audit-quote + .audit-quote, .audit-diagnostics { border-top: 1px solid var(--line); }
+.audit-quote > span + span { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); font-size: var(--f-13); }
+.audit-quote:hover > span:last-child { color: var(--accent); }
+.audit-diagnostics { margin-top: var(--s-8); padding-top: var(--s-8); }
+.audit-cost { padding-block: var(--s-4); }

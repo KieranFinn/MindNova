@@ -1,3 +1,4 @@
+import { expandRegions } from './helpers';
 import { expect, test, type Page } from '@playwright/test';
 import { addRoot, answers, artifact, composer, createRegion, currentTitle, regionId, selectTreeNode, rootAction } from './helpers';
 
@@ -178,6 +179,7 @@ test('分支没建成，切到别的区域后找回改写，主动清空的输�
   await createRegion(page, '回归分析');
   const otherId = await regionId(page, '回归分析');
   await composer(page).fill('另一份不相关的草稿');
+  await expandRegions(page);
   await page.getByTestId('region-' + firstId).locator('.region-select').click();
   await expect(composer(page)).toHaveValue(original);
   await composer(page).press('Enter');
@@ -193,6 +195,7 @@ test('分支没建成，切到别的区域后找回改写，主动清空的输�
     await button(page, '创建分支').click();
     await expect(currentTitle(page)).toHaveText('随手一问');
     await composer(page).fill('分支里刚写的字');
+    await expandRegions(page);
     await page.getByTestId('region-' + otherId).locator('.region-select').click();
   } finally { block.resolve(); }
   await expect(currentTitle(page)).toHaveText('回归分析');

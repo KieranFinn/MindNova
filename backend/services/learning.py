@@ -43,7 +43,7 @@ def view_info(views: dict[int, Figure]) -> list[dict]:
 
 
 def related(raw: object, evidence: str, views: dict[int, Figure], start: int, room: int) -> dict[int, Reviewed]:
-    """只添加单独核验且含义不同的视角。修订作为相关视角保留，原图与历史版本不被覆盖。"""
+    """只添加单独核验且含义不同的视角。修订作为相关视角保留，不覆盖其他视角。"""
     if not isinstance(raw, list) or room < 1:
         return {}
     result: dict[int, Reviewed] = {}

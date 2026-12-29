@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 
 import { quantiles } from './figure_ui.mjs';
+import { expandRegions } from './ui_regions.mjs';
 async function scroll(page, duration, reverse, keyInterval, reading = false) {
   return page.evaluate(async ({ duration, reverse, keyInterval, reading }) => {
     const list = document.querySelector('.message-scroll');
@@ -65,13 +66,11 @@ async function scroll(page, duration, reverse, keyInterval, reading = false) {
 }
 
 export async function run({ page, opts, calls, report, measure, shot, sample, collect, expect, button }) {
-  const narrow = opts.case === 'mobile';
   const all = page.locator('figure[data-figure-id]');
-  const drawer = () => button(page, '打开区域栏');
   const list = page.locator('.message-scroll');
   const area = async id => {
     const row = page.getByTestId('region-' + id);
-    if (narrow) await drawer().click();
+    await expandRegions(page);
     await row.locator('.region-select').click();
   };
   const waiting = () => expect(page.locator('.figure-body[data-in-view="true"][data-ready=true]').first()).toBeVisible();
@@ -80,7 +79,7 @@ export async function run({ page, opts, calls, report, measure, shot, sample, co
   await measure('长对话进入', async () => {
     await page.goto('/');
     await expect(list).toBeVisible();
-    if (!await page.getByTestId('region-' + opts.many).evaluate(e => e.classList.contains('active'))) await area(opts.many);
+    if (await page.getByTestId('region-' + opts.many).and(page.locator('.active')).count() === 0) await area(opts.many);
     await expect(all).toHaveCount(opts.total);
     await waiting();
     report.entryMs = Date.now() - begin;

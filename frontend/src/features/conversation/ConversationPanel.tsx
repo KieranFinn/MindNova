@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Hint } from '../../shared/Hint';
+import { PaneButton, SearchButton, type Panes } from '../../shared/PaneButton';
 import { Linger } from '../../shared/Linger';
 import { useEvent } from '../../shared/useEvent';
 import { quote } from '../../shared/text';
 import { useAppStore } from '../../shared/store';
 import { FigureContext, useFigures } from '../interactive/conversation';
 import { DiagramDialog } from '../panels';
-import type { ConversationNode, DiagramSelection, FigureIntent, Message, SelectedReferences } from '../../shared/types';
+import type { ConversationNode, DiagramSelection, FigureIntent, Message } from '../../shared/types';
 import { Thinking } from '../../shared/Thinking';
 import { ancestorPath } from '../graph/layout';
 import { HeldBar, MergeCard, type MergeSide } from '../merge/MergeCard';
@@ -17,22 +18,23 @@ import { PathDialog, PathTrail } from './PathTrail';
 import { useEstimate } from './useEstimate';
 import { usePrivateNode } from '../research/usePrivateNode';
 import { PrivateReading, type QuoteSummary } from '../research/PrivateReading';
+import type { IntentEngine } from '../intent/useIntentEngine';
+import { BranchComposer, Original } from '../intent/BranchComposer';
 
-const SETTINGS_ERRORS = new Set(['llm_not_configured', 'llm_auth_failed', 'llm_no_balance', 'llm_model_not_found', 'profiles_changed']);
+const SETTINGS_ERRORS = new Set(['llm_not_configured', 'llm_auth_failed', 'llm_forbidden', 'llm_no_balance', 'llm_model_not_found', 'profiles_changed']);
 
 interface ConversationPanelProps extends ThreadProps, ComposerControls {
+  drift?: { banner:ReactNode; pulse?:1|2; pending:boolean };
   nodes: Record<string, ConversationNode>;
   parked?: boolean;
+  intentEngine?: IntentEngine;
   draft: string;
-  onOpenRegions: () => void;
-  onOpenTools: () => void;
+  panes: Panes;
   onConfirmVirtual: (node: ConversationNode) => void;
-  onNavigate: (nodeId: string, messageId?: string, quote?: string) => void;
   onDraft: (value: string) => void;
   onSend: (intent: FigureIntent) => boolean;
-  onRetryLast: () => void;
   /** 打开的是灵感胶囊；regionName 是现在打开的区域，可以直接放进去。 */
-  capsule?: { regionName?: string; onAdopt: () => void; trigger: (intent: FigureIntent) => ReactNode; selected?: SelectedReferences };
+  capsule?: { regionName?: string; onAdopt: () => void };
   returnAction?: ReactNode;
   /** 这个节点和融合有关时才有。 */
   merge?: MergeSide;
@@ -41,12 +43,12 @@ interface ConversationPanelProps extends ThreadProps, ComposerControls {
 export function ConversationPanel(props: ConversationPanelProps) {
   const { node, nodes, stream, capsule, merge, onNavigate } = props;
   const held = merge?.kind === 'held';
+  const engine = props.intentEngine;
   const figures = useFigures({
     nodeId: node.id, regionId: node.regionId, messages: props.messages, held, draft: props.draft, onSend: props.onSend,
-    generating: stream?.status === 'generating', references: capsule?.selected, parked: props.parked,
+    generating: stream?.status === 'generating', parked: props.parked,
     locked: stream?.status === 'generating' ? stream.figureIntent?.figure?.id : undefined,
   });
-  const referenceControl = capsule?.trigger(figures.intent);
   const [diagram, setDiagram] = useState<{ id: string; selection?: DiagramSelection }>();
   const [showingPath, setShowingPath] = useState(false);
   const showPath = useEvent(() => setShowingPath(true));
@@ -70,6 +72,11 @@ export function ConversationPanel(props: ConversationPanelProps) {
   const requested = !hasChat || (reading === node.id && !answering);
   const research = usePrivateNode(node, !capsule && !node.virtual && !props.parked && !merge, requested);
   const showReading = requested && (research.pending || !!research.page);
+  const branch = !showReading && !answering && !held && merge?.kind !== 'writing' ? engine?.pad : undefined;
+  const suggestNext = !node.virtual && !showReading && !answering && !figures.attached && !props.loading
+    && !props.loadError && !stream?.error && !props.inspiration;
+  const opening = engine?.opening && props.draft.startsWith(engine.opening.prefix) ? engine.opening : undefined;
+  const prefix = opening?.prefix ?? '';
   useEffect(() => { openReading(undefined); }, [node.id, node.regionId, answering, props.highlight]);
   const addSummary: QuoteSummary = useEvent((page, entry) => {
     const selected = useAppStore.getState();
@@ -86,18 +93,19 @@ export function ConversationPanel(props: ConversationPanelProps) {
   return (
     <main className="conversation-panel">
       <header className="conversation-header">
-        <button className="icon-button regions-button" onClick={props.onOpenRegions} aria-label="打开区域栏">区域</button>
+        <PaneButton side="left" panes={props.panes} />
         <div className="conversation-title">
           <PathTrail path={path} onChoose={onNavigate} onOpen={showPath} />
           <span className="depth-label">
             {node.virtual && (answered ? '待确认 · ' : '待探索 · ')}
-            {merge?.kind === 'writing' ? '正在融合' : capsule ? '灵感胶囊' : node.depth ? `第 ${node.depth} 层分支` : node.mergeId ? '由融合而来' : '起点'} · {research.available
-              ? <>{node.rounds ? `${node.rounds} 轮对话 · ` : ''}本机只读资料 · 不自动发给模型</>
-              : node.rounds ? `${node.rounds} 轮对话` : '还没有对话'}
+            {merge?.kind === 'writing' ? '正在融合' : capsule ? '灵感胶囊' : node.depth ? `第 ${node.depth} 层分支` : node.mergeId ? '由融合而来' : '起点'}
+            {node.rounds > 0 && ` · ${node.rounds} 轮对话`}
+            {research.available && ' · 本机只读资料 · 不自动发给模型'}
           </span>
         </div>
         {props.returnAction}
-        <button className="icon-button tools-button" onClick={props.onOpenTools} aria-label="打开探索工具">探索</button>
+        <SearchButton panes={props.panes} />
+        <PaneButton side="right" panes={props.panes} />
       </header>
 
       <Linger>
@@ -112,12 +120,10 @@ export function ConversationPanel(props: ConversationPanelProps) {
       {capsule && (
         <div className="source-banner">
           <span>
-            临时对话，不属于任何区域。
-            <Hint id="capsule.keep" inline>{capsule.regionName ? '想留下，就拖进区域。' : '想留下，先建一个区域，再拖进去。'}</Hint>
+            独立保存，不属于任何区域。
+            <Hint id="capsule.keep" inline>收进区域后可以分支。</Hint>
           </span>
-          {stream?.status === 'generating' && stream.referenceIds?.length
-            ? <span>本轮参考研究区域，答完可收纳</span>
-            : capsule.regionName && <button onClick={capsule.onAdopt}>放进「{capsule.regionName}」→</button>}
+          {capsule.regionName && <button onClick={capsule.onAdopt}>放进「{capsule.regionName}」→</button>}
         </div>
       )}
       {parent && through && (
@@ -166,46 +172,52 @@ export function ConversationPanel(props: ConversationPanelProps) {
         highlight={props.highlight}
         onRetryLoad={props.onRetryLoad}
         onQuote={props.onQuote}
-        onBranchText={props.onBranchText}
         onDiagram={showTool && !readOnly ? showDiagram : undefined}
         canBranch={!node.virtual && !capsule && !held}
+        answering={answering}
         readOnly={held}
         opening={merge?.kind === 'born' && merge.merge && <MergeCard {...merge} merge={merge.merge} />}
-        onBranch={props.onBranch}
+        trigger={engine?.trigger}
         onAsk={props.onAsk}
-        onKnowledge={held ? undefined : props.onKnowledge}
         onRetry={props.onRetry}
+        modelVersion={props.modelVersion}
+        onRepair={props.onRepair}
+        onNavigate={onNavigate}
       /></FigureContext.Provider>}
       </div>
       {exploring && answered && parent && (
         <ConfirmLink key={node.id} parentTitle={parent.title} onConfirm={() => props.onConfirmVirtual(node)} />
       )}
       {held && <HeldBar {...merge} />}
-      {!held && merge?.kind !== 'writing' && (
+      {branch && <BranchComposer key={branch.key} pad={branch} controls={props} note={engine?.trigger.note} />}
+      {!branch && !held && merge?.kind !== 'writing' && (
         <Load key={`load-${node.regionId}-${node.id}-${node.adoptionVersion ?? 0}`}
           nodeId={node.id} question={props.draft} messages={props.messages} loading={props.loading}
           studyRegion={capsule || props.modelWait || props.parked || props.loadError ? undefined : node.regionId}
-          picked={capsule?.selected} intent={figures.intent} onNavigate={onNavigate} />
+          intent={figures.intent} onNavigate={onNavigate} />
       )}
-      {!held && merge?.kind !== 'writing' && <Composer
-        references={figures.attached ? <>{referenceControl}{figures.choice}</> : referenceControl}
+      {!branch && !held && merge?.kind !== 'writing' && props.drift?.banner}
+      {!branch && !held && merge?.kind !== 'writing' && <Composer
+        pulse={props.drift?.pulse}
+        intent={suggestNext && (!engine?.opening || opening) ? engine?.inline : undefined}
+        source={opening && <Original text={opening.original} selected={!!prefix} />}
+        disclosure={suggestNext ? engine?.disclosure : undefined}
+        references={figures.attached && figures.choice}
         mode={!figures.attached && !suggest && figures.choice}
-        value={props.draft}
+        value={props.draft.slice(prefix.length)}
         suggestedQuestion={suggest ? node.suggestedQuestion : null}
         inspiration={!capsule && !node.virtual && !figures.attached ? props.inspiration : undefined}
-        waitingForHistory={node.virtual === true && !exploring}
+        waitingForHistory={!!props.drift?.pending || (node.virtual === true && !exploring)}
         generating={stream?.status === 'generating'}
-        error={stream?.error}
-        retryable={stream?.retryable ?? false}
+        error={stream?.returned ? stream.error : undefined}
         settingsError={SETTINGS_ERRORS.has(stream?.errorCode ?? '')}
         offline={props.offline}
         modelWait={props.modelWait}
         summaryNote={props.summaryNote}
         focusRequest={props.focusRequest + figures.focus}
-        onChange={props.onDraft}
+        onChange={value => props.onDraft(prefix + value)}
         onSend={figures.send}
         onCancel={props.onCancel}
-        onRetry={props.onRetryLast}
         onOpenSettings={props.onOpenSettings}
       />}
       <Linger>
@@ -228,16 +240,17 @@ function ConfirmLink({ parentTitle, onConfirm }: { parentTitle: string; onConfir
 }
 
 /** 单独一块：算好了只重画这一行，不连累整段对话。 */
-function Load({ nodeId, question, messages, loading, onNavigate, picked, intent, studyRegion }: {
+function Load({ nodeId, question, messages, loading, onNavigate, intent, studyRegion }: {
   loading: boolean;
   studyRegion?: string;
   intent: FigureIntent;
-  picked?: SelectedReferences;
   nodeId: string; question: string; messages: Message[]; onNavigate: (nodeId: string, messageId?: string) => void;
 }) {
+  const [open, setOpen] = useState(false);
   const last = messages[messages.length - 1];
-  const version = loading ? undefined : `${messages.length}:${last?.id}:${last?.status}`;
-  const estimate = useEstimate(nodeId, question.trim(), version, picked, intent);
+  const version = loading ? undefined : `${messages.length}:${last?.id}:${last?.revision}:${last?.status}`;
+  const estimate = useEstimate(nodeId, question.trim(), version, intent, open);
   if (estimate === undefined) return <div className="context-bar" aria-hidden="true" />;
-  return estimate && <ContextBar nodeId={nodeId} studyRegion={studyRegion} estimate={estimate} onNavigate={onNavigate} />;
+  return estimate && <ContextBar nodeId={nodeId} studyRegion={studyRegion} estimate={estimate} onNavigate={onNavigate}
+    open={open} setOpen={setOpen} messages={messages} question={question.trim()} />;
 }

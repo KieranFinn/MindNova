@@ -23,8 +23,9 @@ export function checkReply(stream: StreamState, messages: Message[]): StreamStat
   };
 }
 
-export interface ThreadItem {
+interface ThreadItem {
   message: Message;
+  issue?: StreamState;
   /** 这条之后可以“重新生成”：提问没有得到完整回答，而且现在也没有正在生成。 */
   retryRequestId: string | null;
 }
@@ -60,8 +61,50 @@ export function threadItems(messages: Message[], stream?: StreamState): ThreadIt
   return visible.map((message) => {
     const reply = replies.get(message.requestId);
     const unanswered = message.role === 'user' ? !reply : message.status === 'interrupted';
-    const checking = stream?.checkReply && stream.requestId === message.requestId;
-    const retryRequestId = !generating && !checking && message.requestId && unanswered ? message.requestId : null;
-    return { message, retryRequestId };
+    const issue = unanswered && stream?.status === 'error' && !stream.returned &&
+      stream.requestId === message.requestId && stream.nodeId === message.nodeId ? stream : undefined;
+    const retryRequestId = !generating && (!issue || issue.retryable) && message.requestId && unanswered ? message.requestId : null;
+    return { message, retryRequestId, issue };
   });
+}
+
+export type ModelField = 'secret' | 'model';
+
+interface Feedback {
+  reason: string;
+  field?: ModelField;
+  action?: string;
+}
+
+/** 只在这一轮的最后一条消息下解释一次。明确拒绝不推测费用，收到片段时不再归为拒绝。 */
+export function replyFeedback(message: Message, issue: StreamState | undefined, version?: number): Feedback {
+  const audit = message.context?.audit;
+  const code = audit?.errorCode ?? issue?.errorCode;
+  const sentWith = audit?.modelVersion ?? issue?.modelVersion;
+  const stopped = code === 'stopped';
+  if (issue && !issue.retryable) return { reason: issue.error ?? '正在核对原请求。' };
+  if (message.status === 'interrupted' || audit?.status === 'partial') {
+    return { reason: (stopped ? '已停止生成。' : '只收到部分回答。') + '已生成的内容可能计费。' };
+  }
+  const repair = (reason: string, action: string, field: ModelField): Feedback =>
+    version !== undefined && sentWith !== undefined && sentWith !== version
+      ? { reason: '模型设置已更新。', action: '重试原请求' } : { reason, action, field };
+  switch (code) {
+    case 'llm_not_configured': return repair('还没有填写 API 密钥。', '填写密钥', 'secret');
+    case 'llm_auth_failed': return repair('服务商拒绝了这把 API 密钥。', '检查密钥', 'secret');
+    case 'llm_forbidden': return repair('当前账号没有访问这个模型的权限。', '检查权限', 'secret');
+    case 'llm_model_not_found': return repair('当前接口找不到这个模型。', '检查模型设置', 'model');
+    case 'llm_no_balance': return repair('模型账户余额不足。', '检查模型设置', 'model');
+    case 'llm_unsupported': return repair('所选模型没有启用对话。', '检查模型设置', 'model');
+    case 'llm_budget': return { reason: '输入超过了模型预算，未发送。' };
+    case 'llm_bad_request': return { reason: '模型服务拒绝了这次请求。' };
+    case 'llm_rate_limited': return { reason: '模型服务暂时限制了请求频率。' };
+  }
+  if (audit?.status === 'notSent') return { reason: '这个问题没有发给模型。' };
+  if (audit?.status === 'rejected') return { reason: '模型服务拒绝了这次请求。' };
+  if (audit?.status === 'unknown' || issue?.checkReply || code === 'llm_timeout' || code === 'llm_unreachable') {
+    const prefix = stopped ? '已停止生成。' : issue?.checkReply && !audit ? '未查到完整回答。' : '';
+    return { reason: prefix + '无法确认模型是否受理，重试可能再次计费。' };
+  }
+  return { reason: issue?.error ?? '这个问题还没有得到完整回答。' };
 }

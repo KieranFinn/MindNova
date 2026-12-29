@@ -6,7 +6,7 @@ import { Assembly } from '../../src/features/interactive/scene/model.ts';
 import { definition, startingState, validateSpec, type FigureState } from '../../src/features/interactive/state.ts';
 import { timelineFor } from '../../src/features/interactive/lessonPanel.ts';
 import { lessonFor } from '../../src/features/interactive/lesson.ts';
-import { advanceTour, direction } from '../../src/features/interactive/tour.ts';
+import { advanceTour, direction, offsetStage, readStage, stageStarts } from '../../src/features/interactive/tour.ts';
 import { canvasHelp } from '../../src/features/interactive/gesture.ts';
 
 const shape: Body = {id:'beam',name:'标尺',type:'tube',opacity:1,count:1,color:'accent',radius:.02,
@@ -93,6 +93,64 @@ function sandbox(spec:FigureSpec=model,lock=false) {
     player.dispose();player.dispose();assert.equal(disposed,1);assert.equal(requests.size,0);
   }};
 }
+
+test('全文定位沿真实分叉走，重读前文保留已选路线，锁定时不跳转',()=>{
+  const {player,dispose}=sandbox(flow);
+  player.read(3);
+  assert.deepEqual(player.current().tour.path,[0,1,3]);
+  assert.equal(player.direction().chapter.id,3);
+  player.read(0);
+  assert.deepEqual(player.current().tour.path,[0,1,3]);
+  player.step();
+  player.step();
+  assert.equal(player.direction().chapter.id,3);
+  player.read(2);
+  assert.deepEqual(player.current().tour.path,[0,1,2]);
+  const before=player.current();
+  player.read(-1); player.read(100); player.read(NaN);
+  player.interactive(false);
+  player.read(0);
+  assert.equal(player.current(),before);
+  dispose();
+});
+
+test('三维讲解从全图回到指定时刻，保留播放设置、原参数和全图镜头',()=>{
+  const {player,frame,dispose}=sandbox(model);
+  player.mode('all');
+  player.rate(2);
+  player.labels();
+  player.nudge(.1,-.1,true);
+  const {view,params}=player.current();
+  player.toggle();
+  player.read(1);
+  frame(1000);frame(1500);
+  const s=player.current();
+  assert.equal(s.tour.mode,'guide');
+  assert.equal(s.time,2);
+  assert.equal(s.tour.elapsed,0);
+  assert.equal(s.view.rate,2);
+  assert.equal(s.view.labels,view.labels);
+  assert.equal(s.params,params);
+  player.mode('all');
+  assert.deepEqual(player.current().view,view);
+  dispose();
+});
+
+test('连续动作归成一段讲解，跳转跟随幕号而非节点编号',()=>{
+  const {tour,view}=startingState(flow);
+  const plan=structuredClone(lessonFor(flow));
+  plan.route=[1,3,2];
+  const selected={...tour,path:plan.route,index:2,compare:0,manual:true};
+  for(const id of [1,3]) plan.chapters[id].decision={group:0} as NonNullable<typeof plan.chapters[number]['decision']>;
+  assert.deepEqual(stageStarts(plan.chapters,selected),[0,2]);
+  const read=readStage(plan,selected,3,view)!;
+  assert.equal(read.index,0);
+  assert.equal(read.manual,false);
+  assert.equal(read.compare,undefined);
+  assert.equal(offsetStage(plan.chapters,read,1),2);
+  assert.equal(offsetStage(plan.chapters,selected,-1),0);
+  assert.equal(readStage(plan,selected,0,view),undefined);
+});
 
 test('播放器逐帧、变速、跨章和恢复共用进度，倍率不会回写过去',()=>{
   const spec={...model,duration:12};
@@ -257,5 +315,25 @@ test('播放期间暂停、拖动进度、隐藏再恢复都不补跑已过去�
   player.jump(1250);frame(t+34100);
   assert.equal(player.current().time,2.5);
   assert.equal(frames.at(-1)?.playing,false);
+  dispose();
+});
+
+test('中键与 Option 左键只平移，普通左键旋转',()=>{
+  const {player,emit,dispose}=sandbox(model);
+  function drag(button:number,altKey:boolean){
+    const event={pointerId:1,clientX:50,clientY:50,button,altKey};
+    emit('pointerdown',event);
+    emit('pointermove',{...event,clientX:70,clientY:80});
+    emit('pointerup',{...event,clientX:70,clientY:80});
+  }
+  drag(1,false);
+  const a=player.current().view;
+  assert.ok(a.x>0 && a.y>0 && a.yaw===0);
+  drag(0,true);
+  const b=player.current().view;
+  assert.ok(b.x>a.x && b.yaw===0);
+  drag(0,false);
+  const c=player.current().view;
+  assert.ok(c.x===b.x && c.yaw!==0);
   dispose();
 });

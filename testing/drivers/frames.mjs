@@ -12,6 +12,6 @@ process.stdout.write(JSON.stringify(frames.map(({ step, regionName, nodes, posit
   positions: positions.map(({ nodeId, x, y }) => ({ nodeId, x, y })),
   nodes: Object.fromEntries(Object.values(nodes).map((node) => [node.id, {
     title: node.title, parentId: node.parentId, virtual: node.virtual, lockedBy: node.lockedBy, placement: node.placement, rounds: node.rounds,
-    knowledgeCount: node.knowledgeCount, sources: node.sources.map(({ sourceId, kind, through }) => [sourceId, kind, through]),
+    sources: node.sources.map(({ sourceId, kind, through }) => [sourceId, kind, through]),
   }])),
 }))));

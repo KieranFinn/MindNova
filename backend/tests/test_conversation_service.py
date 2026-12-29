@@ -1,9 +1,7 @@
-import uuid
 
 import pytest
 
 from domain.events import MessageAppended
-from domain.message import Message
 from infra.event_bus import InMemoryEventBus
 from infra.llm_client import FakeLLMClient
 from infra.repositories import GenerationRepository, MessageRepository, NodeRepository, NodeSummaryRepository
@@ -182,8 +180,9 @@ async def test_send_message_uses_context_compression(
             pass
 
     # 应生成摘要
-    summary = await summary_repo.get_latest_by_node(node_id)
-    assert summary is not None
+    summaries = await summary_repo.list_by_node(node_id)
+    assert summaries
+    summary = summaries[-1]
     assert summary.content == "摘要内容"
     assert summary.message_count >= 2
 

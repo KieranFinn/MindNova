@@ -15,6 +15,23 @@ class LLMMessage(TypedDict):
 
 
 @dataclass(frozen=True)
+class MessageHit:
+    """在当前归属里定位原消息。搜索不返回上下文、草稿或图示数据。"""
+    node_id: str
+    message_id: str
+    region_id: str | None
+    region_name: str | None
+    title: str
+    seq: int
+    role: str
+    before: str
+    match: str
+    after: str
+    start: int
+    node_created_at: datetime
+
+
+@dataclass(frozen=True)
 class ContextTrace:
     """一条回答的“小票”：生成它的时候，模型到底看到了什么。
 

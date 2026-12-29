@@ -1,24 +1,30 @@
 """练习绑定所点回答。新增题库和续题走可取消的模型请求，作答只提交一次本地事务。"""
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import uuid4
 
-from anyio import to_thread
+from anyio import fail_after, to_thread
+
+from domain.message import LLMMessage
 
 from domain.evidence import content_revision
 from domain.node import Node
 from domain.ports import GenerationRepository, LLMError, MessageRepository, NodeRepository, RepositoryIntegrityError, UnitOfWork
-from domain.practice import Entry, Practice, PracticeStore, build_deck
+from domain.practice import INITIAL, MAX_ITEMS, Entry, Practice, PracticeStore, build_deck
 from domain.practice_case import Case, Task, coverage
-from domain.practice_queue import Move, apply, can_extend, extend, guidance
+from domain.practice_coach import arrange, request_for, targets
+from domain.practice_queue import Move, apply, can_extend, can_supply, extend
 from domain.study import StudyStore
 from services.answer_context import AnswerModel, Material, Source, generating, material_for, model_input, shorten
 from services.answer_illustration import companion_input, companion_specs
+from services.embedded_intent import EmbeddedIntent
 from services.errors import AnalysisValidationError, ConflictError, InvalidReferenceError, NotFoundError, assert_unlocked
+from services.inference_timing import measure
 from services.learning import Learning, Prepared, lesson_input, related, view_info
 from services.learning_prompt import DECK_WITH_VIEWS, PATHS_ONLY, REFILL_WITH_VIEWS
 from services.practice_activity import fact, record_move, record_view
 from services.practice_prompt import practice_prompt
+from services.tokens import CharTokenEstimator
 from services.scene_prompt import CASE_PROMPT
 
 _CHANGED = ("原回答或练习已更新，请重新读取。", "practice_changed")
@@ -29,6 +35,18 @@ class Refill:
     count: int
     revision: int
     automatic: bool
+    lead: int | None = None
+    batch: int | None = None
+    coached: bool = False
+
+    def allowed(self, row: Practice) -> bool:
+        if len(row.items) != self.count:
+            return False
+        if self.lead is not None:
+            return (self.automatic and self.revision == row.revision and self.batch is not None
+                    and 2 <= self.batch <= INITIAL and can_supply(row, self.lead))
+        return (self.batch is None and not self.coached and row.revision >= self.revision
+                and can_extend(row, automatic=self.automatic))
 
 
 class AnswerPractice:
@@ -67,6 +85,49 @@ class AnswerPractice:
             raise ConflictError(*_CHANGED)
         return row
 
+    async def coach(self, node_id: str, region_id: str, key: str, revision: int, local: EmbeddedIntent | None,
+                    local_revision: str | None, memory_gb: int, idle_seconds: int, *, api: AnswerModel | None = None) -> bool:
+        row = await self.read(node_id, region_id, key)
+        if (row.legacy or row.revision != revision or len(row.rounds) != 1 or not row.cursor
+                or row.order[row.cursor-1] in row.disputed or row.advice and row.advice[0] == row.cursor):
+            return False
+        recent = await self.store.recent(node_id, row.message_id, row.source_revision, limit=1)
+        if not recent or recent[0].id != key:
+            return False
+        # 在等待推理期间不持有任何事务。迟到的结果不得覆盖下一次提交或另一组题。
+        await self.uow.rollback()
+        if api:
+            # 显式授权的接收方只能看到本题组的材料，每三题才允许一次。
+            if row.cursor % 3 or any(q in row.disputed for q in row.order[max(0, row.cursor-3):row.cursor]):
+                return False
+            payload = request_for(row)(1)
+            payload["system"] = "PRACTICE_COACH_JSON\n" + payload["system"]
+            content = [LLMMessage(role=role, content=payload[role]) for role in ("system", "user")]
+            if CharTokenEstimator().estimate_messages(content) > min(api.profile.input_budget or 4096, 4096):
+                return False
+            with measure(node_id, row.message_id, "练习分析", profile=api.profile), fail_after(30):
+                plan = await api.ask(content, "练习分析")
+            api.guard()
+        elif local and local_revision:
+            with measure(node_id, row.message_id, "练习分析", local=local):
+                plan = await local.practice(request_for(row), local_revision, memory_gb, idle_seconds)
+        else:
+            return False
+        current = await self.read(node_id, region_id, key, write=True)
+        recent = await self.store.recent(node_id, row.message_id, row.source_revision, limit=1)
+        if not recent or recent[0].id != key:
+            return False
+        if api:
+            api.guard()
+        else:
+            local.check(local_revision)
+        updated = arrange(row, current, plan)
+        if updated == current or not await self.store.advance(current, updated):
+            return False
+        if not api:
+            await self.uow.commit()
+        return True
+
     async def create(self, source: Source, previous: str | None, model: AnswerModel,
                      refill: Refill | None = None) -> Practice:
         if model.profile.settings.provider == "fake" or not model.profile.settings.ready:
@@ -80,10 +141,13 @@ class AnswerPractice:
         latest = recent[0] if recent else None
         if (latest.id if latest else None) != previous:
             raise ConflictError(*_CHANGED)
-        if refill and (not latest or latest.revision < refill.revision or len(latest.items) != refill.count
-                       or not can_extend(latest, automatic=refill.automatic)):
+        if refill and (not latest or not refill.allowed(latest)):
             raise ConflictError(*_CHANGED)
-        base = latest if refill else None
+        # 连续练习跨越存储片段时预建下一组。保留原组待答题及其历史。
+        continuous = bool(refill and refill.lead is not None)
+        rollover = continuous and len(latest.items) >= MAX_ITEMS-1
+        base = latest if refill and not rollover else None
+        batch = min(refill.batch, MAX_ITEMS-len(base.items)) if continuous and base else INITIAL if rollover else None
         avoid = tuple(item["prompt"] for row in recent for item in row.items)
         views = await self.learning.views(source.node_id, source.message_id)
         extra = {"avoid": [shorten(text, 108) for text in avoid]}
@@ -92,12 +156,12 @@ class AnswerPractice:
                                     for i, item in enumerate(row.items) if i not in row.disputed))
         if topics:
             extra["topics"] = topics[:16]
-        prompt = practice_prompt(bool(base))
-        if base:
-            extra["focus"] = guidance(base)
+        prompt = practice_prompt(bool(refill), batch)
+        if refill:
+            extra["focus"] = targets(latest, refill.coached)
         if views:
             extra["views"] = view_info(views)
-            prompt += REFILL_WITH_VIEWS if base else DECK_WITH_VIEWS
+            prompt += REFILL_WITH_VIEWS if refill else DECK_WITH_VIEWS
         while True:
             try:
                 messages = model_input(material, model.profile, prompt, extra, purpose="生题")
@@ -109,14 +173,15 @@ class AnswerPractice:
                     del extra["topics"]
                 else:
                     raise
-        raw = await model.ask(messages, "练习")
+        with measure(source.node_id, source.message_id, "补题" if refill else "出题", profile=model.profile):
+            raw = await model.ask(messages, "练习")
         practice_id = base.id if base else str(uuid4())
         offset = len(base.items) if base else 0
         if raw.get("insufficient") is True and not raw.get("items"):
             raise AnalysisValidationError("这轮材料暂时不足以设计新的独立练习。可先追问一个具体例子。")
         try:
             shown = json.loads(messages[1]["content"])["target"]["answer"]
-            title, items = build_deck(raw, avoid, practice_id, offset=offset, answer_source=shown)
+            title, items = build_deck(raw, avoid, practice_id, offset=offset, answer_source=shown, batch=batch)
         except (ValueError, TypeError, RecursionError) as error:
             raise AnalysisValidationError("题目、选项或解析不完整，或与已有练习重复。这次没有替换任何内容。") from error
         if base:
@@ -132,22 +197,25 @@ class AnswerPractice:
             await self.learning.unchanged(source, views)
             model.progress("paths")
             plan = await self._plan(source, material, model, tasks, views,
-                                    None if base else raw.get("companions"))
+                                    None if refill else raw.get("companions"))
         current = await material_for(source, self.nodes, self.messages, self.generations, _CHANGED,
-                                     write=True, check_busy=bool(base))
+                                     write=True, check_busy=bool(refill))
         if material != current:
             raise ConflictError(*_CHANGED)
         active = await self.store.recent(source.node_id, source.message_id, source.revision, limit=1)
         if (active[0].id if active else None) != previous:
             raise ConflictError(*_CHANGED)
         await self.learning.unchanged(source, views)
-        if base:
+        if refill:
             # 远程等待时可以继续答题。重读题库后仅追加，不能用请求发起时的旧游标覆盖。
             now = active[0]
-            if (len(now.items) != offset or now.items != base.items or now.disputed != base.disputed
-                    or len(now.rounds) != 1 or now.cursor < base.cursor):
+            if (now.items != latest.items or now.disputed != latest.disputed
+                    or len(now.rounds) != 1 or now.cursor < latest.cursor):
                 raise ConflictError(*_CHANGED)
+        if base:
             practice = extend(now, items)
+            if continuous:
+                practice = replace(practice, supplied_at=now.cursor)
             if not await self.store.advance(now, practice, append=True):
                 raise ConflictError(*_CHANGED)
         else:
@@ -171,7 +239,8 @@ class AnswerPractice:
                 more, data["companions"] = companion_input(others)
                 script += "\n补充视角需要在 otherWalks 中给出完整独立案例，遵循以下步骤规范。\n" + CASE_PROMPT + more
             script_input = lesson_input(material, model.profile, script, data, tasks)
-            result = await model.ask(script_input, "案例路径")
+            with measure(source.node_id, source.message_id, "案例路径", profile=model.profile):
+                result = await model.ask(script_input, "案例路径")
             additions = await to_thread.run_sync(companion_specs, others, result.get("otherWalks"))
             routes = result.get("routes", [])
         except (AnalysisValidationError, InvalidReferenceError, LLMError):

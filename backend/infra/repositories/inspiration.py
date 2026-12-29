@@ -100,11 +100,10 @@ class InspirationRepository(InsightRead):
         row = await self._row(node, reading, item)
         if not row:
             return
-        if action == "reject":
+        available = not row.hidden and not row.asked_id
+        if action == "reject" or (action == "dismiss" and available):
             row.hidden = action
-        elif action == "dismiss" and not row.hidden and not row.asked_id:
-            row.hidden = action
-        elif not row.hidden and not row.asked_id:
+        elif available:
             if action in ("shown", "open", "fill"):
                 row.shown_at = row.shown_at or now
             if action in ("open", "fill"):

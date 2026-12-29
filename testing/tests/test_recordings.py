@@ -1,6 +1,5 @@
 """回放与真实调用完全分开。本文件只在内存里喂 模型客户端 合成协议数据。"""
 import asyncio
-import json
 import uuid
 
 import httpx2 as httpx
@@ -19,7 +18,7 @@ STRICT = {"response_format": {"type": "json_object"}}
 
 
 def sample(request=PAYLOAD, **values):
-    return dict(version=1, model=MODEL, fingerprint=normalize(request)[0], text="第一行🔭\n向上抽象",
+    return dict(version=1, model=MODEL, fingerprint=normalize(request), text="第一行🔭\n向上抽象",
                 status=200, usage={"prompt_tokens": 32, "completion_tokens": 24}, finish="stop", recordedChunks=2) | values
 
 
@@ -73,25 +72,17 @@ def test_no_headers_reasoning_or_unbound_placeholders_are_saved(tmp_path, privat
     assert not list(tmp_path.iterdir())
 
 
-def test_rebind_only_declared_reference_slots(tmp_path):
-    def question(key):
-        return {**PAYLOAD, "messages": [
-            {"role": "system", "content": "KNOWLEDGE_JSON\n只给出知识点"},
-            {"role": "user", "content": f"SOURCE_MESSAGE_ID={key}\nANSWER=合成的回答"}]}
-
+def test_ids_match_exactly_and_old_placeholders_cannot_bind(tmp_path):
     previous, current = str(uuid.uuid4()), str(uuid.uuid4())
-    record(tmp_path, question(previous), json.dumps({"cards": [{"source_message_id": previous, "content": "合成"}]}))
-    seal(tmp_path, "analysis", MODEL, ORIGIN)
-    _, tapes = load(tmp_path, "analysis", MODEL, ORIGIN)
-    assert previous not in str(tapes)
-    restored = json.loads(restore(tapes[0], question(current)))
-    assert restored["cards"][0]["source_message_id"] == current
+
     def prose(key):
         return normalize(PAYLOAD | {"messages": [{"role": "user", "content": "正文 " + key}]})
-    assert prose(previous)[0] != prose(current)[0]
-    corrupt = {**tapes[0], "text": "混进普通文本 __sample_id_0__"}
-    with pytest.raises(NoRecording, match="无法绑定"):
-        restore(corrupt, question(current))
+
+    assert prose(previous) != prose(current)
+    record(tmp_path, PAYLOAD, f"合成答复 {previous}")
+    assert not list(tmp_path.glob("*.json"))
+    with pytest.raises(NoRecording, match="已退役"):
+        restore(sample(text="混进普通文本 __sample_id_0__"), PAYLOAD)
 
 
 @pytest.mark.parametrize("stream", [True, False])

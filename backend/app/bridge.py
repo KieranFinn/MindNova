@@ -166,6 +166,11 @@ def main() -> None:
     """Windows：标准输入断开就说明窗口关了，跟着退出，不留后台程序。"""
     output = sys.stdout.buffer
     sys.stdout = sys.stderr  # 免得别处的 print 混进对话里
+    if sys.platform == "win32":
+        # 仅打开桌面应用的文件导入，不启用主机配对或本地套接字。
+        from app.main import app
+
+        app.state.research_files = True
 
     def send(line: str) -> None:
         output.write(line.encode() + b"\n")

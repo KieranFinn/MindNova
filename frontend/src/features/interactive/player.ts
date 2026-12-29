@@ -1,11 +1,13 @@
-import type { CreateScene, Direction, FigureSpec, Readout, Scene, Tour, View } from './contract.ts';
+import type { CreateScene, Direction, FigureSpec, Readout, Tour, View } from './contract.ts';
 import { definition, safeView, startingState, type FigureState } from './state.ts';
 import { clamp } from './scalar.ts';
+import { liveSpec } from './machine.ts';
+import { PlayerInput } from './playerInput.ts';
 import { lessonFor, type Lesson } from './lesson.ts';
-import { advanceTour, awaitingChoice, clockFor, direction, progress, seekProgress, seekTour, visit } from './tour.ts';
+import { advanceTour, awaitingChoice, clockFor, direction, offsetStage, pickChapter, pickValue, progress, readStage, seekProgress, seekTour } from './tour.ts';
 import { between, CameraMotion, samePose } from './cameraMotion.ts';
-import { gestures, pan, zoom } from './gesture.ts';
-import { observeSurface, sceneFrame, type Events } from './playerFrame.ts';
+import { gestures, nextObject, pan, zoom } from './gesture.ts';
+import { observeSurface, prepareCanvas, sceneFrame, type Events } from './playerFrame.ts';
 export type { Playback } from './playerFrame.ts';
 
 /** 同一套时钟、手势、状态用于对话和离线文件。绘制不依赖 React 的调度频率。 */
@@ -17,13 +19,15 @@ export class Player {
   private previousRoute?: number[];
   private events: Events;
   private canvas: HTMLCanvasElement;
-  private gpu: HTMLCanvasElement;
-  private ctx: CanvasRenderingContext2D;
-  private scene: Scene;
+  private painter: ReturnType<typeof prepareCanvas>;
+  private get scene() { return this.painter.scene; }
   private camera = new CameraMotion();
   private wheel = false;
   private state: FigureState;
   private committed: FigureState;
+  private predicting = false;
+  // 预测预设、准备动作和中间帧不能被记为独立调参。只有完成验证才单独提交个人事实。
+  prediction(active:boolean) { this.predicting=active; }
   private readout: Readout = { text: '' };
   private playing = false;
   private visible = true;
@@ -42,16 +46,13 @@ export class Player {
     this.visible = visible;
     this.reuse = !!events.reuse;
     this.def = definition(spec);
-    this.lesson = lessonFor(spec);
+    this.lesson = lessonFor(liveSpec(spec,initial));
     this.events = events;
     this.spec = spec;
     this.canvas = canvas;
-    this.gpu = gpu;
     this.state = this.committed = initial;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('这台设备的绘图环境暂不可用。');
-    this.ctx = ctx;
-    this.scene = create({ gpu, ctx, invalidate: this.request, displayed: () => this.visible, cacheScope: events.cacheScope }, spec);
+    this.painter = prepareCanvas(canvas, {gpu, invalidate:this.request, displayed:() => this.visible,
+      cacheScope:events.cacheScope},create,spec);
     this.surface = observeSurface(canvas,gpu,!!this.def.rotate,this.refresh,this.request,this.pause,events.presented);
     this.interactive(interactive);
     if (!canvas.ownerDocument.hidden) this.draw(performance.now());
@@ -87,7 +88,7 @@ export class Player {
   private draw = (now: number) => {
     this.next = 0;
     if (this.disposed || this.failed || (!this.visible && !this.first)) return;
-    const {width,height,dpr}=this.surface.measure(), {ctx,playing}=this;
+    const {width,height,dpr}=this.surface.measure(), {playing}=this;
     if (!width || !height) { this.suspend(); return; }
     if (this.wheel) this.commit();
     const palette = this.surface.colors();
@@ -101,18 +102,15 @@ export class Player {
     const frame = sceneFrame(width,height,dpr,palette,playing,this.state,step,this.lesson.graph,this.reuse,this.previousRoute);
     frame.transition = this.camera.frame(now);
     if (!this.lesson.scene) frame.view=between(frame.view,frame.transition);
-    ctx.save();
     try {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, width + 1, height + 1);
-      this.readout = this.scene.draw(frame);
+      this.readout = this.painter.draw(frame);
       this.camera.painted=this.scene.appliedView?.() ?? frame.view;
     } catch (e) {
       this.failed = true;
       this.setPlaying(false);
       this.publish(e instanceof Error ? e.message : '暂时无法绘制这张图。');
       return;
-    } finally { ctx.restore(); }
+    }
     if (this.first && !this.readout.pending) {
       this.first = false;
       this.surface.submitted(this.readout);
@@ -149,25 +147,25 @@ export class Player {
   }
   private commit = () => {
     this.wheel=false;
-    if (this.committed === this.state) return;
+    if (this.predicting || this.committed === this.state) return;
     this.committed = this.state;
     this.events.change(this.state);
   };
   current() { return this.state; }
+  completed() { return !this.failed && this.direction().ended; }
   /** 只允许在同一个框架实例内换讲解。旧案例在选择时已暂停并保存。 */
   useCase(spec: FigureSpec, state: FigureState, reuse:boolean) {
     if (this.disposed) return;
     if (reuse !== this.reuse) { this.reuse = reuse; this.request(); }
     if (this.spec === spec) { this.sync(state); return; }
+    this.input.cancel();
     this.camera = new CameraMotion();
     this.previousRoute = reuse && this.spec.nodes ? this.state.tour.path : undefined;
     this.setPlaying(false);
     this.spec = spec;
-    this.lesson = lessonFor(spec);
     this.state = this.committed = state;
-    this.readout = { text:'' };
+    this.installPlan(state);
     this.failed = false;
-    this.scene.caseChanged?.();
     this.publish();
     this.request();
   }
@@ -175,6 +173,8 @@ export class Player {
     if (this.disposed || state === this.committed || state === this.state) return;
     this.camera.stop();
     this.setPlaying(false);
+    this.input.cancel();
+    if(this.spec.logic)this.installPlan(state);
     this.state = this.committed = state;
     this.publish();
     this.request();
@@ -187,7 +187,7 @@ export class Player {
   };
   direction(): Direction { return direction(this.lesson,this.state.tour); }
   private locate(tour: Tour, view = this.state.view): FigureState {
-    return { params:this.state.params,view,...clockFor(this.lesson,tour,this.def.rate,this.def.maxStep) };
+    return { ...this.state,view,...clockFor(this.lesson,tour,this.def.rate,this.def.maxStep) };
   }
   private change(state: FigureState) {
     this.state = state;
@@ -195,11 +195,10 @@ export class Player {
     this.publish();
     this.request();
   }
-  private land(tour: Tour, play = false, smooth = true) {
+  private land(tour: Tour, play = false, smooth = true, view = this.state.view) {
     if (smooth && tour.mode==='guide' && (this.lesson.scene || this.lesson.graph)) this.camera.start(true);
     else this.camera.stop();
     this.setPlaying(play);
-    const view = this.state.view;
     this.change(this.locate(tour, this.lesson.scene || view.selected < 0 ? view : {...view,selected:-1}));
   }
   toggle = () => {
@@ -221,7 +220,12 @@ export class Player {
     if (!this.detach || !Number.isInteger(n)) return;
     const d = this.direction();
     if (d.raw) { this.jump(this.state.step+n); return; }
-    this.chapter(d.tour.index+n);
+    this.chapter(offsetStage(this.lesson.chapters,d.tour,n));
+  };
+  read = (id:number) => {
+    if (!this.detach || this.predicting) return;
+    const target=readStage(this.lesson,this.state.tour,id,this.state.view);
+    if (target) this.land(target,false,true,this.defaultView());
   };
   chapter = (i: number) => {
     const t = this.state.tour;
@@ -233,23 +237,14 @@ export class Player {
     this.land(seekProgress(this.lesson,this.state,this.def,position),false,false);
   };
   go = (target: number) => {
-    if (!this.detach || !Number.isSafeInteger(target)) return;
-    const d = this.direction();
-    if (this.lesson.route && this.lesson.graph) {
-      const reject = d.chapter.decision?.reject.findIndex(a=>a.to===target) ?? -1;
-      if (d.tour.mode==='guide' && reject>=0) { this.compare(reject); return; }
-      if (d.tour.mode==='all' && !this.lesson.route.includes(target)) {
-        if (!this.lesson.chapters[target]) return;
-        this.pause();
-        const v = this.state.view;
-        this.move({...v,selected:v.selected===target ? -1 : target},true);
-        return;
-      }
-    }
-    const tour = visit(this.lesson,d.tour,target);
-    if (tour === d.tour) return;
-    const onward = tour.index > d.tour.index && d.options.some(o=>o.to === target);
-    this.land(tour, onward && (this.playing || awaitingChoice(d)));
+    if (!this.detach) return;
+    const pick=pickChapter(this.lesson,this.direction(),target,this.playing);
+    if (!pick) return;
+    if (pick.kind==='compare') return this.compare(pick.reject);
+    if (pick.kind==='visit') return this.land(pick.tour,pick.play);
+    this.pause();
+    const v=this.state.view;
+    this.move({...v,selected:v.selected===target ? -1 : target},true);
   };
   compare = (index:number) => {
     if (!this.detach || !Number.isSafeInteger(index)) return;
@@ -278,10 +273,10 @@ export class Player {
   };
   follow = () => {
     if (!this.detach) return;
-    const {tour,view} = this.state;
     this.camera.start(true);
-    this.change(this.locate({ ...tour,compare:undefined,manual:false },{ ...safeView(),rate:view.rate,labels:view.labels }));
+    this.change(this.locate({ ...this.state.tour,compare:undefined,manual:false },this.defaultView()));
   };
+  private defaultView() { return { ...safeView(), rate:this.state.view.rate, labels:this.state.view.labels }; }
   private takeCamera(direct=false): View {
     const {tour,view}=this.state;
     const automatic=this.lesson.scene && tour.mode==='guide' && !tour.manual;
@@ -295,8 +290,11 @@ export class Player {
     if (!this.detach) return;
     this.camera.start(true);
     this.setPlaying(false);
+    this.input.cancel();
     const params = this.spec.walk?.baseline;
-    this.change(startingState(this.spec, params ? {params} : undefined));
+    const next=startingState(this.spec,params?{params}:undefined);
+    if(this.spec.logic)this.installPlan(next);
+    this.change(next);
   };
   private move(view: View, commit: boolean, wheel=false) {
     const old=this.state.view;
@@ -319,27 +317,19 @@ export class Player {
   cycle(delta:number) {
     if (!this.detach) return;
     this.pause();
-    const {view,tour}=this.state;
-    const count=this.spec.kind==='scene' ? this.spec.objects.length : (this.spec.nodes ?? this.spec.values!).length;
-    const id=this.spec.nodes && view.selected<0 ? tour.path[tour.index] : view.selected;
-    this.inspect(id<0 || id>=count ? (delta<0 ? count-1 : 0) : (id+delta+count)%count);
+    this.inspect(nextObject(this.spec,this.state,delta));
   }
   home = () => {
     if (!this.detach) return;
     if (this.state.tour.mode === 'guide') { this.follow(); return; }
-    this.move({ ...safeView(), rate:this.state.view.rate, labels:this.state.view.labels }, true);
+    this.move(this.defaultView(), true);
   };
   inspect = (index:number) => {
     if (!this.detach || !Number.isSafeInteger(index)) return;
-    if (this.lesson.graph) {
-      if (index >= 0) this.go(index);
-      return;
-    }
+    if (this.lesson.graph) return this.go(index);
     this.pause();
-    if (this.spec.kind === 'chart') {
-      const target = this.lesson.chapters.find(c=>c.focus[0] === index)
-        ?? this.lesson.chapters.find(c=>c.focus.includes(index));
-      const tour = target ? visit(this.lesson,this.state.tour,target.id) : this.state.tour;
+    if (this.spec.kind === 'chart' || this.spec.nodes && this.spec.logic) {
+      const tour = pickValue(this.lesson,this.state.tour,index);
       this.change(this.locate(tour,{...this.state.view,selected:index}));
       return;
     }
@@ -351,10 +341,7 @@ export class Player {
     if (this.failed || this.disposed || !this.detach) return;
     this.land(seekTour(this.lesson,this.state.tour,0),true);
   };
-  forward = () => {
-    if (!this.detach) return;
-    this.land(seekProgress(this.lesson,this.state,this.def),this.playing);
-  };
+  forward = () => { if (this.detach) this.land(seekProgress(this.lesson,this.state,this.def),this.playing); };
   rate = (rate: number) => {
     if (!this.detach || !Number.isFinite(rate)) return;
     this.change({...this.state,view:{...this.state.view,rate:clamp(rate,.125,8)}});
@@ -362,32 +349,51 @@ export class Player {
   labels = () => {
     if (this.detach) this.change({...this.state,view:{...this.state.view,labels:this.state.view.labels===0?1:0}});
   };
+  focusPoint = (x?:number,y?:number) => {
+    if (!this.detach) return;
+    const selected=x===undefined || y===undefined ? this.state.view.selected : this.scene.pick?.(x,y)??-1;
+    if(selected<0)return this.home();
+    const view={...this.takeCamera(true),selected};
+    const target=this.scene.zoomAnchor?.(view,true);
+    if(!target)return;
+    const close=zoom(view,Math.max(1,1.6/view.zoom),target.x,target.y,this.lesson.scene);
+    this.move(pan(close,.5-target.x,.5-target.y,false),true);
+  };
   center = () => {
     if (!this.detach) return;
     const v=this.state.view;
     const target = this.scene.zoomAnchor?.(v,true);
-    if (!target || v.selected < 0) { this.home(); return; }
+    if (!target || v.selected < 0) return this.home();
     this.move(pan(v,.5-target.x,.5-target.y,false),true);
   };
-  parameter = (key: string, value: number) => {
-    const c = this.def.controls.find(control => control.key === key);
-    if (!this.detach || !c || !Number.isFinite(value)) return;
-    const steps=Math.round((value-c.min)/c.step);
-    const next=clamp(Number((c.min+steps*c.step).toPrecision(12)),c.min,c.max);
-    if (next === this.state.params[key]) return;
-    this.change({ ...this.state, params: { ...this.state.params, [key]: next } });
-  };
+  private input = new PlayerInput(() => this.detach ? {
+    spec:this.spec, def:this.def, state:this.state, lesson:this.lesson, worker:this.events.worker,
+    prepareInput: this.scene.prepareInput,
+  } : undefined, (state, lesson) => {
+    if (lesson) this.installPlan(state, lesson);
+    this.change(state);
+  });
+  slide = this.input.slide;
+  finishInput = this.input.finish;
+  series = this.input.series;
+  parameter = this.input.parameter;
+  experiment = this.input.experiment;
+  private installPlan(input:FigureState, lesson = lessonFor(liveSpec(this.spec,input))) {
+    this.lesson = lesson;
+    this.scene.caseChanged?.();
+    this.readout = { text:'' };
+    this.previous = 0;
+  }
   dispose = () => {
     if (this.disposed) return;
+    this.finishInput();
+    this.input.cancel();
     this.disposed = true;
     this.pause();
     this.surface.dispose();
     this.position=undefined;
-    this.detach?.();
-    this.detach=undefined;
+    this.detach?.(); this.detach=undefined;
     cancelAnimationFrame(this.next);
-    this.scene.dispose?.();
-    this.canvas.width = this.canvas.height = 1;
-    this.gpu.width = this.gpu.height = 1;
+    this.painter.dispose();
   };
 }

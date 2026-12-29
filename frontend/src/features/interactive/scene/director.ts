@@ -37,7 +37,7 @@ export class Director {
     const prev = this.last;
     const pacing = d.chapter.reading ? d.chapter.reading / d.chapter.seconds : 1;
     const dt = prev ? (time-prev.time)*pacing : 0;
-    const adjacent = prev && (id === prev.chapter || d.previous?.id === prev.chapter);
+    const adjacent = prev && (id === prev.chapter || (d.previous?.decision?.group??d.previous?.id) === prev.chapter);
     const smooth = !frame.transition && !calm() && frame.playing && prev && adjacent && dt>0 && dt<.45
       && w===prev.width && h===prev.height;
     const velocity = smooth ? 1-Math.exp(-dt/.21) : 1;

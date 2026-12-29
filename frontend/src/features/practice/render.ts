@@ -1,7 +1,7 @@
 import { add as el, button as control } from '../interactive/elements.ts';
 import { singlePress } from '../../shared/keyboard.ts';
 import { changedTokens } from '../interactive/textChange.ts';
-import { helpAt, stage, summary, type Change, type Deck, type Progress, type Question } from './model.ts';
+import { helpAt, stage, summary, type Change, type Deck, type Progress, type Question, type Practice } from './model.ts';
 
 type Send = (action:Change) => void;
 const letters = ['A','B','C'];
@@ -23,7 +23,7 @@ type Locate = (question:number, choice:number, order:number, attempt:number) => 
 type Inspect = (question:number, choice:number, order:number, attempt:number) => void;
 type Options = {
   locate?:Locate; inspect?:Inspect; allowDispute?:boolean; pending?:number;
-  gaps?:Set<number>; scope?:string; failed?:boolean;
+  gaps?:Set<number>; scope?:string; failed?:boolean; supplying?:boolean; previous?:Practice;
 };
 
 function review(parent:HTMLElement, item:Question, picked:number, showQuestion:boolean,
@@ -202,7 +202,8 @@ export function renderPractice(root:HTMLElement, deck:Deck, progress:Progress, s
       cell.setAttribute('aria-label',cell.title);
     }
   }
-  feedback.hidden=!cursor && !waiting;
+  const prior = !last && !cursor && options.previous;
+  feedback.hidden=!cursor && !waiting && !prior;
   feedback.tabIndex=-1;
   feedback.setAttribute('role','status');
   feedback.setAttribute('aria-atomic','true');
@@ -224,13 +225,20 @@ export function renderPractice(root:HTMLElement, deck:Deck, progress:Progress, s
   feedback.querySelector('.practice-saving')?.remove();
   const shown = Number(feedback.dataset.shown);
   if (cursor) revisit(previous===cursor && shown>=0 && shown<cursor ? shown:cursor-1,false);
-  else if (feedback.childElementCount) {
+  else if (prior) {
+    if (feedback.dataset.key!==prior.id) {
+      feedback.replaceChildren();
+      feedback.dataset.key=prior.id;
+      const i = prior.cursor-1, q = prior.orders[0][i];
+      review(feedback,prior.items[q],prior.rounds[0][i],true,helpAt(prior,0,i),prior.disputed.includes(q));
+    }
+  } else if (feedback.childElementCount) {
     feedback.replaceChildren();
     delete feedback.dataset.key;
     delete feedback.dataset.shown;
   }
   const aid = progress.helps[last][cursor];
-  const taskKey = [cursor,current,aid,done,done ? disputed : ''].join('/');
+  const taskKey = [cursor,current,aid,done,done && options.supplying,done ? disputed : ''].join('/');
   if (task.dataset.key!==taskKey) {
     task.dataset.key=taskKey;
     task.replaceChildren();
@@ -244,8 +252,8 @@ export function renderPractice(root:HTMLElement, deck:Deck, progress:Progress, s
     } else {
       task.removeAttribute('role');
       task.removeAttribute('aria-label');
-      el(task,'div','practice-next-topic',summary(deck,progress));
-      if (rounds.length<128 && disputed.length<items.length) {
+      if (!options.supplying) el(task,'div','practice-next-topic',summary(deck,progress));
+      if (!options.supplying && rounds.length<128 && disputed.length<items.length) {
         button(task,'practice-retry',misses.length ? '再看这几个判断':'重做这组',()=>send({type:'retry'}));
       }
     }

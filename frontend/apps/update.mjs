@@ -34,6 +34,7 @@ async function openWindow(limit) {
 }
 const versionShown = async (page) => {
   await page.getByRole('button', { name: /^设置/ }).click();
+  await page.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '数据与版本' }).click();
   return page.getByRole('dialog', { name: '设置' }).getByText(/现在是/).textContent();
 };
 

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { errorText } from './api';
-import { isComposingKey } from './keyboard';
+import { isComposingKey, isCompletionKey, singlePress } from './keyboard';
 import { TITLE_LIMIT } from './text';
 
 interface NameFormProps {
@@ -8,6 +8,7 @@ interface NameFormProps {
   submitLabel: string;
   initial?: string;
   placeholder?: string;
+  hint?: {text?:string; partial?:boolean};
   className?: string;
   buttonClass?: string;
   cancel?: boolean;
@@ -17,7 +18,7 @@ interface NameFormProps {
 
 /** 新建和改名共用的一行表单：失败时留在原地并说明原因，不会悄悄丢掉输入。 */
 export function NameForm({
-  label, submitLabel, initial = '', placeholder, className, buttonClass = 'text-button', cancel, onSubmit, onDone,
+  label, submitLabel, initial = '', placeholder, hint, className, buttonClass = 'text-button', cancel, onSubmit, onDone,
 }: NameFormProps) {
   const [name, setName] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -44,12 +45,20 @@ export function NameForm({
         aria-label={label}
         data-modal-focus
         value={name}
-        placeholder={placeholder}
+        placeholder={hint?.text || placeholder}
         maxLength={Math.max(TITLE_LIMIT, initial.length)}
         autoFocus
         onFocus={cancel ? event => event.target.select() : undefined}
         onChange={(event) => setName(event.target.value)}
-        onKeyDown={(event) => { if (!busy && event.key === 'Escape' && !isComposingKey(event.nativeEvent)) onDone(); }}
+        onKeyDown={(event) => {
+          if (busy || isComposingKey(event.nativeEvent)) return;
+          if (event.key === 'Escape') onDone();
+          singlePress(event);
+          if (!name && hint?.text && isCompletionKey(event.nativeEvent)) {
+            event.preventDefault();
+            if (!event.repeat && !hint.partial) setName(hint.text.slice(0,TITLE_LIMIT));
+          }
+        }}
       />
       <button className={buttonClass} disabled={busy || !name.trim()} aria-busy={busy}>{busy ? '请稍等…' : submitLabel}</button>
       {cancel && <button type="button" className="text-button" disabled={busy} onClick={onDone}>取消</button>}

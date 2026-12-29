@@ -1,0 +1,133 @@
+.intent-disclosure, .intent-status {
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  margin-top: var(--s-4);
+  color: var(--muted);
+  font-size: var(--f-12);
+  text-align: left;
+}
+.intent-disclosure:hover { color: var(--accent); }
+.intent-status .intent-disclosure { margin-top: 0; margin-left: auto; }
+.intent-status { flex-wrap: wrap; row-gap: var(--s-2); }
+.intent-status .text-button { padding-block: var(--s-2); color: var(--accent); }
+.intent-pad { max-height: min(68dvh, 100%); overflow-y: auto; overscroll-behavior: contain; }
+.intent-pad .reference-row { display: block; padding: 0; margin-bottom: var(--s-8); }
+.intent-tools { width: 100%; min-width: 0; }
+.intent-head, .intent-choices { display: flex; gap: var(--s-4); align-items: center; }
+.intent-head { font-size: var(--f-13); color: var(--accent); white-space: nowrap; }
+.intent-head input {
+  flex: 1;
+  margin-inline: var(--s-4);
+  padding: var(--s-4) var(--s-8);
+  border-color: transparent;
+  background: var(--soft);
+  color: var(--ink);
+  min-width: 0;
+}
+.intent-head input:focus { border-color: var(--accent); }
+.intent-head button:last-child { font-size: var(--f-18); line-height: 1; }
+.intent-choices {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-top: var(--s-8);
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.intent-choices::-webkit-scrollbar { display: none; }
+.intent-choices > select { max-width: min(38%, 12em); text-overflow: ellipsis; }
+.intent-choices > :is(button,select) {
+  flex: none;
+  font-size: var(--f-12);
+  border-radius: var(--r-full);
+  padding: var(--s-4) var(--s-8);
+  border: 1px dashed var(--line-strong);
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.intent-choices > :is(button,select):hover, .intent-choices > [aria-pressed=true] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.intent-choices > [aria-pressed=true] { border-style: solid; }
+.intent-field {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-10);
+  background: var(--card);
+}
+.intent-field:focus-within { border-color: var(--accent); }
+.intent-source, .intent-source > blockquote {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.intent-source {
+  margin: var(--s-8) var(--s-12) 0;
+  border-left: 2px solid var(--accent);
+  padding-left: var(--s-8);
+  color: var(--ink-soft);
+  font-size: var(--f-13);
+  max-height: 18dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.intent-source summary { display: flex; gap: var(--s-8); align-items: center; cursor: pointer; }
+.intent-source summary::-webkit-details-marker { display: none; }
+.intent-pad details.intent-source {
+  display: block;
+  transition: none;
+  max-height: none;
+  overflow: hidden;
+}
+.intent-pad details.intent-source::details-content { display: block; content-visibility: visible; }
+.intent-pad details.intent-source:not([open])::details-content { display: none; }
+.intent-pad details.intent-source > blockquote { max-height: 17dvh; overflow-y: auto; overscroll-behavior: contain; }
+.intent-source > .markdown, .intent-source > blockquote > .markdown {
+  font-size: inherit;
+  white-space: normal;
+}
+.intent-source summary span:first-child { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.intent-source[open] summary { justify-content: flex-end; }
+.intent-source[open] summary span:first-child, .intent-source[open] .intent-more, .intent-source:not([open]) .intent-less { display: none; }
+.intent-more, .intent-less { flex: none; color: var(--accent); font-size: var(--f-12); }
+.intent-pad .intent-field textarea {
+  display: block;
+  width: 100%;
+  max-height: 22dvh;
+  border: 0;
+  outline: none;
+  background: transparent;
+}
+.composer .intent-ghost::placeholder { color: var(--muted); }
+.intent-map { position: relative; }
+.intent-shortcut {
+  position: absolute;
+  z-index: var(--z-popover);
+  pointer-events: none;
+  text-align: center;
+  font-size: var(--f-12);
+  padding: var(--s-4) var(--s-8);
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--r-6);
+  box-shadow: 0 2px 10px var(--shadow);
+}
+.intent-map .react-flow__node { cursor: pointer; }
+.intent-map .react-flow__node.virtual:hover .graph-node { background: var(--accent-soft); }
+@supports not (field-sizing: content) {
+  .composer textarea.intent-ghost { min-height: min(22dvh, calc(4lh + var(--s-16))); }
+}
+@media (max-width: 699px) {
+  .intent-head input { margin: 0; padding-inline: var(--s-4); }
+  .intent-source { margin-inline: var(--s-8); }
+  .intent-head .text-button { padding-inline: var(--s-4); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .intent-shortcut { animation: rise-in var(--t-quick) var(--ease) 240ms backwards; }
+  .intent-pad, .intent-choices { animation: rise-in var(--t-move) var(--ease); }
+}

@@ -1,0 +1,57 @@
+.map-arrival { align-self: center; flex: none; padding-block: var(--s-4); }
+.suggestion-light {
+  position: absolute;
+  pointer-events: none;
+  user-select: none;
+  top: 50%;
+  height: var(--lamp-length);
+  width: clamp(36px,12%,92px);
+  opacity: var(--lamp-strength);
+  transform: translateY(-50%);
+}
+.app-shell > .suggestion-light { position: fixed; z-index: var(--z-scrim); }
+.suggestion-light[data-edge="left"] { left: 0; }
+.suggestion-light[data-edge="right"] { right: 0; transform: translateY(-50%) scaleX(-1); }
+.suggestion-light > * {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  animation: edge-bloom var(--lamp-time) both;
+}
+.suggestion-light i {
+  background: radial-gradient(ellipse 100% 50% at left center,
+    color-mix(in srgb,var(--lamp-haze) 52%,transparent),
+    color-mix(in srgb,var(--lamp-haze) 21%,transparent) 32%,
+    color-mix(in srgb,var(--lamp-haze) 6%,transparent) 65%,transparent);
+  animation-delay: calc(var(--lamp-time) * .09);
+  animation-duration: calc(var(--lamp-time) * .91);
+}
+.suggestion-light b {
+  width: 30%;
+  background: radial-gradient(ellipse 100% 48% at left center,var(--lamp),
+    color-mix(in srgb,var(--lamp) 43%,transparent) 30%,
+    color-mix(in srgb,var(--lamp) 8%,transparent) 70%,transparent);
+  animation-delay: calc(var(--lamp-time) * .045);
+  animation-duration: calc(var(--lamp-time) * .955);
+}
+.suggestion-light em {
+  width: 3px;
+  border-radius: 50%;
+  background: linear-gradient(transparent, color-mix(in srgb,var(--lamp) 35%,transparent) 15%,
+    var(--lamp) 34%,var(--lamp-core) 49% 51%,var(--lamp) 66%,
+    color-mix(in srgb,var(--lamp) 35%,transparent) 85%,transparent);
+  filter: drop-shadow(0 0 4px var(--lamp));
+}
+@keyframes edge-bloom {
+  0% { opacity:0; transform:scale(.25,.04); animation-timing-function:cubic-bezier(.16,.64,.27,1); }
+  24% { opacity:1; transform:scale(.91,.83); animation-timing-function:cubic-bezier(.2,.6,.32,1); }
+  45% { opacity:.96; transform:scale(1); animation-timing-function:cubic-bezier(.38,.03,.45,1); }
+  100% { opacity:0; transform:scale(.82,1.07); }
+}
+.suggestion-light[data-motion="breath"] > * { animation: edge-breathe var(--lamp-time) ease-in-out both; }
+@keyframes edge-breathe { 0%,100% { opacity:0; } 45% { opacity:1; } }
+.suggestion-light[data-motion="steady"] > * { animation: edge-hold var(--lamp-time) steps(1) both; }
+@keyframes edge-hold { from { opacity:1; } to { opacity:0; } }
+@media (prefers-reduced-motion:reduce) {
+  .suggestion-light[data-motion] > * { animation:edge-hold var(--lamp-time) steps(1) both; }
+}

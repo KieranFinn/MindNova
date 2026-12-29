@@ -44,7 +44,8 @@ test('切到别处后写入返回即释放，且删除节点或区域时只清�
   await saving;
   assert.equal(cache.take(row, 'area', known), undefined);
   const failed = new FigureSession(row, async () => { throw new Error('断线'); });
-  await assert.rejects(failed.save());
+  failed.change(state);
+  await assert.rejects(failed.flush());
   cache.remember(failed, 'area');
   cache.remove(['other'], 'unknown');
   assert.ok(cache.hasErrors());

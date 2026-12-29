@@ -4,7 +4,7 @@ from typing import Any, AsyncIterator, Callable, Protocol
 from domain.analysis import BigBangReport, KnowledgeCard, LayoutPosition
 from domain.history import MessageOutline, Step, StepKind
 from domain.merge import Merge
-from domain.message import Message
+from domain.message import Message, MessageHit
 from domain.model_profiles import Capability, ModelProfiles
 from domain.model_settings import ModelSettings
 from domain.node import Node, Placement
@@ -118,6 +118,9 @@ class NodeRepository(Protocol):
 
 
 class MessageRepository(Protocol):
+    async def search(self, query: str, node_id: str | None, region_id: str | None,
+                     offset: int, limit: int) -> list[MessageHit]: ...
+
     async def save(self, message: Message) -> Message: ...
 
     async def update(self, message: Message) -> None: ...
@@ -212,15 +215,7 @@ class LayoutRepository(Protocol):
 
 
 class KnowledgeRepository(Protocol):
-    async def list_visible(self, path: list[Node]) -> list[KnowledgeCard]: ...
-
-    async def save(self, card: KnowledgeCard) -> None: ...
-
     async def list_by_region(self, region_id: str) -> list[KnowledgeCard]: ...
-
-    async def count_by_region(self, region_id: str) -> dict[str, int]: ...
-
-    async def delete(self, card_id: str) -> None: ...
 
     async def delete_by_nodes(self, node_ids: list[str]) -> None: ...
 

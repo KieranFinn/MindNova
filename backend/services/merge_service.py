@@ -5,7 +5,6 @@ from itertools import groupby
 
 from anyio import CancelScope
 
-from domain.analysis import KnowledgeCard
 from domain.capsule import CAPSULES
 from domain.datetime_utils import utc_now
 from domain.evidence import Evidence, Turn, completed_turns, content_revision, revision_of
@@ -13,7 +12,6 @@ from domain.link import Link
 from domain.merge import (
     SIDES,
     Merge,
-    Option,
     Quote,
     clean_points,
     clean_summary,
@@ -22,11 +20,9 @@ from domain.merge import (
 )
 from domain.message import Message
 from domain.node import Node
-from domain.operation import fingerprint_of
 from domain.ports import (
     GenerationRepository,
     History,
-    KnowledgeRepository,
     LLMClient,
     MergeRepository,
     MessageRepository,
@@ -41,6 +37,7 @@ from services.ask_json import BAD_FORMAT, ask_json
 from services.errors import AnalysisValidationError, ConflictError, InvalidReferenceError, NotFoundError
 from services.merge_drafts import MergeDraft, MergeDrafts, MergeRecipient
 from services.operations import Settle, unregistered
+from services.visibility import require_node
 
 _CHANGED = "打开之后，来源又有了变化。请关掉重新打开，再挑一次"
 
@@ -59,7 +56,6 @@ class _Sources:
     nodes: tuple[Node, Node]
     turns: dict[str, list[Turn]]
     revision: str
-    cards: list[KnowledgeCard]
 
 
 class MergeService:
@@ -68,7 +64,6 @@ class MergeService:
         region_repo: RegionRepository,
         node_repo: NodeRepository,
         message_repo: MessageRepository,
-        knowledge_repo: KnowledgeRepository,
         report_repo: ReportRepository,
         generation_repo: GenerationRepository,
         merge_repo: MergeRepository,
@@ -80,7 +75,6 @@ class MergeService:
         self.region_repo = region_repo
         self.node_repo = node_repo
         self.message_repo = message_repo
-        self.knowledge_repo = knowledge_repo
         self.report_repo = report_repo
         self.generation_repo = generation_repo
         self.merge_repo = merge_repo
@@ -128,7 +122,7 @@ class MergeService:
         else:
             options = [
                 option for side, node in zip(SIDES, sources.nodes)
-                for option in local_options(node.id, side, sources.turns[node.id], [card for card in sources.cards if card.node_id == node.id])
+                for option in local_options(node.id, side, sources.turns[node.id])
             ]
         first, second = sources.nodes
         draft = MergeDraft(region_id, (first.id, second.id), sources.revision, options, turns, self.recipient)
@@ -249,9 +243,7 @@ class MergeService:
             raise InvalidReferenceError("请先将胶囊收纳进同一个研究区域")
         nodes: list[Node] = []
         for node_id in source_ids:
-            node = await self.node_repo.get_by_id(node_id)
-            if node is None:
-                raise NotFoundError("节点不存在，可能已被删除")
+            node = await require_node(self.node_repo, node_id)
             if node.region_id != region_id:
                 raise InvalidReferenceError("只能融合同一个区域里的节点")
             if node.virtual:
@@ -268,9 +260,7 @@ class MergeService:
         for node in nodes:
             if not turns[node.id]:
                 raise ConflictError(f"「{node.title}」还没有完整的问答，没有内容可以融合")
-        cards = [card for card in await self.knowledge_repo.list_by_region(region_id) if card.node_id in source_ids]
-        salt = fingerprint_of({card.id: [card.node_id, card.source_message_id, card.content] for card in cards})
-        now = revision_of(nodes, messages, salt)
+        now = revision_of(nodes, messages)
         if revision and now != revision:
             raise ConflictError(_CHANGED)
-        return _Sources((nodes[0], nodes[1]), turns, now, cards)
+        return _Sources((nodes[0], nodes[1]), turns, now)

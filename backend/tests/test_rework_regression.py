@@ -1,36 +1,16 @@
 import ast
 import sqlite3
-from contextlib import asynccontextmanager
-from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
-from domain.analysis import KnowledgeCard
-from domain.datetime_utils import utc_now
-from domain.message import ContextTrace, Message
+from domain.message import ContextTrace
 from domain.node import Node
-from domain.region import Region
-from infra.db import init_db
-from infra.llm_client import FakeLLMClient
 from infra.migration import MigrationConflictError, MigrationError, checksum, migrate_v1
-from infra.repositories import (
-    KnowledgeRepository,
-    MessageRepository,
-    NodeRepository,
-    NodeSummaryRepository,
-    RegionRepository,
-    ReportRepository,
-)
-from infra.unit_of_work import SQLAlchemyUnitOfWork
-from services.analysis_service import AnalysisService
-from services.context_manager import BuiltContext, ContextManager
+from services.context_manager import BuiltContext
 from services.conversation_service import ConversationService
-from services.node_summaries import MessageSummarizer
-from tests.conftest import history_for
 
 
 V1_SCHEMA = Path(__file__).parents[1] / "scripts" / "v1_schema.sql"
@@ -136,134 +116,6 @@ def test_invalid_v1_edge_relation_is_rejected_before_target_creation(tmp_path):
     with pytest.raises(MigrationError, match="orphan"):
         migrate_v1(source, target)
     assert not target.exists()
-
-
-@dataclass
-class AnalysisHarness:
-    service: AnalysisService
-    regions: RegionRepository
-    nodes: NodeRepository
-    messages: MessageRepository
-    knowledge: KnowledgeRepository
-    unit_of_work: SQLAlchemyUnitOfWork
-
-
-@asynccontextmanager
-async def analysis_harness(path: Path):
-    engine = create_async_engine(f"sqlite+aiosqlite:///{path}")
-    await init_db(engine)
-    session = AsyncSession(engine, expire_on_commit=False)
-    regions = RegionRepository(session)
-    nodes = NodeRepository(session)
-    messages = MessageRepository(session)
-    summaries = NodeSummaryRepository(session)
-    knowledge = KnowledgeRepository(session)
-    reports = ReportRepository(session)
-    llm = FakeLLMClient(chunk_delay=0)
-    unit_of_work = SQLAlchemyUnitOfWork(session)
-    context = ContextManager(
-        messages,
-        summaries,
-        MessageSummarizer(llm),
-        unit_of_work,
-        node_repo=nodes,
-    )
-    service = AnalysisService(
-        nodes, messages, knowledge, reports, llm, context, history_for(session), unit_of_work
-    )
-    try:
-        yield AnalysisHarness(service, regions, nodes, messages, knowledge, unit_of_work)
-    finally:
-        await session.close()
-        await engine.dispose()
-
-
-async def save_message(harness: AnalysisHarness, message_id: str, node_id: str, role: str, content: str):
-    return await harness.messages.save(
-        Message(message_id, node_id, role, content, datetime(2024, 1, 1) + timedelta(minutes=len(message_id)))
-    )
-
-
-async def add_card(
-    harness: AnalysisHarness,
-    card_id: str,
-    region_id: str,
-    node_id: str,
-    source_message_id: str,
-    content: str,
-    minute: int,
-):
-    await harness.knowledge.save(
-        KnowledgeCard(
-            card_id,
-            region_id,
-            node_id,
-            source_message_id,
-            content,
-            " ".join(content.casefold().split()),
-            datetime(2024, 1, 1) + timedelta(minutes=minute),
-        )
-    )
-
-
-async def seed_branch_knowledge(harness: AnalysisHarness) -> dict[str, str]:
-    for region_id, root_id in (("r", "root"), ("other-region", "other-root")):
-        await harness.regions.save(
-            Region(region_id, region_id, None, root_id, datetime(2024, 1, 1))
-        )
-        await harness.nodes.save(Node.create_root(root_id, region_id, region_id))
-    root_a1 = await save_message(harness, "a1", "root", "assistant", "第一回答")
-    await save_message(harness, "a2", "root", "assistant", "锚点后的回答")
-    branch_b = Node("b", "r", "root", "B", 1, datetime(2024, 1, 1), fork_message_id=root_a1.id)
-    branch_d = Node("d", "r", "root", "D", 1, datetime(2024, 1, 1), fork_message_id=root_a1.id)
-    await harness.nodes.save(branch_b)
-    await harness.nodes.save(branch_d)
-    await save_message(harness, "b1", "b", "assistant", "B 回答")
-    await save_message(harness, "d1", "d", "assistant", "D 回答")
-    await save_message(harness, "other-answer", "other-root", "assistant", "其他区域回答")
-
-    await add_card(harness, "best", "r", "root", "a1", "Python 列表推导式", 1)
-    await add_card(harness, "partial", "r", "root", "a1", "Python 列表的基础知识", 2)
-    await add_card(harness, "after-anchor", "r", "root", "a2", "Python 列表推导式（锚点后）", 3)
-    await add_card(harness, "branch-b", "r", "b", "b1", "Python 列表推导式", 4)
-    await add_card(harness, "branch-d", "r", "d", "d1", "Python 列表推导式（兄弟）", 5)
-    await add_card(
-        harness, "other", "other-region", "other-root", "other-answer", "Python 列表推导式（其他区域）", 6
-    )
-    await harness.unit_of_work.commit()
-    return {
-        "region": "r", "root": "root", "b": "b", "d": "d", "other_region": "other-region",
-        "other_root": "other-root", "a1": "a1", "a2": "a2", "b1": "b1", "d1": "d1",
-    }
-
-
-@pytest.mark.asyncio
-async def test_keyword_search_ranks_matches_after_anchor_visibility_filter(tmp_path):
-    async with analysis_harness(tmp_path / "keyword.db") as harness:
-        ids = await seed_branch_knowledge(harness)
-        matches = await harness.service.search_knowledge(ids["b"], "Python 列表推导式")
-
-        assert [match.card.id for match in matches] == ["best", "branch-b", "partial"]
-        assert matches[0].score == matches[1].score > matches[2].score > 0
-        assert matches[0].matched_keywords
-        assert {match.card.source_message_id for match in matches}.isdisjoint(
-            {ids["a2"], ids["d1"], "other-answer"}
-        )
-
-
-@pytest.mark.asyncio
-async def test_keyword_search_isolates_siblings_and_regions_in_both_directions(tmp_path):
-    async with analysis_harness(tmp_path / "isolation.db") as harness:
-        ids = await seed_branch_knowledge(harness)
-        b_matches = await harness.service.search_knowledge(ids["b"], "Python")
-        d_matches = await harness.service.search_knowledge(ids["d"], "Python")
-        root_matches = await harness.service.search_knowledge(ids["root"], "Python")
-        other_matches = await harness.service.search_knowledge(ids["other_root"], "Python")
-
-        assert {match.card.id for match in b_matches} == {"best", "partial", "branch-b"}
-        assert {match.card.id for match in d_matches} == {"best", "partial", "branch-d"}
-        assert {match.card.id for match in root_matches} == {"best", "partial", "after-anchor"}
-        assert {match.card.id for match in other_matches} == {"other"}
 
 
 class MemoryUnitOfWork:

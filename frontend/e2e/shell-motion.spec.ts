@@ -1,3 +1,4 @@
+import { expandRegions } from './helpers';
 import { expect } from '@playwright/test';
 import { draw, test } from './graphics';
 import { addRoot, createRegion } from './helpers';
@@ -35,6 +36,7 @@ test('新建区域有反馈，取消搜索时旧区域直接归位', async ({ pa
   await page.evaluate(() => Promise.all(document.getAnimations()
     .filter(a => a instanceof CSSAnimation && a.animationName === 'slide-item')
     .map(a => a.finished.catch(() => null))));
+  await expandRegions(page);
   await search.fill('雨量');
   await expect(page.locator('.region-row')).toHaveCount(1);
   await search.clear();
@@ -85,13 +87,21 @@ test('全屏选项切换时底色滑动，改变窗口尺寸时始终贴合按�
   const errors = await track.evaluate(done => done());
   expect(errors.length).toBeGreaterThan(2);
   expect(Math.max(...errors)).toBeLessThanOrEqual(1);
-  // 全屏和侧栏复用同一套视图按钮。收回时立即为星图操作留位，其他视图还给画布。
+  // 全屏和侧栏复用同一套视图按钮。每个选项、回放与全屏在切换时都留在同一位置。
   await page.locator('.map-toolbar').getByRole('button', { name: '退出全屏' }).click();
-  await expect(rail).toHaveCSS('flex-basis', '222px');
-  await rail.getByText('思维星图').click();
-  await expect(rail).toHaveCSS('flex-basis', '260px');
-  await rail.getByText('知识层级').click();
-  await expect(rail).toHaveCSS('flex-basis', '222px');
+  await page.locator('.graph-section').evaluate(el => Promise.all(el.getAnimations()
+    .filter(a => a.id === 'travel').map(a => a.finished.catch(() => null))));
+  const positions = () => page.locator('.map-toolbar :is(.map-window, .view-switch) button')
+    .evaluateAll(buttons => buttons.map(button => {
+      const { left, top, width, height } = button.getBoundingClientRect();
+      return [left, top, width, height];
+    }));
+  const before = await positions();
+  for (const label of ['思维星图', '知识层级', '关系网']) {
+    await rail.getByText(label).dblclick();
+    await expect(rail.getByText(label)).toHaveAttribute('aria-pressed', 'true');
+    expect(await positions()).toEqual(before);
+  }
 });
 
 test('分栏在极限处不重复写入，拖动可撤回，复位和窗口缩放保持同步', async ({ page }) => {
@@ -135,7 +145,8 @@ test('分栏在极限处不重复写入，拖动可撤回，复位和窗口缩�
   await width(720);
   await grip.press('Home');
   await width(350);
-  await grip.dblclick();
+  // 分隔线中点是收起按钮，双击它上方的可拖动部分。
+  await grip.dblclick({position:{x:box.width/2,y:box.height/4}});
   await width(720);
   await page.setViewportSize({ width: 656, height: 850 });
   const seat = page.locator('.conversation-seat:not([hidden])');

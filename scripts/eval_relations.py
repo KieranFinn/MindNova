@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""用标注过的合成区域检查“寻找联系”找得准不准，结果直接贴进 docs/relations-eval.md。
+"""用标注过的合成区域检查“寻找联系”找得准不准，结果直接贴进 docs/archive/evaluations/relations-eval.md。
 
     backend/.venv/bin/python scripts/eval_relations.py [--pairs]
 

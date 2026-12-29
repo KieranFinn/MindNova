@@ -1,5 +1,6 @@
 """离线短对话的发送回执。只归一化每次运行都会改变的耗时和路径指纹。"""
 
+import hashlib
 import math
 import re
 from typing import Any
@@ -30,7 +31,7 @@ def observed(trace: dict[str, Any]) -> dict[str, Any]:
     return trace
 
 
-def expected(turns: list[tuple[str, dict, dict]], openings: list[tuple[str, str]], status: str) -> dict[str, Any]:
+def expected(turns: list[tuple[str, dict, dict]], openings: list[tuple[str, str]], status: str, prompt: str) -> dict[str, Any]:
     revision = Say("十六位内容版本", lambda v: isinstance(v, str) and bool(re.fullmatch("[0-9a-f]{16}", v)))
     items = [
         {"kind": "turn", "nodeId": node, "messageId": a["id"], "questionId": q["id"],
@@ -43,6 +44,6 @@ def expected(turns: list[tuple[str, dict, dict]], openings: list[tuple[str, str]
         "modelVersion": 0, "outputLimit": None, "items": items, "taskAnchor": turns[0][2]["id"] if turns else None,
         "scope": "有效指纹", "summaryCalls": 0, "localHits": 0, "localMisses": 0, "omittedSources": 0,
         "omittedItems": 0, "filteredTurns": 0, "protocolTokens": 0, "timing": "顺序正确",
-        "status": status, "chatCalls": 1,
+        "status": status, "chatCalls": 1, "promptRevision": hashlib.sha256(prompt.encode()).hexdigest()[:16],
         **({"outputEstimate": Say("正整数", lambda v: type(v) is int and v > 0)} if status == "completed" else {}),
     }

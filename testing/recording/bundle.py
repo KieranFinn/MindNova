@@ -62,7 +62,7 @@ def validate(tape: dict, suffix: str, model: str) -> None:
     text, usage = tape["text"], tape["usage"]
     if (not isinstance(text, str) or not 0 < len(text) <= 200000
             or SECRET.search(text) or ID.search(text) or THINKING.search(text)
-            or any(hit[1] != "0" for hit in ALIAS.finditer(text))):
+            or ALIAS.search(text)):
         raise NoRecording("样本包含不能回放的字段或内容")
     if (not isinstance(usage, dict) or set(usage) - {"prompt_tokens", "completion_tokens"}
             or any(type(n) is not int or not 0 <= n <= 2_000_000 for n in usage.values())):
@@ -79,7 +79,7 @@ def validate(tape: dict, suffix: str, model: str) -> None:
                     or not last <= pair[0] <= 900_000 or pair[1] < 0):
                 raise NoRecording("分块时间戳或长度无效")
             last, total = pair[0], total + pair[1]
-        if total != len(ALIAS.sub("0" * 36, text)):
+        if total != len(text):
             raise NoRecording("模型正文与分块长度不匹配")
 
 

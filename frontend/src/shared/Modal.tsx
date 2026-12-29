@@ -20,7 +20,7 @@ export function useModalLayer(onClose: () => void, busy = false) {
     const element = dialog.current;
     element?.showModal();
     // 对话框打开前浏览器会忽略输入框的 autoFocus。
-    element?.querySelector<HTMLInputElement>('input[data-modal-focus]')?.focus();
+    element?.querySelector<HTMLElement>('[data-modal-focus]:not(:disabled)')?.focus({preventScroll:true});
     return () => element?.close();
   }, []);
   // 退场的那一小会儿已经不算对话框了：背后马上能点，画面还在淡出

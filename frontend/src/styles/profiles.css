@@ -1,13 +1,14 @@
-.model-profile-link { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-top: var(--s-16); padding: var(--s-8) var(--s-12); border-radius: var(--r-10); background: var(--side); color: var(--accent); font-size: var(--f-13); font-weight: 600; text-align: left; }
-.model-profile-link:hover { background: var(--accent-soft); }
-.model-profile-link span { font-size: var(--f-18); }
 .profile-manager, .profile-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-12); overflow-wrap: anywhere; }
 .profile-manager h3, .profile-test strong { margin: 0; color: var(--ink); font-size: var(--f-15); font-weight: 650; }
 .profile-manager p, .profile-manager fieldset { min-width: 0; margin: 0; }
 .profile-tools, .profile-test, .profile-card header, .profile-actions, .profile-caps { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-8); }
 .profile-tools, .profile-test { justify-content: space-between; }
-.profile-tabs { display: flex; gap: var(--s-2); padding: var(--s-4); border-radius: var(--r-10); background: var(--soft); }
-.profile-tabs button { padding: var(--s-4) var(--s-12); border-radius: var(--r-6); color: var(--ink-soft); font-size: var(--f-13); }
+.model-form > .profile-tools { margin-bottom: var(--s-12); }
+.model-heading h3 { font-size: var(--f-14); margin: 0; }
+.model-heading .text-button { color: var(--accent); font-size: var(--f-13); }
+.local-intent + .model-form { margin-top: var(--s-16); }
+.model-form .model-save-note { margin: var(--s-12) 0 0; }
+.model-form .field-group .error-text { margin: 0; font-size: var(--f-13); line-height: 1.6; }
 
 .profile-card { display: grid; gap: var(--s-4); min-width: 0; padding: var(--s-16); border: 1px solid var(--line); border-radius: var(--r-10); }
 .profile-card header span { flex: none; padding: var(--s-2) var(--s-8); border-radius: var(--r-6); background: var(--accent-soft); color: var(--accent); font-size: var(--f-12); }
@@ -29,9 +30,8 @@
 
 @media (max-width: 559px) {
   .profile-columns { grid-template-columns: minmax(0, 1fr); }
-  .profile-manager button, .profile-manager .choice, .model-profile-link { min-height: var(--touch); }
+  .profile-manager button, .profile-manager .choice { min-height: var(--touch); }
   .profile-manager input:not([type="checkbox"]), .profile-manager select, .profile-manager textarea { min-height: var(--touch); font-size: var(--f-16); }
   .profile-card { padding: var(--s-12); }
-  .profile-tabs button { padding: var(--s-4) var(--s-8); }
   .profile-actions { gap: var(--s-2); }
 }

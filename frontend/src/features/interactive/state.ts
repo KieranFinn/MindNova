@@ -4,9 +4,12 @@ import { beginTour, clockFor } from './tour.ts';
 import { connections, splitLevels } from './plots/layout.ts';
 import { plotDefinition } from './plots/definition.ts';
 import { validateScene } from './scene/validate.ts';
+import { liveSpec, validMachine } from './machine.ts';
+import { controlRange } from './execution.ts';
 import { clamp } from './scalar.ts';
 
 export interface FigureState {
+  series?: number[];
   params: Params;
   view: View;
   tour: Tour;
@@ -14,26 +17,24 @@ export interface FigureState {
   step: number;
 }
 
-export interface FigureVersion {
+export interface FigureRecord {
   version: number;
   spec: FigureSpec;
   state: Partial<FigureState>;
-  source: 'initial' | 'save' | 'restore' | 'patch' | 'snapshot' | 'repair' | 'lesson';
-}
-export interface FigureRecord extends Omit<FigureVersion, 'source'> {
   id: string;
   nodeId: string;
   revision: number;
   framework?: string;
   anchors: { messageId: string; slot: number; version: number }[];
 }
-export const kinds: FigureKind[] = ['scene','chart','network','tree','flow'];
+const kinds: FigureKind[] = ['scene','chart','network','tree','flow'];
 export function definition(spec: FigureSpec): Definition {
   if (spec.kind === 'scene') return {
     title: spec.title, controls: spec.controls, maxStep: Math.round(spec.duration * 30),
     rate: Math.round(spec.duration * 30) / spec.duration, caption: spec.guide, layer: 2, rotate: true,
   };
-  return plotDefinition(spec);
+  if (!import.meta.mindnovaSceneOnly) return plotDefinition(spec);
+  throw new Error('图示类型不匹配');
 }
 function bounded(value: unknown, min: number, max: number, fallback: number) {
   return typeof value === 'number' && Number.isFinite(value) ? clamp(value, min, max) : fallback;
@@ -64,21 +65,24 @@ export function safeView(v?: View): View {
 export function startingState(spec: FigureSpec, saved?: Partial<FigureState>): FigureState {
   const def = definition(spec);
   const params: Params = {};
-  for (const { key, min, max, initial } of def.controls) {
+  const series=spec.logic?.series ? saved?.series ?? spec.logic.series : undefined;
+  for (const control of def.controls) {
+    const { key, min, max, initial } = controlRange(control,series);
     params[key] = bounded(saved?.params?.[key], min, max, bounded(spec.params?.[key], min, max, initial));
+    if(def.controls.find(c=>c.key===key)?.options)params[key]=Math.round(params[key]);
   }
   const view = safeView(saved?.view);
-  const plan = lessonFor(spec);
+  const plan = lessonFor(liveSpec(spec,{params,series}));
   const t = bounded(saved?.time, 0, def.maxStep / def.rate, bounded(saved?.step, 0, def.maxStep, 0) / def.rate);
-  const old = !saved?.tour && saved?.step ? legacyFocus(spec,saved.step) : undefined;
+  const old = !import.meta.mindnovaSceneOnly && !saved?.tour && saved?.step ? legacyFocus(spec,saved.step) : undefined;
   const tour = beginTour(plan,saved?.tour,view,t,old);
   if (tour.other) tour.other = safeView(tour.other);
   if (!plan.scene && spec.kind !== 'chart' && !spec.walk) view.selected = -1;
   if (spec.kind === 'chart' && !saved?.tour) view.selected = -1;
-  return { params,view,...clockFor(plan,tour,def.rate,def.maxStep) };
+  return { params,view,...(series?{series}:{}),...clockFor(plan,tour,def.rate,def.maxStep) };
 }
 
-export function validKeys(input: unknown, allowed: string[]): input is Record<string, unknown> {
+function validKeys(input: unknown, allowed: string[]): input is Record<string, unknown> {
   return typeof input === 'object' && input !== null && !Array.isArray(input)
     && Object.keys(input).every(key => allowed.includes(key));
 }
@@ -97,7 +101,9 @@ function validTree(edges: number[][], n: number) {
   return reached.size === n;
 }
 export function visibleControls(spec: FigureSpec) {
-  return definition(spec).controls;
+  // 历史视图保留间距和复位默认值，排版不进入学习参数，也不占用对比表格。
+  const list = definition(spec).controls;
+  return !spec.logic && (spec.kind === 'tree' || spec.kind === 'flow') ? list.filter(c => c.key !== 'spacing') : list;
 }
 
 export const numeric = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
@@ -106,9 +112,17 @@ export const numeric = (n: unknown): n is number => typeof n === 'number' && Num
 export function validateSpec(raw: unknown): FigureSpec | undefined {
   if (typeof raw === 'object' && raw && 'kind' in raw && raw.kind === 'scene') {
     const model = validateScene(raw);
-    return model && validLesson(model) ? model : undefined;
+    return model && (model.logic ? validMachine(model) : !model.narration && validLesson(model)) ? model : undefined;
   }
-  if (!validKeys(raw, ['kind', 'title', 'goal', 'guide', 'params', 'values', 'labels', 'nodes', 'edges', 'lesson', 'walk'])) return;
+  if (import.meta.mindnovaSceneOnly) return;
+  if(raw && typeof raw==='object' && 'logic' in raw && 'kind' in raw && raw.kind==='chart') {
+    const data=raw as FigureSpec;
+    return validKeys(raw,['kind','title','guide','goal','values','labels','controls','logic','walk','narration'])
+      && Array.isArray(data.values)&&data.values.length<=32&&validMachine(data)?data:undefined;
+  }
+  const flow=raw && typeof raw==='object' && 'kind' in raw && raw.kind==='flow' && 'logic' in raw;
+  if (!validKeys(raw, ['kind', 'title', 'goal', 'guide', 'params', 'values', 'labels', 'nodes', 'edges', 'lesson', 'walk',
+    ...(flow?['controls','logic','narration']:[])])) return;
   const spec = raw as unknown as FigureSpec;
   if (!kinds.includes(spec.kind)) return;
   if (spec.guide != null && !label(spec.guide,200)) return;
@@ -137,5 +151,5 @@ export function validateSpec(raw: unknown): FigureSpec | undefined {
       if (!numeric(v) || v < c.min || v > c.max) return;
     }
   }
-  return validLesson(spec) ? spec : undefined;
+  return (flow ? validMachine(spec) : validLesson(spec)) ? spec : undefined;
 }

@@ -45,6 +45,22 @@ def test_invisible_motion_is_not_a_playable_scene():
         normalize_scene(changing_parent)
 
 
+@pytest.mark.parametrize("gate", ["step(0.8,p)", "step(0.95,p)", "step(1,p)"])
+def test_control_can_change_only_the_last_step(gate):
+    raw = _scene()
+    raw["objects"][1]["pos"] = ["t", f"lift * {gate}", 0]
+    scene = normalize_scene(raw)
+    assert [control["key"] for control in scene["controls"]] == ["lift"]
+    assert normalize_scene(scene, stored=True) == scene
+
+
+def test_playback_alone_does_not_make_a_noop_control_valid():
+    raw = _scene()
+    raw["objects"][1]["pos"] = ["t", "lift * 0", 0]
+    with pytest.raises(ValueError, match="调节器没有改变"):
+        normalize_scene(raw)
+
+
 def test_child_and_parent_motion_share_visible_controls_and_recompile_for_restore():
     raw = _scene(.5)
     raw["controls"].append({"key": "bias", "label": "底座位置", "min": -5, "max": 5})
@@ -60,19 +76,15 @@ def test_child_and_parent_motion_share_visible_controls_and_recompile_for_restor
     assert normalize_scene(visible_parent)["controls"][0]["key"] == "lift"
 
 
-def test_review_and_restore_each_keep_the_prior_draft_and_real_anchor():
+def test_review_replaces_draft_and_keeps_real_anchor():
     spec = normalize_scene(_scene())
     saved = Figure("one", "node", 1, 1, spec, {}, (Anchor("answer", ANSWER_SLOT, 1),))
     draft_state = valid_state(spec, {"params": {"lift": 1.2}, "time": 2.25})
-    draft, versions = saved.edit("draft", draft_state)
-    assert not versions
+    draft = saved.edit("draft", draft_state)
     changed = {**spec, "title": "修订后的装置"}
-    repair, versions = draft.edit("repair", {}, saved.archive("initial"), replacement=changed)
-    assert [v.source for v in versions] == ["snapshot", "repair"]
-    assert versions[0].state == draft_state and versions[0].spec == spec
-    restored, more = repair.edit("restore", versions[0].state, versions[1], replacement=versions[0].spec)
-    assert restored.anchors == saved.anchors and restored.version == 4 and restored.spec == spec
-    assert restored.state == draft_state and more[0].source == "restore"
+    repair = draft.edit("repair", {}, replacement=changed)
+    assert repair.anchors == saved.anchors and repair.version == 2 and repair.revision == 3
+    assert repair.state == {} and repair.spec == changed
 
 
 def test_figure_implementation_is_removed_before_slicing_an_answer():

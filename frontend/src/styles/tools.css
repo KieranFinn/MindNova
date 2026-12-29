@@ -1,4 +1,4 @@
-/* 右侧栏：图谱、知识、报告 */
+/* 右侧栏 */
 .tools-header { display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto; height: var(--header); padding: 0 var(--s-16); border-bottom: 1px solid var(--line); }
 .tool-tabs { display: flex; gap: var(--s-4); }
 .tool-tabs button { padding: var(--s-8) var(--s-16); border-radius: var(--r-10); color: var(--muted); font-size: var(--f-13); }
@@ -9,14 +9,6 @@
 .message-actions > .analysis-access { flex-basis: 100%; order: 1; margin: 0 0 0 var(--s-8); }
 .full-width { margin: var(--s-8) 0; }
 
-.knowledge-search { display: flex; align-items: center; gap: var(--s-8); margin: var(--s-8) 0; }
-.knowledge-search input { flex: 1; }
-.knowledge-list { display: grid; gap: var(--s-8); margin-top: var(--s-8); }
-.knowledge-card { padding: var(--s-12); border: 1px solid var(--line); border-radius: var(--r-10); background: var(--card); }
-.knowledge-card p { margin: 0 0 var(--s-8); font-size: var(--f-13); line-height: 1.7; overflow-wrap: anywhere; }
-.match-keywords { display: block; margin-bottom: var(--s-4); color: var(--accent); font-size: var(--f-12); }
-.card-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--s-8); }
-.card-footer .text-button { flex: 0 0 auto; }
 
 .report-section .notice-banner { margin-bottom: var(--s-8); }
 .report-content { padding-bottom: var(--s-32); font-size: var(--f-13); line-height: 1.75; overflow-wrap: anywhere; }

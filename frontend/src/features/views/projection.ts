@@ -17,6 +17,7 @@ export interface Diagram {
   wires?: Wire[];
   pairs: Pair[];
   conflicts: string[];
+  study?: boolean;
   total: number;
 }
 export interface Filter {
@@ -67,14 +68,16 @@ export function project(
     if (filter.groups !== false) for (const group of state.groups) {
       items.push({
         id: group.id, title: group.name, groupSize: group.members.length, parentId: null, sources: [],
-        virtual: false, createdAt: '', rounds: 0, knowledgeCount: 0, abstractionReason: null, placement: 'main', lockedBy: null,
+        virtual: false, createdAt: '', rounds: 0, abstractionReason: null, placement: 'main', lockedBy: null,
       });
       for (const member of group.members) if (!parents.has(member)) parents.set(member, group.id);
     }
     return { nodes: projected(items, parents), positions: state.positions, pairs: [], conflicts: [], total: all.size };
   }
   const pairs = visiblePairs(known, state.template, filter.kind, filter.direction, filter.anchor);
-  const { positions, conflicts } = networkPlan([...all], pairs, state.positions, state.template === 'study');
+  const study = state.template === 'study' || (state.template === 'all' && pairs.length > 0 &&
+    pairs.every(pair => pair.members.every(m => m.kind === 'prerequisite')));
+  const { positions, conflicts } = networkPlan([...all], pairs, state.positions, study);
   const anchor = filter.anchor;
   // 邻近模式只改变显示范围，坐标保留全网排版。缩放、点选不会让其他点突然跳动。
   const nearby = filter.nearby && anchor && all.has(anchor);
@@ -83,7 +86,7 @@ export function project(
   return {
     nodes: projected(include ? items.filter(n => include.has(n.id)) : items, new Map()),
     positions: include ? positions.filter(p => include.has(p.nodeId)) : positions,
-    wires: shown.map(wire), pairs: shown, conflicts, total: items.length,
+    wires: shown.map(wire), pairs: shown, conflicts, study, total: items.length,
   };
 }
 

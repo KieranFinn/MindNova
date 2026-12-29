@@ -1,4 +1,4 @@
-"""知识、报告、灵感胶囊、图谱、寻找联系、融合。"""
+"""追问、报告、灵感胶囊、图谱、寻找联系、融合。"""
 
 from typing import Any
 
@@ -10,46 +10,18 @@ from testing.runner.report_fixture import prepare_report
 from testing.runner.run import Run
 
 
-# ── 知识和报告 ──
-
-@action("knowledge.extract", calls={"knowledge": 1})
-class Extract:
-    """target 是节点，source 是它的哪条回答。只算新出来的卡片。"""
-
+@action("followup.suggest", calls={"follow-ups": 1})
+class Suggest:
     def api(run: Run, step: Step):
-        return {"cards": [card["id"] for card in run.api.call("POST", f"/nodes/{step.real}/knowledge", {"messageId": step.data["source"]})]}
+        return run.api.call("POST", f"/nodes/{step.real}/follow-ups", {"messageId": step.data["source"], "requestId": new()})
 
     def ui(run: Run, step: Step):
-        return run.page.act("knowledge.extract", step.data["source"])
+        return run.page.act("followup.suggest", step.data["source"])
 
     def settle(run: Run, step: Step, result: dict[str, Any]):
-        fresh = [run.n(card) for card in result["cards"] if run.n(card) not in run.world.cards]
-        expected = step.data.get("fresh", 1)
-        if len(fresh) != expected:
-            raise ValueError(f"应当新增 {expected} 张，实际 {len(fresh)} 张")
-        run.world.pay("knowledge", run.world.nodes[step.target]["region"])
-        run.world.know(step.target, run.n(step.data["source"]), fresh)
-
-
-@action("knowledge.search", drivers=("api",))
-class Search:
-    def api(run: Run, step: Step):
-        return {"found": run.api.call("GET", f"/nodes/{step.real}/knowledge", query=step.data["query"])}
-
-    def settle(run: Run, step: Step, result: dict[str, Any]):
-        found = sorted(run.n(card["id"]) for card in result["found"])
-        wanted = sorted(run.n(card) for card in step.data["cards"])
-        if found != wanted:
-            raise ValueError(f"应当查到 {wanted}，实际 {found}")
-
-
-@action("knowledge.delete")
-class Forget:
-    def api(run: Run, step: Step):
-        run.api.call("DELETE", f"/nodes/{step.real}/knowledge/{step.data['card']}")
-
-    def settle(run: Run, step: Step, result: dict[str, Any]):
-        run.world.forget(run.n(step.data["card"]))
+        if not result["questions"] or not all(q.strip() for q in result["questions"]):
+            raise ValueError("没有取回这条回答的追问建议")
+        run.world.pay("follow_ups", run.world.nodes[step.target]["region"])
 
 
 @action("report.generate", calls={"report": 1})

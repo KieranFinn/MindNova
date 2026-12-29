@@ -12,10 +12,10 @@ from app.deps import get_llm_client
 from app.main import app
 from infra.db import AsyncSessionLocal, get_db, init_db
 from infra.llm_client import OpenAILLMClient
-from tests.http_helpers import post_and_hang_up
+from tests.http_helpers import LoopbackProvider, post_and_hang_up
 
 
-class SlowProvider:
+class SlowProvider(LoopbackProvider):
     """一直说个不停，或者一直沉默；记下有几次请求、对方什么时候断开。"""
 
     def __init__(self, talking: bool, status: int = 200):
@@ -23,15 +23,7 @@ class SlowProvider:
         self.requests = 0
         self.asked, self.disconnected = asyncio.Event(), asyncio.Event()
 
-    async def __aenter__(self):
-        self.server = await asyncio.start_server(self._handle, "127.0.0.1", 0)
-        self.url = f"http://127.0.0.1:{self.server.sockets[0].getsockname()[1]}/v1"
-        return self
-
-    async def __aexit__(self, *_):
-        self.server.close()
-
-    async def _handle(self, reader, writer):
+    async def handle(self, reader, writer):
         head = (await reader.readuntil(b"\r\n\r\n")).decode().lower()
         await reader.readexactly(int(head.split("content-length: ")[1].split("\r\n")[0]))
         self.requests += 1

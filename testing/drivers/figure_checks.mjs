@@ -1,5 +1,8 @@
 import { strict as assert } from 'node:assert';
 import { ui } from './figure_ui.mjs';
+import { expandRegions } from './ui_regions.mjs';
+
+const nextStep = /^下一(?:步|帧)$/;
 
 async function damaged(data) {
   const { page, opts, expect, shot, button, calls, report } = data;
@@ -23,6 +26,7 @@ async function damaged(data) {
     };
   });
   await page.goto('/');
+  await expandRegions(page);
   await expect(page.getByTestId('region-' + opts.area)).toBeVisible();
   await expect(answers).toHaveCount(2);
   await expect(page.locator('figure[data-figure-id]')).toHaveCount(2);
@@ -35,13 +39,13 @@ async function damaged(data) {
   await shot('01 隔离线程超时已终止');
   await button(body, '重试').click();
   await ready('custom');
-  await button(figure, '单步').click();
+  await button(figure, nextStep).click();
   await expect(figure.getByLabel('演示进度')).toHaveValue('1');
   await shot('02 重试成功，后面的图与文字仍可阅读');
   const chart = answers.first().locator('figure');
   await chart.scrollIntoViewIfNeeded();
   await expect(chart.locator('.figure-body')).toHaveAttribute('data-ready', 'true');
-  await button(chart, '单步').click();
+  await button(chart, nextStep).click();
   await expect(chart.getByLabel('演示进度')).toHaveValue('1');
   await shot('03 损坏描述与正常数据分开处理');
   assert.equal(calls.length, 0);
@@ -57,7 +61,7 @@ async function damaged(data) {
 }
 async function checkTouch(data) {
   const { page, inspector, expect, button, report, shot, calls, measure } = data;
-  const { start, send, ready, figure, body } = ui(data);
+  const { start, send, ready, extras, figure, body } = ui(data);
   const put = [];
   page.on('request', r => {
     if (r.method() === 'PUT' && r.url().includes('/figures/')) put.push(r.postDataJSON());
@@ -66,7 +70,7 @@ async function checkTouch(data) {
   await start('四种主题与触摸手势');
   await send('动态函数和参数变化');
   await ready('function');
-  await button(figure, '单步').tap();
+  await button(figure, nextStep).tap();
   const palettes = {};
   for (const [name, id] of [['明亮', 'light'], ['全息', 'hologram'], ['档案', 'archive'], ['工坊', 'workshop']]) {
     await page.getByRole('button', { name: /^设置/ }).tap();
@@ -91,6 +95,7 @@ async function checkTouch(data) {
   await send('三维太阳系轨道');
   await ready('solar');
   await page.setViewportSize({ width: 390, height: 844 });
+  await extras(body, true);
   await button(figure, '全屏查看').tap();
   const dialog = page.getByRole('dialog');
   const canvas = dialog.locator('canvas[role=img]');
@@ -106,7 +111,8 @@ async function checkTouch(data) {
     await touch('touchStart', [[-60, 0]]);
     for (let i = 1; i <= 10; i++) await touch('touchMove', [[-60 + i * 10, i * 3]]);
     await touch('touchEnd', []);
-    await button(dialog, '单步').tap();
+    await button(dialog, nextStep).tap();
+    await extras(dialog.locator('.figure-body').first(), true);
     await dialog.getByLabel('地球质量数值').fill('4.5');
     await dialog.getByLabel('地球质量数值').blur();
     await button(dialog, '保存版本').tap();
@@ -120,6 +126,7 @@ async function checkTouch(data) {
   });
   await button(dialog, '退出全屏').tap();
   await expect(dialog).toHaveCount(0);
+  await extras(body, true);
   await expect(figure.getByLabel('地球质量数值')).toHaveValue('4.5');
   report.sizes = [];
   for (const [width, height] of [[320, 640], [375, 667], [390, 844], [844, 390], [768, 1024], [1024, 768], [1280, 920]]) {
@@ -138,6 +145,7 @@ async function checkTouch(data) {
   }
   await page.reload();
   await ready('solar');
+  await extras(body, true);
   await expect(figure.getByLabel('地球质量数值')).toHaveValue('4.5');
   await expect(figure.getByLabel('演示进度')).toHaveValue('1');
   await button(figure, '版本对比').tap();

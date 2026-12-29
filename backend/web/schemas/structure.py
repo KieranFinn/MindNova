@@ -56,7 +56,6 @@ class NodeResponse(ApiModel):
     created_at: UtcTime
     last_active_at: UtcTime | None = None
     rounds: int = 0
-    knowledge_count: int = 0
     research_count: int | None = Field(default=None, exclude_if=lambda value: value is None)
     # 由哪次融合长出来的；正作为来源参与哪次融合，这时只能看
     merge_id: str | None = None
@@ -75,6 +74,7 @@ class CreateChildNodeRequest(ApiModel):
     id: NewId = None
     title: str = Field(..., min_length=1, max_length=20)
     fork_message_id: str | None = Field(None, max_length=64)
+    selection: str | None = Field(None, min_length=1)
 
 
 class NodeTitleRequest(ApiModel):

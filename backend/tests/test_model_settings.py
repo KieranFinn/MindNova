@@ -1,12 +1,11 @@
 """模型设置和适配器：密钥不外泄、不跟错地址，真实协议用本机假服务验证，不联网。"""
 
-import asyncio
 import json
 import stat
 
 import pytest
 
-from app.config import Settings
+from app.config import Settings, settings
 from domain.model_settings import ModelSettings
 from domain.ports import LLMError
 from infra.llm_client import FakeLLMClient, OpenAILLMClient, UnconfiguredLLMClient, client_for, normalize_messages
@@ -14,6 +13,7 @@ from infra.settings_store import FileModelSettingsStore
 from infra.thinking_filter import ThinkingFilter
 from services.errors import ConflictError
 from services.settings_service import SettingsService
+from tests.http_helpers import LoopbackProvider
 
 SECRET = "test-secret-value"
 DEFAULTS = ModelSettings("fake", "deepseek-chat", "https://api.deepseek.com/v1")
@@ -22,6 +22,15 @@ DEFAULTS = ModelSettings("fake", "deepseek-chat", "https://api.deepseek.com/v1")
 def service(tmp_path, locked=False, factory=client_for):
     store = FileModelSettingsStore(tmp_path / "private" / "model.json", DEFAULTS, locked)
     return SettingsService(store, factory)
+
+
+def test_mac_requires_connection_without_switching_old_profiles_to_paid_models(monkeypatch):
+    legacy = ModelSettings("fake", "old", "https://api.example.org", "saved")
+    monkeypatch.setattr(settings, "mindnova_real_model_only", True)
+    assert isinstance(client_for(legacy), UnconfiguredLLMClient)
+    assert isinstance(client_for(ModelSettings("openai", "local", "http://localhost:11434/v1")), OpenAILLMClient)
+    monkeypatch.setattr(settings, "mindnova_real_model_only", False)
+    assert isinstance(client_for(legacy), FakeLLMClient)
 
 
 def test_settings_survive_restart_in_a_private_file(tmp_path):
@@ -134,30 +143,23 @@ def test_messages_are_reshaped_for_strict_providers():
     ]
 
 
-class StubProvider:
+class StubProvider(LoopbackProvider):
     """本机上的一个假供应商，说的是真实的 OpenAI 兼容流式协议。"""
 
-    def __init__(self, status: int = 200, chunks: tuple[str, ...] = ("正", "常", "🌱"), cut: bool = False):
+    def __init__(self, status: int | list[int] = 200, chunks: tuple[str, ...] = ("正", "常", "🌱"), cut: bool = False):
         self.status, self.chunks, self.cut = status, chunks, cut
         self.requests: list[tuple[str, dict[str, str], dict]] = []
 
-    async def __aenter__(self):
-        self.server = await asyncio.start_server(self._handle, "127.0.0.1", 0)
-        self.url = f"http://127.0.0.1:{self.server.sockets[0].getsockname()[1]}/v1"
-        return self
-
-    async def __aexit__(self, *_):
-        self.server.close()
-
-    async def _handle(self, reader, writer):
+    async def handle(self, reader, writer):
         head = (await reader.readuntil(b"\r\n\r\n")).decode().split("\r\n")
         headers = {k.lower(): v for k, v in (line.split(": ", 1) for line in head[1:] if line)}
         body = json.loads(await reader.readexactly(int(headers["content-length"])))
         self.requests.append((head[0], headers, body))
-        if self.status != 200:
+        status = self.status[len(self.requests) - 1] if isinstance(self.status, list) else self.status
+        if status != 200:
             text = json.dumps({"error": {"message": f"Incorrect API key provided: {SECRET}"}}).encode()
             writer.write(
-                f"HTTP/1.1 {self.status} X\r\nContent-Type: application/json\r\nx-should-retry: false\r\n"
+                f"HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nx-should-retry: false\r\n"
                 f"Content-Length: {len(text)}\r\nConnection: close\r\n\r\n".encode() + text
             )
         else:
@@ -193,7 +195,7 @@ async def test_adapter_speaks_the_real_streaming_protocol():
 
 @pytest.mark.parametrize(
     ("status", "code"),
-    [(401, "llm_auth_failed"), (402, "llm_no_balance"), (404, "llm_model_not_found"),
+    [(401, "llm_auth_failed"), (402, "llm_no_balance"), (403, "llm_forbidden"), (404, "llm_model_not_found"),
      (429, "llm_rate_limited"), (400, "llm_bad_request"), (500, "llm_failed")],
 )
 async def test_provider_errors_become_plain_words_without_the_key(status, code):
@@ -202,6 +204,7 @@ async def test_provider_errors_become_plain_words_without_the_key(status, code):
         with pytest.raises(LLMError) as caught:
             [chunk async for chunk in client.chat_stream([{"role": "user", "content": "你好"}])]
     assert caught.value.code == code
+    assert len(provider.requests) == 1
     assert SECRET not in str(caught.value)
 
 
@@ -257,7 +260,7 @@ async def test_connection_check_uses_a_real_round_trip(tmp_path):
     async with StubProvider(chunks=()) as provider:
         silent = await settings.check("openai", "deepseek-chat", provider.url, SECRET)
     assert good.ok and good.latency_ms is not None and "deepseek-chat" in good.message
-    assert not bad_key.ok and "密钥无效" in bad_key.message
+    assert not bad_key.ok and "密钥无效" in bad_key.message and bad_key.code == "llm_auth_failed"
     assert not silent.ok and "没有返回内容" in silent.message
     assert not (await settings.check("openai", "m", "https://api.deepseek.com/v1", None)).ok
     assert (await settings.check("fake", "", "", None)).ok
@@ -270,17 +273,9 @@ async def test_connection_check_uses_a_real_round_trip(tmp_path):
     ("other", [200], [False]),
 ])
 async def test_json_only_mode_is_used_where_documented(monkeypatch, origin, statuses, sent):
-    async with StubProvider() as provider:
+    async with StubProvider(statuses) as provider:
         if origin == "known":
             monkeypatch.setattr("infra.llm_client._JSON_MODE", {provider.url.removesuffix("/v1")})
-        handle, queue = provider._handle, list(statuses)
-
-        async def scripted(reader, writer):
-            provider.status = queue.pop(0)
-            await handle(reader, writer)
-
-        provider.server.close()
-        provider.server = await asyncio.start_server(scripted, "127.0.0.1", int(provider.url.split(":")[2].split("/")[0]))
         client = OpenAILLMClient(SECRET, "m", provider.url)
         chunks = [chunk async for chunk in client.chat_stream([{"role": "user", "content": "json"}], json_output=True)]
     assert "".join(chunks) == "正常🌱"

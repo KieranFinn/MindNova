@@ -1,50 +1,26 @@
-"""知识卡和区域报告。"""
+"""历史卡片存档和区域报告。"""
 
 import json
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, select, update
 
 from domain.analysis import BigBangReport, KnowledgeCard
-from domain.node import Node
 from infra.db import DBKnowledgeCard, DBReport
 from infra.repositories.base import SQLiteRepository
-from infra.schema import DBCardEdition
-from infra.repositories.cards import CardRepository
 from infra.repositories.bigbang import BigBangInputs, readable, unpack
 
 
 class KnowledgeRepository(SQLiteRepository):
-    @property
-    def context_cards(self) -> CardRepository:
-        return CardRepository(self.db)
+    """旧版存档只供历史回看和导出，随原节点或区域删除。"""
 
-    async def save(self, card: KnowledgeCard) -> None:
-        self.db.add(DBKnowledgeCard(**{k: v for k, v in vars(card).items() if k not in {"version", "locked"}}))
-        await self._flush()
-        await CardRepository(self.db).register(card)
-
-    async def list_visible(self, path: list[Node]) -> list[KnowledgeCard]:
-        cards = await self.list_by_region(path[-1].region_id, nodes=[item.id for item in path])
-        return await self.context_cards.at_branch(path, cards)
-
-    async def list_by_region(self, region_id: str, *, nodes: list[str] | None = None) -> list[KnowledgeCard]:
+    async def list_by_region(self, region_id: str) -> list[KnowledgeCard]:
         scope = DBKnowledgeCard.region_id == region_id
-        if nodes is not None:
-            scope = scope & DBKnowledgeCard.node_id.in_(nodes)
         result = await self.db.execute(
             select(DBKnowledgeCard)
             .where(scope)
             .order_by(DBKnowledgeCard.created_at, DBKnowledgeCard.id)
         )
         rows = result.scalars().all()
-        if not rows:
-            return []
-        editions = (await self.db.execute(
-            select(DBCardEdition.card_id, DBCardEdition.version, DBCardEdition.locked)
-            .join(DBKnowledgeCard, DBKnowledgeCard.id == DBCardEdition.card_id)
-            .where(scope).order_by(DBCardEdition.version)
-        )).all()
-        meta = {item[0]: (item[1], bool(item[2])) for item in editions}
         return [
             KnowledgeCard(
                 id=row.id,
@@ -54,22 +30,10 @@ class KnowledgeRepository(SQLiteRepository):
                 content=row.content,
                 normalized_content=row.normalized_content,
                 created_at=row.created_at,
-                version=meta.get(row.id, (1, False))[0], locked=meta.get(row.id, (1, False))[1],
             )
             for row in rows
         ]
 
-    async def count_by_region(self, region_id: str) -> dict[str, int]:
-        result = await self.db.execute(
-            select(DBKnowledgeCard.node_id, func.count())
-            .where(DBKnowledgeCard.region_id == region_id)
-            .group_by(DBKnowledgeCard.node_id)
-        )
-        return {node_id: int(count) for node_id, count in result.all()}
-
-    async def delete(self, card_id: str) -> None:
-        await self.db.execute(delete(DBKnowledgeCard).where(DBKnowledgeCard.id == card_id))
-        await self._flush()
 
     async def delete_by_nodes(self, node_ids: list[str]) -> None:
         if node_ids:

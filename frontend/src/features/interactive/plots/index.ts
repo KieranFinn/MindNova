@@ -21,7 +21,7 @@ export const createPlot: CreateScene = ({ ctx }, spec) => {
     draw(frame: Frame) {
       drawn = undefined;
       if (frame.width < 120 || frame.height < 132) return { text: '请扩大图示区域' };
-      const params = resolve(def.controls, frame.params);
+      const params = spec.logic ? frame.params : resolve(def.controls, frame.params);
       const step = clamp(Math.floor(frame.step), 0, def.maxStep);
       ctx.save();
       try {

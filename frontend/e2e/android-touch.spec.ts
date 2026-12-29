@@ -1,26 +1,11 @@
+import { androidChannel } from './androidChannel';
 import { expect, type Page } from '@playwright/test';
 import { draw, test } from './graphics';
 import { composer, createRegion, send } from './helpers';
 
 // 仅模拟 WebView 的消息通道。每条测试的 HTTP 请求仍由 graphics 路由交给独立的离线引擎。
 async function android(page: Page) {
-  await page.addInitScript(() => {
-    if (window !== window.top) return;
-    const bridge = {
-      onmessage: null as ((event: { data: string }) => void) | null,
-      postMessage(raw: string) {
-        const { id, path, method, headers, body, shell, cancel } = JSON.parse(raw);
-        if (shell || cancel) return;
-        if (!path.startsWith('/api/v1/')) throw new Error('预期本地应用请求');
-        void fetch(path, { method, headers, body }).then(async response => {
-          const data = JSON.stringify({ id, status: response.status, headers: Object.fromEntries(response.headers),
-            text: await response.text(), end: true });
-          bridge.onmessage?.({ data });
-        });
-      },
-    };
-    Object.assign(window, { dmqBridge: bridge });
-  });
+  await androidChannel(page);
   await page.goto('/');
   await createRegion(page, '海岸观测与实验条件的记录');
 }
@@ -96,6 +81,8 @@ test('停靠图解可单步、展开、旋转和追问，保留同一画布与�
   await button('移至右侧').tap();
   const sheet = page.locator('.interaction-sheet');
   await expect(sheet).toBeVisible();
+  await expect(button('全屏查看')).toHaveCount(0);
+  await button('更多').tap();
   const controls = sheet.locator('.figure-timeline :is(button,select,input)');
   expect(await controls.count()).toBeGreaterThan(8);
   expect(await controls.evaluateAll(items => items.every(item => item.clientWidth >= 44 && item.clientHeight >= 44))).toBe(true);

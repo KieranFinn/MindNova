@@ -7,7 +7,8 @@ from weakref import WeakKeyDictionary
 from sqlalchemy import func, or_, select
 
 from domain.evidence import content_revision
-from domain.insights import KINDS, TurnHint, assess, canonical, group, measured
+from domain.insights import KINDS, TurnHint, assess, measured
+from domain.practice_evidence import canonical, group
 from domain.study import StudyFact
 from infra.db import DBMessage, DBStep
 from infra.repositories.base import SQLiteRepository

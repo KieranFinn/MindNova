@@ -10,9 +10,9 @@ from app.main import app
 from infra.db import get_db
 from infra.repositories.operations import OperationRepository
 from infra.unit_of_work import SQLAlchemyUnitOfWork
-from tests.http_helpers import ask, new_region
+from tests.http_helpers import ask, new_region, restart
 from tests.merge_helpers import call, new_id, watch
-from tests.test_operations import hold, restart, rows
+from tests.test_operations import hold, rows
 
 
 async def follow_up(client):

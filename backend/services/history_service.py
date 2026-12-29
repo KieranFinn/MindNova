@@ -5,6 +5,7 @@ from domain.capsule import CAPSULES
 from domain.datetime_utils import naive_utc, utc_now
 from domain.history import Step, StepKind, StepView, merge_moves
 from domain.history_gaps import RegionNow, missing_steps
+from domain.message import MessageHit
 from domain.ports import (
     HistoryRepository,
     KnowledgeRepository,
@@ -46,6 +47,16 @@ class HistoryService:
         self.report_repo = report_repo
         self.layout_repo = layout_repo
         self.unit_of_work = unit_of_work
+
+    async def search(self, query: str, node_id: str | None, region_id: str | None,
+                     offset: int, limit: int) -> tuple[list[MessageHit], bool]:
+        """只查已保存的正文。无需补录演化历史、创建索引或访问模型。"""
+        if node_id is not None:
+            node = await self.node_repo.get_by_id(node_id)
+            if node is None or node.region_id != region_id:
+                raise NotFoundError("这段对话已移动或删除")
+        rows = await self.message_repo.search(query, node_id, region_id, offset, limit + 1)
+        return rows[:limit], len(rows) > limit
 
     async def prepare(self, region_id: str) -> None:
         # 调用方已持有写锁。先前的学习事实也会占用序号，不能只看有没有记录。
@@ -92,6 +103,12 @@ class HistoryService:
             return [text for text in found if text]
 
         def visible(step: Step) -> Step:
+            if step.kind == "root" and "splitFrom" in step.data:
+                # 回放按问题编号追踪原文位置，不暴露撤销凭据、内部顺序和已撤回材料。
+                data = {k:step.data[k] for k in ("title", "splitFrom")}
+                if step.seq >= returned.get(data["splitFrom"], 0) and step.seq >= returned.get(step.node_id, 0):
+                    data["splitQuestions"] = step.data.get("splitQuestions", [])
+                return replace(step, data=data)
             if step.seq >= returned.get(step.node_id, 0):
                 return step
             if step.kind in ("ask", "sent"):

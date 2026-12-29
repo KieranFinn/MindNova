@@ -1,6 +1,5 @@
 """H06：换掉向量模型后，重看采用过的父表、分数与模板，不再调用模型。"""
 
-import asyncio
 import json
 from contextlib import contextmanager
 
@@ -16,7 +15,7 @@ from services import graph_views
 from services.discovery_service import DiscoveryService
 from services.drafts import discard_region
 from services.vector_cache import VectorCache, embeddings
-from tests.http_helpers import ask, new_region
+from tests.http_helpers import LoopbackProvider, ask, new_region
 from tests.merge_helpers import forbid
 from tests.test_graph_views import change, path
 from tests.test_history import steps_of
@@ -25,21 +24,12 @@ from tests.test_relations_api import everything, root
 from tests.test_semantic_api import endpoint, save
 
 
-class LocalVectors:
+class LocalVectors(LoopbackProvider):
     """真 HTTP 回环接口。模型 A、B 对同一组原句选出不同父主题，维数也不同。"""
 
     def __init__(self):
         self.calls = []
         self.revised = False
-
-    async def __aenter__(self):
-        self.server = await asyncio.start_server(self.handle, "127.0.0.1", 0)
-        self.url = f"http://127.0.0.1:{self.server.sockets[0].getsockname()[1]}/v1"
-        return self
-
-    async def __aexit__(self, *_):
-        self.server.close()
-        await self.server.wait_closed()
 
     def vector(self, model, text):
         if model == "vector-a":
@@ -128,7 +118,7 @@ async def frames(client, area):
     for step, item in zip(stored, timeline, strict=True):
         assert (step.seq, step.kind, step.data) == (item["seq"], item["kind"], item["data"])
         replay_view(views, step)
-        if step.kind == "view_tree":
+        if step.kind in ("view_tree", "view_move"):
             snapshots.append({key: view.outline() | positions_data(view.positions) for key, view in views.items()})
     return snapshots
 
@@ -136,7 +126,7 @@ async def frames(client, area):
 @contextmanager
 def no_recalculation(monkeypatch):
     def forbidden(*_args, **_kwargs):
-        pytest.fail("采用、回放或切换模板时不应重新分析向量、算分或选父")
+        pytest.fail("采用、回放或移动节点时不应重新分析向量、算分或选父")
 
     with monkeypatch.context() as patch:
         patch.setattr(DiscoveryService, "analyze", forbidden)
@@ -153,7 +143,7 @@ async def test_h06_vectors_choose_different_parents_but_replay_keeps_the_origina
     await save(client, area, b, child, "prerequisite", reason="先理解辐射作用再讨论水汽反馈")
     for source, target, mechanism in ((warm, wet, "蒸发增强"), (wet, warm, "吸收长波辐射")):
         await save(client, area, source, target, "causal", fromCondition="水分充足", mechanism=mechanism)
-    forbid("选择主父、切换模板与查看历史都不能使用聊天模型")
+    forbid("选择主父、移动节点与查看历史都不能使用聊天模型")
     original = await everything()
     async with LocalVectors() as local:
         version = await configure(client, local)
@@ -173,10 +163,10 @@ async def test_h06_vectors_choose_different_parents_but_replay_keeps_the_origina
 
             network = path(area, "network")
             history = [{"hierarchy": saved}]
-            for index, template in enumerate(("study", "cause")):
-                result = await client.put(network, json=change(index, template=template))
+            for index, x in enumerate((120, 250)):
+                result = await client.put(network, json=change(index, positions=[{"nodeId": a, "x": x, "y": 0}]))
                 assert result.status_code == 200, result.text
-                assert result.json()["template"] == template and result.json()["version"] == index + 1
+                assert result.json()["template"] == "all" and result.json()["version"] == index + 1
                 assert (await client.get(network)).json() == result.json()
                 assert (await client.get(path(area))).json() == saved
                 history.append({"hierarchy": saved, "network": result.json()})
@@ -218,7 +208,7 @@ async def test_h06_vectors_choose_different_parents_but_replay_keeps_the_origina
             for model, parent, adopted in (("A", "大气反馈", saved), ("B", "辐射效应", changed)):
                 edge, = adopted["primary"]
                 print(f"模型 {model} · 主父「{parent}」 · S={edge['similarity']:.6f} · H={edge['score']:.6f}")
-            print("两种模型首次预览各取一次本机向量。重复预览、采用、切换模板和历史重建均无额外调用。")
+            print("两种模型首次预览各取一次本机向量。重复预览、采用、移动节点和历史重建均无额外调用。")
     after = await everything()
     for table in ("messages", "nodes", "node_layouts", "links", "semantic_relations", "relation_evidence"):
         assert after[table] == original[table]

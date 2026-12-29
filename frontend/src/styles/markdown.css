@@ -28,6 +28,7 @@
 .markdown .code-block pre code { font-size: inherit; }
 .code-copy { position: absolute; top: 8px; right: 8px; padding: var(--s-4) var(--s-8); border-radius: var(--r-6); background: var(--code-bg); color: var(--code-comment); font-size: var(--f-12); opacity: 0; transition: opacity var(--t-quick) var(--ease); }
 .code-block:hover .code-copy, .code-copy:focus-visible { opacity: 1; }
+.code-copy { user-select: none; -webkit-user-select: none; }
 .code-copy:hover { color: var(--code-ink); }
 @media (hover: none) { .code-copy { opacity: 1; } }
 

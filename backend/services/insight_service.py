@@ -1,8 +1,9 @@
-"""本机、单节点的知识变化读者。与制卡、聊天授权和区域综合报告分别启停。"""
+"""本机、单节点的知识变化读者。与聊天授权和区域综合报告分别启停。"""
 from datetime import timezone
 
 from domain.capsule import CAPSULES
-from domain.insights import STRATEGY, WINDOW, Assessment, anchor, common_clue, distinct, fresh, group
+from domain.insights import STRATEGY, WINDOW, Assessment, anchor, common_clue
+from domain.practice_evidence import distinct, fresh, group
 from domain.insight_port import InsightStore, Reading, Trace
 from domain.ports import NodeRepository, UnitOfWork
 from services.errors import ConflictError, NotFoundError

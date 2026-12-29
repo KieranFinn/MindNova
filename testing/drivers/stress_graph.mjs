@@ -26,7 +26,7 @@ function originalTree() {
     return {
       id, parentId, regionId: 'r', sources: parentId ? [{ sourceId: parentId, kind: 'lift', through: null }] : [],
       legacyUnanchored: false, title: id, depth: 0, createdAt: '2026-01-01T00:00:' + String(index % 60).padStart(2, '0') + 'Z',
-      lastActiveAt: null, rounds: 0, knowledgeCount: 0, mergeId: null, lockedBy: null, placement: 'main',
+      lastActiveAt: null, rounds: 0, mergeId: null, lockedBy: null, placement: 'main',
     };
   });
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  exportTemplate, localAddress, originOf, profileFor, readTemplate, required, settingsFrom, templateOf,
+  exportTemplate, installedRevision, localAddress, modelLabel, originOf, profileFor, readTemplate, required, settingsFrom, templateOf,
 } from '../../src/shared/profileTemplate.ts';
 import type { ModelProfile, ModelProfiles } from '../../src/shared/types/settings.ts';
 
@@ -71,4 +71,17 @@ test('密钥提示仅匹配相同协议、主机和端口，向量限定回环�
   assert.equal(localAddress('https://localhost@example.com'), false);
   assert.equal(localAddress('http://127.1:8080'), false);
   assert.equal(localAddress('https://user:pass@localhost'), false);
+});
+
+test('按选中的权重核对本机模型，缺失、损坏或没有版本时不可用', () => {
+  const local = {selected: 'Q4_K_M', revision: 'local-1', stage: 'idle',
+    choices: [{variant:'Q4_K_M', installed:true, size:1, partial:0}]} as const;
+  const state = {...local, choices: [...local.choices]};
+  assert.equal(installedRevision(state), 'local-1');
+  assert.equal(installedRevision({...state, selected: 'Q4_K_S'}), undefined);
+  assert.equal(installedRevision({...state, invalid:true}), undefined);
+  assert.equal(installedRevision({...state, revision:undefined}), undefined);
+  assert.equal(installedRevision(undefined), undefined);
+  assert.equal(modelLabel({model:'alpha'}), 'alpha');
+  assert.equal(modelLabel({model:'alpha', profileName:'工作'}), '工作 · alpha');
 });

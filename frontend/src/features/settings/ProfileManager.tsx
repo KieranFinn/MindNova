@@ -1,40 +1,49 @@
 import { readEffect } from '../../shared/useRead';
-import { Rail } from '../../shared/Rail';
+import { TaskPanel } from './TaskAssignments';
 import { useEffect, useRef, useState } from 'react';
 import {
   ApiError, assignModelTasks, errorText, getModelProfiles, getModelSettings, removeModelProfile, saveModelProfile, testModelProfile,
 } from '../../shared/api';
 import { CopyButton } from '../../shared/CopyButton';
 import { Hint } from '../../shared/Hint';
+import { realModelOnly } from '../../shared/shell';
 import { modelChanged } from '../../shared/modelRevision';
-import { CAPABILITIES, TASKS, exportTemplate, profileFor, required, settingsFrom, templateOf } from '../../shared/profileTemplate';
+import { CAPABILITIES, exportTemplate, profileFor, settingsFrom, templateOf } from '../../shared/profileTemplate';
 import type {
-  Capability, ConnectionCheck, ModelProfile, ModelProfiles, ModelSettings, ModelTask, ProfileTemplate, TaskAssignments,
+  Capability, ConnectionCheck, ModelProfile, ModelProfiles, ModelSettings, ProfileTemplate,
 } from '../../shared/types';
 import { ImportTemplate, ProfileEditor, newProfile } from './ProfileEditor';
 
 interface Props {
+  settings: ModelSettings;
+  view?: 'tasks' | 'templates';
+  focusIntent: boolean;
+  onManage: () => void;
   onSaved: (settings: ModelSettings) => void;
   onBack: () => void;
 }
 
-type Page = { kind: 'list' | 'tasks' | 'import' }
+type Page = { kind: 'list' | 'import' }
   | { kind: 'edit'; previous?: ModelProfile; value: ProfileTemplate }
   | { kind: 'remove' | 'test'; id: string };
 
-export function ProfileManager({ onSaved, onBack }: Props) {
+export function ProfileManager({ settings, view, focusIntent, onManage, onSaved, onBack }: Props) {
   const [state, setState] = useState<ModelProfiles>();
   const [page, setPage] = useState<Page>({ kind: 'list' });
   const [issue, setIssue] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const tab = useRef<HTMLButtonElement | null>(null);
+  const tasks = view === 'tasks';
+  const stale = state && state.version !== settings.version;
 
   useEffect(() => readEffect(getModelProfiles, setState, () => setIssue('读不到模型模板，请重新打开设置')), []);
   useEffect(() => {
+    if (view !== 'templates') return;
     tab.current?.focus({ preventScroll: true });
     tab.current?.scrollIntoView({ block: 'nearest' });
-  }, [page.kind]);
+  }, [page.kind, view]);
+  useEffect(() => { setNotice(''); }, [view]);
 
   function go(next: Page) {
     setNotice('');
@@ -44,17 +53,17 @@ export function ProfileManager({ onSaved, onBack }: Props) {
   const list = () => go({ kind: 'list' });
 
   async function save(work: () => Promise<ModelProfiles>, message: string) {
-    if (busy) return;
+    if (busy || stale) return;
     setBusy(true);
     setIssue('');
     setNotice('');
     try {
       const updated = await work();
-      setState(updated);
-      list();
-      modelChanged();
       const quick = await getModelSettings().catch(() => undefined);
+      setState(updated);
+      if (!tasks) list();
       onSaved(quick?.version === updated.version ? quick : settingsFrom(updated));
+      modelChanged();
       setNotice(message);
     } catch (error) {
       setIssue(errorText(error, '保存失败，请重试'));
@@ -64,138 +73,87 @@ export function ProfileManager({ onSaved, onBack }: Props) {
   }
 
   const chosen = 'id' in page ? state?.profiles.find((p) => p.id === page.id) : null;
-  const hub = page.kind === 'list' || page.kind === 'tasks';
   return (
     <section className="profile-manager" aria-busy={busy}>
-      <div className="profile-tools">
-        <button ref={tab} type="button" className="text-button branch-button" disabled={busy}
-          onClick={hub ? onBack : list}>‹ {hub ? '返回设置' : '返回模板'}</button>
-        {hub && <Rail className="profile-tabs">
-          <button type="button" disabled={busy} aria-pressed={page.kind === 'list'} onClick={list}>模型模板</button>
-          <button type="button" disabled={busy} aria-pressed={page.kind === 'tasks'} onClick={() => go({ kind: 'tasks' })}>任务分配</button>
-        </Rail>}
-      </div>
       {issue && <p role="alert" className="error-text">{issue}</p>}
       {notice && <p role="status" className="result-ok">{notice}</p>}
-      {!state && !issue && <p role="status" className="panel-description">正在读取模板…</p>}
+      {!state && !issue && <p role="status" className="panel-description">正在读取模型…</p>}
       {state?.locked && <p className="warning-banner">{state.problem ?? '启动时已指定模型，当前只能查看设置。'}</p>}
-      {state && page.kind === 'list' && <>
-        <Hint id="settings.profiles" className="panel-description">同一个服务可以配置多个型号。选好默认模型后，也可以让某项任务单独使用一套。</Hint>
-        <div className="profile-tools">
-          <button type="button" className="button secondary" disabled={busy || state.locked}
-            onClick={() => go({ kind: 'import' })}>导入模板</button>
-          <button type="button" className="button primary" disabled={busy || state.locked}
-            onClick={() => go({ kind: 'edit', value: newProfile() })}>新建模板</button>
-        </div>
-        {state.profiles.map((p) => {
-          const active = state.defaultId === p.id;
-          const selected = profileFor(state, 'chat')?.id === p.id;
-          const mutable = !busy && !state.locked;
-          const used = Object.values(state.tasks).includes(p.id);
-          return (
-            <article key={p.id} aria-label={p.name} className="profile-card">
-              <header>
-                <h3>{p.name}</h3>
-                {active && <span>默认</span>}
-                {selected && <span>当前对话</span>}
-                {!p.ready && <span className="error-text">缺少密钥</span>}
-              </header>
-              <p className="panel-description">{p.provider === 'fake' ? '离线演示' : `${p.model} · ${p.baseUrl}`}</p>
-              {p.provider !== 'fake' && <p className="profile-caps">
-                {p.capabilities.map((c) => <span key={c} className={p.verified.includes(c) ? 'result-ok' : ''}>
-                  {CAPABILITIES[c]}{p.verified.includes(c) ? ' ✓' : ''}
-                </span>)}
-              </p>}
-              <div className="profile-actions">
-                {!active && p.capabilities.includes('chat') && <button type="button" className="small-button"
-                  disabled={!mutable || !p.ready} onClick={() => {
-                    const separate = state.tasks.chat && state.tasks.chat !== p.id;
-                    void save(() => assignModelTasks(state.version, p.id, state.tasks),
-                      separate ? '已设为默认。对话仍使用单独分配的模板' : '已设为默认对话模型');
-                  }}>设为默认</button>}
-                <button type="button" className="text-button" disabled={!mutable}
-                  onClick={() => go({ kind: 'edit', value: templateOf(p), previous: p })}>编辑</button>
-                {p.provider !== 'fake' && <button type="button" className="text-button" disabled={!mutable || !p.ready}
-                  onClick={() => go({ kind: 'test', id: p.id })}>测试能力</button>}
-                <button type="button" className="text-button" disabled={!mutable}
-                  onClick={() => go({ kind: 'edit', value: { ...templateOf(p), name: `${p.name.slice(0, 60)} 副本` } })}>复制</button>
-                <CopyButton text={() => exportTemplate(p)} label="复制 JSON" />
-                <button type="button" className="text-button" disabled={!mutable || active || used}
-                  onClick={() => go({ kind: 'remove', id: p.id })}>删除</button>
-              </div>
-            </article>
-          );
-        })}
-      </>}
-      {state && page.kind === 'edit' && <ProfileEditor value={page.value} previous={page.previous} busy={busy} onCancel={list}
-        onSave={(data, key) => void save(() => saveModelProfile(page.previous?.id ?? crypto.randomUUID(), state.version, data, key), '模板已保存')} />}
-      {page.kind === 'import' && <ImportTemplate onCancel={list} onLoad={(value) => go({ kind: 'edit', value })} />}
-      {state && page.kind === 'tasks' && <TaskPanel state={state} busy={busy}
-        onSave={(id, tasks) => void save(() => assignModelTasks(state.version, id, tasks), '任务分配已保存')} />}
-      {state && page.kind === 'test' && chosen && <ProbePanel profile={chosen} state={state} onState={(next) => {
-        setState(next);
-        onSaved(settingsFrom(next));
-      }} />}
-      {state && page.kind === 'remove' && chosen && (
-        <section>
-          <h3>删除「{chosen.name}」？</h3>
-          <p className="delete-impact">会删除这套连接和单独保存在其中的密钥。已有对话和其他模板不受影响。</p>
-          <div className="modal-actions">
-            <button type="button" className="button secondary" disabled={busy} onClick={list}>取消</button>
-            <button type="button" className="button danger-button" disabled={busy}
-              onClick={() => void save(() => removeModelProfile(chosen.id, state.version), '模板已删除')}>确认删除</button>
+      {stale && <p role="alert" className="error-text">配置已在其他位置更改，请返回模型管理重新加载。</p>}
+      {state && <div hidden={!tasks}>
+        <TaskPanel key={state.version} state={state} settings={settings} busy={busy || !!stale}
+          focusIntent={tasks && focusIntent} onManage={onManage}
+          onSave={(id, routes, source) => void save(() => assignModelTasks(state.version,id,routes,source), '任务分配已保存')} />
+      </div>}
+      <div hidden={view !== 'templates'}>
+        <div className="profile-manager">
+          <div className="profile-tools">
+            <button ref={tab} type="button" className="text-button branch-button" disabled={busy}
+              onClick={page.kind === 'list' ? onBack : list}>‹ {page.kind === 'list' ? '返回模型管理' : '返回模板'}</button>
           </div>
-        </section>
-      )}
-    </section>
-  );
-}
-
-function TaskPanel({ state, busy, onSave }: {
-  state: ModelProfiles;
-  busy: boolean;
-  onSave: (id: string, tasks: TaskAssignments) => void;
-}) {
-  const [defaultId, setDefault] = useState(state.defaultId);
-  const [tasks, setTasks] = useState(state.tasks);
-  const current = { ...state, defaultId, tasks };
-  const select = (task?: ModelTask) => {
-    const cap = required(task ?? 'chat');
-    const selected = task ? tasks[task] ?? '' : defaultId;
-    const available = state.profiles.filter((p) => p.capabilities.includes(cap) && (p.ready || p.id === selected));
-    const inherited = task && !tasks[task] && profileFor(current, task);
-    return (
-      <label key={task ?? 'default'}>
-        {task ? TASKS[task] : '默认模型'}
-        <select value={selected} onChange={(event) => {
-          const id = event.target.value;
-          if (!task) return setDefault(id);
-          const updated = { ...tasks };
-          if (id) updated[task] = id;
-          else delete updated[task];
-          setTasks(updated);
-        }}>
-          {task && <option value="">{task === 'embedding' ? '关闭，仅用本地词项' : task === 'chat' ? '跟随默认模型' : '跟随对话'}</option>}
-          {available.map((p) => <option key={p.id} value={p.id} disabled={!p.ready}>{p.name}{!p.ready && '（缺少密钥）'}</option>)}
-        </select>
-        {inherited && !inherited.capabilities.includes(cap) && <span className="error-text">当前对话模型缺少{CAPABILITIES[cap]}能力</span>}
-      </label>
-    );
-  };
-  const targets = new Set((Object.keys(TASKS) as ModelTask[])
-    .map((t) => profileFor(current, t)).filter((p) => p?.provider === 'openai').map((p) => p?.baseUrl));
-  return (
-    <form className="profile-editor" onSubmit={(event) => { event.preventDefault(); onSave(defaultId, tasks); }}>
-      <Hint id="settings.tasks" className="panel-description">只列出已启用所需能力的模板。新分配只影响之后发起的任务，进行中的回答不换模型。</Hint>
-      <fieldset className="field-group" disabled={busy || state.locked}>
-        <div className="profile-columns">{select()}{select('chat')}</div>
-        <div className="profile-columns">{(Object.keys(TASKS) as ModelTask[]).filter((t) => t !== 'chat').map(select)}</div>
-      </fieldset>
-      {!!targets.size && <p className="panel-description">执行任务时，相关材料会发送到所选地址，可能产生费用。{[...targets].join('、')}</p>}
-      <div className="modal-actions">
-        <button className="button primary" disabled={busy || state.locked}>{busy ? '保存中…' : '保存分配'}</button>
+          {state && page.kind === 'list' && <>
+            <Hint id="settings.profiles" className="panel-description">同一个服务可以保存多个型号。默认模型和每项任务的选择在「任务分配」中修改。</Hint>
+            <div className="profile-tools">
+              <button type="button" className="button secondary" disabled={busy || state.locked || !!stale}
+                onClick={() => go({ kind: 'import' })}>导入模板</button>
+              <button type="button" className="button primary" disabled={busy || state.locked || !!stale}
+                onClick={() => go({ kind: 'edit', value: newProfile() })}>新建模板</button>
+            </div>
+            {state.profiles.map((p) => {
+              const active = state.defaultId === p.id;
+              const selected = profileFor(state, 'chat')?.id === p.id;
+              const mutable = !busy && !state.locked && !stale;
+              const used = Object.values(state.tasks).includes(p.id);
+              return (
+                <article key={p.id} aria-label={p.name} className="profile-card">
+                  <header>
+                    <h3>{p.name}</h3>
+                    {active && <span>默认</span>}
+                    {selected && <span>当前对话</span>}
+                    {!p.ready && <span className="error-text">缺少密钥</span>}
+                  </header>
+                  <p className="panel-description">{p.provider === 'fake' ? (realModelOnly ? '尚未连接模型' : '离线演示') : `${p.model} · ${p.baseUrl}`}</p>
+                  {p.provider !== 'fake' && <p className="profile-caps">
+                    {p.capabilities.map((c) => <span key={c} className={p.verified.includes(c) ? 'result-ok' : ''}>
+                      {CAPABILITIES[c]}{p.verified.includes(c) ? ' ✓' : ''}
+                    </span>)}
+                  </p>}
+                  <div className="profile-actions">
+                    <button type="button" className="text-button" disabled={!mutable}
+                      onClick={() => go({ kind: 'edit', value: templateOf(p), previous: p })}>编辑</button>
+                    {p.provider !== 'fake' && <button type="button" className="text-button" disabled={!mutable || !p.ready}
+                      onClick={() => go({ kind: 'test', id: p.id })}>测试能力</button>}
+                    <button type="button" className="text-button" disabled={!mutable}
+                      onClick={() => go({ kind: 'edit', value: { ...templateOf(p), name: `${p.name.slice(0, 60)} 副本` } })}>复制</button>
+                    <CopyButton text={() => exportTemplate(p)} label="复制 JSON" />
+                    <button type="button" className="text-button" disabled={!mutable || active || used}
+                      onClick={() => go({ kind: 'remove', id: p.id })}>删除</button>
+                  </div>
+                </article>
+              );
+            })}
+          </>}
+          {state && page.kind === 'edit' && <ProfileEditor version={state.version} value={page.value} previous={page.previous} busy={busy || !!stale} onCancel={list}
+            onSave={(data, key) => void save(() => saveModelProfile(page.previous?.id ?? crypto.randomUUID(), state.version, data, key), '模板已保存')} />}
+          {page.kind === 'import' && <ImportTemplate onCancel={list} onLoad={(value) => go({ kind: 'edit', value })} />}
+          {state && page.kind === 'test' && chosen && <ProbePanel profile={chosen} state={state} onState={(next) => {
+            setState(next);
+            onSaved(settingsFrom(next));
+          }} />}
+          {state && page.kind === 'remove' && chosen && (
+            <section>
+              <h3>删除「{chosen.name}」？</h3>
+              <p className="delete-impact">会删除这套连接和单独保存在其中的密钥。已有对话和其他模板不受影响。</p>
+              <div className="modal-actions">
+                <button type="button" className="button secondary" disabled={busy} onClick={list}>取消</button>
+                <button type="button" className="button danger-button" disabled={busy}
+                  onClick={() => void save(() => removeModelProfile(chosen.id, state.version), '模板已删除')}>确认删除</button>
+              </div>
+            </section>
+          )}
+        </div>
       </div>
-    </form>
+    </section>
   );
 }
 

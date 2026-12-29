@@ -1,7 +1,6 @@
 """BigBang：报告看得到路径，引用全部真实，结构事实由程序计算。"""
 
 import json
-import re
 from dataclasses import replace
 from datetime import datetime, timedelta
 
@@ -11,10 +10,9 @@ from domain.analysis import BigBangReport
 from domain.message import Message
 from domain.model_json import read_object
 from domain.node import Node
-from domain.region_snapshot import build_snapshot
+from domain.region_snapshot import tree_order
 from domain.report_content import InvalidReport, clean_report
 from infra.repositories import (
-    KnowledgeRepository,
     MessageRepository,
     NodeRepository,
     NodeSummaryRepository,
@@ -26,11 +24,9 @@ from services.analysis_service import AnalysisService
 from services.context_manager import ContextManager
 from services.errors import AnalysisValidationError, ConflictError
 from services.node_summaries import MessageSummarizer
-from services.tokens import CharTokenEstimator
 from tests.conftest import history_for
 
 START = datetime(2026, 1, 1)
-COST = CharTokenEstimator().estimate
 
 
 def node(name: str, parent: Node | None = None, anchor: str | None = None, minute: int = 0) -> Node:
@@ -38,68 +34,29 @@ def node(name: str, parent: Node | None = None, anchor: str | None = None, minut
                 START + timedelta(minutes=minute), fork_message_id=anchor)
 
 
-def turn(owner: str, index: int, minute: int, size: int = 10) -> list[Message]:
+def turn(owner: str, index: int, minute: int) -> list[Message]:
     at = START + timedelta(minutes=minute)
     return [
         Message(f"{owner}-q{index}", owner, "user", f"{owner}问{index}", at, seq=index * 2 - 1),
-        Message(f"{owner}-a{index}", owner, "assistant", f"{owner}答{index}" + "长" * size, at + timedelta(seconds=5), seq=index * 2),
+        Message(f"{owner}-a{index}", owner, "assistant", f"{owner}答{index}" + "长" * 10, at + timedelta(seconds=5), seq=index * 2),
     ]
 
 
-def sample_region(size: int = 10):
+def sample_region():
     root = node("root")
     left = node("left", root, "root-a1", 20)
     deep = node("deep", left, "left-a1", 30)
     right = node("right", root, "root-a1", 40)
     messages = (
-        turn("root", 1, 1, size) + turn("root", 2, 50, size) + turn("root", 3, 60, size)
-        + turn("left", 1, 21, size) + turn("deep", 1, 31, size)
+        turn("root", 1, 1) + turn("root", 2, 50) + turn("root", 3, 60)
+        + turn("left", 1, 21) + turn("deep", 1, 31)
     )
     return [right, deep, left, root], messages
 
 
-def test_snapshot_shows_the_path_not_just_messages():
-    nodes, messages = sample_region()
-    snapshot = build_snapshot(nodes, messages, COST, 10_000)
-    lines = snapshot.text.splitlines()
-
-    assert lines[0] == "SOURCE_IDS=" + ",".join(f"m{i}" for i in range(1, 11))
-    # 树按深度优先排列，并写清每个分支从哪条回答分出来
-    tree = [line.strip() for line in lines if line.strip().startswith("- n")]
-    assert tree == [
-        "- n1「标题root」3 轮",
-        "- n2「标题left」1 轮，从 m2 这条回答分叉",
-        "- n3「标题deep」1 轮，从 m4 这条回答分叉",
-        "- n4「标题right」0 轮，从 m2 这条回答分叉",
-    ]
-    # 编号就是时间顺序：root 第二轮发生在两个分支之后
-    assert snapshot.aliases["m2"] == "root-a1"
-    assert snapshot.aliases["m3"] == "left-q1"
-    assert snapshot.aliases["m7"] == "root-q2"
-
-
-def test_dense_and_sparse_areas_are_counted_not_guessed():
-    nodes, messages = sample_region()
-    stats = build_snapshot(nodes, messages, COST, 10_000).stats
-    assert (stats["nodes"], stats["rounds"], stats["max_depth"]) == (4, 5, 2)
-    assert [item["node_id"] for item in stats["dense"]] == ["root"]
-    assert [item["node_id"] for item in stats["sparse"]] == ["deep", "right"]
-    assert stats["coverage"] == {"included": 10, "total": 10, "shortened": 0}
-
-
-@pytest.mark.parametrize("budget", [60, 200, 600, 2_000])
-def test_snapshot_respects_the_budget_and_says_what_it_cut(budget):
-    nodes, messages = sample_region(size=3_000)
-    snapshot = build_snapshot(nodes, messages, COST, budget)
-    coverage = snapshot.stats["coverage"]
-    listed = snapshot.text.splitlines()[0].removeprefix("SOURCE_IDS=").split(",")
-    assert coverage["total"] == 10 and coverage["included"] == len(listed) >= 1
-    assert coverage["shortened"] > 0 or coverage["included"] < 10
-    assert "【说明】记录较长" in snapshot.text
-    body = snapshot.text.split("【对话】\n", 1)[1]
-    assert set(re.findall(r"^\[(m\d+)\]", body, re.M)) == set(listed)
-    if budget >= 600:
-        assert COST(snapshot.text) <= budget * 1.1
+def test_export_orders_each_branch_after_its_parent():
+    nodes, _ = sample_region()
+    assert [item.id for item in tree_order(nodes)] == ["root", "left", "deep", "right"]
 
 
 def report(**overrides):
@@ -214,7 +171,7 @@ def service(db, llm):
     nodes, messages = NodeRepository(db), MessageRepository(db)
     context = ContextManager(messages, NodeSummaryRepository(db), MessageSummarizer(llm), unit_of_work, nodes)
     return AnalysisService(
-        nodes, messages, KnowledgeRepository(db), ReportRepository(db), llm, context, history_for(db), unit_of_work,
+        nodes, messages, ReportRepository(db), llm, context, history_for(db), unit_of_work,
         study=StudyRepository(db),
     )
 
@@ -306,54 +263,13 @@ async def test_unreadable_or_one_sided_output_preserves_the_legacy_report(db, an
     assert await ReportRepository(db).list_by_region("r") == [good]
 
 
-async def test_follow_ups_and_knowledge_know_the_question_and_the_path(db):
+async def test_follow_ups_include_the_question_and_the_path(db):
     await seed(db)
     llm = ScriptedLLM('{"questions": ["反例呢？", "反例呢？", " "]}')
     assert await service(db, llm).follow_ups("deep", "deep-a1") == ["反例呢？"]
     prompt = llm.calls[0][1]["content"]
     assert "PATH=标题root › 标题left › 标题deep" in prompt
     assert "QUESTION=deep问1" in prompt and "ANSWER=deep答1" in prompt
-
-    llm = ScriptedLLM('{"cards": [{"content": "List  推导式"}, {"content": "list 推导式"}]}')
-    cards = await service(db, llm).extract_knowledge("root", "root-a1")
-    assert [(card.content, card.source_message_id) for card in cards] == [("List  推导式", "root-a1")]
-    assert "QUESTION=root问1" in llm.calls[0][1]["content"]
-
-
-async def test_same_knowledge_is_not_repeated_along_one_path_but_siblings_stay_separate(db):
-    await seed(db)
-    analysis = service(db, ScriptedLLM('{"cards": [{"content": "同一条知识"}]}'))
-    first, = await analysis.extract_knowledge("root", "root-a1")
-    assert [c.id for c in await analysis.extract_knowledge("root", "root-a2")] == [first.id]
-    # 旧分支没有可核对的分叉时间。新卡不能沿同一原回答倒灌回去。
-    assert await analysis.list_knowledge("deep") == []
-    root = await NodeRepository(db).get_by_id("root")
-    child = node("later", root, "root-a1", 80)
-    await history_for(db).record("r", "branch", child.id, parent=root.id)
-    await NodeRepository(db).save(child)
-    for message in turn("later", 1, 81):
-        await MessageRepository(db).save(message)
-    await db.commit()
-    assert [c.id for c in await analysis.extract_knowledge("later", "later-a1")] == [first.id]
-
-    # 新分支可沿用分叉时已存在的祖先卡。删除原卡后，两侧各自新增的同文卡互不可见。
-    await analysis.knowledge_repo.delete(first.id)
-    replacement, = await analysis.extract_knowledge("root", "root-a3")
-    assert await analysis.list_knowledge("deep") == await analysis.list_knowledge("later") == []
-    deep, = await analysis.extract_knowledge("deep", "deep-a1")
-    later, = await analysis.extract_knowledge("later", "later-a1")
-    assert len({replacement.id, deep.id, later.id}) == 3
-
-
-async def test_wrong_knowledge_can_be_deleted_only_from_where_it_is_visible(db):
-    await seed(db)
-    analysis = service(db, ScriptedLLM('{"cards": [{"content": "记错的知识"}]}'))
-    card = (await analysis.extract_knowledge("root", "root-a3"))[0]
-    with pytest.raises(ValueError, match="不可见"):
-        await analysis.delete_knowledge("deep", card.id)
-    await analysis.delete_knowledge("root", card.id)
-    assert await analysis.list_knowledge("root") == []
-
 
 def test_report_formula_repair_preserves_escapes_and_never_completes_truncated_content():
     text = r'{"overview":"\(\alpha+1\)，中文\u4e00\n换行与\"合法转义\"和\\路径","path":[]}'

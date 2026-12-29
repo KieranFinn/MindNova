@@ -1,6 +1,25 @@
 import { useLayoutEffect, useRef } from 'react';
 import { calm, play, timing } from '../../shared/motion';
 
+/** 栏宽改变会让前面的长文重新换行。记住正在读的文字和它距阅读区上沿的距离。 */
+function readingSpot(box: HTMLElement, column: HTMLElement) {
+  const view = box.getBoundingClientRect();
+  const x = view.left + view.width / 2, y = view.top + view.height / 3;
+  const page = box.ownerDocument;
+  const at = page.caretRangeFromPoint?.(x, y);
+  const el = page.elementFromPoint(x, y);
+  const mark = at && at.startContainer.nodeType === Node.TEXT_NODE && column.contains(at.startContainer)
+    ? at : el && el !== column && column.contains(el) ? el : null;
+  if (!mark) return;
+  const rect = mark.getBoundingClientRect();
+  if (!rect.height) return;
+  const offset = rect.top - view.top;
+  return () => {
+    const next = mark.getBoundingClientRect();
+    if (next.height) return box.scrollTop + next.top - box.getBoundingClientRect().top - offset;
+  };
+}
+
 /** 同一轮输出中，浏览器派发 scroll 时正文可能已长了几行。按实际写入的位置辨别主动翻阅。 */
 export function useReadingPosition(nodeId: string, ready: boolean, highlight: unknown, request?: string) {
   const scroller = useRef<HTMLDivElement>(null);
@@ -16,6 +35,8 @@ export function useReadingPosition(nodeId: string, ready: boolean, highlight: un
     let following = !highlight && !places.current.has(nodeId);
     let written = box.scrollTop;
     let previousEnd = box.scrollHeight - box.clientHeight;
+    let width = box.clientWidth;
+    let spot: ReturnType<typeof readingSpot>;
     function stop() {
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
@@ -27,16 +48,20 @@ export function useReadingPosition(nodeId: string, ready: boolean, highlight: un
     jump.current = () => {
       stop();
       following = true;
+      spot = undefined;
       places.current.delete(nodeId);
       write(box.scrollHeight);
     };
     if (!highlight) {
       write(places.current.get(nodeId) ?? box.scrollHeight);
+      if (!following && written > 0) spot = readingSpot(box, text);
       play(text, [{ opacity: .76 }, { opacity: 1 }], { duration: timing.quick });
     }
     const moved = () => {
       const at = box.scrollTop;
-      if (written === at || !box.clientHeight) return;
+      // 突然收起侧栏时浏览器会先把过大的 scrollTop 夹到新末尾，再通知改宽。
+      // 这次滚动不能当作主动回到底部，否则会丢掉原来的阅读锚点。
+      if (written === at || !box.clientHeight || box.clientWidth !== width) return;
       stop();
       // 松手时到达上一帧末尾也算回到底部，新的段落可能先于 scroll 事件到达。
       const returning = at > written;
@@ -44,6 +69,7 @@ export function useReadingPosition(nodeId: string, ready: boolean, highlight: un
       following = end - at <= 2 || (returning && Math.min(previousEnd, end) - at <= 36);
       if (following) places.current.delete(nodeId);
       else places.current.set(nodeId, Math.max(0, at));
+      spot = !following && at > 0 ? readingSpot(box, text) : undefined;
       written = at;
     };
     const step = (now: number) => {
@@ -63,7 +89,15 @@ export function useReadingPosition(nodeId: string, ready: boolean, highlight: un
       frame = requestAnimationFrame(step);
     };
     const watch = new ResizeObserver(() => {
-      if (!box.clientHeight) return;
+      if (!box.clientHeight || !box.clientWidth) return;
+      if (width !== box.clientWidth) {
+        width = box.clientWidth;
+        const location = spot?.();
+        if (location !== undefined) {
+          write(location);
+          places.current.set(nodeId, written);
+        } else if (following) write(box.scrollHeight);
+      }
       moved();
       previousEnd = box.scrollHeight - box.clientHeight;
       if (!following || frame) return;

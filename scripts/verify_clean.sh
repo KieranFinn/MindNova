@@ -15,7 +15,7 @@ python3 -m venv "$VERIFY_DIR/backend/.venv"
 PIP_PID=$!
 (cd "$VERIFY_DIR/frontend" && npm ci && npx playwright install chromium)
 wait "$PIP_PID"
-bash "$VERIFY_DIR/scripts/verify.sh"
+bash "$VERIFY_DIR/scripts/verify.sh" --release
 mkdir -p "$VERIFY_DIR/.migration-check"
 (
   cd "$VERIFY_DIR/backend"

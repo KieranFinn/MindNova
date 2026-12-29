@@ -23,6 +23,8 @@ from domain.semantic import Originals
 from services.ask_json import ask_json
 from services.drafts import Drafts
 from services.errors import AnalysisValidationError, ConflictError, InvalidReferenceError, NotFoundError, assert_unlocked
+from services.visibility import require_node
+from services.inference_timing import measure
 
 
 @dataclass(frozen=True)
@@ -111,9 +113,7 @@ class DiagramService:
         self.drafts = drafts
 
     async def node(self, node_id: str, preparing: bool = False) -> Node:
-        node = await self.nodes.get_by_id(node_id)
-        if not node:
-            raise NotFoundError("节点不存在，可能已被删除")
+        node = await require_node(self.nodes, node_id)
         if node.region_id == CAPSULES or node.virtual:
             raise InvalidReferenceError("图示只用于研究区域里已经确认的节点")
         if preparing:
@@ -185,7 +185,7 @@ class DiagramService:
         node = await self.node(node_id, True)
         if node.region_id != region_id or content_revision(node.title) != draft.title_revision:
             raise ConflictError("节点标题或归属有变化，请重新打开图示", "diagram_stale")
-        material, _ = await self._material(node_id, entry)
+        material, sources = await self._material(node_id, entry)
         if model is None:
             spec = local_spec(node.title, kind, material)
         else:
@@ -196,7 +196,9 @@ class DiagramService:
             if not _enabled(profile):
                 raise InvalidReferenceError("图示需要支持结构化输出的模型，当前仍可使用本地绘制")
             try:
-                result = await ask_json(model, _system(kind), json.dumps(material, ensure_ascii=False))
+                anchor = max((sources.messages[ref.message_id] for ref in entry.refs), key=lambda m: m.seq)
+                with measure(node_id, anchor.id, "静态图示", profile=profile):
+                    result = await ask_json(model, _system(kind), json.dumps(material, ensure_ascii=False))
                 spec = validate_spec(result, kind, set(material))
             except (ValueError, RecursionError) as error:
                 raise AnalysisValidationError("模型返回的图示未通过检查。可以更换图种或使用本地绘制") from error

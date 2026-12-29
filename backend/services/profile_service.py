@@ -6,11 +6,11 @@ from dataclasses import replace
 from typing import AsyncIterator
 
 from domain.message import LLMMessage
-from domain.model_profiles import Capability, ModelProfile, ModelProfiles, Task
+from domain.model_profiles import Capability, IntentSource, ModelProfile, ModelProfiles, Task
 from domain.model_settings import ModelSettings, Provider
 from domain.ports import CapabilityProbe, LLMClient, LLMError, ModelSettingsStore, ProfileVersionError
 from services.errors import ConflictError, NotFoundError
-from services.settings_service import ConnectionCheck
+from services.settings_service import ConnectionCheck, bound_key
 from services.tokens import CharTokenEstimator
 
 _CHANGED = ("模型设置已经在别处改过，请重新打开设置", "profiles_changed")
@@ -64,8 +64,7 @@ class ProfileService:
             settings = replace(old.settings, provider="fake") if old else ModelSettings("fake", "", "")
         else:
             cleaned = ModelSettings("openai", model.strip(), base_url.strip().rstrip("/"))
-            own = old.settings.api_key if old and old.settings.origin == cleaned.origin else None
-            key = (api_key or "").strip() or own or self.store.environment_key(cleaned.origin)
+            key = bound_key(self.store, old.settings if old else None, cleaned.base_url, api_key)
             settings = replace(cleaned, api_key=key)
             if not settings.ready:
                 raise ValueError("请填写这个地址对应的 API 密钥")
@@ -84,12 +83,14 @@ class ProfileService:
             raise ConflictError("这套模型正在使用，先更改默认模型和任务分配再删除", "profile_in_use")
         return self._save(replace(state, profiles=tuple(p for p in state.profiles if p.id != profile_id)))
 
-    def assign(self, expected_version: int, default_id: str, tasks: dict[Task, str]) -> ModelProfiles:
+    def assign(self, expected_version: int, default_id: str, tasks: dict[Task, str],
+               intent_source: IntentSource | None = None) -> ModelProfiles:
         state = self._mutable(expected_version)
         for profile_id in {default_id, *tasks.values()}:
             if not self._require(state, profile_id).settings.ready:
                 raise ValueError("选中的模型还没有密钥，请先补齐设置")
-        return self._save(replace(state, default_id=default_id, tasks=tasks))
+        return self._save(replace(state, default_id=default_id, tasks=tasks,
+                                  intent_source=intent_source or state.intent_source))
 
     async def test(self, profile_id: str, expected_version: int, capability: Capability) -> ConnectionCheck:
         state = self._mutable(expected_version)
@@ -104,7 +105,7 @@ class ProfileService:
         try:
             await self.probe(profile.connection(), capability)
         except LLMError as error:
-            return ConnectionCheck(False, str(error))
+            return ConnectionCheck(False, str(error), code=error.code)
         elapsed = int(1000 * (time.monotonic() - started))
         version = state.version
         if capability not in profile.verified:

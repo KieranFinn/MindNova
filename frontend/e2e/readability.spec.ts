@@ -1,7 +1,9 @@
+import { androidChannel } from './androidChannel';
 import { expect, test } from '@playwright/test';
 import { artifact, composer, createRegion, currentTitle, nodeId, openRegions, regionId, send, rootAction } from './helpers';
 
-test('起点刚抽象完就能看见父节点和全部三个同级节点', async ({ page }) => {
+test('Android · 起点刚抽象完就能看见父节点和全部三个同级节点', async ({ page }) => {
+  await androidChannel(page);
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto('/');
   await createRegion(page, '梯度下降全图');
@@ -25,6 +27,7 @@ test('跨明暗和连续点击切色都保持正文清晰，深层文字不滞�
   await page.goto('/');
   await createRegion(page, '逐帧检查');
   await page.getByRole('button', { name: /^设置/ }).click();
+  await page.getByRole('navigation',{name:'设置分类'}).getByRole('button',{name:'外观与提示'}).click();
   await expect(page.getByRole('dialog', { name: '设置', exact: true })).toHaveCSS('opacity', '1');
   const samples = await page.evaluate(async () => {
     const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
@@ -60,7 +63,8 @@ test('跨明暗和连续点击切色都保持正文清晰，深层文字不滞�
   await expect(page.locator('html[data-shifting]')).toHaveCount(0);
 });
 
-test('深路径保留当前标题，键盘能逐级查看与搜索，窄屏也能切回祖先', async ({ page }) => {
+test('Android · 深路径保留当前标题，键盘能逐级查看与搜索，窄屏也能切回祖先', async ({ page }) => {
+  await androidChannel(page);
   const root = '学习率与目标函数的关系';
   await page.goto('/');
   await createRegion(page, root);
@@ -96,7 +100,8 @@ test('深路径保留当前标题，键盘能逐级查看与搜索，窄屏也�
     await expect(more).toBeVisible();
     const header = page.locator('.conversation-header');
     await expect(header).toHaveJSProperty('scrollWidth', await header.evaluate(el => el.clientWidth));
-    if (width < 1100) await expect(page.locator('.right-sidebar')).toBeHidden();
+    if (width < 1000) await expect(page.locator('.right-sidebar')).toBeHidden();
+    else await expect(page.locator('.right-sidebar')).toBeInViewport();
     if (width === 360) await expect(page.locator('.left-sidebar')).toBeHidden();
     else {
       await expect(last).toBeInViewport({ ratio: .98 });
@@ -165,24 +170,26 @@ test.describe('触屏路径', () => {
 test.describe('触屏抽屉', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 780 } });
 
-  test('首次建区域时软键盘挤小窗口，说明和下一栏不重叠，滚动能到设置', async ({ page }) => {
+  test('首次建区域时软键盘挤小窗口，表单和下一栏不重叠，滚动能到设置', async ({ page }) => {
     await page.route('**/api/v1/regions', route => route.fulfill({ json: { regions: [] } }));
     await page.route('**/api/v1/capsules', route => route.fulfill({ json: [] }));
     await page.goto('/');
+    await expect(page.getByRole('textbox', { name: '想弄明白什么？' })).toBeVisible();
     await openRegions(page);
+    await page.getByRole('button', { name: '＋ 新建' }).click();
     const form = page.getByRole('textbox', { name: '区域名称' });
     await form.fill('梯度下降');
     const side = page.locator('.left-sidebar');
     await expect.poll(() => side.evaluate(el => el.getBoundingClientRect().left)).toBe(0);
-    await expect(side.locator('.region-section .empty-note')).toBeVisible();
+    await expect(side.locator('.create-region-form')).toBeVisible();
     for (const [width, height] of [[360, 517], [320, 380], [390, 844]]) {
       await page.setViewportSize({ width, height });
       await expect(form).toHaveValue('梯度下降');
       const gaps = await side.evaluate(el => {
         const box = (q: string) => el.querySelector(q)!.getBoundingClientRect();
         return [
-          box('.capsule-section').top - box('.region-section .empty-note').bottom,
-          box('.settings-button').top - box('.capsule-section .empty-note').bottom,
+          box('.capsule-section').top - box('.create-region-form').bottom,
+          box('.settings-button').top - box('.capsule-section').bottom,
           el.clientWidth - el.scrollWidth,
         ];
       });
@@ -225,7 +232,7 @@ test.describe('触屏图谱', () => {
     await expect.poll(() => drawer.locator('.graph-full').evaluate(el => el.getBoundingClientRect().left)).toBe(0);
     await inspect();
     await drawer.getByRole('button', { name: '退出全屏' }).tap();
-    await drawer.getByRole('button', { name: '知识', exact: true }).tap();
+    await drawer.getByRole('button', { name: '学习记录', exact: true }).tap();
     await drawer.getByRole('button', { name: '图谱', exact: true }).tap();
     await inspect();
     await drawer.getByRole('button', { name: '关闭探索工具' }).tap();
@@ -239,7 +246,8 @@ test.describe('触屏图谱', () => {
   });
 });
 
-test('四套外观下，选中虚节点到答完都保持虚线，确认时才填上实色', async ({ page }) => {
+test('Android · 四套外观下，选中虚节点到答完都保持虚线，确认时才填上实色', async ({ page }) => {
+  await androidChannel(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   await createRegion(page, '梯度下降');
@@ -281,6 +289,7 @@ test('四套外观下，选中虚节点到答完都保持虚线，确认时才�
   });
   for (const theme of ['工坊', '全息', '档案', '明亮']) {
     await page.getByRole('button', { name: /^设置/ }).click();
+    await page.getByRole('navigation',{name:'设置分类'}).getByRole('button',{name:'外观与提示'}).click();
     const dialog = page.getByRole('dialog', { name: '设置', exact: true });
     const radio = dialog.getByRole('radio', { name: theme, exact: true });
     await dialog.locator('label').filter({ has: page.getByRole('radio', { name: theme, exact: true }) }).click();

@@ -11,7 +11,16 @@ extension AppCheck {
             }
             let target = folder.appendingPathComponent("光反应图示.html")
             try await page("""
-                await press('图示', $('.conversation-header'));
+                const text = await until(() => [...document.querySelectorAll('.message.assistant .markdown p')].at(-1));
+                text.scrollIntoView({ block: 'center' });
+                const range = document.createRange();
+                range.selectNodeContents(text);
+                getSelection().removeAllRanges();
+                getSelection().addRange(range);
+                await press('画图');
+                await until(() => $('dialog[open] .diagram-refresh'));
+                (await until(() => byText('查看全部候选'))).click();
+                await until(() => !byText('查看全部候选') && $('dialog[open] .diagram-refresh'));
                 (await until(() => $('.diagram-option'))).click();
                 await press('取消', $('dialog[open]'));
                 await until(() => $('.diagram-option') && !$('.diagram-reader'));

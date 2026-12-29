@@ -21,12 +21,25 @@ def test_child_tasks_never_share_user_credentials_ports_or_browser_recordings(tm
         monkeypatch.setenv(key, "forbidden")
     monkeypatch.setenv("MINDNOVA_RECORD_DIR", "parent")
     env = tasks.environment("browser", tmp_path)
+    assert env["MINDNOVA_E2E_VIDEO"] == "on"
     assert env["E2E_PAGE_PORT"] != env["E2E_ENGINE_PORT"]
     assert env["MINDNOVA_RECORD_DIR"] == str(tmp_path) and env["ENV_FILE"] == ""
     assert not set(private) & env.keys()
     assert Path(tasks.environment("runner", tmp_path)["TMPDIR"]) == tmp_path / "independent"
     monkeypatch.delenv("MINDNOVA_RECORD_DIR")
     assert "MINDNOVA_RECORD_DIR" not in tasks.environment("rules", tmp_path)
+    assert "MINDNOVA_E2E_VIDEO" not in tasks.environment("browser", tmp_path)
+
+
+@pytest.mark.parametrize("record", [False, True])
+def test_recording_needs_explicit_opt_in(root, monkeypatch, record):
+    monkeypatch.setenv("MINDNOVA_RECORD_DIR", "unrelated")
+    captured = []
+    monkeypatch.setattr(cli, "_start", lambda *_: captured.append(os.getenv("MINDNOVA_RECORD_DIR")) or 0)
+    flags = ["--record"] if record else []
+    assert cli.main(["run", "--suite", "smoke", "--root", str(root), *flags]) == 0
+    assert captured == [str(root.resolve()) if record else None]
+    assert os.environ["MINDNOVA_RECORD_DIR"] == "unrelated"
 
 
 @pytest.mark.parametrize("output,code,count,status", [

@@ -2,9 +2,9 @@
 .conversation-seat:not([hidden]) { display: contents; }
 .conversation-seat[hidden] { display: none; }
 .app-shell[data-dock] {
-  --dock-width: 50vw;
+  --dock-width: var(--pane-right, 50vw);
   --dock-top: var(--header);
-  --dock-left: clamp(200px, 15vw, 262px);
+  --dock-left: var(--pane-left, clamp(200px, 15vw, 262px));
 }
 [data-shell="window"] .app-shell[data-dock] { --dock-top: calc(var(--header) + var(--titlebar) - var(--s-8)); }
 .app-shell[data-dock] .right-sidebar > .tool-body[aria-hidden="true"] {
@@ -80,42 +80,13 @@ button.dock-toggle:hover { background: var(--accent-soft); }
 }
 .interaction-marker .text-button { white-space: nowrap; }
 .interaction-marker [data-dock-reveal] { color: var(--accent); }
-.interaction-divider {
-  position: fixed;
-  inset: 0 calc(var(--dock-width) - 6px) 0 auto;
-  z-index: var(--z-scrim);
-  width: 12px;
-  cursor: col-resize;
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-}
-.interaction-divider::after {
-  content: "";
-  position: absolute;
-  inset-inline-start: 5px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 3px;
-  height: var(--s-32);
-  border-radius: var(--r-full);
-  background: var(--line-strong);
-}
-:is(.interaction-divider:hover, .interaction-divider:focus-visible, [data-sizing] .interaction-divider)::after {
-  height: var(--s-48);
-  background: var(--accent);
-}
-.interaction-divider:focus-visible { outline: none; }
-.app-shell[data-sizing] { cursor: col-resize; -webkit-user-select: none; user-select: none; }
-.app-shell[data-sizing] :is(iframe, canvas) { pointer-events: none; }
-@media (min-width: 1100px) {
+@media (min-width: 1000px) {
   .app-shell[data-dock] { grid-template-columns: var(--dock-left) minmax(0,1fr) var(--dock-width); }
   .app-shell[data-dock] :is(.region-section, .capsule-section), .app-shell[data-dock] .settings-button { padding-inline: var(--s-12); }
   .app-shell[data-dock] .left-sidebar .section-heading { flex: none; flex-wrap: wrap; gap: var(--s-4); }
   .app-shell[data-dock] .tree-section .section-heading,
   .app-shell[data-dock] .left-sidebar .section-heading :is(.text-button,.small-button) { padding-inline: var(--s-4); }
-  .app-shell[data-dock] .left-sidebar .create-region-form { grid-template-columns: minmax(0, 1fr); }
-  .app-shell[data-dock] .left-sidebar .create-region-form input, .app-shell[data-dock] .capsule-input { min-width: 0; }
+  .app-shell[data-dock] .capsule-input { min-width: 0; }
 }
 @media (min-width: 720px) {
   .app-shell[data-dock] .conversation-header,
@@ -123,9 +94,9 @@ button.dock-toggle:hover { background: var(--accent-soft); }
   .app-shell[data-dock] .message-column,
   .app-shell[data-dock] .context-bar,
   .app-shell[data-dock] .composer { padding-inline: var(--s-16); }
-  .app-shell[data-dock] .message.user { margin-left: 6%; }
+  .app-shell[data-dock] .message.user { max-width: 94%; }
 }
-@media (min-width: 720px) and (max-width: 1099px) {
+@media (min-width: 720px) and (max-width: 999px) {
   .app-shell[data-dock] { display: grid; grid-template-columns: minmax(0,1fr) var(--dock-width); }
   .app-shell[data-dock] .right-sidebar {
     position: static; inset: auto; visibility: visible; width: auto; transform: none;
@@ -135,9 +106,17 @@ button.dock-toggle:hover { background: var(--accent-soft); }
     position: fixed; z-index: var(--z-drawer); inset: 0 auto 0 0; width: min(330px, 90vw);
     visibility: hidden; transform: translateX(-105%);
   }
-  .app-shell[data-dock] .left-sidebar .drawer-close, .app-shell[data-dock] .regions-button { display: inline-block; }
-  .app-shell[data-dock] .right-sidebar .drawer-close, .app-shell[data-dock] .tools-button,
+  .app-shell[data-dock] .left-sidebar .drawer-close { display: inline-block; }
+  .app-shell[data-dock] .right-sidebar .drawer-close,
   .app-shell[data-dock][data-drawer="right"] .drawer-scrim { display: none; }
+}
+@media (min-width: 1000px) {
+  .app-shell[data-dock][data-fold-left] { --dock-left: 0px; }
+}
+@media (min-width: 720px) {
+  .app-shell[data-dock][data-fold-right] { --dock-width: 0px !important; }
+  .app-shell[data-dock][data-fold-right] .right-sidebar { visibility:hidden; overflow:hidden; border:0; }
+  .app-shell[data-dock][data-fold-right] .interaction-divider { display:none; }
 }
 @media (max-width: 719px) {
   .app-shell[data-dock] { --dock-width: min(94vw, 670px); }

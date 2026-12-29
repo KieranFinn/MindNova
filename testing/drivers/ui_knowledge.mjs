@@ -7,7 +7,21 @@ const pane = (ui) => ui.page.getByRole('region', { name: '寻找联系' });
 const graphButton = (ui, name) => button(ui.page.locator('.graph-section'), name).click();
 const dialog = (ui, name) => ui.page.getByRole('dialog', { name });
 const close = async (ui) => graph['relations.close'](ui);
-const branch = async (ui) => graphButton(ui, '探索路径');
+const branch = async (ui) => graphButton(ui, '思维星图');
+
+// 静态图示从选区进入，再切到整段对话收集候选。
+async function openDiagram(ui) {
+  const line = ui.page.locator('.message.assistant[data-status="completed"] .markdown p').last();
+  await line.scrollIntoViewIfNeeded();
+  const rect = await ui.still(line);
+  await ui.page.mouse.move(rect.x + 1, rect.y + 12);
+  await ui.page.mouse.down();
+  await ui.page.mouse.move(rect.x + 72, rect.y + 12, { steps: 6 });
+  await ui.page.mouse.up();
+  const tools = ui.page.getByRole('toolbar', { name: '选中文字的操作' });
+  await ui.saved('POST', /\/diagrams\/preview$/, () => button(tools, '画图').click());
+  return dialog(ui, '图示');
+}
 
 async function show(ui, tab) {
   await graph['relations.preview'](ui);
@@ -16,7 +30,7 @@ async function show(ui, tab) {
 }
 
 async function compare(ui, data) {
-  const panel = await show(ui, '手动比较');
+  const panel = await show(ui, '指定两个节点');
   await panel.getByLabel('第一个节点').selectOption(data.fromId);
   await panel.getByLabel('第二个节点').selectOption(data.toId);
   await button(panel, '比较原话').click();
@@ -90,8 +104,8 @@ export const knowledge = {
   },
   async 'views.tree'(ui, data) {
     await graphButton(ui, '知识层级');
-    const panel = dialog(ui, '预览分类树');
-    let { body } = await ui.saved('POST', treePath, () => graphButton(ui, '生成分类树'));
+    const panel = dialog(ui, '向上归纳');
+    let { body } = await ui.saved('POST', treePath, () => graphButton(ui, '向上归纳'));
     for (const pin of data.pins ?? []) {
       const select = panel.getByLabel(pin.title + '的上位主题');
       const changed = await ui.saved('POST', treePath, () => select.selectOption(pin.parent ?? 'root'));
@@ -100,19 +114,12 @@ export const knowledge = {
     const result = { preview: body };
     if (data.cancel) await button(panel, '取消').click();
     else {
-      const made = await ui.saved('POST', /\/views\/hierarchy\/apply$/, () => button(panel, '采用分类树').click());
+      const made = await ui.saved('POST', /\/views\/hierarchy\/apply$/, () => button(panel, '应用层级').click());
       result.saved = made.body;
     }
     await panel.waitFor({ state: 'hidden' });
     await branch(ui);
     return result;
-  },
-  async 'views.template'(ui, { template }) {
-    await graphButton(ui, '关系网');
-    const select = ui.page.getByLabel('关系网模板');
-    const { body } = await ui.saved('PUT', /\/views\/network$/, () => select.selectOption(template));
-    await branch(ui);
-    return body;
   },
   async 'views.group'(ui, data) {
     await graphButton(ui, '知识层级');
@@ -136,8 +143,8 @@ export const knowledge = {
     return result;
   },
   async 'diagram.create'(ui, data) {
-    const panel = dialog(ui, '图示');
-    const { body } = await ui.saved('POST', /\/diagrams\/preview$/, () => button(ui.page, '图示').click());
+    const panel = await openDiagram(ui);
+    const { body } = await ui.saved('POST', /\/diagrams\/preview$/, () => button(panel, '查看全部候选').click());
     await panel.locator('.diagram-option').first().click();
     const result = { sources: body.items[0].messageIds };
     if (data.cancel) await button(panel, '取消').click();
@@ -154,8 +161,7 @@ export const knowledge = {
     return result;
   },
   async 'diagram.export'(ui) {
-    await button(ui.page, '图示').click();
-    const panel = dialog(ui, '图示');
+    const panel = await openDiagram(ui);
     await button(panel, '已保存 · 1').click();
     await panel.locator('.diagram-option').click();
     const [file] = await Promise.all([ui.page.waitForEvent('download'), button(panel, '导出 HTML').click()]);

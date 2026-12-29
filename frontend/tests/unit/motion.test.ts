@@ -9,7 +9,7 @@ import { mergePresent, rowMotion, type Present } from '../../src/shared/usePrese
 
 const topic = (id: string, parentId: string | null = null, more: Partial<Topic> = {}): Topic => ({
   id, parentId, title: id, createdAt: '2026-01-01T00:00:00Z', sources: [],
-  virtual: false, abstractionReason: null, rounds: 0, knowledgeCount: 0, ...more,
+  virtual: false, abstractionReason: null, rounds: 0, ...more,
 });
 const cast = (...nodes: Topic[]) => Object.fromEntries(nodes.map((node) => [node.id, node]));
 

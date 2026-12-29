@@ -3,19 +3,25 @@ import { exampleKey, modelName, questions, startModel, verify } from './android-
 import { androidHtml } from './android-html.mjs';
 import { androidFigure } from './android-figure.mjs';
 
-/** 只替换模型服务。提问、检查、生成、跟踪出处与回读均经 APK 内自己的界面和引擎。 */
-export async function androidReport({ device, step, drawer, press, picture, send, soon }) {
+/** 只替换模型服务。提问、检查、生成、跟踪出处与回读均经 应用内自己的界面和引擎。 */
+export async function appReport({ device, step, drawer, press, picture, send, soon, phone }) {
   const { page } = device;
   const dialog = page.getByRole('dialog', { name: '设置', exact: true });
   const status = dialog.locator('form [role=status]');
+  const section = async name => {
+    const back = dialog.getByRole('button', { name: '返回设置', exact: true });
+    if (await back.isVisible()) await back.click();
+    await dialog.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name }).click();
+  };
   const openSettings = async () => {
     await drawer('打开区域栏');
     await page.locator('.settings-button').click();
     await soon(dialog).toBeVisible();
+    await section('模型管理');
   };
   const model = await startModel();
   try {
-    device.expose(model.port);
+    if (phone) device.expose(model.port);
     await step('本机合成服务拒绝错误密钥，正确配置可测试和保存', async () => {
       await openSettings();
       await dialog.getByText('接入真正的模型', { exact: true }).click();
@@ -68,6 +74,7 @@ export async function androidReport({ device, step, drawer, press, picture, send
         await soon(offer).toContainText(question);
         await soon(offer).toContainText(response);
       }
+      await soon.poll(() => model.predictions.size).toBe(2);
       expect(model.counts).toEqual({ denied: 1, accepted: 3, unexpected: 0 });
       await offer.locator('summary').click();
       await press('✦ 生成 Big Bang');
@@ -83,25 +90,28 @@ export async function androidReport({ device, step, drawer, press, picture, send
       await press('关闭 Big Bang');
       expect(model.counts).toEqual({ denied: 1, accepted: 4, unexpected: 0 });
     });
-    await step('隔离 HTML 练习在停靠、全屏和系统返回后保留作答与草稿', async () => {
+    await step('隔离 HTML 练习在停靠、全屏和返回后保留作答与草稿', async () => {
       await androidHtml({ device, drawer, press, picture, send, soon });
       expect(model.counts).toEqual({ denied: 1, accepted: 5, unexpected: 0 });
     });
     await step('三维图解、分步讲解和练习题', async () => {
       await androidFigure({ device, drawer, press, picture, send, soon });
-      expect(model.counts).toEqual({ denied: 1, accepted: 10, unexpected: 0 });
+      expect(model.predictions.size).toBe(4);
+      expect(model.counts).toEqual({ denied: 1, accepted: 9, unexpected: 0 });
     });
-    await step('恢复离线演示并核对手机主题和备份入口', async () => {
+    await step('恢复离线演示并核对主题和备份入口', async () => {
       await openSettings();
       await dialog.getByText('离线演示', { exact: true }).click();
       await press('保存模型设置');
       await soon(status).toContainText('已切换到离线演示');
+      await section('外观与提示');
       await dialog.getByText('工坊', { exact: true }).click();
       await soon(page.locator('html')).toHaveAttribute('data-theme', 'workshop');
       await picture('设置');
       await dialog.getByText('明亮', { exact: true }).click();
       await soon(page.locator('html')).toHaveAttribute('data-theme', 'light');
-      await soon(dialog.locator('.storage-note')).toContainText('卸载应用会一起删掉');
+      await section('数据与版本');
+      if (phone) await soon(dialog.locator('.storage-note').first()).toContainText('卸载应用会一起删掉');
       await soon(dialog.getByRole('button', { name: '备份对话…' })).toBeVisible();
     });
   } finally {

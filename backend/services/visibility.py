@@ -1,4 +1,4 @@
-"""追问、知识卡和模型上下文共用分叉上界，只在确实需要时取对话正文。"""
+"""追问和模型上下文共用分叉上界，只在确实需要时取对话正文。"""
 
 from domain.link import visible_sources
 from domain.message import Message

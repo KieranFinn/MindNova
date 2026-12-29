@@ -8,9 +8,9 @@ from sqlalchemy import text
 import app.deps as deps
 from app.deps import get_llm_client
 from app.main import app
-from infra.db import get_db, init_db
+from infra.db import get_db
 from tests.bigbang_helpers import ReportModel, report_body, watch_report
-from tests.http_helpers import ask, new_region
+from tests.http_helpers import ask, new_region, restart
 from tests.merge_helpers import call, merge, new_id, pick, preview, two, watch
 
 
@@ -18,12 +18,6 @@ async def rows() -> list[dict]:
     async for session in app.dependency_overrides[get_db]():
         return [dict(row._mapping) for row in await session.execute(text("SELECT * FROM operation_requests ORDER BY created_at, request_id"))]
     raise AssertionError
-
-
-async def restart() -> None:
-    """引擎重新打开：同一个库再走一遍启动。"""
-    async for session in app.dependency_overrides[get_db]():
-        await init_db(session.bind)
 
 
 class Held(ReportModel):
@@ -54,12 +48,10 @@ def hold() -> Held:
 async def paid_requests(client) -> dict[str, tuple[str, dict, str]]:
     """每一种会花钱的请求：地址、内容、登记的名字。"""
     region, a, b = await two(client)
-    root = next(node for node in await call(client, "GET", f"/regions/{region}/nodes") if node["parentId"] is None and node["id"] != b)
     said = (await call(client, "GET", f"/nodes/{a}/messages"))[1]["id"]
     return {
         "abstract": (f"/regions/{region}/abstract", {}, region),
         "follow_ups": (f"/nodes/{a}/follow-ups", {"messageId": said}, region),
-        "knowledge": (f"/nodes/{root['id']}/knowledge", {"messageId": (await call(client, "GET", f"/nodes/{root['id']}/messages"))[1]["id"]}, region),
         "merge_points": (f"/regions/{region}/merges/preview", {"sourceIds": [a, b], "mode": "model"}, region),
     }
 
@@ -218,7 +210,7 @@ async def test_a_number_cannot_be_used_for_something_else(client):
     number = new_id()
     await call(client, "POST", path, **body, requestId=number)
     llm = watch()
-    other_path, other_body, _ = requests["knowledge"]
+    other_path, other_body, _ = requests["abstract"]
     refused = await client.post(f"/api/v1{other_path}", json={**other_body, "requestId": number})
     assert refused.status_code == 409 and refused.json()["detail"]["code"] == "request_reused" and llm.seen == []
     assert (await client.post(f"/api/v1{path}", json={**body, "requestId": "随便写的"})).status_code == 422
@@ -231,7 +223,7 @@ async def test_follow_up_recovery_is_bound_to_the_original_question_and_committe
     path = f"/nodes/{a}/follow-ups"
     llm, number, wrong = watch(), new_id(), new_id()
     suggestions = await call(client, "POST", path, messageId=source, requestId=number)
-    await call(client, "POST", f"/nodes/{a}/knowledge", messageId=source, requestId=wrong)
+    await call(client, "POST", f"/regions/{region}/abstract", requestId=wrong)
     before = await rows()
     query = f"?requestId={number}&messageId={source}"
     assert await call(client, "GET", path + query) == suggestions
@@ -245,9 +237,8 @@ async def test_follow_up_recovery_is_bound_to_the_original_question_and_committe
     assert len(llm.seen) == 2
 
 
-@pytest.mark.parametrize("action", ["follow_ups", "knowledge"])
-async def test_stop_analysis_cancels_in_flight_model_and_keeps_no_result(client, action):
-    path, body, _ = (await paid_requests(client))[action]
+async def test_stop_analysis_cancels_in_flight_model_and_keeps_no_result(client):
+    path, body, _ = (await paid_requests(client))["follow_ups"]
     llm, number = hold(), new_id()
     loading = asyncio.create_task(client.post(f"/api/v1{path}", json={**body, "requestId": number}))
     try:
@@ -258,10 +249,7 @@ async def test_stop_analysis_cancels_in_flight_model_and_keeps_no_result(client,
         llm.go.set()
         result = await asyncio.wait_for(loading, 5)
     assert result.status_code == 409 and result.json()["detail"]["code"] == "operation_cancelled"
-    if action == "follow_ups":
-        await call(client, "GET", f"{path}?requestId={number}&messageId={body['messageId']}", 404)
-    else:
-        assert await call(client, "GET", path) == []
+    await call(client, "GET", f"{path}?requestId={number}&messageId={body['messageId']}", 404)
     assert llm.calls == 1 and llm.closed
 
 
@@ -298,9 +286,9 @@ async def test_cancelling_stops_the_model_and_leaves_nothing_behind(client):
 
 
 async def test_a_known_failure_says_so_and_can_be_tried_again(client):
-    path, body, _ = (await paid_requests(client))["knowledge"]
+    path, body, _ = (await paid_requests(client))["follow_ups"]
     number = new_id()
-    watch({"KNOWLEDGE_JSON": "这不是约定的格式"})
+    watch({"FOLLOW_UPS_JSON": "这不是约定的格式"})
     await call(client, "POST", path, 422, **body, requestId=number)
     found = await call(client, "GET", f"/operations/{number}")
     assert (found["state"], found["errorCode"], found["resultId"]) == ("failed", "invalid_answer", None)
@@ -350,8 +338,8 @@ async def test_an_expired_preview_says_it_was_already_paid_for(client, monkeypat
 async def test_nothing_private_is_kept_and_it_goes_away_with_the_region(client):
     region = await new_region(client, "登记")
     said = await ask(client, region["rootNodeId"], "一句只有我知道的话")
-    await call(client, "POST", f"/nodes/{region['rootNodeId']}/knowledge", messageId=said["id"], requestId=new_id())
-    await call(client, "POST", f"/nodes/{region['rootNodeId']}/knowledge", 404, messageId="不存在的消息")
+    await call(client, "POST", f"/nodes/{region['rootNodeId']}/follow-ups", messageId=said["id"], requestId=new_id())
+    await call(client, "POST", f"/nodes/{region['rootNodeId']}/follow-ups", 404, messageId="不存在的消息")
     kept = await rows()
     assert [row["state"] for row in kept] == ["committed", "failed"] and "只有我知道" not in str(kept) and said["id"] not in str(kept)
     await call(client, "DELETE", f"/regions/{region['id']}")
@@ -361,26 +349,29 @@ async def test_nothing_private_is_kept_and_it_goes_away_with_the_region(client):
 @pytest.mark.parametrize("when", ["flush", "commit"])
 async def test_done_and_saved_are_the_same_moment(client, monkeypatch, when):
     """结果没存进去，就不能登记成“做成了”。"""
-    from infra.repositories import KnowledgeRepository
+    from infra.repositories import ReportRepository
     from infra.unit_of_work import SQLAlchemyUnitOfWork
 
-    path, body, region = (await paid_requests(client))["knowledge"]
-    save, commit = KnowledgeRepository.save, SQLAlchemyUnitOfWork.commit
+    area = await new_region(client, "登记")
+    region = area["id"]
+    body = await report_body(client, region, area["rootNodeId"])
+    watch_report()
+    save, commit = ReportRepository.save, SQLAlchemyUnitOfWork.commit
 
-    async def broken(self, card):
+    async def broken(self, report):
         if when == "flush":
             raise RuntimeError("写不进去")
-        await save(self, card)
+        await save(self, report)
 
         async def once(work):
             monkeypatch.setattr(SQLAlchemyUnitOfWork, "commit", commit)
             raise RuntimeError("写不进去")
         monkeypatch.setattr(SQLAlchemyUnitOfWork, "commit", once)
 
-    monkeypatch.setattr(KnowledgeRepository, "save", broken)
-    number = new_id()
-    with pytest.raises(RuntimeError):
-        await client.post(f"/api/v1{path}", json={**body, "requestId": number})
+    monkeypatch.setattr(ReportRepository, "save", broken)
+    number = body["requestId"]
+    response = await client.post(f"/api/v1/regions/{region}/analysis/bigbang", json=body)
+    assert "event: error" in response.text and "event: report" not in response.text
     found = await call(client, "GET", f"/operations/{number}")
     assert (found["state"], found["errorCode"]) == ("failed", "internal")
-    assert [step["kind"] for step in await call(client, "GET", f"/regions/{region}/timeline")].count("knowledge") == 0
+    assert [step["kind"] for step in await call(client, "GET", f"/regions/{region}/timeline")].count("report") == 0

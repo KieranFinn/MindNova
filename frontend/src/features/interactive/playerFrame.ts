@@ -1,5 +1,6 @@
-import type { Direction, FigureSpec, Frame, Palette, Readout } from './contract.ts';
+import type { CreateScene, Direction, FigureSpec, Frame, Palette, Readout, Surface } from './contract.ts';
 import type { FigureState } from './state.ts';
+import { rememberFont } from './canvasFont.ts';
 
 export interface Playback {
   state: FigureState;
@@ -8,6 +9,7 @@ export interface Playback {
   error?: string;
 }
 export interface Events {
+  worker?:()=>Worker;
   cacheScope?: object;
   display: (current: Playback, spec: FigureSpec) => void;
   reuse?: boolean;
@@ -15,9 +17,33 @@ export interface Events {
   presented?: (renderer: string, readyAt: number, paintAt: number) => void;
 }
 
-export function colors(el: HTMLElement): Palette {
+/** 在同一个画布上下文里绘制与释放。场景抛错也要归还绘制状态。 */
+export function prepareCanvas(canvas:HTMLCanvasElement, surface:Omit<Surface,'ctx'>, create:CreateScene, spec:FigureSpec) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('这台设备的绘图环境暂不可用。');
+  const scene = create({...surface,ctx},spec);
+  return {
+    scene,
+    draw(frame:Frame) {
+      ctx.save();
+      try {
+        ctx.setTransform(frame.dpr,0,0,frame.dpr,0,0);
+        ctx.clearRect(0,0,frame.width + 1,frame.height + 1);
+        return scene.draw(frame);
+      } finally { ctx.restore(); }
+    },
+    dispose() {
+      scene.dispose?.();
+      canvas.width = canvas.height = 1;
+      surface.gpu.width = surface.gpu.height = 1;
+    },
+  };
+}
+
+function colors(el: HTMLElement): Palette {
   const css = getComputedStyle(el);
   const get = (name: string) => css.getPropertyValue('--' + name).trim();
+  rememberFont(el,css.fontFamily,Number(get('text-scale')));
   return {
     bg: get('side'), ink: get('ink'), muted: get('muted'), grid: get('line'),
     accent: get('accent'), secondary: get('figure-second'), warm: get('figure-warm'),
@@ -41,7 +67,7 @@ export function sceneFrame(width:number, height:number, dpr:number, palette:Pale
 }
 
 /** 按可见像素分配缓冲区，避免大屏上创建超大 GPU 纹理。 */
-export function measureCanvases(canvas:HTMLCanvasElement,gpu:HTMLCanvasElement,rotate:boolean,
+function measureCanvases(canvas:HTMLCanvasElement,gpu:HTMLCanvasElement,rotate:boolean,
     oldWidth:number,oldHeight:number,oldDpr:number) {
   const { width, height } = canvas.getBoundingClientRect();
   if (!width || !height) return { width:0,height:0,dpr:oldDpr };
@@ -65,8 +91,11 @@ export function observeSurface(canvas:HTMLCanvasElement, gpu:HTMLCanvasElement, 
   const size=new ResizeObserver(resize);
   size.observe(canvas);
   let dirty=true;
-  const theme=new MutationObserver(()=>{ dirty=true; request(); });
+  const restyle=()=>{ dirty=true; request(); };
+  const theme=new MutationObserver(restyle);
+  page.addEventListener('mindnova:study-size',restyle);
   theme.observe(page.documentElement,{attributes:true,attributeFilter:['data-theme','data-shifting']});
+  theme.observe(page.body,{attributes:true,attributeFilter:['data-typeface']});
   page.addEventListener('visibilitychange',refresh);
   window.addEventListener('pagehide',pause);
   window.addEventListener('resize',resize);
@@ -97,6 +126,7 @@ export function observeSurface(canvas:HTMLCanvasElement, gpu:HTMLCanvasElement, 
     dispose(){
       size.disconnect();
       theme.disconnect();
+      page.removeEventListener('mindnova:study-size',restyle);
       page.removeEventListener('visibilitychange',refresh);
       window.removeEventListener('pagehide',pause);
       window.removeEventListener('resize',resize);

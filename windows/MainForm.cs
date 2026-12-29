@@ -23,6 +23,7 @@ namespace DeepMindQuery
         private readonly WebView2 web = new WebView2 { Dock = DockStyle.Fill };
         private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
         private readonly Engine engine;
+        private readonly PreviewPages previews = new PreviewPages();
         private readonly Queue<string> early = new Queue<string>();
         private readonly Dictionary<int, Action<string?>> tasks = new Dictionary<int, Action<string?>>();
         private readonly HashSet<string> generating = new HashSet<string>();
@@ -75,7 +76,12 @@ namespace DeepMindQuery
             core.Settings.IsStatusBarEnabled = false;
             core.SetVirtualHostNameToFolderMapping(
                 Host, Path.Combine(root, "frontend"), CoreWebView2HostResourceAccessKind.DenyCors);
-            core.WebMessageReceived += (_, m) => FromPage(m.TryGetWebMessageAsString());
+            previews.Attach(core);
+            FormClosed += (_, __) => previews.Dispose();
+            core.WebMessageReceived += (_, m) =>
+            {
+                if (m.Source == Home && core.Source == Home) FromPage(m.TryGetWebMessageAsString());
+            };
             core.NavigationStarting += (_, n) =>
             {
                 if (n.Uri == Home) return;
@@ -94,6 +100,16 @@ namespace DeepMindQuery
             if (message.TryGetValue("shell", out var shell))
             {
                 FromShell((Dictionary<string, object>)shell);
+                return;
+            }
+            if (message.TryGetValue("path", out var route) && route is string path && path.StartsWith("/_inline/", StringComparison.Ordinal))
+            {
+                var url = path == "/_inline/page" && message.TryGetValue("method", out var method) && method as string == "POST"
+                    && message.TryGetValue("body", out var body) && body is string payload ? previews.Register(payload) : null;
+                web.CoreWebView2.PostWebMessageAsString(json.Serialize(new
+                {
+                    id = message["id"], status = url == null ? 422 : 200, text = url ?? "", end = true,
+                }));
                 return;
             }
             if (text.Contains("text/event-stream")) generating.Add(message["id"].ToString());

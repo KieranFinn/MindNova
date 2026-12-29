@@ -6,8 +6,11 @@ from tests.bigbang_helpers import report_consent, report_pair, watch_report
 from tests.http_helpers import ask, new_region
 from tests.merge_helpers import call, everything, forbid, new_id, pick, two, watch
 from tests.merge_helpers import preview as merge_preview
-from tests.test_capsule_references import QUESTION, prepare, preview, select, submit
 from tests.test_model_profiles import put, route
+
+
+async def submit(client, node, **kw):
+    return await client.post(f"/api/v1/nodes/{node}/messages?stream=v2", json={"content": "梯度要怎么调", **kw})
 
 
 async def accounts(client):
@@ -23,40 +26,6 @@ async def change_account(client, edit):
     else:
         changed = await route(client, 3, chat="second")
     assert changed.status_code == 200
-
-
-@pytest.mark.parametrize("edit", [False, True], ids=["same-model-other-profile", "new-credential"])
-@pytest.mark.parametrize("starting", [False, True], ids=["existing", "new"])
-async def test_reference_grants_are_invalidated_on_account_changes(client, edit, starting):
-    source, cards, existing, _ = await prepare(client)
-    await accounts(client)
-    forbid("上个账号的授权不能发到另一个账号")
-    node = new_id() if starting else existing
-    first = await preview(client, node, source, starting=starting)
-    assert first["profileName"] == "账号甲" and first["remote"] and "fixture-" not in str(first)
-    chosen = select(first, cards[0])
-    await change_account(client, edit)
-    before = await everything()
-    result = await call(client, "POST", f"/nodes/{node}/context/estimate", 409, question=QUESTION, starting=starting, **chosen)
-    assert result["detail"]["code"] == "references_changed"
-    if starting:
-        denied = await call(client, "POST", "/capsules", 409, id=node, title="首问", question=QUESTION, **chosen)
-    else:
-        response = await submit(client, node, **chosen)
-        assert response.status_code == 409
-        denied = response.json()
-    assert denied["detail"]["code"] == "references_changed"
-    assert await everything() == before
-
-    fresh = await preview(client, node, source, starting=starting)
-    assert fresh["recipient"] == first["recipient"] and "fixture-" not in str(fresh)
-    assert fresh["profileName"] == ("账号甲" if edit else "账号乙")
-    consent = select(fresh, cards[0])
-    if starting:
-        await call(client, "POST", "/capsules", id=node, title="首问", question=QUESTION, **consent)
-    model = watch()
-    assert "event: done" in (await submit(client, node, **consent)).text
-    assert len(model.seen) == 1 and "梯度卡甲" in model.seen[0]
 
 
 @pytest.mark.parametrize("edit", [False, True], ids=["same-model-other-profile", "new-credential"])
@@ -121,9 +90,7 @@ async def test_older_window_cannot_send_under_a_new_account_but_can_recover_comp
     answer = (await call(client, "GET", f"/nodes/{node}/messages"))[-1]
     abstract = f"/regions/{region['id']}/abstract"
     report = f"/api/v1/regions/{region['id']}/analysis/bigbang"
-    requests = [(abstract, {})] + [
-        (f"/nodes/{node}/{task}", {"messageId": answer["id"]}) for task in ("knowledge", "follow-ups")
-    ]
+    requests = [(abstract, {}), (f"/nodes/{node}/follow-ups", {"messageId": answer["id"]})]
     completed = []
     for path, more in requests:
         body = {"requestId": new_id(), "modelVersion": 0, **more}

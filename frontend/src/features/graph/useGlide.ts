@@ -2,11 +2,13 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { calm } from '../../shared/motion';
 import { plan, positionsAt, type Flight } from './glide';
 import type { Point } from './layout';
-import type { Entrance } from './stage';
+import type { Stage } from './stage';
+import type { Growth } from './growth';
 
 interface GlideOptions {
   onFrame: (points: Map<string, Point>) => void;
-  births: Map<string, Entrance>;
+  births: Stage['births'];
+  growth: Map<string, Growth>;
   parentOf: (id: string) => string | null;
   /** 走完一段要多久，毫秒。 */
   duration: number;

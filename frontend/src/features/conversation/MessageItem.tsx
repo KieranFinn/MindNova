@@ -1,28 +1,33 @@
 import { memo, startTransition, useLayoutEffect, useRef, useState } from 'react';
+import type { BranchTrigger } from '../intent/useIntentEngine';
 import { perFrame } from '../../shared/motion';
 import { Thinking } from '../../shared/Thinking';
 import { AnswerIllustrations } from '../interactive/AnswerIllustrations';
 import type { Anchor, EvidenceSpan, Message, StreamState } from '../../shared/types';
 import { FollowUps } from '../analysis/FollowUps';
-import { NameForm } from '../../shared/NameForm';
+import { useTarget } from '../analysis/AnalysisAccess';
 import { markRange, rangeOf } from './locate';
 import { InlineAnswer } from '../interactive/InlineAnswer';
 import { HtmlContent } from '../interactive/html/HtmlContent';
 import { ContextReceipt } from './ContextDetails';
 import { isPending } from './useMessageStream';
+import { replyFeedback, type ModelField } from './thread';
 
 export interface MessageActions {
-  onBranch: (anchor: Anchor, title: string) => void;
+  trigger?: BranchTrigger;
   onAsk: (anchor: Anchor, question: string) => Promise<void>;
-  /** 灵感胶囊里没有知识卡，就不给。 */
-  onKnowledge?: (message: Message) => void;
   onRetry: (nodeId: string, requestId: string) => void;
+  onRepair: (field: ModelField) => void;
+  modelVersion?: number;
+  onNavigate: (nodeId: string, messageId?: string, quote?: string, span?: EvidenceSpan) => void;
 }
 
 interface MessageItemProps extends MessageActions {
   message: Message;
+  issue?: StreamState;
   output?: StreamState['output'];
   canBranch: boolean;
+  answering: boolean;
   retryRequestId: string | null;
   /** 从引用跳过来的时刻；每次跳转都不同，所以同一条点两次也会再闪一下。 */
   highlightedAt: number | null;
@@ -43,17 +48,34 @@ function useAnswer(output: StreamState['output']) {
   return text;
 }
 
+/** 仅参与排版，按实际字宽、折行和接收方说明预留高度，避免读回时把最后一行往上挤。 */
+const PendingFooter = memo(function PendingFooter({ branch }: { branch: boolean }) {
+  const target = useTarget('followUps');
+  return <div className="pending-footer" aria-hidden="true">
+    <div className="message-actions">
+      {branch && <><span className="text-button branch-button" data-label="从这里分支" />
+        <span className="text-button follow-up-toggle" data-label="追问建议" /></>}
+      <span className="text-button" data-label="图解" />
+      <span className="text-button" data-label="生题" />
+      <span className="text-button" data-label="复制" />
+      {branch && target?.note && <span className="analysis-access panel-description" data-label={target.note} />}
+    </div>
+  </div>;
+});
+
 export const MessageItem = memo(function MessageItem({
-  message, output, canBranch, retryRequestId, highlightedAt, highlightedQuote, highlightedSpan, onBranch, onAsk, onKnowledge, onRetry,
+  message, output, canBranch, retryRequestId, highlightedAt, highlightedQuote, highlightedSpan, trigger, onAsk, onRetry,
+  issue, onRepair, modelVersion, onNavigate, answering,
 }: MessageItemProps) {
   const text = useAnswer(output);
   const streaming = !!output;
   const content = streaming ? text : message.content;
-  const [branching, setBranching] = useState(false);
   const article = useRef<HTMLElement>(null);
   // 能指到具体哪一句，就只标那一句，整条消息不闪
   const [exact, setExact] = useState(false);
   const complete = message.role === 'assistant' && message.status === 'completed';
+  const feedback = retryRequestId || issue ? replyFeedback(message, issue, modelVersion) : undefined;
+  const waiting = message.status === 'generating' && !content;
   const anchor = { nodeId: message.nodeId, messageId: message.id };
   const stale = highlightedSpan && message.revision && message.revision !== highlightedSpan.revision;
 
@@ -69,7 +91,7 @@ export const MessageItem = memo(function MessageItem({
   }, [highlightedAt, highlightedQuote, highlightedSpan, message.content, stale]);
 
   return (
-    <article
+    <><article
       ref={article}
       data-message-id={streaming ? undefined : message.id}
       data-testid={streaming ? 'stream-' + message.nodeId : undefined}
@@ -79,53 +101,44 @@ export const MessageItem = memo(function MessageItem({
     >
       {stale && <span className="warning-banner" role="alert">原消息有变化，请重新核对出处。</span>}
       {highlightedAt && !stale && !exact && <span key={highlightedAt} className="highlight-flash" />}
-      <div className="message-meta">
+      {!waiting && <div className="message-meta">
         <span>{message.role === 'user' ? '你' : 'MindNova'}</span>
         {message.seq > 0 && <span>#{message.seq}</span>}
         {message.status === 'interrupted' && <span className="status-badge">未完成</span>}
-        {message.status === 'generating' && (!streaming || content) &&
-          <span className="waiting">{streaming ? '正在回答' : '正在生成，请稍等…'}</span>}
-      </div>
-      {streaming && !content ? <Thinking label="正在思考…" /> : message.role === 'assistant'
+        {message.status === 'generating' && <span className="waiting">正在回答</span>}
+      </div>}
+      {waiting ? <Thinking label="正在准备回答…" /> : message.role === 'assistant'
         ? <InlineAnswer text={content} messageId={message.id} requestId={message.requestId} complete={complete} streaming={streaming} />
         : <HtmlContent text={message.content} complete={message.status === 'completed'} authored={message.role === 'user'} />}
-      {complete && message.context && <ContextReceipt trace={message.context} />}
-      {!complete && message.context?.audit?.status === 'partial' && <div className="receipt">已收到部分回答，停止前的内容可能已计费。</div>}
-      {message.role === 'user' && message.context?.audit?.status === 'notSent' && <div className="receipt">未提交给模型，请核对本次来源后重试。</div>}
-      {message.role === 'user' && message.context?.audit?.status === 'unknown' && <div className="receipt">没有收到回答，无法确认服务端是否已受理。重试可能再次计费。</div>}
+      {streaming && !waiting && <PendingFooter branch={canBranch && !!trigger} />}
+      {complete && message.context && <ContextReceipt trace={message.context} message={message} onNavigate={onNavigate} />}
       {complete && (
         <AnswerIllustrations key={message.id} message={message} article={article}>
-          {canBranch && (
+          {canBranch && trigger && (
             <>
               <button
                 type="button"
                 className="text-button branch-button"
-                aria-expanded={branching}
-                onClick={() => setBranching(!branching)}
+                aria-expanded={trigger.active === message.id}
+                disabled={answering}
+                title={trigger.note}
+                onClick={() => trigger.open(anchor)}
               >
                 从这里分支
               </button>
-              <FollowUps anchor={anchor} onAsk={onAsk} />
+              <FollowUps anchor={anchor} onAsk={onAsk} blocked={answering} />
             </>
           )}
-          {onKnowledge && <button type="button" className="text-button" onClick={() => onKnowledge(message)}>知识卡</button>}
         </AnswerIllustrations>
       )}
-      {retryRequestId && (
-        <div className="message-actions">
-          <span className="muted">这个问题还没有得到完整回答</span>
-          <button type="button" className="text-button branch-button" onClick={() => onRetry(message.nodeId, retryRequestId)}>
-            重新生成
-          </button>
-        </div>
-      )}
-      {canBranch && branching && (
-        <NameForm cancel className="branch-form" label="分支标题" buttonClass="button primary" submitLabel="创建分支"
-          initial={`探索 ${message.seq}`}
-          onSubmit={(title) => onBranch(anchor, title)}
-          onDone={() => setBranching(false)}
-        />
-      )}
     </article>
+    {feedback && <div className="message-feedback" role="alert">
+      <span>{feedback.reason}</span>
+      {retryRequestId && <button type="button" className="text-button branch-button"
+        onClick={() => feedback.field ? onRepair(feedback.field) : onRetry(message.nodeId, retryRequestId)}>
+        {feedback.action ?? (issue?.checkReply ? '重试原请求' : '重新生成')}
+      </button>}
+    </div>}
+    </>
   );
 });

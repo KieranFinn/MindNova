@@ -1,18 +1,5 @@
 import type { Message } from './talk';
 
-export interface KnowledgeCard {
-  id: string;
-  regionId: string;
-  nodeId: string;
-  sourceMessageId: string;
-  version: number;
-  locked: boolean;
-  content: string;
-  createdAt: string;
-  score?: number | null;
-  matchedKeywords?: string[];
-}
-
 export interface NodeDensity {
   node_id: string;
   title: string;

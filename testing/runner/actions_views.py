@@ -57,18 +57,6 @@ class Tree:
             run.world.record_knowledge(step.target, "view_tree", **content)
 
 
-@action("views.template")
-class Template:
-    def api(run: Run, step: Step):
-        body = {**mutation(run, step, "network"), "template": step.data["template"]}
-        return run.api.call("PUT", f"/regions/{step.real}/views/network", body)
-
-    def settle(run: Run, step: Step, result: dict):
-        content = run.world.knowledge.change_view(step.target, "network", {"template": step.data["template"]})
-        check(content, view_content(run.b.named(result)))
-        run.world.record_knowledge(step.target, "view_tree", **content)
-
-
 @action("views.location", drivers=("api",))
 class Location:
     """固定坐标可在多次运行间逐帧比较。鼠标拖拽和取消整理由 views.spec.ts 驱动。"""

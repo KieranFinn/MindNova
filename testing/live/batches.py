@@ -78,7 +78,7 @@ def _manifest(requests: list[dict], key: str) -> list[dict]:
     for sample in requests:
         _check(sample, key)
         messages = sample["messages"]
-        fingerprint, _ = normalize({"model": MODEL, "messages": messages})
+        fingerprint = normalize({"model": MODEL, "messages": messages})
         if [msg["role"] for msg in messages] != ["system", "user"] or any(set(msg) != {"role", "content"} for msg in messages):
             raise NoRecording("冻结批次消息格式错误")
         # 完整提示可由冻结样本重建，不在录制目录再存一份。

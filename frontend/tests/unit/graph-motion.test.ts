@@ -95,3 +95,57 @@ test('虚转实的轮廓在刷新后继续闭合，切回虚影立即结束', ()
   assert.equal(fresh.next, 10 + timing.move);
   assert.equal(timeStage(advance(fresh, { root, b: hint }, 'scene'), fresh, 40, timing.move).next, Infinity);
 });
+
+import { endOf, GROWTH_TIME, scheduleGrowth, stageBudget, travel } from '../../src/features/graph/growth.ts';
+import { predictionLayout } from '../../src/features/graph/predictionLayout.ts';
+
+test('曲线先到，再舒展。四项同批错开且能在一个节拍内结束，减弱动态不排队',()=>{
+  const a=scheduleGrowth('rise',10,GROWTH_TIME,0);
+  const b=scheduleGrowth('rise',10,GROWTH_TIME,3);
+  assert.equal(b.at-a.at,435);
+  assert.ok(endOf(b)<=GROWTH_TIME+10);
+  assert.ok(travel(a,a.open).progress>.95 && travel(a,a.at+200).dot>.5);
+  assert.equal(travel(a,endOf(a)).dot,0);
+  assert.equal(stageBudget(0,false),0);
+  assert.equal(scheduleGrowth('appear',1,GROWTH_TIME,0).open,1);
+  const seen=new Map([['parent',point(0)]]);
+  const target=new Map([['parent',point(15)],['child',point(120)]]);
+  const move=plan(new Map(),seen,target,1,{births:new Map([['child','grow']]),parentOf:()=> 'parent',
+    growth:new Map([['child',b]])});
+  assert.deepEqual([...move.keys()],['parent']);
+});
+test('四条流的到达次序不改变前面的槽位和取景范围，也不预建空方向',()=>{
+  const parent=newNode('r','p','灯');
+  const items=Array.from({length:4},(_,i)=>({...parent,id:'node'+i,parentId:parent.id}));
+  for(const size of [{width:344,height:610},{width:1200,height:660},{width:335,height:292},{width:262,height:222}]){
+    const one=predictionLayout(parent,items.slice(0,1),size,4,0);
+    const many=predictionLayout(parent,items,size,4,0);
+    assert.deepEqual(many.slots,one.slots);
+    assert.deepEqual(many.positions.slice(0,2),one.positions);
+    assert.equal(Object.keys(one.shown).length,2);
+  }
+});
+
+test('长列表按实际空间分页，切到尾项仍有定位，后来的节点不改变已有槽位', () => {
+  const parent = newNode('r','p','光');
+  for (const limit of [8, null]) {
+    const items = Array.from({length:limit ?? 29}, (_,i) => ({...parent,id:'child'+i,parentId:parent.id}));
+    for (const size of [{width:265,height:375}, {width:300,height:500}, {width:340,height:425}, {width:500,height:620}, {width:1120,height:714}]) {
+      const one = predictionLayout(parent,items.slice(0,1),size,limit,0);
+      const last = predictionLayout(parent,items,size,limit,items.length-1);
+      if (size.width === 300 && limit === 8) {
+        assert.equal(last.pages,1);
+        assert.equal(last.positions.length,9);
+      }
+      assert.equal(last.page, last.pages-1);
+      assert.ok(last.shown[items.at(-1)!.id]);
+      const shown = [];
+      for (let page=0;page<last.pages;page++) {
+        const view = predictionLayout(parent,items,size,limit,0,page);
+        assert.deepEqual(view.slots,one.slots);
+        shown.push(...view.positions.slice(1).map(p => p.nodeId));
+      }
+      assert.deepEqual(shown,items.map(item => item.id));
+    }
+  }
+});

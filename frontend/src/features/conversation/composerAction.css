@@ -1,0 +1,179 @@
+/* 固定命中区域。发光和图标切换不改变输入框宽度或光标位置。 */
+.draft-entry {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+.draft-entry:has(.intent-dismiss) :is(textarea,.intent-stream) { padding-right: calc(var(--s-32) + var(--s-8)); }
+.draft-entry textarea.intent-ghost.streaming::placeholder { color: transparent; opacity: 0; }
+.intent-stream {
+  position: absolute; inset: 1px; overflow: hidden; pointer-events: none; user-select: none;
+  color: var(--muted); font-size: var(--f-15); line-height: 1.6; white-space: pre-wrap;
+  padding: var(--s-8) var(--s-12); overflow-wrap:anywhere;
+}
+.intent-field .intent-stream { inset: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .intent-stream span { animation: fade-in var(--t-quick) var(--ease); }
+}
+@media (max-width: 699px) {
+  .intent-stream { font-size: var(--f-16); }
+}
+.draft-entry .intent-dismiss {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: var(--s-4);
+  right: var(--s-4);
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: var(--r-full);
+  color: var(--muted);
+}
+.composer-action {
+  --key-size: var(--touch);
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(var(--key-size) + var(--s-12));
+  aspect-ratio: 1;
+  margin-block: var(--s-4);
+  border-radius: var(--r-full);
+  color: var(--accent);
+}
+.composer-action .send-button {
+  display: grid;
+  position: relative;
+  place-items: center;
+  width: var(--key-size);
+  height: var(--key-size);
+  padding: 0;
+  border-radius: var(--r-full);
+  background: var(--accent);
+  color: var(--on-accent);
+  transition: background-color var(--t-quick), color var(--t-quick), transform var(--t-move) var(--ease-settle);
+}
+.send-button svg { pointer-events: none; }
+.send-button:disabled {
+  opacity: 1;
+  background: color-mix(in srgb, var(--accent) 14%, var(--card));
+  color: var(--muted);
+}
+.send-button:not(:disabled):hover { background: var(--accent-hover); }
+.send-button[data-action="predict"] { color: var(--accent); background: var(--accent-soft); }
+.send-button[data-action="predict"]:hover { color: var(--on-accent); }
+.composer-action:has(:focus-visible) .intent-light { opacity: 0; }
+.intent-light {
+  color: var(--lamp);
+  opacity: var(--lamp-strength);
+  position: absolute;
+  inset: var(--s-2);
+  border-radius: inherit;
+  pointer-events: none;
+  transition: opacity var(--t-quick);
+}
+.intent-light::before, .intent-light::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity var(--t-move) var(--ease), border-color var(--t-move);
+}
+.intent-light::before { border: 1px solid currentColor; }
+.intent-light::after {
+  border: 1.5px solid currentColor;
+  box-shadow: 0 0 9px color-mix(in srgb, currentColor 55%, transparent);
+}
+[data-signal="off"] .intent-light { display: none; }
+[data-signal="idle"] .intent-light::before { opacity: .32; }
+:is([data-signal="working"], [data-signal="answering"]) .intent-light::before { opacity: .46; }
+:is([data-signal="working"], [data-signal="answering"]) .intent-light::after { opacity: .95; }
+[data-signal="ready"] .intent-light::before { opacity: .92; border-width: 2px; }
+[data-signal="ready"] .intent-light::after { opacity: .32; }
+[data-signal="failed"] .intent-light::before { opacity: 1; border: 2px dashed currentColor; }
+.intent-status [data-warning] { color: var(--warn); }
+.prediction-warning {
+  position: absolute; z-index: var(--z-popover); inset: 0 0 auto auto; display: grid; place-items: center;
+  width: var(--s-16); height: var(--s-16); border-radius: var(--r-full); pointer-events: none;
+  color: var(--warn); background: var(--warn-soft); box-shadow: 0 0 0 1px var(--warn);
+  font: 700 var(--base-12, var(--f-12))/1 system-ui, sans-serif;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .send-button:not(:disabled):active { transform: scale(.93); transition-duration: var(--t-press); }
+  .send-button svg { animation: key-appear var(--t-move) var(--ease-settle); }
+  .intent-light[data-motion="breath"]::after {
+    animation: intent-breath var(--lamp-time) ease-in-out infinite;
+  }
+  .intent-light[data-motion="pulse"]::after {
+    animation: intent-settle var(--lamp-time) var(--ease);
+  }
+}
+@keyframes key-appear {
+  from { opacity: .2; transform: scale(.78) translateY(1px); }
+}
+@keyframes intent-breath {
+  0%, 100% { opacity: .32; transform: scale(.945); }
+  47% { opacity: 1; transform: scale(1.097); }
+}
+@keyframes intent-settle {
+  from { opacity: .85; transform: scale(1.085); }
+}
+@media (pointer: coarse) {
+  .draft-entry:has(.intent-dismiss) :is(textarea,.intent-stream) { padding-right: calc(var(--touch) + var(--s-8)); }
+  .draft-entry .intent-dismiss { inset: 0 0 auto auto; width: var(--touch); height: var(--touch); }
+}
+
+/* 只短暂覆盖预测环。变色不修改发送键动作和原本的工作状态。 */
+.drift-candidate { color: var(--drift); }
+.drift-light {
+  color: var(--lamp);
+  opacity: var(--lamp-strength);
+  pointer-events: none;
+  position: absolute;
+  inset: 1px;
+  border-radius: inherit;
+  border: 3px solid currentColor;
+  box-shadow: inset 0 0 0 1px var(--bg), 0 0 13px color-mix(in srgb, currentColor 60%, transparent);
+}
+.drift-light[data-motion="pulse"] { animation: drift-pulse var(--lamp-time) ease-in-out both; }
+.drift-light[data-motion="breath"] { animation: drift-breath var(--lamp-time) ease-in-out both; }
+.drift-light[data-motion="steady"] { animation: drift-hold var(--lamp-time) steps(1) both; }
+.drift-light[data-stage="2"] { border-width: 4px; }
+@keyframes drift-pulse {
+  0%, 100% { opacity: 0; transform: scale(1); }
+  12%, 67% { opacity: var(--lamp-strength); transform: scale(1.09); }
+  40% { opacity: calc(.84 * var(--lamp-strength)); transform: scale(1.01); }
+}
+@keyframes drift-breath {
+  0%,100% { opacity: 0; transform: scale(.98); }
+  45% { opacity: var(--lamp-strength); transform: scale(1.1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drift-light[data-motion] { animation: drift-hold var(--lamp-time) steps(1) both; }
+}
+@keyframes drift-hold { from { opacity: var(--lamp-strength); } to { opacity: 0; } }
+.drift-offer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--s-8);
+  padding: var(--s-4) var(--s-12);
+  color: var(--muted);
+  font-size: var(--f-13);
+  overflow-wrap: anywhere;
+}
+.drift-candidate {
+  max-width: 100%;
+  padding: var(--s-4) var(--s-12);
+  border: 1px dashed currentColor;
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.drift-offer button { min-height: 32px; }
+.drift-offer button + button { color: var(--muted); }

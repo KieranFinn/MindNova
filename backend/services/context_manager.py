@@ -4,24 +4,19 @@ from domain.study import StudyChoice
 from services.study_context import Material, POLICY, StudyContext
 from domain.context_policy import Restrictions, wants_page
 from domain.context_window import WindowLimits, plan_recent
-from domain.knowledge_search import rank_knowledge
 from domain.figure_blocks import for_context
 from domain.figures import Instruction
 from domain.message import ContextTrace, LLMMessage, Message, format_messages
 from domain.node import Node
-from domain.references import Reference
-from domain.ports import KnowledgeRepository, MergeRepository, MessageRepository, NodeRepository, NodeSummaryRepository, UnitOfWork
+from domain.ports import MergeRepository, MessageRepository, NodeRepository, NodeSummaryRepository, UnitOfWork
 from services import prompts
-from services.errors import ConflictError, ContextBudgetExceeded, InvalidReferenceError
+from services.errors import ContextBudgetExceeded, InvalidReferenceError
 from services.node_summaries import MessageSummarizer, NodeSummaries
 from services.tokens import CharTokenEstimator, TokenEstimator
 from services.visibility import Segment, ancestry, visible_ranges, visible_segments
 
-# 摘要和知识合起来最多占总预算的四分之一，知识自己最多占一成。
+# 历史原文放不下时，最多给摘要预留总预算的四分之一。
 SUPPORT_SHARE = 0.25
-KNOWLEDGE_SHARE = 0.10
-KNOWLEDGE_LIMIT = 5
-KNOWLEDGE_MIN_SCORE = 0.3
 MIN_BLOCK_TOKENS = 20
 
 
@@ -53,8 +48,6 @@ class ContextPlan:
     recent: list[list[Message]]
     # 融合节点开头的摘要：节点编号 → （文字，融合编号）
     openings: dict[str, tuple[str, str]]
-    knowledge: str | None
-    knowledge_ids: tuple[str, ...]
     # 还剩多少可以给摘要
     spare: int
     # 问题和融合摘要是一定要带的，它们自己就放不下时，还差多少
@@ -62,14 +55,13 @@ class ContextPlan:
     # 普通聊天的可选输出格式说明。与图解追问互斥，和本次问题合并计费估算。
     output_tokens: int = 0
     study: Material = Material()
-    knowledge_versions: tuple[int, ...] = ()
 
 
 class ContextManager:
     """决定模型看得到什么。
 
     可见范围：当前节点的全部历史，加上每一层祖先截止到分叉那句回答的历史。
-    兄弟分支、锚点之后的内容、其他区域，一律不可见，摘要和知识也按同一条线过滤。
+    兄弟分支、锚点之后的内容、其他区域，一律不可见，摘要和获准的学习记录也受可见范围约束。
     """
 
     def __init__(
@@ -81,7 +73,6 @@ class ContextManager:
         node_repo: NodeRepository,
         config: ContextWindowConfig | None = None,
         token_estimator: TokenEstimator | None = None,
-        knowledge_repo: KnowledgeRepository | None = None,
         merge_repo: MergeRepository | None = None,
         study: StudyContext | None = None,
     ):
@@ -89,7 +80,6 @@ class ContextManager:
         self.node_repo = node_repo
         self.config = config or ContextWindowConfig(max_context_messages=10)
         self.token_estimator = token_estimator or CharTokenEstimator()
-        self.knowledge_repo = knowledge_repo
         self.merge_repo = merge_repo
         self.study = study
         self.summaries = NodeSummaries(summary_repo, summarizer, unit_of_work, self.cost)
@@ -102,13 +92,13 @@ class ContextManager:
         return path
 
     def afford(
-        self, instruction: Instruction | None, content: str, opening: int, reference: Reference | None,
+        self, instruction: Instruction | None, content: str, opening: int,
     ) -> Instruction | None:
         """可选图示不挤占必要资料。显式选中的图示无法带上时，如实报超限，不能静默忽略。"""
         if not instruction or instruction.focus:
             return instruction
         limit = self.config.max_context_tokens
-        available = limit - opening - self.reference_cost(reference) - self.cost_text("user", content.strip())
+        available = limit - opening - self.cost_text("user", content.strip())
         return instruction if self.instruction_cost(instruction) <= min(limit // 3, available) else None
 
     def instruction_cost(self, instruction: Instruction | None) -> int:
@@ -118,22 +108,17 @@ class ContextManager:
         return self.cost_text("system", instruction.text) + extra
 
     def assert_fits(
-        self, content: str, opening: int = 0, reference: Reference | None = None, instruction: Instruction | None = None,
+        self, content: str, opening: int = 0, instruction: Instruction | None = None,
     ) -> None:
         """落库之前先看本轮输入自己放不放得下，放不下就明确拒绝。opening 是一定要带的融合摘要。"""
-        missing = self.cost_text("user", content) + opening + self.reference_cost(reference) - self.config.max_context_tokens
+        missing = self.cost_text("user", content) + opening - self.config.max_context_tokens
         missing += self.instruction_cost(instruction)
         if missing > 0 and instruction:
             raise ContextBudgetExceeded(f"问题和图示参数超出上限约 {missing} token，请精简问题或取消追问图示")
-        if missing > 0 and reference:
-            raise ContextBudgetExceeded(f"问题和参考资料超出上限约 {missing} token，请精简问题或少选几张卡")
         if missing > 0:
             raise ContextBudgetExceeded(
                 f"这条消息太长，超过了 {self.config.max_context_tokens} token 的上下文上限，请拆开再发"
             )
-
-    def reference_cost(self, reference: Reference | None) -> int:
-        return self.cost_text("system", reference.text) if reference else 0
 
     def output_cost(self, question: str | None, instruction: Instruction | None, spare: int) -> int:
         """只使用本轮问题、必带材料和最近对话之外的余额，不因格式提示挤掉上文。"""
@@ -161,14 +146,14 @@ class ContextManager:
         return (await self.build(node_id, current_message_id)).messages
 
     async def _budget(
-        self, question: str | None, openings: dict[str, tuple[str, str]], reference: Reference | None,
+        self, question: str | None, openings: dict[str, tuple[str, str]],
         instruction_tokens: int, study: StudyChoice | None, current: Segment,
     ) -> tuple[int, Material]:
         """先扣必带内容。学习材料最多用剩余的三分之一，来源由各自的策略先筛选。"""
         limit = self.config.max_context_tokens
         available = limit - (self.cost_text("user", question) if question else 0)
         available -= sum(self.cost_text("system", text) for text, _ in openings.values())
-        available -= self.reference_cost(reference) + instruction_tokens
+        available -= instruction_tokens
         if available < 0 or not self.study or not study:
             return available, Material()
         material = await self.study.select(*current, question, study, self.cost_text,
@@ -178,7 +163,7 @@ class ContextManager:
         return available, material
 
     async def plan(
-        self, node_id: str, question: str | None = None, before: int | None = None, reference: Reference | None = None,
+        self, node_id: str, question: str | None = None, before: int | None = None,
         instruction: Instruction | None = None, study: StudyChoice | None = None,
         restrictions: Restrictions = Restrictions(),
     ) -> ContextPlan:
@@ -186,22 +171,19 @@ class ContextManager:
         visible = await self._visible_segments(node_id, before)
         segments = [(n, [for_context(m) for m in messages]) for n, messages in visible]
         openings = await self._openings([node for node, _ in segments])
-        available, material = await self._budget(question, openings, reference, self.instruction_cost(instruction),
+        available, material = await self._budget(question, openings, self.instruction_cost(instruction),
                                                  study, segments[-1])
         if available < 0:
-            return ContextPlan(segments, [[] for _ in segments], openings, None, (), 0, -available)
+            return ContextPlan(segments, [[] for _ in segments], openings, 0, -available)
 
         recent = self._choose_recent([messages for _, messages in segments], available)
         spare = available - sum(self.cost(message) for messages in recent for message in messages)
-        knowledge, knowledge_ids, editions = await self._knowledge_text(segments, recent, question, spare, material.familiar)
-        if knowledge:
-            spare -= self.cost_text("system", knowledge)
         output = self.output_cost(question, instruction, spare)
-        return ContextPlan(segments, recent, openings, knowledge, knowledge_ids, spare - output,
-                           output_tokens=output, study=material, knowledge_versions=editions)
+        return ContextPlan(segments, recent, openings, spare - output,
+                           output_tokens=output, study=material)
 
     async def build(
-        self, node_id: str, current_message_id: str | None = None, reference: Reference | None = None,
+        self, node_id: str, current_message_id: str | None = None,
         instruction: Instruction | None = None, study: StudyChoice | None = None,
         restrictions: Restrictions = Restrictions(),
     ) -> BuiltContext:
@@ -209,7 +191,7 @@ class ContextManager:
         if current_message_id and (current is None or current.node_id != node_id):
             raise InvalidReferenceError("Current message is not on this node")
         plan = await self.plan(
-            node_id, current.content if current else None, current.seq if current else None, reference, instruction, study, restrictions,
+            node_id, current.content if current else None, current.seq if current else None, instruction, study, restrictions,
         )
         if plan.missing:
             raise ContextBudgetExceeded(f"问题和所需原文超过输入预算约 {plan.missing} token，请指定更短的片段或提高输入预算")
@@ -229,10 +211,6 @@ class ContextManager:
             context.extend(format_messages(messages))
         if plan.study.text:
             context.append(LLMMessage(role="system", content=plan.study.text))
-        if plan.knowledge:
-            context.append(LLMMessage(role="system", content=plan.knowledge))
-        if reference:
-            context.append(LLMMessage(role="system", content=reference.text))
         if instruction and instruction.readings:
             # 与当轮问题相邻，适配器合并为同一条 user。原始提问和历史消息保持原样。
             context.append(LLMMessage(role="user", content=instruction.readings))
@@ -244,13 +222,10 @@ class ContextManager:
                 own_messages=len(plan.recent[-1]),
                 inherited_messages=sum(len(messages) for messages in plan.recent[:-1]),
                 summarized_nodes=summarized,
-                knowledge_ids=plan.knowledge_ids,
-                knowledge_versions=plan.knowledge_versions,
                 study_seqs=plan.study.seqs,
                 study_cutoff=plan.study.cutoff or None,
                 study_policy=POLICY if plan.study.seqs else None,
                 merge_ids=tuple(merge_id for _, merge_id in plan.openings.values()),
-                reference_ids=reference.ids if reference else (),
                 figure_id=focus.id if focus else None,
                 figure_revision=focus.revision if focus else None,
                 used=self.token_estimator.estimate_messages(context),
@@ -271,69 +246,8 @@ class ContextManager:
         everything = sum(self.cost(message) for messages in histories for message in messages)
         if everything <= available and all(len(messages) <= limit for messages in histories):
             return histories
-        # 有内容放不下，就给摘要和知识留出空间，不让它们被原文挤掉
         reserved = min(int(self.config.max_context_tokens * SUPPORT_SHARE), available // 2)
         return plan_recent(histories, WindowLimits(limit, available - reserved), self.cost)
-
-    async def visible_cards(self, node_id: Node | str, repo: KnowledgeRepository, segments: list[Segment] | None = None):
-        if segments:
-            path = [n for n, _ in segments]
-            owners = {m.id: n.id for n, messages in segments for m in messages
-                      if m.status == "completed" and m.role == "assistant"}
-            cards = await repo.list_visible(path)
-        else:
-            path, limits = await visible_ranges(self.node_repo, self.message_repo, node_id)
-            cards = await repo.list_visible(path)
-            places = await self.message_repo.answer_positions({card.source_message_id for card in cards})
-            owners = {mid: owner for mid, (owner, seq) in places.items()
-                      if owner in limits and (limits[owner] is None or seq <= limits[owner])}
-        return [c for c in cards if owners.get(c.source_message_id) == c.node_id]
-
-    async def recheck_cards(self, node_id: str, trace: ContextTrace) -> None:
-        if trace.knowledge_ids and self.knowledge_repo:
-            cards = {c.id: c.version for c in await self.visible_cards(node_id, self.knowledge_repo)}
-            if tuple(cards.get(key) for key in trace.knowledge_ids) != trace.knowledge_versions:
-                raise ConflictError("准备回答期间知识卡有变化，请重新发送。")
-
-    async def _knowledge_text(
-        self,
-        segments: list[Segment],
-        recent: list[list[Message]],
-        question: str | None,
-        budget: int,
-        familiar: tuple[tuple[str, str], ...] = (),
-    ) -> tuple[str | None, tuple[str, ...], tuple[int, ...]]:
-        if self.knowledge_repo is None or question is None:
-            return None, (), ()
-        visible = {message.id for _, messages in segments for message in messages}
-        in_window = {message.id for messages in recent for message in messages}
-        # 来源原文已经在窗口里的卡片不再重复带入
-        candidates = [
-            card
-            for card in await self.visible_cards(segments[-1][0].id, self.knowledge_repo, segments)
-            if card.source_message_id in visible and card.source_message_id not in in_window
-        ]
-        matches = [
-            match
-            for match in rank_knowledge(candidates, question, KNOWLEDGE_LIMIT)
-            if match.score >= KNOWLEDGE_MIN_SCORE
-        ]
-        if familiar:
-            def priority(match):
-                lowered = match.card.content.casefold()
-                known = any(mid == match.card.source_message_id and topic in lowered and topic not in question.casefold()
-                            for mid, topic in familiar)
-                return match.score * (.7 if known else 1)
-            matches.sort(key=priority, reverse=True)
-        limit = min(budget, int(self.config.max_context_tokens * KNOWLEDGE_SHARE))
-        while matches:
-            text = prompts.knowledge_block([match.card.content for match in matches])
-            if self.cost_text("system", text) <= limit:
-                ids = tuple(match.card.id for match in matches)
-                versions = tuple(match.card.version for match in matches)
-                return text, ids, versions
-            matches.pop()
-        return None, (), ()
 
     async def _summary_texts(self, plan: ContextPlan) -> tuple[list[str | None], tuple[str, ...], tuple[str, ...]]:
         """各来处的摘要、带了谁的摘要、谁的较早内容没能全带上。"""

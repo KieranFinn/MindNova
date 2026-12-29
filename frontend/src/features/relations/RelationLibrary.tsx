@@ -17,15 +17,20 @@ interface LibraryProps extends Comparison {
   onDone: (message: string) => void;
 }
 
-export function Manual({ regionId, focusId, nodes, busy, run, onEdit }: LibraryProps) {
+async function openPair(region: string, from: string, to: string, signal: AbortSignal, edit: LibraryProps['onEdit'],
+  saved?: SemanticRelation) {
+  const { draftId, items: [item] } = await compareRelations(region, from, to, signal);
+  if (signal.aborted) return;
+  if (!item) throw new Error('可用原话已变化，请重新寻找联系。');
+  edit({ item, ref: { draftId, proposalId: item.id }, saved });
+}
+
+export function ComparePair({ regionId, focusId, nodes, busy, run, onEdit }: LibraryProps) {
   const options = Object.values(nodes).filter((node) => !node.virtual && node.rounds > 0);
   const [first, setFirst] = useState(() => options.find((node) => node.id === focusId)?.id ?? options[0]?.id);
   const [second, setSecond] = useState(() => options.length === 2 ? options.find((n) => n.id !== first)?.id ?? '' : '');
   if (options.length < 2) return <div className="empty-panel">还需要两个有完整问答的正式节点。</div>;
-  const compare = () => run('正在比对原话…', async (signal) => {
-    const { draftId, items: [item] } = await compareRelations(regionId, first, second, signal);
-    onEdit({ item, ref: { draftId, proposalId: item.id } });
-  });
+  const compare = () => run('正在比对原话…', signal => openPair(regionId, first, second, signal, onEdit));
   return (
     <div className="relation-form">
       <Hint id="relations.manual" className="panel-description">选择两个节点，先看原话再判断。已经分过支的两个节点也可以比较。</Hint>
@@ -59,11 +64,8 @@ function Saved({ item, busy, run, regionId, nodes, onEdit, onDone, onVisit }: De
     await removeRelation(item);
     onDone('已撤下这条联系，原来的分支和对话都还在。');
   });
-  const compare = (again: boolean) => run('正在核对原话…', async (signal) => {
-    const draft = await compareRelations(regionId, fromId, toId, signal);
-    const [choice] = draft.items;
-    onEdit({ item: choice, ref: { draftId: draft.draftId, proposalId: choice.id }, saved: again ? item : undefined });
-  });
+  const compare = (again: boolean) => run('正在核对原话…', signal =>
+    openPair(regionId, fromId, toId, signal, onEdit, again ? item : undefined));
   return (
     <li className="relation-card">
       <h4><span>{relationLabels[kind]}</span>{a}{symmetric.has(kind) ? ' 和 ' : ' → '}{b}</h4>

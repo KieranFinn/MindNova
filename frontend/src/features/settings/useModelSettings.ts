@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
-import { getModelSettings } from '../../shared/api';
+import { getModelSettings, readLocalIntent } from '../../shared/api';
 import { displayModelVersion } from '../../shared/modelIntent';
+import { localAddress, originOf } from '../../shared/profileTemplate';
+import { realModelOnly } from '../../shared/shell';
 import { androidDocument } from '../../shared/transport';
 import type { ModelSettings } from '../../shared/types';
 
@@ -30,6 +32,21 @@ export function useModelSettings() {
     };
   }, [attempt]);
 
+  // 下载属于本机引擎。关闭设置不打断传输，完成后即停止轮询，不替之前的聊天补发请求。
+  const local = settings?.localIntent;
+  useEffect(() => {
+    if (!local?.target) return;
+    const controller = new AbortController();
+    const poll = () => readLocalIntent(controller.signal).then(next => {
+      if (controller.signal.aborted) return;
+      setSettings(prev => prev?.localIntent === local ? { ...prev, localIntent: next } : prev);
+    }, () => {
+      if (!controller.signal.aborted) timer = setTimeout(poll, 4000);
+    });
+    let timer = setTimeout(poll, 850);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [local]);
+
   const retrySettings = !settings && failed ? () => {
     setFailed(false);
     setAttempt(current => current + 1);
@@ -38,5 +55,7 @@ export function useModelSettings() {
     displayModelVersion(settings?.version);
     return () => displayModelVersion(undefined);
   }, [settings?.version]);
-  return { settings, setSettings, retrySettings };
+  const needsModel = realModelOnly && !!settings && (settings.provider === 'fake'
+    || (!localAddress(settings.baseUrl) && !settings.keyOrigins.includes(originOf(settings.baseUrl))));
+  return { settings, setSettings, retrySettings, needsModel };
 }

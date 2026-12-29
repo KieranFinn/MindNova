@@ -1,0 +1,191 @@
+{
+  "format": 1,
+  "id": "biology",
+  "parts": {
+    "cell": {
+      "label": "简化有核细胞",
+      "objects": [
+        {
+          "type": "sphere",
+          "material": "glass",
+          "opacity": 0.2
+        },
+        {
+          "type": "sphere",
+          "size": 0.44,
+          "pos": [
+            0.05,
+            -0.03,
+            0
+          ],
+          "color": "secondary",
+          "opacity": 0.8
+        },
+        {
+          "type": "sphere",
+          "size": 0.13,
+          "pos": [
+            0.01,
+            -0.03,
+            0.12
+          ],
+          "color": "warm"
+        },
+        {
+          "type": "sphere",
+          "size": [
+            0.082,
+            0.155,
+            0.09
+          ],
+          "pos": [
+            "0.345*cos(tau*i/n)",
+            "0.345*sin(tau*i/n)",
+            0
+          ],
+          "rot": [
+            0,
+            0,
+            "360*i/n"
+          ],
+          "count": 8,
+          "color": "accent"
+        }
+      ]
+    },
+    "duplex": {
+      "label": "双螺旋骨架",
+      "objects": [
+        {
+          "type": "tube",
+          "curve": [
+            ".295*cos(4*pi*u)",
+            ".295*sin(4*pi*u)",
+            "u-.5"
+          ],
+          "radius": 0.035
+        },
+        {
+          "type": "tube",
+          "curve": [
+            "-.295*cos(4*pi*u)",
+            "-.295*sin(4*pi*u)",
+            "u-.5"
+          ],
+          "radius": 0.035,
+          "color": "secondary"
+        },
+        {
+          "type": "cylinder",
+          "size": [
+            0.028,
+            0.028,
+            0.59
+          ],
+          "pos": [
+            0,
+            0,
+            "i/n-.5"
+          ],
+          "rot": [
+            0,
+            90,
+            "720*i/n"
+          ],
+          "count": 20,
+          "color": "warm"
+        }
+      ]
+    },
+    "vessel": {
+      "label": "半透明分层管壁",
+      "objects": [
+        {
+          "type": "surface",
+          "surface": [
+            ".5*cos(tau*u)",
+            ".5*sin(tau*u)",
+            "v-.5"
+          ],
+          "opacity": 0.23
+        },
+        {
+          "type": "surface",
+          "surface": [
+            ".35*cos(tau*u)",
+            ".35*sin(tau*u)",
+            "v-.5"
+          ],
+          "opacity": 0.3,
+          "color": "warm"
+        },
+        {
+          "type": "surface",
+          "count": 2,
+          "surface": [
+            "(.35+.15*v)*cos(tau*u)",
+            "(.35+.15*v)*sin(tau*u)",
+            "i-.5"
+          ],
+          "opacity": 0.48
+        }
+      ]
+    },
+    "axon": {
+      "label": "分段髓鞘神经纤维",
+      "objects": [
+        {
+          "type": "cylinder",
+          "size": [
+            0.31,
+            0.31,
+            1
+          ]
+        },
+        {
+          "type": "cylinder",
+          "size": [
+            0.67,
+            0.67,
+            0.14
+          ],
+          "pos": [
+            0,
+            0,
+            "(i+.5)/n-.5"
+          ],
+          "count": 6,
+          "opacity": 0.68,
+          "color": "secondary"
+        }
+      ]
+    },
+    "bone": {
+      "label": "简化长骨",
+      "objects": [
+        {
+          "type": "cylinder",
+          "size": [
+            0.42,
+            0.42,
+            0.73
+          ]
+        },
+        {
+          "type": "sphere",
+          "size": [
+            0.56,
+            0.73,
+            0.28
+          ],
+          "pos": [
+            "(i%2-.5)*.39",
+            0,
+            "(floor(i/2)-.5)*.72"
+          ],
+          "count": 4
+        }
+      ]
+    }
+  }
+}

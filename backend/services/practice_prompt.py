@@ -2,8 +2,8 @@
 from domain.practice import INITIAL, REFILL
 
 
-def practice_prompt(refill: bool) -> str:
-    size = REFILL if refill else INITIAL
+def practice_prompt(refill: bool, batch: int | None = None) -> str:
+    size = batch if batch is not None else REFILL if refill else INITIAL
     plan = (
         "这是在原练习的末尾追加少量新例子。focus 只给了需要再观察的考点和建议方向。"
         "有前置项就拆成一个更易区分的前提判断，再通过另一个情境复验。"
@@ -15,6 +15,9 @@ def practice_prompt(refill: bool) -> str:
         "条件与情境要实质变化，使本机可以在初次困难时提前安排变式。资料不足不硬凑成对题。"
         "最后一道可改一个关键条件提出反例，或延伸到可由当前原理推出的新情境。"
     )
+    if batch is not None:
+        plan += ("优先第一个 focus 所指的判据。辨析要对比最易混的条件，巩固或复验要换情境检查同一判据，"
+                 "迁移或探索要保留原理、改变环境。其余题覆盖不同角度，由浅到深，避免整批重复一种模式。")
     return ('PRACTICE_JSON\n' + _SCOPE + f'\n给出 {size} 道题。' + plan +
             '\n严格只返回 {"title":"短主题","items":[题目对象列表]}。每道题的格式如下。\n' + _QUESTION)
 

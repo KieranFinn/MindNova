@@ -23,12 +23,13 @@ export const HtmlContent = memo(function HtmlContent({ text, complete, streaming
     }
     return extractHtml(text, !!streaming);
   }, [text, complete, streaming, authored]);
-  if (!pieces) return <Markdown text={text} keepLineBreaks={authored} />;
+  if (!pieces) return <Markdown text={text} keepLineBreaks={authored} streaming={streaming} />;
   const simplify = !authored && pieces.some(part => part.type === 'html');
   return <>{pieces.map(piece => {
     if (piece.type === 'text') {
       const prose = simplify ? inlineProse(piece.text) : piece.text;
-      return prose.trim() ? <Markdown key={'text-' + piece.at} text={prose} keepLineBreaks={authored} /> : null;
+      return prose.trim() ? <Markdown key={'text-' + piece.at} text={prose} keepLineBreaks={authored}
+        streaming={streaming} /> : null;
     }
     if (piece.type === 'waiting' || !complete || streaming) {
       return <div key={'waiting-' + piece.at} className="figure-pending" role="status">正在接收交互页面…</div>;

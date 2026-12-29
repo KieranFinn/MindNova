@@ -56,14 +56,13 @@
 
 /* 节点位移和连线共用 useGlide 的逐帧坐标。入场只动卡片内层，不碰拖动命中范围。 */
 .node-stage { width: 100%; height: 100%; }
-.enter-grow, .enter-rise, .enter-appear { animation: node-in var(--node-step, var(--t-move)) var(--ease); }
-.enter-grow { transform-origin: 50% 0; }
-.enter-rise { transform-origin: 50% 100%; }
-@keyframes node-in { from { opacity: 0; transform: scale(.94); } }
+.growth-tail { fill: none; stroke: var(--accent); stroke-width: 2.6; stroke-linecap: round; }
+.growth-tip { fill: var(--accent); color: var(--accent); }
+.growth-tip circle:last-child { fill: var(--ink); }
+.growth-tail, .growth-tip { pointer-events: none; }
 .react-flow__node.leaving, .react-flow__edge.leaving { pointer-events: none; animation: fade-out var(--beat, var(--t-quick)) var(--ease-exit) forwards; }
 .react-flow__edge-path { transition: stroke var(--beat, var(--t-quick)), stroke-width var(--beat, var(--t-quick)) var(--ease); }
 .graph-section .graph-canvas { animation: fade-in var(--t-quick) var(--ease); }
-.graph-section .graph-canvas.unfold { animation: settle-in var(--t-travel) var(--ease); transform-origin: 50% 12%; }
 
 /* 联系面板从最近的边缘短距离进出。途中关闭时从当前进度返回，马上释放画布。 */
 .relations {
@@ -82,7 +81,7 @@
 .relations-body, .view-tools, .source-talk, .back-to-relations { animation: reveal var(--t-quick) var(--ease); }
 
 /* 拖动反馈立即出现，只有候选操作需要停留。 */
-.meet-zones span, .meet-reason, .interaction-marker { animation: soft-in var(--t-quick) var(--ease); }
+.meet-zones span, .interaction-marker { animation: soft-in var(--t-quick) var(--ease); }
 .merge-card, .held-bar { animation: reveal var(--t-move) var(--ease); }
 
 /* 由虚转实：虚线的缺口合上 */
@@ -126,7 +125,7 @@
 .rail { position: relative; isolation: isolate; }
 .rail[data-aligned]::before {
   position: absolute; top: 0; left: 0; width: var(--rail-width); height: var(--rail-height); border-radius: var(--r-6);
-  background: var(--card); box-shadow: 0 1px 4px var(--shadow); pointer-events: none; content: "";
+  background: var(--raised, var(--card)); box-shadow: 0 1px 4px var(--shadow); pointer-events: none; content: "";
   transform: var(--rail-at);
 }
 .rail[data-aligned="move"]::before {
@@ -134,7 +133,7 @@
 }
 .rail > button { position: relative; }
 .rail > button:is([aria-pressed="true"], [aria-selected="true"]) { color: var(--accent); font-weight: 650; background: transparent; }
-.rail:is(.tool-tabs, .rn-tabs, .rs-nav)::before { background: var(--accent-soft); box-shadow: none; }
+.rail:is(.tool-tabs, .rn-tabs, .rs-nav)::before { background: var(--raised, var(--accent-soft)); box-shadow: none; }
 .tool-tabs::before { border-radius: var(--r-10); }
 .tool-tabs button { min-width: 54px; padding-inline: var(--s-8); white-space: nowrap; }
 .tool-body { display: flex; flex: 1; flex-direction: column; min-height: 0; animation: fade-in var(--t-quick) var(--ease); }
@@ -142,15 +141,15 @@
 
 /* 同级行移动由 useFlip 接续。行高始终由内容决定，长标题不会在最后一帧跳动。 */
 .region-row, .tree-row { position: relative; transition: background-color var(--t-quick), color var(--t-quick); }
-:is(.region-row, .tree-row, .capsule-row, .knowledge-card).entering { animation: slide-item var(--t-move) var(--ease); }
-:is(.region-row, .tree-row, .capsule-row, .knowledge-card).leaving { pointer-events: none; animation: fade-out var(--t-quick) var(--ease-exit) forwards; }
+:is(.region-row, .tree-row, .capsule-row).entering { animation: slide-item var(--t-move) var(--ease); }
+:is(.region-row, .tree-row, .capsule-row).leaving { pointer-events: none; animation: fade-out var(--t-quick) var(--ease-exit) forwards; }
 .collapse-button.folded span { transform: rotate(-90deg); }
 .tree-action { transition: opacity var(--t-quick); }
 
 /* ── 对话 ── */
 
 .message.arriving, .message.streaming { animation: reveal var(--t-move) var(--ease); }
-.suggestion-list, .branch-form, .create-region-form, .confirm-link { animation: rise-in var(--t-move) var(--ease); }
+.suggestion-list, .create-region-form, .confirm-link { animation: rise-in var(--t-move) var(--ease); }
 
 /* 同为浅底或深底时，只在根元素上变色。跨明暗直接切换，避免中途前景与背景同色。 */
 :root[data-shifting="blend"] {

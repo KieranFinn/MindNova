@@ -5,7 +5,6 @@ import type { FigureState } from '../../features/interactive/state';
 export interface Policy {
   regionId: string;
   chat: boolean;
-  suggestCards: boolean;
   hasStudy: boolean;
   modelVersion: number;
   receiver: string;
@@ -24,7 +23,7 @@ export interface StudyRecord {
 
 export const studyPolicy = (node: string, signal?: AbortSignal) =>
   request<Policy>(`/nodes/${node}/study`, 'GET', undefined, signal);
-export const setStudyPolicy = (node: string, old: Policy, settings: Partial<Pick<Policy, 'chat' | 'suggestCards'>>) =>
+export const setStudyPolicy = (node: string, old: Policy, settings: Pick<Policy, 'chat'>) =>
   request<Policy>(`/nodes/${node}/study`, 'PUT', { ...settings, regionId: old.regionId, modelVersion: old.modelVersion });
 export const studyRecord = (regionId: string, seq: number, signal?: AbortSignal) =>
   request<StudyRecord>(`/regions/${encodeURIComponent(regionId)}/study/${seq}`, 'GET', undefined, signal);

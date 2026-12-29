@@ -2,7 +2,7 @@ import { chromium, expect, type Page } from '@playwright/test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { composer, createRegion, openRegions, rootAction } from './helpers';
+import { composer, createRegion, openRegions, regionActions, rootAction } from './helpers';
 import { compare, openBigBang, test } from './report-session';
 
 /** 别的测试同时也在记灵感胶囊。这里只看自己的，所以当作一条都没有。 */
@@ -24,6 +24,7 @@ const chooseMode = async (page: Page, mode: string) => {
 const pick = async (page: Page, mode: '永不' | '仅初次显示' | '一直') => {
   await openRegions(page);
   await page.getByRole('button', { name: /^设置/ }).first().click();
+  await page.getByRole('navigation',{name:'设置分类'}).getByRole('button',{name:'外观与提示'}).click();
   await chooseMode(page, mode);
   await page.getByRole('button', { name: '关闭设置' }).click();
 };
@@ -49,6 +50,7 @@ test('说明文字只按实际可见的时间记已读，回到窗口后继续�
 test('说明文字：默认只在第一次出现，正看着时一直都在，下次进来就安静了', async ({ page }) => {
   await page.goto('/');
   await createRegion(page, '说明文字');
+  await page.getByRole('button', { name: '展开灵感胶囊' }).click();
   await expect(page.locator('[data-hint="talk.first"]')).toBeVisible();
   await expect(composer(page)).toHaveAttribute('placeholder', /Shift \+ Enter/);
   await expect.poll(() => seen(page)).toEqual(expect.arrayContaining(['talk.first', 'graph.moves', 'capsule.what', 'composer.keys']));
@@ -65,6 +67,7 @@ test('说明文字：默认只在第一次出现，正看着时一直都在，�
   await expect(page.getByRole('button', { name: '向上归纳', exact: true }).first()).toBeVisible();
 
   await page.getByRole('button', { name: /^设置/ }).first().click();
+  await page.getByRole('navigation',{name:'设置分类'}).getByRole('button',{name:'外观与提示'}).click();
   await page.getByRole('button', { name: '重新显示初次说明' }).click();
   await page.getByRole('button', { name: '关闭设置' }).click();
   await expect(page.locator('[data-hint="talk.first"]')).toBeVisible();
@@ -77,7 +80,7 @@ test('说明文字：永不就一句都没有，一直就每次都有；要花�
   await pick(page, '永不');
   await expect.poll(() => shownHints(page)).toEqual([]);
   await compare(page, reports.examples[0]);
-  for (const name of ['知识', 'Big Bang', '图谱']) {
+  for (const name of ['学习记录', 'Big Bang', '图谱']) {
     if (name === 'Big Bang') await openBigBang(page, reports);
     else await page.getByRole('button', { name, exact: true }).click();
     expect(await shownHints(page), name).toEqual([]);
@@ -87,6 +90,7 @@ test('说明文字：永不就一句都没有，一直就每次都有；要花�
   await expect(page.getByRole('dialog', { name: '向上归纳' })).toContainText('采用前图谱保持原样'); // 发什么、会不会动，不归说明管
   expect(await shownHints(page)).toEqual([]);
   await page.getByRole('button', { name: '取消', exact: true }).click();
+  await regionActions(page);
   await page.getByRole('button', { name: /^删除区域/ }).click();
   await expect(page.getByRole('alertdialog')).toContainText('都会删除');
   await page.getByRole('button', { name: '取消', exact: true }).click();
@@ -94,8 +98,9 @@ test('说明文字：永不就一句都没有，一直就每次都有；要花�
 
   await pick(page, '一直');
   for (let round = 0; round < 2; round += 1) {
-    await page.getByRole('button', { name: '知识', exact: true }).click();
-    await expect(page.locator('[data-hint="knowledge.what"]')).toBeVisible();
+    await page.getByRole('button', { name: '学习记录', exact: true }).click();
+    await page.getByRole('button', { name: '图谱', exact: true }).click();
+    await expect(page.locator('[data-hint="graph.moves"]')).toBeVisible();
     await page.waitForTimeout(900);
     await page.reload();
     await expect(composer(page)).toBeVisible();
@@ -125,10 +130,12 @@ test.describe('触屏', () => {
     expect(quiet).not.toContain('graph.moves');
 
     await openRegions(page);
+    await page.getByRole('button', { name: '展开灵感胶囊' }).click();
     await expect.poll(() => seen(page)).toContain('capsule.what');
     await expect(page.locator('[data-hint="capsule.what"]')).toBeVisible();
     await page.reload();
     await openRegions(page);
+    await page.getByRole('button', { name: '展开灵感胶囊' }).click();
     await page.waitForTimeout(400);
     await expect(page.locator('[data-hint="capsule.what"]')).toHaveCount(0);
     await page.getByRole('button', { name: '关闭区域栏' }).click();
@@ -143,7 +150,8 @@ test('P02 完全退出浏览器再启动，保留已读状态和显示档位，�
   const visit = async (name: string, inspect: (page: Page) => Promise<void>) => {
     const context = await chromium.launchPersistentContext(profile, {
       baseURL, viewport, headless: true, executablePath: process.env.MINDNOVA_CHROMIUM || undefined,
-      recordVideo: process.env.MINDNOVA_RECORD_DIR ? { dir: info.outputPath(name), size: viewport } : undefined,
+      recordVideo: info.project.use.video && info.project.use.video !== 'off'
+        ? { dir: info.outputPath(name), size: viewport } : undefined,
     });
     const page = context.pages()[0] ?? await context.newPage();
     try {
@@ -171,6 +179,7 @@ test('P02 完全退出浏览器再启动，保留已读状态和显示档位，�
     await visit('三 · 恢复设置后重置', async page => {
       await expect(composer(page)).toBeVisible();
       await page.getByRole('button', { name: /^设置/ }).first().click();
+      await page.getByRole('navigation',{name:'设置分类'}).getByRole('button',{name:'外观与提示'}).click();
       await expect(page.getByRole('radio', { name: '永不' })).toBeChecked();
       await chooseMode(page, '仅初次显示');
       await page.getByRole('button', { name: '重新显示初次说明' }).click();

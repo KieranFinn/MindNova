@@ -1,4 +1,4 @@
-import type { ContextEstimate, ContextTrace } from '../../shared/types';
+import type { ContextEstimate, ContextTrace, Message } from '../../shared/types';
 
 export const amount = (tokens: number): string => Math.round(tokens).toLocaleString('en-US');
 
@@ -18,25 +18,45 @@ export function receiptText(trace: ContextTrace): string {
   return [
     seen.length ? `依据：${seen.join('、')}` : '依据：只有这个问题本身，没有带上文',
     trace.shortened?.length ? `${named(trace.shortened)}还有较早的内容放不下，没有全带上` : '',
-    trace.used && trace.limit ? `估算用了 ${amount(trace.used)} / ${amount(trace.limit)}` : '',
   ].filter(Boolean).join('。');
 }
 
-/** 发出去之前的那一行：会带多少、要不要压缩、放不放得下。 */
-export function describeLoad({ used, limit, missing, parts, audit }: ContextEstimate): string {
-  if (missing && parts.some((part) => part.kind === 'reference')) {
-    return `超出约 ${amount(missing)}。把问题写短些，或者少选几张参考卡`;
+/** 数值始终对应下一问的正式输入预算，与上一轮响应时间分开。 */
+export function previewLine({used, limit}: ContextEstimate) {
+  return `${amount(used)} / ${amount(limit)}`;
+}
+
+export function scopeNotice({missing, parts, audit}: ContextEstimate) {
+  if (missing) return `超出约 ${amount(missing)} token，无法发送`;
+  if (audit?.task === 'missing') return '未找到指定轮次，未附上历史原文';
+  if (audit?.filteredTurns && parts.every(p=>p.kind === 'question')) {
+    return audit.task === 'new' ? '新话题，这一问不带上文' : '本次已排除历史材料';
   }
-  if (missing) return `放不下，超出约 ${amount(missing)}。把问题写短些，或者拆开问`;
-  if (audit?.task === 'missing') return '未找到指定的轮次，这次没有附上历史原文';
-  if (parts.every((part) => part.kind === 'question') && audit?.filteredTurns) {
-    return audit.task === 'new' ? '识别为新话题，这一问不带上文' : '本次只带问题，历史材料已排除';
+  const study = parts.find(p=>p.kind === 'study')?.count;
+  return study ? `参考 ${study} 条学习记录` : '';
+}
+
+export function duration(ms?:number) {
+  if (ms === undefined || !Number.isFinite(ms) || ms < 0) return '';
+  if (ms > 0 && ms < 1) return '<1 ms';
+  return ms < 1000 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(2) + ' 秒';
+}
+
+/** 用量条只读完成回执。明细也显示最近一次实际调用的中断或拒绝，未发送不计。 */
+export function lastTiming(messages:Message[], nodeId:string, includeInterrupted=false) {
+  for (let i=messages.length-1; i>=0; i--) {
+    const message = messages[i];
+    if (message.nodeId !== nodeId || message.status === 'generating') continue;
+    const audit = message.context?.audit;
+    // 没收到正文时，失败回执保存在本次用户问题上。
+    const issue = includeInterrupted && audit?.chatCalls ? (
+      audit.status === 'partial' ? '已中断' : audit.status === 'rejected' ? '已拒绝' :
+      audit.status === 'unknown' ? '未确认完成' : ''
+    ) : '';
+    if (!issue && (message.role !== 'assistant' || message.status !== 'completed')) continue;
+    if (!audit || (!issue && audit.status && audit.status !== 'completed')) return;
+    const first = duration(audit.firstTokenMs), elapsed = duration(audit.elapsedMs);
+    if (first || elapsed) return {first, elapsed, seq:message.seq, audit, issue};
+    return;
   }
-  if (parts.every((part) => part.kind === 'question')) return '这一问只带问题本身，没有上文';
-  const unwritten = parts.filter((part) => part.kind === 'summary' && !part.ready).length;
-  const folded = parts.some((part) => part.kind === 'summary' || part.kind === 'left_out');
-  const note = audit && folded ? (parts.some(p => p.kind === 'summary') ? '，部分上文仅带原句摘录' : '，部分上文未带入')
-    : unwritten ? `，较早的先压成摘要，会多调用 ${unwritten} 次模型` : folded ? '，较早的用摘要' : '';
-  const study = parts.find(part => part.kind === 'study')?.count;
-  return `会带上约 ${amount(used)} / ${amount(limit)}${study ? ` · 参考 ${study} 条学习记录` : ''}${note}`;
 }

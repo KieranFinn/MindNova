@@ -36,6 +36,7 @@ export interface Alternative {
   focus?: (number | string)[];
 }
 export interface WalkStep {
+  ruleId?:string; group?:number;
   node?: number;
   decision?: number;
   choice?: string;
@@ -47,6 +48,8 @@ export interface WalkStep {
   clue: string;
   why: string;
   result: string;
+  /** 本地展开模板时计算的完整新值区间，不存入 MEL。 */
+  resultMarks?: [number,number][];
   reject: Alternative[];
 }
 export interface CaseWalk {
@@ -58,7 +61,29 @@ export interface CaseWalk {
   decisions?: {title:string; options:string[]; at?:number}[];
   steps: WalkStep[];
 }
-interface Common { title?: string; params?: Params; goal?: string; guide?: string; lesson?: LessonBeat[]; walk?: CaseWalk }
+export interface Rule {
+  presentation?:"motion"|"step";
+  id: string; node?:number; when: Scalar; set: Record<string,Scalar>; stop: boolean; repeat: number;
+  write?: [Scalar, Scalar]; swap?: [Scalar, Scalar];
+}
+export type Relation = 'lt'|'eq'|'gt';
+export interface Probe {
+  id:string; rule:string; left:string; right:string; inputs:Params; unit?:string; drag?:string; timed?:boolean;
+}
+interface Prediction { prompt:string; labels:[string,string]; reasons:Record<Relation,string>; reflect?:Partial<Record<Relation,string>> }
+export interface Logic {
+  trace?: string;
+  probes?: Probe[];
+  state: Record<string,Scalar>; derive: Record<string,Scalar>; rules: Rule[];
+  code: Record<string,Scalar[]>; limit: number; series?: number[]; ordered?: boolean;
+  markers: Record<string,string>;
+}
+interface Narration {
+  predictions?:Record<string,Prediction>;
+  given: string; aim: string;
+  rules: Record<string,{title:string; clue:string; why:string; result:string; otherwise:string; focus?:string[]}>;
+}
+interface Common { controls?: Control[]; logic?: Logic; narration?: Narration; title?: string; params?: Params; goal?: string; guide?: string; lesson?: LessonBeat[]; walk?: CaseWalk }
 export interface Model extends Common {
   kind: 'scene'; title: string; goal: string; guide: string; duration: number; camera: [number, number];
   objects: Body[]; controls: Control[]; vars: Record<string, Scalar>; programs: Record<string, Scalar[]>;
@@ -72,6 +97,8 @@ export interface Plot extends Common {
 }
 export type FigureSpec = Model | Plot;
 export interface Control {
+  range?: "series";
+  options?:string[];
   key: string;
   label: string;
   min: number;
@@ -197,6 +224,7 @@ export interface Readout {
   pending?: boolean;
 }
 export interface Scene {
+  prepareInput?(params: Params): void;
   caseChanged?(): void;
   draw(frame: Frame): Readout;
   /** 第一次手动接管时，从当前自动取景开始，保持画面连续。 */

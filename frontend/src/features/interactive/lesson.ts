@@ -144,9 +144,11 @@ function sceneChapters(spec: Model) {
 export function lessonFor(spec: FigureSpec): Lesson {
   const known = cache.get(spec);
   if (known) return known;
-  const graph = !!spec.nodes;
+  const graph = !import.meta.mindnovaSceneOnly && !!spec.nodes && !spec.logic;
   const source = spec.walk ? { ...spec,lesson:caseBeats(spec) } : spec;
   const chapters = source.kind === 'scene' ? sceneChapters(source)
+    : import.meta.mindnovaSceneOnly ? []
+    : source.kind==='flow' && source.logic ? source.lesson!.map((beat,i)=>base(i,beat.title!,beat.text,beat.focus.map(Number),beat))
     : source.kind === 'chart' ? chartChapters(source) : graphChapters(source);
   const route = applyWalk(spec,chapters);
   const roots: number[] = [];

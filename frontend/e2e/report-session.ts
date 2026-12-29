@@ -43,7 +43,7 @@ export const test = base.extend<{ reports: Reports }>({
           // 仅改变界面展示的测试标签。引擎内的模型固定为离线实现。
           const target = (model: string) => ({ provider: 'openai', profileName: '研究模板', model,
             baseUrl: reports.remoteLabels ? `https://${model}.invalid/v1` : 'http://127.0.0.1:1/v1' });
-          const tasks = reports.remoteLabels ? { followUps: target('follow'), knowledge: target('cards') } : {};
+          const tasks = reports.remoteLabels ? { followUps: target('follow') } : {};
           return route.fulfill({ json: { ...JSON.parse(reply.body), taskModels: { ...tasks, report: target('report') } } });
         }
         return route.fulfill(reply);

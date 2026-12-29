@@ -46,7 +46,7 @@
 .star-trail { position:absolute; pointer-events:none; overflow:visible; }
 .star-trail path { fill:none; stroke:var(--flare); stroke-width:2; stroke-dasharray:1; animation:star-scan .53s ease-out both; }
 .star-trail circle { fill:color-mix(in srgb,var(--flare) 44%,white); filter:drop-shadow(0 0 3px var(--flare)); }
-.stellar:has(.dragging) .star-trail { display:none; }
+.stellar [data-node-dragging] .star-trail { display:none; }
 @keyframes star-scan { from { stroke-dashoffset:1; opacity:.82; } to { stroke-dashoffset:0; opacity:0; } }
 .stellar .cool { --warm:var(--cool); }
 .stellar .react-flow__edge .react-flow__edge-path {
@@ -61,7 +61,7 @@
 .stellar .react-flow__node-topic:has(.star-spot:hover) { z-index:var(--z-graph-hover)!important; }
 .stellar .react-flow__node-topic.leaving { pointer-events:none!important; }
 .stellar .react-flow__node-topic.dragging .star-spot { pointer-events:none; }
-.stellar .graph-canvas:has(.dragging) .star-spot { --dx:0px; --dy:0px; }
+.stellar .graph-canvas[data-node-dragging] .star-spot { --dx:0px; --dy:0px; }
 .stellar .react-flow__node-topic.leaving .graph-node { width:10px; min-height:0; height:10px; left:79px; top:27px; overflow:hidden; padding:0; background:var(--warm); }
 .star-spot {
   position:absolute; top:50%; left:50%; translate:-50% -50%; width:var(--hit); height:var(--hit);
@@ -119,16 +119,16 @@
 .star-spot .intent-shortcut { display:none; top:calc(50% + 40px); left:50%; translate:calc(-50% + var(--dx)) 0; width:166px; }
 .star-spot[data-tip=above] .intent-shortcut { top:auto; bottom:calc(50% + 40px); }
 @media (hover:hover) {
-  .stellar:not(:has(.dragging)) .star-spot:hover :is(.star-caption,.star-ring),
-  .stellar:not(:has(.dragging)) .star-spot:hover .graph-node::before { opacity:0; }
-  .stellar:not(:has(.dragging)) .react-flow__node-topic:not(.leaving) .star-spot:hover .graph-node {
+  .stellar .graph-canvas:not([data-node-dragging]) .star-spot:hover :is(.star-caption,.star-ring),
+  .stellar .graph-canvas:not([data-node-dragging]) .star-spot:hover .graph-node::before { opacity:0; }
+  .stellar .graph-canvas:not([data-node-dragging]) .react-flow__node-topic:not(.leaving) .star-spot:hover .graph-node {
     width:var(--expanded,168px); height:64px; border-radius:calc(var(--r-16) - 1px); background:var(--card)!important;
     translate:calc(-50% + var(--dx,0px) * var(--counter)) calc(-50% + var(--dy,0px) * var(--counter));
     scale:var(--counter); box-shadow:0 0 0 1px var(--accent),0 6px 22px -5px var(--shadow);
     transition-delay:105ms;
   }
-  .stellar:not(:has(.dragging)) .star-spot:hover .graph-node > :is(strong, span, svg) { opacity:1; transition:opacity .12s .22s; }
-  .stellar:not(:has(.dragging)) .star-spot:hover .intent-shortcut { display:block; }
+  .stellar .graph-canvas:not([data-node-dragging]) .star-spot:hover .graph-node > :is(strong, span, svg) { opacity:1; transition:opacity .12s .22s; }
+  .stellar .graph-canvas:not([data-node-dragging]) .star-spot:hover .intent-shortcut { display:block; }
 }
 @media (prefers-reduced-motion:no-preference) {
   .star-spot.busy .graph-node { animation:star-pulse 1.5s ease-in-out infinite; }

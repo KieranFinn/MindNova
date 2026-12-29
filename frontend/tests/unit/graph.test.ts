@@ -160,6 +160,19 @@ test('祖先路径和子树范围，遇到坏数据里的环也会停下', () =>
 
 const flow = (id: string, overrides: object = {}) => ({ id, position: { x: 0, y: 0 }, data: { title: id }, className: '', ...overrides });
 
+test('切换焦点重新排星图标签，只重画尺寸或避让位置发生变化的星点', () => {
+  const dot = (id: string, side?: number) => flow(id, { data: {
+    title: id, star: { radius: 8, hit: 36, shift: 0, width: 42, tier: 2, cool: false, side },
+  } });
+  const before = [dot('a'), dot('b', 12), dot('c', 16)];
+  const next = reconcile(before, [dot('a'), dot('b', 12), dot('c', -16)]);
+  assert.equal(next[0], before[0]);
+  assert.equal(next[1], before[1]);
+  assert.notEqual(next[2], before[2]);
+  assert.deepEqual(next[2], dot('c', -16));
+  assert.deepEqual(reconcile(next, [flow('a')]), [flow('a')]);
+});
+
 test('待探索节点与入边选中后仍有虚线，转为普通节点时保留路径高亮', () => {
   assert.equal(graphClass(false, true), 'virtual');
   assert.equal(graphClass(true, true), 'active-path virtual');

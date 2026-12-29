@@ -25,9 +25,10 @@ export function registerPhoneIntent() {
       const choice = page.locator('.intent-choices').getByRole('button', { name: last.title });
       await choice.tap();
       await expect(input).toHaveAttribute('placeholder', last.question);
-      for (const [width,height] of [[320,305],[740,166],[812,310]]) {
+      for (const [width,height] of [[320,305],[740,166],[844,118],[812,310]]) {
         await page.setViewportSize({ width, height });
         await expect(choice).toBeInViewport({ ratio: 1 });
+        await expect(buttons(page,'取消分支')).toBeInViewport({ ratio: 1 });
         await expect(buttons(page,'补全')).toBeInViewport({ ratio: 1 });
         await expect(input).toBeInViewport({ ratio: 1 });
         await expect(input).toHaveValue('');

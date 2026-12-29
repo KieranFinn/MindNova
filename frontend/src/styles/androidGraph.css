@@ -52,7 +52,7 @@
 [data-shell="android"] .react-flow__node.selected:not(.dragging) .graph-node {
   box-shadow: 0 0 0 3px var(--accent-soft), 0 6px 16px -8px var(--accent);
 }
-@media (max-width: 999px) {
+@media (max-width: 999px), (any-pointer: coarse) {
   [data-shell="android"] .graph-node { min-height: 64px; padding-block: var(--s-2); }
   /* 连线按 64px 卡片定位。两行标题和状态要一起放得下。 */
   [data-shell="android"] [data-large-map-text] .graph-node { padding-block: 1px; gap: 1px; }
@@ -70,14 +70,18 @@
 [data-shell="android"] .free-shelf .shelf-caption { font-size: min(var(--f-13), 5.5cqi); }
 @container phone-graph (min-width: 600px) {
   [data-shell="android"] .map-toolbar[data-view="explore"] {
-    grid-template-columns: 33% minmax(0, 1fr) auto; align-items: center;
+    grid-template-columns: 37% minmax(0, 1fr) auto; align-items: center;
+  }
+  /* 横排时给三个视图和五个操作各留一行字的宽度，字号放大也不会相互遮挡。 */
+  [data-shell="android"] .graph-section .map-toolbar[data-view="explore"] :is(.view-switch button, .small-button) {
+    font-size: min(var(--f-13), 2.7cqi);
   }
   [data-shell="android"] .map-toolbar[data-view="explore"] .map-actions { grid-column: 2; grid-row: 1; }
   [data-shell="android"] .map-toolbar[data-view="explore"] .map-window { grid-column: 3; }
 }
 @container phone-graph (max-width: 410px) {
-  [data-shell="android"] .map-scope:has(.scope-pages) > span { display: none; }
-  [data-shell="android"] .map-scope:has(.scope-pages) {
+  [data-shell="android"] .map-scope[data-paged] > span { display: none; }
+  [data-shell="android"] .map-scope[data-paged] {
     justify-content: space-between;
     padding-inline: var(--s-2);
   }
@@ -87,4 +91,74 @@
   [data-shell="android"] .graph-section:not(.receiving) .graph-help:not(:has(button)) { display: none; }
   [data-shell="android"] .graph-section .graph-place { min-height: 140px; }
   [data-shell="android"] .right-sidebar .tool-body { overflow-y: auto; }
+}
+
+/* 长标题会撑开原生下拉框的默认宽度，给操作和筛选保留触控空间。 */
+[data-shell="android"] div.field-group,
+[data-shell="android"] div.field-group > label {
+  grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere;
+}
+[data-shell="android"] :is(div.field-group, .view-parent) :is(select, input[type=text], input:not([type])) {
+  width: 100%; min-width: 0; min-height: var(--touch);
+  padding-inline: var(--s-8); color: var(--ink); background-color: var(--card);
+  border: 1px solid var(--line-strong); border-radius: var(--r-10); font-size: var(--f-15);
+}
+[data-shell="android"] .view-member input[type=checkbox] {
+  flex: none; width: var(--s-16); height: var(--s-16);
+}
+[data-shell="android"] .view-choices button:active { background: var(--accent-soft); }
+
+/* 分组表单在手机上先选成员，点名称输入框时才打开键盘。 */
+[data-shell="android"] .modal:has(.group-entry) { width: min(672px, 100vw); }
+[data-shell="android"] .modal-body:has(.group-entry) {
+  display: flex; flex-direction: column; padding: var(--s-12);
+  height: min(708px, 92dvh); min-height: 0;
+}
+[data-shell="android"] .modal-body:has(.group-entry) > :is(.modal-title, .modal-actions, .muted) {
+  flex: none; margin: 0;
+}
+[data-shell="android"] .group-entry, [data-shell="android"] .group-entry .field-group {
+  min-width: 0; margin-block: var(--s-8); gap: var(--s-6);
+}
+[data-shell="android"] .group-entry p {
+  margin-block: 0; font-size: var(--f-13); line-height: 1.45; color: var(--ink-soft);
+}
+[data-shell="android"] .group-entry + .view-choices {
+  flex: 1; min-height: var(--s-48); max-height: none; margin: 0;
+  border-block: 1px solid var(--line); overscroll-behavior: contain;
+}
+[data-shell="android"] .group-entry ~ .muted { padding-block: var(--s-4); }
+[data-shell="android"] .group-entry ~ .modal-actions { padding-block: var(--s-4); }
+@media (max-width: 540px), (max-height: 510px) {
+  [data-shell="android"] .modal:has(.group-entry) {
+    max-width: 100vw; max-height: 100dvh; border: 0; border-radius: 0;
+  }
+  [data-shell="android"] .modal-body:has(.group-entry) { height: 100dvh; }
+}
+@media (min-width: 572px) and (max-height: 538px) {
+  [data-shell="android"] .modal-body:has(.group-entry + .view-choices) {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(var(--s-48), 1fr) auto auto auto;
+    gap: 0 var(--s-12); padding-block: var(--s-4);
+  }
+  [data-shell="android"] .modal-body:has(.group-entry) > .modal-title { grid-column: 1/-1; }
+  [data-shell="android"] .group-entry:has(+ .view-choices) { overflow-y: auto; }
+  [data-shell="android"] .group-entry + .view-choices { grid-column: 2; grid-row: 2; }
+  [data-shell="android"] .group-entry ~ .muted { grid-column: 1; grid-row: 3; align-self: center; }
+  [data-shell="android"] .group-entry ~ .modal-actions { grid-column: 2; grid-row: 3; }
+  [data-shell="android"] .group-entry ~ :is(.inline-error, .text-button) { grid-column: 1/-1; }
+}
+@media (min-width: 572px) and (max-height: 200px) {
+  [data-shell="android"] .modal-body:has(.group-entry + .view-choices) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-rows: minmax(var(--s-48), 1fr) auto;
+  }
+  [data-shell="android"] .modal-body:has(.group-entry + .view-choices) > .modal-title {
+    grid-area: 1 / 3; align-self: start;
+  }
+  [data-shell="android"] .modal-body:has(.group-entry + .view-choices) h2 { display: none; }
+  [data-shell="android"] .group-entry:has(+ .view-choices) { grid-area: 1 / 1; margin: 0; }
+  [data-shell="android"] .group-entry + .view-choices { grid-area: 1 / 2; }
+  [data-shell="android"] .group-entry ~ .muted { grid-row: 2; }
+  [data-shell="android"] .group-entry ~ .modal-actions { grid-area: 2 / 2 / auto / -1; }
 }

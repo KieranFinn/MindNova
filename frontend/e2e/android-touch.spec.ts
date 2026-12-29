@@ -187,7 +187,18 @@ test('横屏收回常驻栏，键盘压缩后能读两行输入，折返保留�
   await page.setViewportSize({ width: 840, height: 380 });
   await expect(page.locator('.left-sidebar')).toBeHidden();
   await page.getByRole('button', { name: '打开区域栏' }).tap();
-  await expect(page.locator('.left-sidebar')).toBeVisible();
+  const drawer = page.locator('.left-sidebar');
+  await expect(drawer).toBeVisible();
+  const regions = drawer.locator('.region-section'), tree = drawer.locator('.tree-section');
+  const menu = drawer.locator('.settings-button');
+  await expect(menu).toBeInViewport({ ratio:1 });
+  await expect(tree.locator('.shelf-heading')).toBeInViewport({ ratio:1 });
+  const box = (await regions.boundingBox())!;
+  expect((await tree.boundingBox())!.x).toBeGreaterThanOrEqual(box.x + box.width - 1);
+  await drawer.getByRole('button', { name:'＋ 新建' }).tap();
+  await expect(drawer.locator('.create-region-form input')).toBeInViewport({ ratio:1 });
+  await drawer.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await expect(tree.locator('.tree-row.active')).toBeInViewport({ ratio:1 });
   await back(page);
   await input.tap();
   await page.setViewportSize({ width: 780, height: 218 });
@@ -291,7 +302,7 @@ test('窄屏查找和新建区域能在软键盘上方操作，不会覆盖对�
   const input = page.getByRole('combobox', { name:'查找正文' });
   await input.fill('满月');
   const results = page.getByRole('option');
-  for (const [width, height] of [[333,328],[766,179]]) {
+  for (const [width, height] of [[333,328],[766,179],[844,118]]) {
     await page.setViewportSize({ width,height });
     await expect(input).toBeInViewport({ ratio:1 });
     await expect(results.first()).toBeInViewport({ ratio:1 });
@@ -315,4 +326,28 @@ test('窄屏查找和新建区域能在软键盘上方操作，不会覆盖对�
   await button('创建区域').tap();
   await page.setViewportSize({ width:320, height:672 });
   await expect(currentTitle(page)).toHaveText('海岛观测');
+});
+
+test('横屏键盘上方保留首个命中和翻页，长摘要也能看到关键词', async ({ page }) => {
+  await android(page);
+  await page.route('**/search/messages', route => {
+    const { query, offset, limit } = route.request().postDataJSON();
+    const items = Array.from({ length: limit }, (_, i) => ({
+      messageId:'hit-' + (i + offset), seq:i + offset + 1, role:'assistant',
+      title:'海水的变化', before:'选择一个固定位置，观察不同季节每天早晚海面的变化趋势，比较',
+      match:query, after:'时刻与月相的关联，如何通过长期记录比较两处观测点的数据？',
+    }));
+    return route.fulfill({ json:{ items, more:offset === 0 } });
+  });
+  await page.getByRole('button',{ name:'搜索全部对话' }).tap();
+  await page.getByRole('combobox',{ name:'查找正文' }).fill('涨潮');
+  await page.setViewportSize({ width:844, height:118 });
+  const hit = page.getByRole('option').first();
+  await expect(hit).toBeInViewport({ ratio:1 });
+  await expect(hit.locator('mark')).toBeInViewport({ ratio:1 });
+  await page.getByRole('button',{ name:'下一页' }).tap();
+  await expect(hit).toContainText('#25');
+  await expect(hit.locator('mark')).toBeInViewport({ ratio:1 });
+  await page.getByRole('button',{ name:'上一页' }).tap();
+  await expect(hit).toContainText('#1');
 });

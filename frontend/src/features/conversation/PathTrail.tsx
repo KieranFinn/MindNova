@@ -10,7 +10,7 @@ interface PathProps {
   onChoose: (id: string) => void;
 }
 
-const MORE_WIDTH = 36;
+const MORE_WIDTH = onPhone ? 44 : 36;
 
 /** 方向键只移动焦点。确认切换前保留当前对话和草稿。 */
 function follow(event: KeyboardEvent<HTMLElement>) {

@@ -126,7 +126,7 @@ export function MessageSearch({ scope, current, search, close, choose }: Props) 
             <span>{[hit.regionName ?? '灵感胶囊', hit.title === hit.regionName ? '' : hit.title].filter(Boolean).join(' · ')}</span>
             {' · '}{hit.role === 'user' ? '你' : 'MindNova'} #{hit.seq}
           </small>
-          <span>{hit.before}<mark>{hit.match}</mark>{hit.after}</span>
+          <span><span>{hit.before}</span><mark>{hit.match}</mark><span>{hit.after}</span></span>
         </button>)}
       </div>
       {hits && (offset > 0 || data?.more) && <div className="modal-actions">

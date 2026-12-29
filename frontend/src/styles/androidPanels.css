@@ -67,6 +67,12 @@
 [data-shell="android"] :is(.tree-select, .region-select) { text-align: start; }
 [data-shell="android"] .tree-row .collapse-button { flex: 0 0 var(--touch); min-height: var(--touch); }
 [data-shell="android"] .tree-row .collapse-button:disabled { flex-basis: 20px; }
+/* 普通行保持 44px 的触控高度和长列表行距，尽量显示到第二行。当前行始终展示全名。 */
+[data-shell="android"] .tree-row:not(.active) .tree-select {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  white-space: normal; overflow-wrap: anywhere; line-height: min(1.24em, var(--touch) / 2);
+  padding-block: 0; height: var(--touch);
+}
 [data-shell="android"] .tree-row.active .tree-select { text-wrap: balance; }
 [data-shell="android"] .left-sidebar .tree-section { padding-top: var(--s-8); }
 [data-shell="android"] .tools-header { flex: none; min-height: var(--s-48); padding-inline: var(--s-8); }
@@ -80,6 +86,37 @@
   [data-shell="android"] .left-sidebar .region-section { flex-shrink: 0; }
   [data-shell="android"] .left-sidebar .region-list { max-height: max(88px, 32dvh); }
   [data-shell="android"] .left-sidebar > .tree-section { min-height: 204px; }
+}
+/* 横屏抽屉把路径与清单并排放，查找区域时也能继续操作树。 */
+@media (min-width: 588px) and (max-width: 999px) and (min-height: 276px) and (max-height: 540px) {
+  [data-shell="android"] .app-shell:not([data-dock]) .left-sidebar:has(.tree-section) {
+    width: min(736px, 94vw);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+    grid-template-rows: var(--s-48) max-content minmax(max-content, 1fr) max-content max-content;
+    align-content: start; overflow-anchor: none; scroll-padding-top: var(--s-48);
+  }
+  [data-shell="android"] .app-shell:not([data-dock]) .left-sidebar:has(.tree-section) > .brand-row {
+    grid-column: 1 / -1; border-bottom: 1px solid var(--line);
+  }
+  [data-shell="android"] .app-shell:not([data-dock]) .left-sidebar > .tree-section {
+    grid-column: 2; grid-row: 2 / -1; min-width: 0; min-height: 0;
+    position: sticky; top: var(--s-48); height: calc(100dvh - var(--s-48)); align-self: start;
+    border: 0; border-left: 1px solid var(--line); padding-top: 0;
+  }
+  [data-shell="android"] .app-shell:not([data-dock]) .left-sidebar:has(.tree-section) > .region-section {
+    padding-bottom: var(--s-4); max-height: none;
+  }
+  [data-shell="android"] .app-shell:not([data-dock]) .left-sidebar:has(.tree-section) .capsule-section {
+    padding-block: var(--s-8); min-height: min-content; max-height: none; align-self: start;
+  }
+  [data-shell="android"] .app-shell:not([data-dock]) .left-sidebar:has(.tree-section) > .row-split { display: none; }
+  [data-shell="android"] .app-shell:not([data-dock]) .left-sidebar:has(.tree-section) :is(.region-list, .capsule-list) {
+    max-height: clamp(93px, 32dvh, 170px);
+  }
+  [data-shell="android"] .app-shell:not([data-dock]) .left-sidebar:has(.tree-section) > .settings-button {
+    min-height: var(--touch); padding-block: 0;
+  }
 }
 @media (max-height: 268px) {
   [data-shell="android"] .create-region-form {
@@ -101,25 +138,29 @@
 }
 
 /* 搜索框位置不随结果数改变，短屏也只滚动命中列表。 */
-[data-shell="android"] .modal:has(.message-search) {
+[data-shell="android"] .modal:has(.message-search, .node-search) {
   width: min(720px, calc(100vw - var(--s-32)));
   height: min(704px, calc(100dvh - var(--s-32))); overflow: hidden;
 }
-[data-shell="android"] .modal-body:has(.message-search) {
+[data-shell="android"] .modal-body:has(.message-search, .node-search) {
   display: grid; grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: auto auto auto minmax(0, 1fr) auto;
   height: 100%; column-gap: var(--s-6); padding: var(--s-12) var(--s-12) 0;
 }
-[data-shell="android"] .modal-body:has(.message-search) .modal-title { grid-area: 1/2; margin: 0; }
-[data-shell="android"] .modal-body:has(.message-search) h2 { display: none; }
+[data-shell="android"] .modal-body:has(.message-search, .node-search) .modal-title { grid-area: 1/2; margin: 0; }
+[data-shell="android"] .modal-body:has(.message-search, .node-search) h2 { display: none; }
 [data-shell="android"] .message-search { display: contents; }
 [data-shell="android"] .message-search .search-field {
   grid-area: 1/1; position: relative; min-width: 0;
 }
-[data-shell="android"] .message-search .search-field input {
-  margin: 0; min-height: var(--touch); padding-right: var(--s-48);
+[data-shell="android"] :is(.message-search .search-field input, .node-search) {
+  margin: 0; min-height: var(--touch); min-width: 0;
   border-radius: var(--r-16); font-size: var(--f-16); background: var(--soft);
 }
+[data-shell="android"] .message-search .search-field input { padding-right: var(--s-48); }
+[data-shell="android"] .node-search { grid-area: 1/1; }
+[data-shell="android"] .node-search + .view-choices { margin-block: var(--s-8) 0; }
+[data-shell="android"] .node-search ~ [role="status"] { grid-area: 2/1/3/-1; }
 [data-shell="android"] .message-search .search-field button {
   position: absolute; right: 0; top: 0; bottom: 0; color: var(--muted);
 }
@@ -131,7 +172,7 @@
 [data-shell="android"] .message-search > p[data-hits] {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
 }
-[data-shell="android"] .message-search .search-hits {
+[data-shell="android"] :is(.message-search .search-hits, .node-search + .view-choices) {
   grid-area: 4/1/5/-1; max-height: none; min-height: 0;
   padding-bottom: var(--s-8); scroll-padding-block: var(--s-4);
 }
@@ -146,7 +187,7 @@
   margin: 0; font-size: var(--f-13); border-top: 1px solid var(--line);
 }
 @media (max-width: 540px), (max-height: 510px) {
-  [data-shell="android"] .modal:has(.message-search) {
+  [data-shell="android"] .modal:has(.message-search, .node-search) {
     width: 100vw; height: 100dvh; max-height: 100dvh; max-width: 100vw; border: 0; border-radius: 0;
   }
 }
@@ -158,4 +199,23 @@
   [data-shell="android"] .message-search .search-scope { grid-area: 1/2; margin: 0; }
   [data-shell="android"] .message-search .search-hits { margin-top: var(--s-6); }
   [data-shell="android"] .search-hits button { padding-block: var(--s-6); }
+}
+@media (min-width: 498px) and (max-height: 200px) {
+  [data-shell="android"] .message-search .search-hits:has(+ .modal-actions) { grid-column: 1; }
+  [data-shell="android"] .message-search .modal-actions {
+    grid-area: 4/2/5/-1; border-top: 0; gap: var(--s-4);
+  }
+  [data-shell="android"] .search-hits button {
+    padding: var(--s-4) var(--s-8); gap: var(--s-2); line-height: 1.25; min-height: var(--touch);
+  }
+  [data-shell="android"] .search-hits button > span {
+    display: flex; white-space: nowrap; width: 100%;
+  }
+  [data-shell="android"] .search-hits button > span > * {
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  [data-shell="android"] .search-hits button > span > span:first-child {
+    display: flex; justify-content: flex-end; max-width: 40%;
+  }
+  [data-shell="android"] .search-hits mark { flex: none; max-width: 100%; }
 }

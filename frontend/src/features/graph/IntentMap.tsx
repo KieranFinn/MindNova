@@ -46,7 +46,7 @@ export function IntentMap({ parent, pad, full, leaveFull, showAll }: {
     pad.pickItem(item, click);
   };
   return <>
-    <div className="map-scope intent-map-bar" aria-label="预测分支">
+    <div className="map-scope intent-map-bar" data-paged={tree.pages > 1 || undefined} aria-label="预测分支">
       <span>#{answer.seq}{!!rows.length && ' · '+rows.length+' 个方向'}</span>
       <div className="map-zoom" ref={setDock} />
       <MapPages page={tree.page} pages={tree.pages} onPick={index => page({focus,index})} predicted />

@@ -171,11 +171,12 @@ const TreeRow = memo(function TreeRow({
   node, level, parent, leaving, motion, index, total, current, active, folded, open,
   generating, task, grabbed, toggle, select, press, showMenu,
 }: TreeRowProps) {
+  const depth = Math.min(level, MAX_INDENT);
   return (
     <div
       ref={!leaving && active ? current : undefined}
       className={['tree-row', active && 'active', node.virtual && 'virtual', motion].filter(Boolean).join(' ')}
-      style={{ paddingLeft: `${Math.min(level, MAX_INDENT) * 12}px` }}
+      style={{ paddingLeft: onPhone ? `min(${depth * 3.5}%, ${depth * 12}px)` : depth * 12 }}
       data-testid={`tree-node-${node.id}`}
       data-space-node={node.id} data-flip={node.id} role="listitem" data-roving-item=""
       aria-setsize={total} aria-posinset={total ? index + 1 : undefined}

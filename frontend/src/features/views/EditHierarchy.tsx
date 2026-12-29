@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useRead } from '../../shared/useRead';
 import { editView, errorText, getView, previewTree, type ViewEdit } from '../../shared/api';
+import { onPhone } from '../../shared/shell';
 import { Hint } from '../../shared/Hint';
 import { Modal } from '../../shared/Modal';
 import { Thinking } from '../../shared/Thinking';
@@ -143,28 +144,30 @@ export function GroupEditor({ nodes, state, busy, error, onSave, onClose, select
     }
   }
   return <Modal title="管理主题组" busy={busy} onClose={onClose}>
-    <Hint id="graph.groups">把相关节点放在一起。选择上位主题时，下面的内容会一起加入。分组只影响知识层级。</Hint>
-    {!original && !name && picked.length === 0 && <button className="text-button" onClick={onSuggest} disabled={busy}>
-      根据问答自动分组
-    </button>}
-    {!!original?.refs && Object.keys(original.refs).length > 0 && <details className="group-proof">
-      <summary>查看分组依据 · {Object.keys(original.refs).length}</summary>
-      {Object.entries(original.refs).map(([key, messageId]) => <div key={key}>
-        <button className="text-button" onClick={() => onSource(key, messageId)}>{nodes[key]?.title} ↗</button>
-        {original.reasons?.[key] && <p>{original.reasons[key]}</p>}
-      </div>)}
-    </details>}
-    <div className="field-group">
-      {state.groups.length > 0 && <label>选择主题组
-        <select value={id} onChange={e => {
-          const group = state.groups.find(item => item.id === e.target.value);
-          setId(group?.id ?? ''); setName(group?.name ?? ''); setPicked(group?.members ?? []); setRemove(false);
-        }}>
-          <option value="">新建主题组</option>
-          {state.groups.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
-        </select>
-      </label>}
-      {!remove && <label>主题名称<input data-modal-focus value={name} maxLength={40} onChange={e => setName(e.target.value)} /></label>}
+    <div className="group-entry">
+      <Hint id="graph.groups">把相关节点放在一起。选择上位主题时，下面的内容会一起加入。分组只影响知识层级。</Hint>
+      {!original && !name && picked.length === 0 && <button className="text-button" onClick={onSuggest} disabled={busy}>
+        根据问答自动分组
+      </button>}
+      {!!original?.refs && Object.keys(original.refs).length > 0 && <details className="group-proof">
+        <summary>查看分组依据 · {Object.keys(original.refs).length}</summary>
+        {Object.entries(original.refs).map(([key, messageId]) => <div key={key}>
+          <button className="text-button" onClick={() => onSource(key, messageId)}>{nodes[key]?.title} ↗</button>
+          {original.reasons?.[key] && <p>{original.reasons[key]}</p>}
+        </div>)}
+      </details>}
+      <div className="field-group">
+        {state.groups.length > 0 && <label>选择主题组
+          <select value={id} onChange={e => {
+            const group = state.groups.find(item => item.id === e.target.value);
+            setId(group?.id ?? ''); setName(group?.name ?? ''); setPicked(group?.members ?? []); setRemove(false);
+          }}>
+            <option value="">新建主题组</option>
+            {state.groups.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
+          </select>
+        </label>}
+        {!remove && <label>主题名称<input data-modal-focus={onPhone ? undefined : true} value={name} maxLength={40} onChange={e => setName(e.target.value)} /></label>}
+      </div>
     </div>
     {remove ? <p className="warning-banner">解散「{original?.name}」会移除分组。所有对话和原有的包含关系都会保留。</p> :
       <>

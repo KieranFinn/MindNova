@@ -65,7 +65,7 @@ export function FindNode({ nodes, onSelect, onClose }: { nodes: Topic[]; onSelec
   const query = q.trim().toLowerCase();
   const found = query ? nodes.filter(node => node.title.toLowerCase().includes(query)) : nodes;
   return <Modal title="定位节点" onClose={onClose}>
-    <input data-modal-focus aria-label="按标题查找" value={q} onChange={e => setQ(e.target.value)} placeholder="按标题查找"
+    <input className="node-search" data-modal-focus aria-label="按标题查找" value={q} onChange={e => setQ(e.target.value)} placeholder="按标题查找"
       onKeyDown={event => {
         if (found.length !== 1 || !isSubmitKey(event.nativeEvent)) return;
         event.preventDefault();

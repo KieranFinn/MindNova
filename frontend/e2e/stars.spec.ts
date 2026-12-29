@@ -148,7 +148,9 @@ test('旧图的五个节点可切换两种明显不同的布局，保留手调�
   await page.mouse.move(origin,top);
   await page.mouse.down();
   await page.mouse.move(origin-60,top+18,{steps:10});
+  await expect(canvas).toHaveAttribute('data-node-dragging','true');
   await page.mouse.up();
+  await expect(canvas).not.toHaveAttribute('data-node-dragging','true');
   await expect.poll(async()=>(await at())['基础'].x).toBeLessThan(p.x-.09);
   await expect.poll(async()=>(await (await page.request.get(url+'/layout')).json()).positions
     .find((i:{nodeId:string})=>i.nodeId===positions[1].nodeId)?.x).not.toBe(-185);

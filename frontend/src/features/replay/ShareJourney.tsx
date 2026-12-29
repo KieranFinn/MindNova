@@ -101,7 +101,7 @@ export function ShareJourney({ regionId, frames, index, onClose }: Props) {
   </option>),[frames]);
 
   return <Modal title={preview ? '核对公开材料' : '导出离线跟学'} wide onClose={close}>
-    <section className="share-panel" aria-busy={busy}>
+    <section className="share-panel" key={preview ? 'review' : 'select'} aria-busy={busy}>
       {!preview ? <>
         <p>仅在本机生成一个 HTML 文件，可观看、先答再看、试调图解，或从任一步另存分支。不会上传或调用模型。</p>
         <div className="share-range">
@@ -161,7 +161,7 @@ export function ShareJourney({ regionId, frames, index, onClose }: Props) {
             恢复移除的 {removed.size} 章
           </button>}
         </>}
-        <button className="button" disabled={busy || !(preview ? chapters : selected).length}
+        <button className="button primary" disabled={busy || !(preview ? chapters : selected).length}
           onClick={() => void build()}>{preview ? '保存离线文件' : '预览公开材料'}</button>
       </footer>
     </section>

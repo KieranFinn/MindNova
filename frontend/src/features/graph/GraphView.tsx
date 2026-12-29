@@ -282,6 +282,8 @@ function Canvas({ freshPrediction,slots,star,
   const scrolls = Boolean(overview && home && overview.height * home.zoom > room(open, overview.docked).height + .5);
   // 将最新行为交给画布，不因回调身份变化让每张卡和每条边都更新。
   const wire: EdgeMouseHandler = useEvent((_, edge) => onWire?.(edge.id));
+  const enter: NodeMouseHandler = useEvent((event, node) => { if (!event.buttons) point(node.id); });
+  const leave = useEvent(() => point(undefined));
   const choose: NodeMouseHandler = useEvent((event, node) => {
     if (nodes[node.id]?.predicted) onSelect(node.id, event);
     else if (nodes[node.id]) onSelect(node.id);
@@ -303,6 +305,7 @@ function Canvas({ freshPrediction,slots,star,
       className={['graph-canvas', compact && 'compact', overview && 'overview-map', unfolding && 'unfold', meeting && 'over-node'].filter(Boolean).join(' ')}
       data-testid="graph-canvas"
       data-node-count={nodeCount}
+      data-node-dragging={flowNodes.some(node => node.dragging) || undefined}
       data-tracing={highlight||undefined}
       style={stars ? {'--counter':scale,'--natural':1/stars.home.zoom} as React.CSSProperties : undefined}
       data-columns={overview?.columns}
@@ -319,8 +322,8 @@ function Canvas({ freshPrediction,slots,star,
         onMoveStart={event => { if (event) camera.interrupt(); }}
         onMoveEnd={(event, position) => { if (event) remember(position); }}
         onNodeClick={choose}
-        onNodeMouseEnter={stars?(e,node)=>{if(!e.buttons)point(node.id)}:undefined}
-        onNodeMouseLeave={stars?()=>point(undefined):undefined}
+        onNodeMouseEnter={stars ? enter : undefined}
+        onNodeMouseLeave={stars ? leave : undefined}
         onNodeContextMenu={spaces || onMenu ? menu : undefined}
         onNodeDoubleClick={zoomHere}
         onNodeDragStart={(_, node) => {

@@ -98,7 +98,7 @@
 .free-shelf[data-slim] :is(.shelf-caption,.shelf-item) small { display: none; }
 .free-shelf[data-slim] .shelf-strip { height: 100%; }
 .app-shell.dragging :is(.splitter,.edge-toggle),
-.app-shell:has(.react-flow__node.dragging) :is(.splitter,.edge-toggle) { pointer-events: none; }
+.app-shell:has([data-node-dragging]) :is(.splitter,.edge-toggle) { pointer-events: none; }
 @media (pointer: coarse) {
   .column-split { inset-inline: -9px; }
   .row-split { flex-basis: 16px; height: 16px; margin-block: calc(-1 * var(--s-8)); }

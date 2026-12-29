@@ -17,7 +17,8 @@ type Props = ComponentProps<typeof GraphView> & { transferring: boolean; full?: 
 export function ExploreMap({ transferring, full = false, tidy = 0, finalRegion, ...props }: Props) {
   const { activeNodeId: active, scene, nodes, positions, onMove, onSelect } = props;
   const count = useMemo(() => Object.keys(nodes).length, [nodes]);
-  const mobileMap = onPhone && !!props.viewportKey && matchMedia('(max-width: 999px)').matches;
+  // 外接触摸屏也需要足够大的卡片。宽屏纯鼠标环境保留自由排布和随文字增长的节点。
+  const mobileMap = onPhone && !!props.viewportKey && matchMedia('(max-width: 999px), (any-pointer: coarse)').matches;
   const [scope, setScope] = useState<MapScope>(() => readView(props.viewportKey)?.scope ?? {});
   const [finding, find] = useState(false);
   const [target, refocus] = useState(0);
@@ -26,8 +27,8 @@ export function ExploreMap({ transferring, full = false, tidy = 0, finalRegion, 
   const adapt = !props.wires && count >= 5;
   // 空图没有工具行和下方提示。等节点到达再测首屏，避免以空图高度缓存镜头。
   const { box, size, frame, dock, setDock } = useMapBox(count > 0 && (adapt || !!props.viewportKey || !!finalRegion), full);
-  // 手机上两列卡片挤满后先给当前路径留空间。大屏和手动选择的范围沿用原有规则。
-  const capacity = Math.max(12, Math.floor(size.width / 146) * Math.floor(size.height / 68));
+  // 触屏沿用实际可用的画布宽高，尤其是平板同时展开两栏时，图谱可能比手机还窄。
+  const capacity = Math.max(6, Math.floor(size.width / 146) * Math.floor(size.height / 68));
   const large = !props.wires && (count >= FOCUS_THRESHOLD || (mobileMap && count > capacity));
   // 分隔条在临界宽度附近来回移动时，留一个键盘步长的余量。明确选择跟随所在窗口。
   const wasWide = useRef(false);
@@ -81,7 +82,7 @@ export function ExploreMap({ transferring, full = false, tidy = 0, finalRegion, 
     onSelect(id);
   };
   return <>
-    {(large || (mobileMap && count > 0)) && <div className="map-scope" role="group" aria-label="星图显示范围">
+    {(large || (mobileMap && count > 0)) && <div className="map-scope" data-paged={(tree && tree.pages > 1) || undefined} role="group" aria-label="星图显示范围">
       <span>{tree ? mobileMap ? (count - tree.hidden) + ' / ' + count : '已收起 ' + tree.hidden + ' 项' : '全部 ' + count + ' 项'}</span>
       {docked && <div className="map-zoom" ref={setDock} />}
       {tree && <MapPages page={tree.page} pages={tree.pages} onPick={page => browse({ active, page })} />}

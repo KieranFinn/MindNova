@@ -1,7 +1,9 @@
+import type { StarVisual } from './starLayout';
+
 interface FlowLike {
   id: string;
   position: { x: number; y: number };
-  data: Record<string, unknown>;
+  data: Record<string, unknown> & { star?: StarVisual };
   className?: string;
   selected?: boolean;
   dragging?: boolean;
@@ -12,9 +14,17 @@ export function graphClass(onPath: boolean, virtual = false, leaving = false): s
   return [onPath && 'active-path', virtual && 'virtual', leaving && 'leaving'].filter(Boolean).join(' ');
 }
 
+// 每次换焦点都会重新避让星图标题。几何参数没变的星点沿用原对象，避免整图重绘。
+const sameStar = (a?: StarVisual, b?: StarVisual) => {
+  if (!a || !b) return false;
+  const keys = Object.keys(a) as (keyof StarVisual)[];
+  return keys.length === Object.keys(b).length && keys.every(key => key in b && a[key] === b[key]);
+};
+
 const sameData = (a: FlowLike['data'], b: FlowLike['data']) => {
   const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every(key => key in b && a[key] === b[key]);
+  return keys.length === Object.keys(b).length && keys.every(key =>
+    key in b && (a[key] === b[key] || (key === 'star' && sameStar(a.star, b.star))));
 };
 
 /**

@@ -84,13 +84,3 @@
     position: static;
   }
 }
-
-/* 查找回放步骤时也保留可操作的图谱。时间线与详情可随整张回放页滚动。 */
-@media (max-height: 480px) and (max-width: 699px) {
-  [data-shell="android"] .replay[open] { overflow-y: auto; }
-  [data-shell="android"] .replay-header { flex: none; }
-  [data-shell="android"] .replay-body {
-    min-height: 440px;
-    grid-template-rows: minmax(0, 1fr) 30% auto;
-  }
-}

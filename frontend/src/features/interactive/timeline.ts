@@ -65,9 +65,14 @@ export function bindTimeline(line:HTMLElement, getPlayer:()=>Player|undefined, t
     more.textContent=open ? '收起' : '更多';
   }
   for (const action of [restart.el,forward.el,rates,minus.el,home.el,plus.el,expand.el]) action.classList.add('figure-extra');
-  more.title='倍速、视角、全屏和参数';
+  const phone=page.documentElement?.dataset?.shell==='android';
+  more.title=phone ? '倍速、视角和参数' : '倍速、视角、全屏和参数';
   more.onkeydown=singlePress;
   line.insertBefore(more,restart.el);
+  if (phone) {
+    expand.el.classList.remove('figure-extra');
+    line.insertBefore(expand.el,more);
+  }
   line.prepend(back.el,play.el,step.el,range,count);
   reveal(body?.dataset.extras==='true');
   for (const key of [play,restart,home,expand]) key.el.onkeydown=singlePress;

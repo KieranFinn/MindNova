@@ -31,7 +31,7 @@ export function useExpansion(label: string) {
       reserve(0);
     }
     const trigger = panel.querySelector<HTMLElement>(
-      !expand && panel.querySelector('.figure-body[data-extras="false"]') ? '.figure-more' : '[data-expand]');
+      !expand && panel.querySelector('.figure-body[data-extras="false"] [data-expand].figure-extra') ? '.figure-more' : '[data-expand]');
     trigger?.focus({ preventScroll: true });
   }, [capture]);
   const leave = useCallback(() => change(false), [change]);

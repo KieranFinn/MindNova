@@ -57,14 +57,17 @@ export function useReadingPosition(nodeId: string, ready: boolean, highlight: un
       if (!following && written > 0) spot = readingSpot(box, text);
       play(text, [{ opacity: .76 }, { opacity: 1 }], { duration: timing.quick });
     }
-    const moved = () => {
+    const moved = (event?: Event) => {
       const at = box.scrollTop;
+      // 练习和图解主动定位后会同步通知滚动。新卡片常在旧文末之后，此时保留定位，
+      // 不能把越过旧末尾的距离当作用户松手返回末尾。
+      const located = event?.isTrusted === false;
       // 突然收起侧栏时浏览器会先把过大的 scrollTop 夹到新末尾，再通知改宽。
       // 这次滚动不能当作主动回到底部，否则会丢掉原来的阅读锚点。
-      if (written === at || !box.clientHeight || box.clientWidth !== width) return;
+      if ((!located && written === at) || !box.clientHeight || box.clientWidth !== width) return;
       stop();
       // 松手时到达上一帧末尾也算回到底部，新的段落可能先于 scroll 事件到达。
-      const returning = at > written;
+      const returning = !located && at > written;
       const end = box.scrollHeight - box.clientHeight;
       following = end - at <= 2 || (returning && Math.min(previousEnd, end) - at <= 36);
       if (following) places.current.delete(nodeId);

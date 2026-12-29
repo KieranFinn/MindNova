@@ -33,6 +33,12 @@ export function Welcome({ loading, error, app, panes, onRetry }: WelcomeProps) {
       if (saved && composer.getDraft(FIRST) === draft) composer.setDraft(FIRST, '');
     });
   };
+  if (onPhone && loading && !app.regions.length && !error) {
+    return <main className="welcome-panel phone-opening">
+      <div className="phone-brand"><Logo />MindNova</div>
+      <Thinking label="正在打开…" />
+    </main>;
+  }
   return <main className="welcome-panel">
     <header className="conversation-header">
       {!app.firstUse && <PaneButton side="left" panes={panes} />}

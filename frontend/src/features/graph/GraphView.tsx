@@ -307,7 +307,9 @@ function Canvas({ freshPrediction,slots,star,
       style={stars ? {'--counter':scale,'--natural':1/stars.home.zoom} as React.CSSProperties : undefined}
       data-columns={overview?.columns}
     >
+      {/* 位置只由相机控制。焦点落在边缘节点时，原生滚动再归零会让命中框从指针下滑走。 */}
       <ReactFlow
+        style={{ overflow: 'clip' }}
         nodes={flowNodes}
         edges={edges}
         onlyRenderVisibleElements={viewportOnly}

@@ -117,6 +117,10 @@ const bind = new WeakMap<HTMLElement, (options: Options) => void>();
 
 function attach(box: HTMLElement, q: number, choice: number, index: number, round: number, send: Send) {
   const lead = box.querySelector<HTMLElement>('.practice-response-title')!;
+  if (lead.ownerDocument.documentElement?.dataset?.shell==='android') {
+    const number = el(lead,'span','practice-feedback-number','第 '+(index+1)+' 题');
+    lead.prepend(number);
+  }
   const other = box.querySelector('details')!;
   let locate: HTMLButtonElement | undefined, flag: HTMLButtonElement | undefined, gap: HTMLElement | undefined;
   let jump: (() => void) | undefined;

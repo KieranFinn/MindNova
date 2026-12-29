@@ -48,6 +48,10 @@
 [data-shell="android"] .welcome-panel {
   background: radial-gradient(ellipse 90% 62% at 50% 18%, color-mix(in srgb, var(--accent-soft) 70%, transparent), transparent), var(--bg);
 }
+[data-shell="android"] .phone-opening { align-items: center; justify-content: center; gap: var(--s-12); }
+[data-shell="android"] .phone-opening .phone-brand { flex: none; font-size: var(--f-24); gap: var(--s-12); }
+[data-shell="android"] .phone-opening .brand-mark { width: var(--s-48); height: var(--s-48); }
+[data-shell="android"] .phone-opening .thinking { margin: 0; }
 [data-shell="android"] .welcome-content:not(.first-connection) { padding-inline: var(--phone-inset); }
 [data-shell="android"] .first-composer {
   border-radius: var(--s-24);

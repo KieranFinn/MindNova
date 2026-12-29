@@ -3,12 +3,13 @@ import { useEvent } from '../../shared/useEvent';
 import { ApiError, isLost } from '../../shared/api/core';
 import { generatePractice, type Advance } from '../../shared/api/practice';
 import { preferences } from '../../shared/preferences';
+import { onPhone } from '../../shared/shell';
 import type { Message } from '../../shared/types';
 import { AnalysisSettings, Disclosure } from '../analysis/AnalysisAccess';
 import { TaskElapsed, useBackgroundAction } from '../analysis/BackgroundTasks';
 import { useConnection } from '../interactive/conversation';
 import { stage, type Practice } from './model';
-import { PracticeCard } from './PracticeCard';
+import { keepPracticeInView, PracticeCard } from './PracticeCard';
 import { focusPractice } from './sync';
 import { paused, recipient } from './preferences';
 import { measured } from './pace';
@@ -81,7 +82,9 @@ export function usePractice(message:Message, drawing:boolean) {
     const show = box.querySelector<HTMLButtonElement>('[data-dock-reveal]');
     if (show) show.click();
     else {
-      box.scrollIntoView({block:'nearest'});
+      const question = onPhone && box.querySelector<HTMLElement>('.practice-question');
+      if (question) keepPracticeInView(box,question);
+      else box.scrollIntoView({block:onPhone?'start':'nearest'});
       box.querySelector<HTMLElement>('.practice-card')?.focus({preventScroll:true});
     }
   },[jump]);

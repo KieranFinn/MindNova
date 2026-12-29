@@ -3,6 +3,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useEvent } from '../../shared/useEvent';
+import { onPhone } from '../../shared/shell';
 import { DockSurface, DockToggle, useDockItem } from '../interactive/Dock';
 import { useConnection } from '../interactive/conversation';
 import { Coverage } from './Coverage';
@@ -29,10 +30,22 @@ interface Props extends PracticeSupply {
   jump:number;
 }
 
-function keepInView(target:HTMLElement) {
+export function keepPracticeInView(target:HTMLElement, focus:HTMLElement) {
   const scroll = target.closest<HTMLElement>('.interaction-sheet,.message-scroll');
   if (!scroll) return;
   const box = scroll.getBoundingClientRect(), panel = target.getBoundingClientRect();
+  // 手机横屏和放大字体时整张练习卡放不下。优先露出刚刚作答的解析，留有余量才带上题号栏。
+  if (onPhone && panel.height>box.height) {
+    const { top, bottom } = focus.getBoundingClientRect();
+    const choices = focus.matches('.practice-question') && target.querySelector('.practice-choices');
+    const end = choices ? choices.getBoundingClientRect().bottom : bottom;
+    const room = Math.max(0, box.height - (end - top) - 8);
+    const track = target.querySelector<HTMLElement>('.practice-track')?.getBoundingClientRect();
+    const gap = track && top>track.top && top-track.top<=room ? top-track.top : Math.min(8, room);
+    scroll.scrollTop += top - box.top - gap;
+    scroll.dispatchEvent(new Event('scroll'));
+    return;
+  }
   if (panel.top<box.top || panel.bottom>box.bottom) {
     const top = Math.max(0, Math.min(box.height*.12,box.height-panel.height-16));
     scroll.scrollTop += panel.top-box.top-top;
@@ -164,7 +177,7 @@ export function PracticeCard(props:Props) {
       const page = target.ownerDocument;
       if (!keep || (page.activeElement!==page.body && !card.current?.contains(page.activeElement))) return;
       keep.focus({preventScroll:true});
-      if (card.current) keepInView(card.current);
+      if (card.current) keepPracticeInView(card.current, keep);
     }
   },[row,active.id,cases,coverage,frozen,snapshot.busy,snapshot.error,snapshot.pending,submit,supplying,props.previous]);
   const saveFile = async ()=>{

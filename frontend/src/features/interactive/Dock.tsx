@@ -2,6 +2,7 @@ import {
   createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState,
   type ReactNode,
 } from 'react';
+import { onPhone } from '../../shared/shell';
 import { useTravel } from '../../shared/useTravel';
 import { useEvent } from '../../shared/useEvent';
 import { singlePress } from '../../shared/keyboard';
@@ -151,9 +152,9 @@ function SideIcon({ back }: { back: boolean }) {
 export function DockToggle({ placement }: { placement: Placement }) {
   if (!placement.enabled) return null;
   return <button type="button" className="text-button dock-toggle" data-dock-toggle=""
-    title={placement.pinned ? '移回原来的回答，保留当前进度' : '固定在右侧，边看边聊'}
+    title={placement.pinned ? '移回原来的回答，保留当前进度' : onPhone ? '固定在阅读区，边看边聊' : '固定在右侧，边看边聊'}
     onKeyDown={singlePress} onClick={placement.move}>
-    <SideIcon back={placement.pinned} />{placement.pinned ? '移回对话' : '移至右侧'}
+    <SideIcon back={placement.pinned} />{placement.pinned ? '移回对话' : onPhone ? '边看边聊' : '移至右侧'}
   </button>;
 }
 
@@ -180,7 +181,7 @@ export function DockSurface({ placement, children }: { placement: Placement; chi
         if (visible) { focus(); return; }
         reveal.current=event.currentTarget;
         show?.();
-      }}>{visible ? '右侧查看' : '显示在右侧'}</button>
+      }}>{onPhone ? '回到阅读区' : visible ? '右侧查看' : '显示在右侧'}</button>
       {!visible && <button type="button" className="text-button" onClick={move}>移回对话</button>}
     </div>}
   </>;

@@ -78,10 +78,10 @@ test('停靠图解可单步、展开、旋转和追问，保留同一画布与�
   const progress = figure.getByLabel('演示进度');
   const button = (name: string) => figure.getByRole('button', { name, exact: true });
   await composer(page).fill('这一步为什么变化？');
-  await button('移至右侧').tap();
+  await button('边看边聊').tap();
   const sheet = page.locator('.interaction-sheet');
   await expect(sheet).toBeVisible();
-  await expect(button('全屏查看')).toHaveCount(0);
+  await expect(button('全屏查看')).toBeVisible();
   await button('更多').tap();
   const controls = sheet.locator('.figure-timeline :is(button,select,input)');
   expect(await controls.count()).toBeGreaterThan(8);
@@ -120,6 +120,63 @@ test('停靠图解可单步、展开、旋转和追问，保留同一画布与�
   await expect(composer(page)).toBeInViewport({ ratio: 1 });
   await page.getByRole('button', { name: '取消附带图示' }).tap();
   await expect(composer(page)).toHaveValue('这一步为什么变化？');
+});
+
+test.describe('手机阅读图解', () => {
+  test.use({ example: 'solar', viewport: { width: 740, height: 348 } });
+  test('横屏画布和播放键同时可见，完整讲解跳转后旋转仍对应原步骤', async ({ page }) => {
+    await android(page);
+    await send(page, '怎样比较两次位置的变化？');
+    await page.getByRole('button', { name: '图解', exact: true }).tap();
+    const board = page.locator('.figure-body').first();
+    await expect(board).toHaveAttribute('data-ready', 'true');
+    const stage = board.locator('.figure-stage');
+    const play = board.locator('.figure-go');
+    await expect(stage).toBeInViewport({ ratio: .98 });
+    await expect(play).toBeInViewport({ ratio: 1 });
+    await board.getByRole('button', { name: '全屏查看' }).tap();
+    await board.getByRole('button', { name: '完整讲解' }).tap();
+    const last = board.locator('.lesson-jump').last();
+    await last.tap();
+    await expect(last).toHaveAttribute('aria-current', 'step');
+    await expect(board.getByLabel('演示进度')).toHaveValue('2000');
+    await expect(stage).toBeInViewport({ ratio: .98 });
+    await expect(play).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 365, height: 715 });
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await expect(last).toHaveAttribute('aria-current', 'step');
+    await expect(play).toBeInViewport({ ratio: 1 });
+    await back(page);
+    await expect(page.locator('dialog:modal')).toHaveCount(0);
+    await expect(board.getByLabel('演示进度')).toHaveValue('2000');
+  });
+});
+
+test.describe('手机做题', () => {
+  test.use({ example: 'practice', viewport: { width: 752, height: 350 } });
+  test('生题停在题干，答后并排看解析和新题，旋转不重复作答', async ({ page }) => {
+    await android(page);
+    await send(page, '怎样求再增加两个后的数量？');
+    await page.getByRole('button', { name: '生题', exact: true }).tap();
+    const card = page.locator('.practice-card');
+    const question = card.locator('.practice-question');
+    const choices = card.locator('.practice-option');
+    await expect(question).toContainText('开始有 0 个');
+    await expect(question).toBeInViewport({ ratio: 1 });
+    await expect(choices.last()).toBeInViewport({ ratio: 1 });
+    const version = Number(await card.getAttribute('data-revision'));
+    await choices.filter({ has: page.getByText('1', { exact: true }) }).tap();
+    await expect(card).toHaveAttribute('data-revision', String(version+1));
+    await expect(card.locator('.practice-feedback-number')).toHaveText('第 1 题');
+    await expect(card.locator('.practice-result')).toBeInViewport({ ratio: 1 });
+    await expect(question).toBeInViewport({ ratio: 1 });
+    const left = await card.locator('.practice-feedback').boundingBox();
+    expect((await question.boundingBox())!.x).toBeGreaterThan(left!.x+left!.width);
+    await page.setViewportSize({ width: 320, height: 638 });
+    await expect(card.locator('.practice-track')).toContainText('第 2 题');
+    await expect(card).toHaveAttribute('data-revision', String(version+1));
+    expect(await choices.evaluateAll(all => all.every(item => item.clientHeight >= 44))).toBe(true);
+  });
 });
 
 test('横屏收回常驻栏，键盘压缩后能读两行输入，折返保留草稿', async ({ page }) => {

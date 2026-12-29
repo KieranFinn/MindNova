@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { sidebarHidden } from '../shared/shell';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { onPhone, sidebarHidden } from '../shared/shell';
 import { LearningRecords, Report } from '../features/panels';
 import { ReportOffer } from '../features/analysis/ReportOffer';
 import { hasArchive, useOpportunity, useQuietOffer } from '../features/analysis/useReports';
@@ -9,8 +9,23 @@ import { ToolsPanel } from './ToolsPanel';
 import type { AppModel } from './useApp';
 import { useEvent } from '../shared/useEvent';
 
+// 手机上首次打开图谱前不计算隐藏的布局。打开过后仍保留原画布、缩放和拖动状态。
+function useGraphReady(show: boolean, folded: boolean) {
+  const [mounted, mount] = useState(!onPhone);
+  useLayoutEffect(() => {
+    if (mounted) return;
+    const check = () => { if (show || (!folded && !sidebarHidden('right'))) mount(true); };
+    check();
+    window.addEventListener('resize', check);
+    return () => window.removeEventListener('resize', check);
+  }, [mounted, show, folded]);
+  return mounted || show;
+}
+
 export function RightSide({ app }: { app: AppModel }) {
   const { activeNode, activeNodeId, activeRegion, capsule, capsuleFlow, drag, nodes, reporting, workspace } = app;
+  const graphReady = useGraphReady(app.drawer === 'right' || app.graphFull || !!app.dock.item || !!drag.held || !!app.actions.drag.held,
+    app.sides.folded.right);
   const revision = useMemo(() => [activeRegion?.lastActiveAt, app.settings?.version, ...Object.values(nodes).map(
     (node) => [node.id, node.rounds, node.parentId, node.adoptionVersion, node.title, node.virtual].join('/'),
   )].join('|'), [nodes, activeRegion?.lastActiveAt, app.settings?.version]);
@@ -48,7 +63,7 @@ export function RightSide({ app }: { app: AppModel }) {
       )}
       {panel === 'graph' && activeRegion && missed && missed === mapNotice && reveal &&
         <button className="text-button map-arrival" type="button" onClick={reveal}>查看分支建议</button>}
-      {panel === 'graph' && activeRegion && (
+      {panel === 'graph' && activeRegion && graphReady && (
         <GraphCanvas
           prediction={pad}
           regionId={activeRegion.id}

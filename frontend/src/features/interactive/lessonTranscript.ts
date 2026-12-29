@@ -34,14 +34,26 @@ export function transcript(head:HTMLElement, notes:HTMLElement, plan:Lesson, pla
   const browsing=()=>{pausedUntil=performance.now()+4000;};
   panel.addEventListener('wheel',browsing,{passive:true});
   panel.addEventListener('touchmove',browsing,{passive:true});
+  // 横竖屏切换会重新折行，还会改变讲解的可视高度。只校正讲解内部的滚动位置。
+  const phone=panel.ownerDocument.documentElement?.dataset?.shell==='android';
+  const resized=phone ? new ResizeObserver(()=>{
+    if (active && performance.now()>=pausedUntil) reveal(active);
+  }) : undefined;
   function reveal(row:HTMLElement) {
     cancelAnimationFrame(pending);
     pending=requestAnimationFrame(()=>{
-      if (!panel.isConnected || panel.hidden || active!==row || !panel.clientHeight) return;
+      if (!panel.isConnected || panel.hidden || active!==row || !panel.clientHeight || performance.now()<pausedUntil) return;
       const area=panel.getBoundingClientRect(), bounds=row.getBoundingClientRect();
       if (bounds.top<area.top || bounds.bottom>area.bottom) {
         const gap=Math.max(0,(area.height-bounds.height)/3);
         panel.scrollTop+=bounds.top-area.top-gap;
+      }
+      // 全屏横放时左侧舞台固定，右侧整页也可能折行。只移动模态窗口内的阅读区。
+      const sheet=phone && panel.closest('dialog.figure-sheet:modal');
+      const stage=sheet && sheet.querySelector('.figure-stage');
+      if (sheet && stage && getComputedStyle(stage).position==='sticky') {
+        const frame=sheet.getBoundingClientRect(), item=row.getBoundingClientRect();
+        if (item.top<frame.top || item.bottom>frame.bottom) sheet.scrollTop+=item.top-frame.top;
       }
     });
   }
@@ -94,6 +106,8 @@ export function transcript(head:HTMLElement, notes:HTMLElement, plan:Lesson, pla
       toggle.textContent=open?'逐步讲解':'完整讲解';
       toggle.title=open?'只显示当前步骤':'展开全部讲解，点任一步定位图示';
       panel.hidden=!open;
+      if (open) resized?.observe(panel);
+      else resized?.disconnect();
       pausedUntil=0;
     }
     if (!open) {

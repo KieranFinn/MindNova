@@ -92,7 +92,8 @@ export function ExploreMap({ transferring, full = false, tidy = 0, finalRegion, 
     </div>}
     {finding && <FindNode nodes={Object.values(nodes)} onSelect={show} onClose={() => find(false)} />}
     <div className="scope-canvas" ref={box}>
-      <GraphView {...props} scene={scene + ':' + target + ':' + modeKey}
+      {/* 抽屉首次打开时先量出实际可见行数，避免先挂载一组临时节点再同步换成另一组。 */}
+      {(!onPhone || !props.viewportKey || !count || frame) && <GraphView {...props} scene={scene + ':' + target + ':' + modeKey}
         nodes={tree?.shown ?? nodes} positions={tree?.positions ?? final?.positions ?? positions} moved={positions.length > 0}
         layoutSize={adapt || props.viewportKey ? size : undefined}
         frame={!tree && !(transferring && large && !whole) && !props.covered && frame.endsWith('/' + full) ? { key: frame, full, tidy } : undefined}
@@ -105,7 +106,7 @@ export function ExploreMap({ transferring, full = false, tidy = 0, finalRegion, 
           aim({ active, id: end.nodeId });
           choose(true);
           onMove(mapped);
-        } : onMove} />
+        } : onMove} />}
     </div>
   </>;
 }

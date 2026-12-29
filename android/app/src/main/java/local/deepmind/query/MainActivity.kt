@@ -11,6 +11,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
@@ -19,6 +20,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
@@ -49,6 +51,7 @@ private fun Uri.local() = scheme == "https" && encodedAuthority == HOST
 class MainActivity : ComponentActivity() {
     private val engine get() = (application as App).engine
     private lateinit var frame: FrameLayout
+    private var launchMark: ImageView? = null
     private lateinit var web: WebView
     private val previews = PreviewPages()
     private val documents = Documents(this, { tell(it) }) { if (active) web.reload() }
@@ -84,7 +87,15 @@ class MainActivity : ComponentActivity() {
             webViewClient = Pages()
         }
         active = true
-        frame = FrameLayout(this).apply { addView(web) }
+        frame = FrameLayout(this)
+        // 系统启动图退场后，透明的 WebView 下保留原图标直到首屏绘制。它不遮挡页面，也不延迟交互。
+        val size = (160 * resources.displayMetrics.density).toInt()
+        launchMark = ImageView(this).apply {
+            setImageResource(R.mipmap.icon)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            frame.addView(this, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
+        }
+        frame.addView(web)
         // 同一方向的键盘和系统栏取最大值，避免重复留白。
         ViewCompat.setOnApplyWindowInsetsListener(frame) { view, insets ->
             val bars = insets.getInsets(
@@ -94,7 +105,9 @@ class MainActivity : ComponentActivity() {
         }
         setContentView(frame)
         val look = getSharedPreferences("window", MODE_PRIVATE)
-        paint(look.getString("background", null), look.getBoolean("dark", false))
+        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        if (look.getBoolean("system", true)) paint(null, night)
+        else paint(look.getString("background", null), look.getBoolean("dark", night))
         onBackPressedDispatcher.addCallback(this) {
             val ime = WindowInsetsCompat.Type.ime()
             when {
@@ -234,6 +247,7 @@ class MainActivity : ComponentActivity() {
                 getSharedPreferences("window", MODE_PRIVATE).edit {
                     putString("background", background)
                     putBoolean("dark", dark)
+                    putBoolean("system", message.optBoolean("system"))
                 }
                 paint(background, dark)
             }
@@ -263,6 +277,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private inner class Pages : WebViewClient() {
+        override fun onPageFinished(view: WebView, url: String) {
+            if (url != HOME || !active || launchMark == null) return
+            view.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
+                override fun onComplete(requestId: Long) {
+                    launchMark?.let { frame.removeView(it) }
+                    launchMark = null
+                }
+            })
+        }
+
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             if (!active) return
             detachPage()

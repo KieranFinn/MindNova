@@ -91,7 +91,7 @@ export async function appReport({ device, step, drawer, press, picture, send, so
       expect(model.counts).toEqual({ denied: 1, accepted: 4, unexpected: 0 });
     });
     await step('隔离 HTML 练习在停靠、全屏和返回后保留作答与草稿', async () => {
-      await androidHtml({ device, drawer, press, picture, send, soon });
+      await androidHtml({ phone, device, drawer, press, picture, send, soon });
       expect(model.counts).toEqual({ denied: 1, accepted: 5, unexpected: 0 });
     });
     await step('三维图解、分步讲解和练习题', async () => {

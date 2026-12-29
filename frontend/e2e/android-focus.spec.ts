@@ -15,7 +15,9 @@ async function openMany(page: Page, title: string, waitForCanvas = false, count 
   const id = await regionId(page, title);
   const url = '/api/v1/regions/' + id + '/nodes';
   const [root] = await (await page.request.get(url)).json();
-  const nodes = [root, ...Array.from({ length: count }, (_, i) => ({ ...root, title: '样方' + i, id: 'item-' + i }))];
+  const nodes = [root, ...Array.from({ length: count }, (_, i) => ({
+    ...root, title: '样方' + i, id: 'item-' + i, parentId: root.id,
+  }))];
   const release = Promise.withResolvers<void>();
   await page.route('**' + url, async route => {
     if (waitForCanvas) await release.promise;
@@ -99,6 +101,34 @@ test.describe('手机图谱', () => {
     await check();
     await click(page, '全屏');
     await check();
+  });
+
+  test('大区按需挂载图谱，合上重开保留镜头，常驻栏也能首次展开', async ({ page }) => {
+    await androidChannel(page);
+    await page.setViewportSize({ width: 390, height: 796 });
+    await openMany(page, '河道样方', false, 200);
+    await expect(graph(page)).toHaveCount(0);
+    const open = page.getByRole('button', { name: '打开探索工具' });
+    await open.tap();
+    const view = () => board(page).locator('.react-flow__viewport').evaluate(el => getComputedStyle(el).transform);
+    await expect(board(page)).toBeVisible();
+    const count = Number(await board(page).getAttribute('data-node-count'));
+    expect(count).toBeGreaterThan(1);
+    expect(count).toBeLessThan(201);
+    const initial = await view();
+    await click(page, '放大');
+    await expect.poll(view).not.toEqual(initial);
+    const zoomed = await view();
+    await page.locator('.right-sidebar .drawer-close').tap();
+    await open.tap();
+    await expect.poll(view).toEqual(zoomed);
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await page.getByRole('button', { name: '收起探索工具' }).tap();
+    await page.reload();
+    await expect(currentTitle(page)).toHaveText('河道样方');
+    await expect(graph(page)).toHaveCount(0);
+    await open.tap();
+    await expect(board(page)).toBeVisible();
   });
 
   test('长清单跳到末尾仍可操作，来回滚动不重复绘制全部节点', async ({ page }) => {

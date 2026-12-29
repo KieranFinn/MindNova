@@ -22,7 +22,7 @@ export const htmlAnswer = `<!DOCTYPE html>
  });
 </script></body></html>`;
 
-export async function androidHtml({ device, drawer, press, picture, send, soon }) {
+export async function androidHtml({ phone, device, drawer, press, picture, send, soon }) {
   const { page } = device;
   await drawer('打开区域栏');
   await press('＋ 新建');
@@ -68,7 +68,7 @@ export async function androidHtml({ device, drawer, press, picture, send, soon }
     await soon(input).toHaveValue('12');
     await soon(result).toHaveText('答对了，3 × 4 = 12，已核对 1 次');
   };
-  await tool('移至右侧');
+  await tool(phone ? '边看边聊' : '移至右侧');
   const sheet = page.locator('.interaction-sheet.dock-html');
   await soon(sheet).toBeVisible();
   await verify();

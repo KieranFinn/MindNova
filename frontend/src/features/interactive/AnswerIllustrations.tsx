@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type Re
 import { ApiError, isLost } from '../../shared/api/core';
 import { illustrateAnswer, teachFigure, type DiagramPhase } from '../../shared/api/figures';
 import { CopyButton } from '../../shared/CopyButton';
+import { onPhone } from '../../shared/shell';
 import type { Message } from '../../shared/types';
 import { Disclosure } from '../analysis/AnalysisAccess';
 import { TaskElapsed, useBackgroundAction } from '../analysis/BackgroundTasks';
@@ -61,8 +62,21 @@ export function AnswerIllustrations({ message, article, children }: Props) {
     const target = article.current?.querySelector<HTMLElement>('figure[data-slot="' + slot + '"]');
     const reveal = target?.querySelector<HTMLButtonElement>('[data-dock-reveal]');
     if (reveal) { reveal.click(); return; }
-    target?.scrollIntoView({ block: 'center' });
-    target?.querySelector<HTMLElement>('canvas[role=img], .figure-reserved')?.focus({ preventScroll: true });
+    if (!target) return;
+    const reading = onPhone && target.closest<HTMLElement>('.message-scroll');
+    const stage = target.querySelector<HTMLElement>('.figure-stage');
+    if (reading && stage) {
+      const box = reading.getBoundingClientRect();
+      const canvas = stage.getBoundingClientRect();
+      const controls = target.querySelector('.figure-timeline')?.getBoundingClientRect();
+      const start = target.getBoundingClientRect().top;
+      const bottom = Math.max(canvas.bottom,controls?.bottom ?? 0);
+      // 只在点击图解时定位。放不下完整标题时先让画布和播放键入屏。
+      const top = Math.min(canvas.top, Math.max(start,bottom - box.height + 8));
+      reading.scrollTop += top - box.top;
+      reading.dispatchEvent(new Event('scroll'));
+    } else target.scrollIntoView({ block: 'center' });
+    target.querySelector<HTMLElement>('canvas[role=img], .figure-reserved')?.focus({ preventScroll: true });
   }
   useLayoutEffect(() => {
     if (jump.current && current) { jump.current = false; locate(current.slot); }

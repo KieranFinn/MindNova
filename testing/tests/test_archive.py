@@ -103,6 +103,14 @@ def test_the_same_command_has_an_independent_transcript_on_each_run(tmp_path):
         assert len((folder / "timeline.jsonl").read_text().splitlines()) >= 2
 
 
+def test_empty_gallery_is_invalid_even_without_ffmpeg(root, monkeypatch):
+    monkeypatch.setattr("testing.runner.cli.shutil.which", lambda _: None)
+    assert main(["gallery", "--root", str(root)]) == 3
+    run(root)
+    assert main(["gallery", "--root", str(root)]) == 2
+    assert not (root / "gallery/测试回放.html").exists()
+
+
 def test_gallery_needs_no_external_service_and_reopening_does_not_replace_the_log(root, monkeypatch):
     monkeypatch.setattr("testing.runner.cli.shutil.which", lambda _: "/only/a/probe")
     trial = run(root)

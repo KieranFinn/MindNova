@@ -125,8 +125,12 @@ const drawer = async (name) => {
   await soon(panel).not.toHaveClass(/drawer-closing/);
   if (await panel.evaluate(el => getComputedStyle(el).position !== 'fixed')) return;
   if (await panel.evaluate(el => el.classList.contains('drawer-open')) !== opening) await press(name);
-  if (opening) await soon(panel).toHaveClass(/drawer-open/);
-  else await soon(panel).not.toHaveClass(/drawer-open/);
+  if (opening) {
+    await soon(panel).toHaveClass(/drawer-open/);
+    // 外层抽屉仍在移动时，WebView 可能将首次点击送到按钮原来的位置。
+    await soon.poll(() => panel.evaluate(el => el.getAnimations().some(a =>
+      a.pending || a.playState === 'running'))).toBe(false);
+  } else await soon(panel).not.toHaveClass(/drawer-open/);
 };
 
 try {

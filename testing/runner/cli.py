@@ -250,11 +250,11 @@ def main(arguments: list[str] | None = None) -> int:
         base = check_root(options.root)
         if options.command == "gallery":
             from testing.recording.theater import save as gallery_save
-            if not all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")):
-                raise Blocked("导出视频回放需要本机的 ffmpeg 和 ffprobe")
             dest = inside(base / "gallery", base)
             if not any(base.glob("*/status.json")):
                 raise ValueError("还没有录制的测试，请在 run 或 explore 后加 --record")
+            if not all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")):
+                raise Blocked("导出视频回放需要本机的 ffmpeg 和 ffprobe")
             db = gallery_save(base, dest, {}, ready=False)
             return 2 if db["unfinished"] or db["pending"] else 0
         if options.record:

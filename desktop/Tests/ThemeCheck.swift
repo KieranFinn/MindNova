@@ -23,7 +23,8 @@ extension AppCheck {
                     let b = lum(getComputedStyle($('dialog')).backgroundColor);
                     least = Math.min(least,(Math.max(a,b)+.05)/(Math.min(a,b)+.05));
                     frames++;
-                  } while (performance.now() < now+420);
+                  // 保留原来的采样时长。繁忙窗口如仍在换色，继续逐帧核对直到过渡结束。
+                  } while (performance.now() < now+420 || (document.documentElement.dataset.shifting && performance.now() < now+1600));
                   if (document.documentElement.dataset.shifting) throw Error('切色未完成');
                 }
                 if (least < 4.5 || frames < 8) throw Error('换色时对比度不足或没有采集到过渡帧 '+least+' '+frames);

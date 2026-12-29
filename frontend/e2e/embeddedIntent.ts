@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { createRegion, openRegions } from './helpers';
+import { currentTitle, openRegions } from './helpers';
 import type { LocalIntent } from '../src/shared/types';
 
 const options = (page: Page) => page.getByText('高级设置', { exact: true });
@@ -79,8 +79,15 @@ async function open(page: Page, enabled: boolean, hold?: (mode: string) => Promi
       capsule: null,
     } });
   });
+  // 在首屏就选中本例的空节点。并发用例的旧回答不能先触发一次真实的自动补全。
+  const response = await page.request.post('/api/v1/regions', { data: { name: '本机控制' } });
+  await expect(response).toBeOK();
+  const { id } = await response.json();
+  await page.addInitScript(region => {
+    if (!localStorage.getItem('deep_mind_hybrid_last_region')) localStorage.setItem('deep_mind_hybrid_last_region', region);
+  }, id);
   await page.goto('/');
-  await createRegion(page, '本机控制');
+  await expect(currentTitle(page)).toHaveText('本机控制');
   return { commands, local, intents };
 }
 

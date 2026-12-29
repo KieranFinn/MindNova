@@ -100,6 +100,7 @@ extension AppCheck {
                 await tasks();
                 check(field('默认模型').value === s.defaultId && !field('对话').value, '对话没有跟随原来的默认模型');
                 check(field('向量').options.length === 1 && !field('向量').value, '离线模板不支持向量');
+                s.originalIntent = field('意图识别').value;
                 assign('早期对话摘要', s.copyId); assign('追问', s.copyId);
                 const before = await s.load();
                 check(!Object.keys(before.tasks).length, '没有点保存就写入了任务分配');
@@ -123,7 +124,7 @@ extension AppCheck {
                 const s = nativeExtras, {profiles, tasks, field, check} = s;
                 await profiles(); await tasks();
                 check(field('早期对话摘要').value === s.copyId && field('追问').value === s.copyId &&
-                  !field('融合').value && !field('静态图示').value && !field('意图识别').value, '重新打开时任务分配丢失或影响了其他任务');
+                  !field('融合').value && !field('静态图示').value && field('意图识别').value === s.originalIntent, '重新打开时任务分配丢失或影响了其他任务');
                 await s.undoTemplate();
                 """)
             try await shot("模板-恢复单一离线模型")

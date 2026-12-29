@@ -11,6 +11,15 @@ extension AppCheck {
         guard path.hasPrefix(scheme), db.path.hasPrefix(folder.resolvingSymlinksInPath().path + "/") else {
             return expect(false, "胶囊检查只在独立的临时库中运行")
         }
+        // 收纳或问答完成后，仍可能有本区域的后台分析在登记引用。
+        func waitForAnalysis() async throws {
+            guard let id = try await page("return capsuleCase.id") as? String, UUID(uuidString: id) != nil
+                else { throw NSError(domain: "未找到测试区域编号", code: 1) }
+            let sql = "SELECT count(*) FROM operation_requests WHERE region_id='\(id)' AND state='running'"
+            try await wait("本区域的分析完成") {
+                shell("/usr/bin/sqlite3", ["-readonly", db.path, sql]) == "0\n"
+            }
+        }
         await step("为胶囊收纳创建独立区域") {
             try await page("window.capsuleCase = {};" + capsuleHelpers)
             try await page("""
@@ -87,13 +96,17 @@ extension AppCheck {
         }
         await step("撤回前可以取消，确认后原消息和草稿跟随胶囊，区域不再有读取权限") {
             try await page("""
-                const s = capsuleCase, {hit, modal, pill, check, get, messages} = s;
+                const s = capsuleCase, {hit, modal, pill, check} = s;
                 await hit('退回胶囊');
                 await hit('取消', modal);
                 await until(() => !modal());
                 check(!pill() && (await s.adopted())?.adoptionVersion === s.version, '取消撤回改变了归属');
                 await hit('退回胶囊');
                 await until(() => modal()?.innerText.includes('原对话和草稿'));
+                """)
+            try await waitForAnalysis()
+            try await page("""
+                const s = capsuleCase, {hit, modal, pill, check, get, messages} = s;
                 await hit('确认撤回', modal);
                 await until(() => pill() && $('.depth-label')?.innerText.includes('灵感胶囊') &&
                   document.querySelectorAll('.graph-section .react-flow__node').length === 1);
@@ -189,6 +202,10 @@ extension AppCheck {
                 check(trace.ownMessages === 4 && !trace.inheritedMessages && !trace.referenceIds?.length &&
                   !trace.knowledgeIds.length, '再次收纳后不应继承别的起点或沿用旧授权');
                 await hit('退回胶囊');
+                """)
+            try await waitForAnalysis()
+            try await page("""
+                const s = capsuleCase, {hit, modal, check} = s;
                 await hit('确认撤回', modal);
                 await until(() => modal()?.querySelector('[role="alert"]')?.innerText.includes('分支或来源依赖') &&
                     byText('暂存到自由区', modal()));

@@ -24,6 +24,8 @@ test.beforeEach(async ({page, reports}) => {
   void reports;
   await page.setViewportSize({ width:1280, height:820 });
   await page.emulateMedia({ reducedMotion:'reduce', colorScheme:'dark' });
+  // 比较前后像素高度时保持画布可用高度一致，避免首访提示在重载后消失。
+  await page.addInitScript(() => localStorage.setItem('mindnova_hints', '{"mode":"always"}'));
   await page.goto('/');
   await createRegion(page, '庭院里的光照');
 });

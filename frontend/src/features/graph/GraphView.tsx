@@ -309,7 +309,6 @@ function Canvas({ freshPrediction,slots,star,
     >
       {/* 位置只由相机控制。焦点落在边缘节点时，原生滚动再归零会让命中框从指针下滑走。 */}
       <ReactFlow
-        style={{ overflow: 'clip' }}
         nodes={flowNodes}
         edges={edges}
         onlyRenderVisibleElements={viewportOnly}

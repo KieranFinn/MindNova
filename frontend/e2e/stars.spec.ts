@@ -27,6 +27,11 @@ test('实际分支沿树生长，悬停列表只高亮路径，图上悬停才�
   expect((await dot.boundingBox())!.width).toBeLessThan(28);
   expect(await view.getAttribute('style')).toBe(before);
   await expect(currentTitle(page)).toHaveText('明暗');
+  // 画布外的节点在浏览器尝试将焦点滚入视野时也不能移动整层画布。
+  expect(await graph.locator('.react-flow').evaluate(el => {
+    el.scrollLeft = 28;
+    return el.scrollLeft;
+  })).toBe(0);
   await dot.hover();
   await expect.poll(async()=>Math.round((await dot.boundingBox())!.width)).toBe(168);
   const card=(await dot.boundingBox())!,box=(await graph.boundingBox())!;

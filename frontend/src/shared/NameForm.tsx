@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { errorText } from './api';
 import { isComposingKey, isCompletionKey, singlePress } from './keyboard';
 import { TITLE_LIMIT } from './text';
+import { onPhone } from './shell';
 
 interface NameFormProps {
   label: string;
@@ -23,6 +24,7 @@ export function NameForm({
   const [name, setName] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const suggestion = onPhone && !name && !hint?.partial && hint?.text;
 
   return (
     <form
@@ -60,7 +62,13 @@ export function NameForm({
           }
         }}
       />
-      <button className={buttonClass} disabled={busy || !name.trim()} aria-busy={busy}>{busy ? '请稍等…' : submitLabel}</button>
+      {suggestion && <button type="button" className="text-button fill-name" disabled={busy}
+        aria-label={'补全' + label} onPointerDown={event => event.preventDefault()}
+        onClick={event => {
+          const field = event.currentTarget.form?.querySelector('input');
+          if (field && !field.value) { setName(suggestion.slice(0,TITLE_LIMIT)); field.focus(); }
+        }}>补全</button>}
+      <button type="submit" className={buttonClass} disabled={busy || !name.trim()} aria-busy={busy}>{busy ? '请稍等…' : submitLabel}</button>
       {cancel && <button type="button" className="text-button" disabled={busy} onClick={onDone}>取消</button>}
       {error && <span className="error-text" role="alert">{error}</span>}
     </form>

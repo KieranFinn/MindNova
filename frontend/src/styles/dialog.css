@@ -46,7 +46,7 @@ fieldset:disabled .choice { cursor: not-allowed; opacity: .6; }
 .preset:hover, .preset.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 
 .message-search { min-width:0; }
-.message-search > input { width:100%; margin-top:var(--s-12); }
+.message-search .search-field input { width:100%; margin-top:var(--s-12); }
 .message-search > p { margin:var(--s-8) 0; font-size:var(--f-12); }
 .search-scope { display:flex; gap:var(--s-4); }
 .search-scope button { padding:var(--s-4) var(--s-12); color:var(--muted); border-radius:var(--r-10); font-size:var(--f-13); }

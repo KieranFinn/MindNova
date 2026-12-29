@@ -79,6 +79,18 @@
   padding-inline: var(--s-12);
 }
 [data-shell="android"] .message-actions > .text-button { padding-inline: var(--s-6); }
-[data-shell="android"] .message-actions > .illustration-cost { margin-left: 0; }
+[data-shell="android"] .message-actions > :is(.phone-usage, .phone-call-note) {
+  order: 1; flex-basis: 100%; min-width: 0;
+  font-size: var(--f-12); line-height: 1.6; color: var(--muted);
+  overflow-wrap: anywhere;
+}
+[data-shell="android"] .phone-usage summary {
+  min-height: var(--touch); padding-block: var(--s-12); cursor: pointer;
+}
+[data-shell="android"] .phone-usage[open] summary { color: var(--accent); }
+[data-shell="android"] .phone-usage .phone-call-note {
+  display: block; padding: var(--s-8) var(--s-12);
+  border-left: 2px solid var(--line-strong); color: var(--ink-soft);
+}
 [data-shell="android"] .message-actions > .suggestion-list { flex-basis: 100%; margin-left: 0; }
 [data-shell="android"] .suggestion-list > button { min-height: var(--touch); }

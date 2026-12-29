@@ -1,4 +1,4 @@
-import { registerSelectionCases } from './intentSelection';
+import { registerPhoneIntent, registerSelectionCases } from './intentSelection';
 import { expect, test, type Page } from '@playwright/test';
 import { wheelPolicy } from './graph-wheel';
 import { phrase, next, question, answer, ideas, related, buttons, branch, nodes, wait, fixture, count } from './intentModel';
@@ -396,3 +396,4 @@ test('用户开启后合并预生成，新思路参考当前问答，独立首�
 });
 
 registerSelectionCases();
+test.describe('安卓触控预测', registerPhoneIntent);

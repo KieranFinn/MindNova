@@ -12,7 +12,7 @@ const scopes = {
   report: 'Big Bang 只发送预览中的本区域对照材料',
 };
 
-export interface Target { version: number; note: string }
+export interface Target { version: number; note: string; recipient?: string }
 
 export function useTarget(task: keyof typeof scopes): Target | null {
   const settings = useContext(AnalysisSettings);
@@ -31,7 +31,9 @@ export function useTarget(task: keyof typeof scopes): Target | null {
     const note = model.provider === 'fake' ? '请在设置中连接聊天模型。'
       : `${scopes[task]}。使用${override ? '指定模型' : '当前聊天模型'}「${label}」${originOf(model.baseUrl)}，${task === 'practice' ? '每批无图 1 次，有图最多 2 次' : '最多 1 次'}，可停止。`
         + (remote ? '发出后可能收费。' : '使用本机服务。');
-    return { version: settings.version, note };
+    const recipient = model.provider === 'fake' ? undefined
+      : remote ? originOf(model.baseUrl) + ' · 可能收费' : '本机服务';
+    return { version: settings.version, note, recipient };
   }
   return {
     version: settings.version,
@@ -42,4 +44,27 @@ export function useTarget(task: keyof typeof scopes): Target | null {
 export function Disclosure({ id, target }: { id: string; target: Target | null }) {
   if (target && !target.note) return null;
   return <p className="analysis-access panel-description" id={id}>{target?.note ?? '还未读取模型设置，暂不发送。'}</p>;
+}
+
+type Notice = { id: string; hint: string; recipient?: string };
+
+/** 触屏没有悬停。调用前始终展示接收方、费用和次数，点开核对具体模型和材料。 */
+export function PhoneUsage({ picture, practice }: { picture?: Notice; practice?: Notice }) {
+  const draw = picture?.recipient;
+  const quiz = practice?.recipient;
+  const together = draw && draw === quiz;
+  const note = (item: Notice) => <span className="phone-call-note" id={item.id}>{item.hint}</span>;
+  return <>
+    {(draw || quiz) && <details className="phone-usage">
+      <summary>
+        {draw && <>图解最多 1 次{!together && ' · ' + draw}</>}
+        {draw && quiz && (together ? '，' : <br />)}
+        {quiz && <>生题每批 1–2 次，按需补题 · {quiz}</>}
+      </summary>
+      {draw && note(picture)}
+      {quiz && note(practice)}
+    </details>}
+    {picture && !draw && picture.hint !== practice?.hint && note(picture)}
+    {practice && !quiz && note(practice)}
+  </>;
 }

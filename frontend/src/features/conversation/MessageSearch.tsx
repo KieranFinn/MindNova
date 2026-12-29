@@ -4,6 +4,7 @@ import type { ConversationNode } from '../../shared/types';
 import { readTarget, unavailable, type SearchTarget } from './searchTarget';
 import { isComposingKey, isSubmitKey } from '../../shared/keyboard';
 import { Modal } from '../../shared/Modal';
+import { onPhone } from '../../shared/shell';
 import { useRead } from '../../shared/useRead';
 
 type Props = {
@@ -86,31 +87,45 @@ export function MessageSearch({ scope, current, search, close, choose }: Props) 
         <button type="button" disabled={!current} aria-pressed={!scope.all} onClick={() => search(false)}>当前对话</button>
         <button type="button" aria-pressed={scope.all} onClick={() => search(true)}>全部对话</button>
       </div>
-      <input ref={input} data-modal-focus type="text" autoComplete="off" spellCheck={false} role="combobox"
-        aria-label="查找正文" placeholder="输入说过的话…" aria-controls={id} aria-expanded={!!hits?.length}
-        aria-activedescendant={hits?.[index] ? id+'-'+index : undefined} maxLength={120} value={draft}
-        onCompositionStart={() => compose(true)} onCompositionEnd={() => compose(false)}
-        onChange={e => { edit(e.target.value); page(0); point(0); }}
-        onKeyDown={e => {
-          if (composing || isComposingKey(e.nativeEvent) || !hits?.length) return;
-          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-            e.preventDefault();
-            point((index + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length);
-          } else if (isSubmitKey(e.nativeEvent) && !e.repeat && hits[index]) {
-            e.preventDefault();
-            void locate(hits[index]);
-          }
-        }} />
-      <p className="muted" role="status">{!draft.trim() ? '只在本机查找已保存的对话正文。'
+      <div className="search-field">
+        <input ref={input} data-modal-focus type="text" autoComplete="off" spellCheck={false} role="combobox"
+          enterKeyHint={onPhone ? 'search' : undefined}
+          aria-label="查找正文" placeholder="输入说过的话…" aria-controls={id} aria-expanded={!!hits?.length}
+          aria-activedescendant={hits?.[index] ? id+'-'+index : undefined} maxLength={120} value={draft}
+          onCompositionStart={() => compose(true)} onCompositionEnd={() => compose(false)}
+          onChange={e => { edit(e.target.value); page(0); point(0); }}
+          onKeyDown={e => {
+            if (composing || isComposingKey(e.nativeEvent) || !hits?.length) return;
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              point((index + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length);
+            } else if (isSubmitKey(e.nativeEvent) && !e.repeat && hits[index]) {
+              e.preventDefault();
+              void locate(hits[index]);
+            }
+          }} />
+        {onPhone && draft && <button className="icon-button" type="button" aria-label="清空查找内容"
+          onPointerDown={event => event.preventDefault()}
+          onClick={() => { compose(false); edit(''); commit(''); page(0); point(0); input.current?.focus(); }}>
+          <svg aria-hidden="true" viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6">
+            <circle cx="10" cy="10" r="8" /><path d="m7 7 6 6m-6 0 6-6" />
+          </svg>
+        </button>}
+      </div>
+      <p className="muted" role="status" data-hits={!!hits?.length && !opening && !problem && !error || undefined}>
+        {!draft.trim() ? '只在本机查找已保存的对话正文。'
         : opening ? '正在定位原文…'
         : !paused && (problem || error) ? <>{problem || error} <button className="text-button"
           onClick={()=>{ report(''); point(0); retry(); input.current?.focus(); }}>重新查找</button></>
-        : !hits ? '正在查找…' : !hits.length ? '没有找到这段话。' : '↑ ↓ 选择，回车定位原文'}</p>
+        : !hits ? '正在查找…' : !hits.length ? '没有找到这段话。'
+        : onPhone ? '本页 ' + hits.length + ' 条，点按定位原文' : '↑ ↓ 选择，回车定位原文'}</p>
       <div id={id} role="listbox" aria-label="查找结果" ref={list} className="search-hits">
         {hits?.map((hit,i) => <button key={hit.messageId} id={id+'-'+i} role="option" type="button"
           tabIndex={-1} aria-selected={index===i} aria-busy={opening===hit.messageId} onClick={() => void locate(hit)}>
-          <small>{[hit.regionName ?? '灵感胶囊', hit.title === hit.regionName ? '' : hit.title,
-            (hit.role === 'user' ? '你' : 'MindNova')+' #'+hit.seq].filter(Boolean).join(' · ')}</small>
+          <small>
+            <span>{[hit.regionName ?? '灵感胶囊', hit.title === hit.regionName ? '' : hit.title].filter(Boolean).join(' · ')}</span>
+            {' · '}{hit.role === 'user' ? '你' : 'MindNova'} #{hit.seq}
+          </small>
           <span>{hit.before}<mark>{hit.match}</mark>{hit.after}</span>
         </button>)}
       </div>

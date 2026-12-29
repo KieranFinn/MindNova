@@ -1,6 +1,88 @@
 import { expect, test } from '@playwright/test';
 import { ideas, question, buttons, branch, nodes, fixture, checkPendingSelection, checkRenderedSelection } from './intentModel';
 import { composer, createRegion, currentTitle, regionId, selectTreeNode, send } from './helpers';
+import { androidChannel } from './androidChannel';
+
+export function registerPhoneIntent() {
+  test.use({ viewport: { width: 320, height: 658 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+
+  test('手机打开费用说明不调用模型，转屏后选中方向、补全和改写草稿都能继续', async ({ page }) => {
+    await androidChannel(page);
+    await page.addInitScript(() => localStorage.setItem('mindnova.textSizes.v1', JSON.stringify({ chat: 140 })));
+    await fixture(page, async calls => {
+      await createRegion(page, '入门摄影');
+      await send(page, question, '先看物体');
+      const input = composer(page);
+      const usage = page.locator('.phone-usage');
+      await expect(usage.locator('summary')).toContainText('生题每批 1–2 次');
+      await expect(usage.locator('summary')).toContainText('本机服务');
+      await usage.locator('summary').tap();
+      await expect(usage).toContainText('不发送作答记录');
+      await expect(usage.locator('span').first()).toBeVisible();
+      await usage.locator('summary').tap();
+      await branch(page).tap();
+      const last = ideas[ideas.length - 1];
+      const choice = page.locator('.intent-choices').getByRole('button', { name: last.title });
+      await choice.tap();
+      await expect(input).toHaveAttribute('placeholder', last.question);
+      for (const [width,height] of [[320,305],[740,166],[812,310]]) {
+        await page.setViewportSize({ width, height });
+        await expect(choice).toBeInViewport({ ratio: 1 });
+        await expect(buttons(page,'补全')).toBeInViewport({ ratio: 1 });
+        await expect(input).toBeInViewport({ ratio: 1 });
+        await expect(input).toHaveValue('');
+      }
+      await buttons(page,'补全').tap();
+      await expect(input).toHaveValue(last.question);
+      const draft = last.question + '请再举例。';
+      await input.fill(draft);
+      await page.setViewportSize({ width: 320, height: 658 });
+      await buttons(page, '原问题').tap();
+      await choice.tap();
+      await expect(input).toHaveValue(draft);
+      await expect(page.locator('.message.user')).toHaveCount(1);
+      expect(calls.filter(c => c.system === 'INTENT_COMBINED_JSON')).toHaveLength(1);
+      expect(calls.filter(c => !c.system.startsWith('INTENT_'))).toHaveLength(1);
+    });
+  });
+
+  test('触屏先填入新思路名称，单独确认后才准备首问', async ({ page }) => {
+    await androidChannel(page);
+    await fixture(page, async calls => {
+      await createRegion(page,'构图与光影');
+      await send(page,question,'先看物体');
+      const menu = page.locator('.left-sidebar'), drawer = page.locator('.regions-button').first();
+      await drawer.tap();
+      await page.locator('.settings-button').tap();
+      const modal = page.getByRole('dialog', { name:'设置', exact:true });
+      await modal.locator('[data-page="intent"]').tap();
+      await modal.getByText('高级设置',{ exact:true }).tap();
+      await modal.getByLabel('新思路名称补全').selectOption('click');
+      await modal.getByLabel('新思路首问补全').selectOption('auto');
+      await buttons(page,'关闭设置').tap();
+      await expect(modal).not.toBeVisible();
+      if (!await menu.isVisible()) await drawer.tap();
+      await menu.getByRole('button', { name:'新思路', exact:true }).tap();
+      const input = page.getByRole('textbox', { name:'思路名称' });
+      await expect(input).toHaveAttribute('placeholder','相机的曝光原理');
+      await page.setViewportSize({ width:740, height:178 });
+      const fill = buttons(page,'补全思路名称');
+      await expect(fill).toBeInViewport({ ratio:1 });
+      await fill.tap();
+      await expect(input).toHaveValue('相机的曝光原理');
+      expect(calls.some(c => c.system === 'INTENT_OPENING_JSON')).toBe(false);
+      await input.fill('夜晚的城市');
+      await page.setViewportSize({ width:320, height:330 });
+      await buttons(page,'开始对话').tap();
+      await page.setViewportSize({ width:320, height:658 });
+      await expect(currentTitle(page)).toHaveText('夜晚的城市');
+      await expect(composer(page)).toHaveAttribute('placeholder','拍摄夜景时怎样控制曝光？');
+      await expect(page.locator('.message.user')).toHaveCount(0);
+      expect(calls.filter(c => c.system === 'INTENT_NAME_JSON')).toHaveLength(1);
+      expect(calls.filter(c => c.system === 'INTENT_OPENING_JSON')).toHaveLength(1);
+    });
+  });
+}
 
 export function registerSelectionCases() {
   test('流中改名建立分支，首问仍到达子节点，已忽略的建议和已采用的方向均不复活',

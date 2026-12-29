@@ -1,5 +1,7 @@
 /* 图谱：走过的路亮着，没走的退到后面，当前节点像刚炸开的光 */
 .graph-canvas { position: relative; flex: 1; min-height: 240px; overflow: hidden; border-radius: var(--r-16); background: radial-gradient(circle at 50% 30%, var(--bg), var(--side)); box-shadow: inset 0 0 0 1px var(--line); }
+/* React Flow 会把传入的 overflow 覆写为 hidden。禁止浏览器自动滚动画布，避免边缘星点在悬停时跳开。 */
+.graph-canvas .react-flow { overflow: clip !important; }
 .graph-place { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .graph-help { color: var(--muted); font-size: var(--f-12); line-height: 1.6; }
 .graph-help p { margin: 0; }

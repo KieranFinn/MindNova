@@ -42,9 +42,18 @@ export function BranchComposer({ pad, controls, note }: Props) {
     const list = choices.current;
     const active = list?.querySelector<HTMLElement>('[aria-pressed="true"]');
     if (!list || !active) return;
-    const box = list.getBoundingClientRect(), item = active.getBoundingClientRect();
-    if (item.left < box.left || item.width > box.width) list.scrollLeft += item.left - box.left - 4;
-    else if (item.right > box.right) list.scrollLeft += item.right - box.right + 4;
+    const reveal = () => {
+      const box = list.getBoundingClientRect(), item = active.getBoundingClientRect();
+      if (!box.width || !item.width) return;
+      if (item.left < box.left || item.width > box.width) list.scrollLeft += item.left - box.left - 4;
+      else if (item.right > box.right) list.scrollLeft += item.right - box.right + 4;
+    };
+    reveal();
+    if (!onPhone) return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(list);
+    observer.observe(active);
+    return () => observer.disconnect();
   }, [pad.key, draftKey, pick?.id, pad.detached.length]);
   const typed = draft?.text ?? '';
   const automatic = questionTitle(typed, TITLE_LIMIT);

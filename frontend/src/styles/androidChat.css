@@ -132,7 +132,7 @@
 [data-shell="android"] .intent-head > span { overflow: hidden; text-overflow: ellipsis; }
 [data-shell="android"] .intent-head > button { flex: none; }
 [data-shell="android"] .intent-choices {
-  padding-top: var(--s-4); scroll-padding-inline: var(--s-8); gap: var(--s-6);
+  padding: var(--s-4) var(--s-4) 0; scroll-padding-inline: var(--s-8); gap: var(--s-6);
 }
 [data-shell="android"] .intent-choices > :is(button, select) {
   font-size: var(--f-13); min-height: var(--touch); min-width: var(--touch);
@@ -155,4 +155,41 @@
   [data-shell="android"] .composer { padding-block: var(--s-4); }
   [data-shell="android"] .composer-row :is(textarea, .intent-stream) { padding-block: var(--s-6); }
   [data-shell="android"] .composer-row textarea { max-height: max(calc(2lh + var(--s-12)), 23dvh); }
+  [data-shell="android"] .intent-pad:has(.intent-tools) { max-height: min(88dvh, calc(100dvh - var(--header))); }
+  [data-shell="android"] .intent-pad .reference-row:has(.intent-tools) { max-height: none; }
+  [data-shell="android"] .intent-pad .intent-field textarea.intent-ghost {
+    max-height: max(calc(2lh + var(--s-12)), min(calc(4lh + var(--s-12)), 100dvh - 224px));
+  }
+}
+@media (max-width: 583px) and (max-height: 346px) {
+  [data-shell="android"] .conversation-panel:has(.intent-tools) > .conversation-header { display: none; }
+  [data-shell="android"] .intent-pad:has(.intent-tools) { max-height: 100dvh; }
+  [data-shell="android"] .intent-pad .intent-field textarea.intent-ghost {
+    max-height: min(calc(4lh + var(--s-12)), max(var(--touch), 100dvh - 164px));
+  }
+}
+/* 横屏键盘升起后把标题、方向和首问并排放。方向仍可横滑，不能剪掉第二行或遮住提交。 */
+@media (min-width: 584px) and (max-height: 362px) {
+  [data-shell="android"] .intent-pad:has(.intent-tools) {
+    display: grid; grid-template-columns: minmax(252px, 42%) minmax(0, 1fr);
+    gap: 0 var(--s-12); align-items: center; padding-inline: var(--s-12);
+  }
+  [data-shell="android"] .intent-pad .reference-row:has(.intent-tools) {
+    grid-column: 1; grid-row: 1; min-width: 0; margin: 0;
+  }
+  [data-shell="android"] .intent-pad:has(.intent-tools) > .composer-row {
+    grid-column: 2; grid-row: 1 / span 2; min-width: 0;
+  }
+  [data-shell="android"] .intent-pad:has(.intent-tools) > .intent-status { grid-column: 1; min-width: 0; }
+  [data-shell="android"] .intent-pad .intent-head > span { flex-shrink: 2; }
+  [data-shell="android"] .intent-pad .intent-head input { min-width: min(32%, 8em); }
+  [data-shell="android"] .intent-pad .intent-field textarea,
+  [data-shell="android"] .intent-pad .intent-field textarea.intent-ghost {
+    min-height: var(--touch); max-height: calc(2lh + var(--s-12));
+  }
+}
+@media (max-height: 214px) {
+  [data-shell="android"] .conversation-panel:has(.composer:focus-within,.intent-tools) > .conversation-header { display: none; }
+  [data-shell="android"] .intent-pad:has(.intent-tools) { max-height: 100dvh; }
+  [data-shell="android"] .intent-pad details.intent-source { margin-top: 0; }
 }

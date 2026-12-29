@@ -4,7 +4,7 @@ import { illustrateAnswer, teachFigure, type DiagramPhase } from '../../shared/a
 import { CopyButton } from '../../shared/CopyButton';
 import { onPhone } from '../../shared/shell';
 import type { Message } from '../../shared/types';
-import { Disclosure } from '../analysis/AnalysisAccess';
+import { Disclosure, PhoneUsage } from '../analysis/AnalysisAccess';
 import { TaskElapsed, useBackgroundAction } from '../analysis/BackgroundTasks';
 import { useConnection } from './conversation';
 import { usePractice } from '../practice/usePractice';
@@ -138,18 +138,21 @@ export function AnswerIllustrations({ message, article, children }: Props) {
   }
 
   const direct = (kind === 'create' || kind === 'upgrade') && !access.running && !held && !loadError;
+  const sharedNote = onPhone && hint === practice.hint ? practice.notice?.id : undefined;
   return <>
     <div className="message-actions illustration-actions" ref={controls}>
       {children}
       {(current || !held) && !access.running && <button className="text-button illustration-trigger" type="button"
         title={direct ? undefined : current ? '查看这条回答的图解' : '重新读取图解'}
-        aria-describedby={direct ? note : undefined} disabled={direct && !ready}
+        aria-describedby={direct ? sharedNote ?? note : undefined} disabled={direct && !ready}
         onClick={()=>void trigger()}>图解</button>}
-      {direct && <span role="tooltip" id={note} className="illustration-cost" data-repeated={hint === practice.hint}>{hint}</span>}
+      {!onPhone && direct && <span role="tooltip" id={note} className="illustration-cost" data-repeated={hint === practice.hint}>{hint}</span>}
       {access.running && <button type="button" className="text-button" disabled={access.stopping}
         onClick={access.stop}>停止图解</button>}
       {practice.trigger}
       <CopyButton text={() => message.content} />
+      {onPhone && <PhoneUsage practice={practice.notice}
+        picture={direct ? { id: note, hint, recipient: hint === access.target?.note ? access.target.recipient : undefined } : undefined} />}
     </div>
     {practice.status}
     {access.running && <div className="answer-scene-progress">

@@ -1,7 +1,7 @@
 import { androidChannel } from './androidChannel';
 import { expect, type Page } from '@playwright/test';
 import { draw, forward, test } from './graphics';
-import { composer, createRegion, send } from './helpers';
+import { composer, createRegion, currentTitle, send } from './helpers';
 
 // 仅模拟 WebView 的消息通道。每条测试的 HTTP 请求仍由 graphics 路由交给独立的离线引擎。
 async function android(page: Page) {
@@ -280,4 +280,39 @@ test('窄屏宽表、公式和代码各自横滑，选句分支不复用整篇�
   await split.tap();
   await expect(page.locator('.intent-source')).toHaveText(phrase);
   await expect(page.locator('.message.user')).toHaveCount(1);
+});
+
+test('窄屏查找和新建区域能在软键盘上方操作，不会覆盖对话草稿', async ({ page }) => {
+  await android(page);
+  await send(page,'什么时候可以观察到满月？');
+  await composer(page).fill('未发送的问题');
+  const button = (name:string) => page.getByRole('button',{ name, exact:true });
+  await button('搜索全部对话').tap();
+  const input = page.getByRole('combobox', { name:'查找正文' });
+  await input.fill('满月');
+  const results = page.getByRole('option');
+  for (const [width, height] of [[333,328],[766,179]]) {
+    await page.setViewportSize({ width,height });
+    await expect(input).toBeInViewport({ ratio:1 });
+    await expect(results.first()).toBeInViewport({ ratio:1 });
+    await expect(button('当前对话')).toBeInViewport({ ratio:1 });
+    await expect(button('关闭查找对话')).toBeInViewport({ ratio:1 });
+  }
+  await button('清空查找内容').tap();
+  await expect(input).toBeFocused();
+  await expect(results).toHaveCount(0);
+  await button('当前对话').tap();
+  await input.fill('满月');
+  await results.filter({ hasText:'你 #1' }).tap();
+  await page.setViewportSize({ width:320, height:672 });
+  await expect(page.locator('.message.user.highlighted')).toContainText('满月');
+  await expect(composer(page)).toHaveValue('未发送的问题');
+  await page.locator('.regions-button').first().tap();
+  await button('＋ 新建').tap();
+  await page.locator('.create-region-form input').fill('海岛观测');
+  await page.setViewportSize({ width:740, height:164 });
+  await expect(button('创建区域')).toBeInViewport({ ratio:1 });
+  await button('创建区域').tap();
+  await page.setViewportSize({ width:320, height:672 });
+  await expect(currentTitle(page)).toHaveText('海岛观测');
 });

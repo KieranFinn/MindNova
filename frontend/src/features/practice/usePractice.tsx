@@ -173,7 +173,7 @@ export function usePractice(message:Message, drawing:boolean) {
         else if (index.error) void practice.load();
         else void start();
       }}>{access.running ? access.stopping ? '正在停止…' : adding ? '停止补题':'停止生题' : entry ? '查看练习' : index.error ? '重读练习' : '生题'}</button>
-    {first && !access.running && <span role="tooltip" id={id} className="illustration-cost">{note}</span>}
+    {!onPhone && first && !access.running && <span role="tooltip" id={id} className="illustration-cost">{note}</span>}
   </>;
   const feedback = access.running
     ? <div className="answer-scene-progress">
@@ -211,5 +211,6 @@ export function usePractice(message:Message, drawing:boolean) {
     if (index>=0) cases.show(row,last,answers[index],index+1,'auto');
   });
   const hint = first && !access.running && !held ? note : undefined;
-  return { trigger, hint, running:access.running,status:entry ? null : feedback,content,linked,hasPractice:!!entry };
+  const notice = onPhone && hint ? { id, hint, recipient: hint === access.target?.note ? access.target.recipient : undefined } : undefined;
+  return { trigger, hint, notice, running:access.running,status:entry ? null : feedback,content,linked,hasPractice:!!entry };
 }

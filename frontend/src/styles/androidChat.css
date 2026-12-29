@@ -210,3 +210,25 @@
     max-height: max(var(--touch), min(calc(2lh + var(--s-4)), 100dvh - 54px));
   }
 }
+/* 横屏叠加大字体键盘时，保留原文入口，把剩余的高度让给输入光标。 */
+@media (min-width: 584px) and (max-height: 96px) {
+  [data-shell="android"] .intent-pad .intent-field:has(> details:not([open])) {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+  }
+  [data-shell="android"] .intent-pad .intent-field details.intent-source:not([open]) {
+    margin: 0; padding: 0; border: 0;
+  }
+  [data-shell="android"] .intent-pad details.intent-source:not([open]) summary {
+    justify-content: center; min-width: var(--touch);
+  }
+  [data-shell="android"] .intent-pad details.intent-source:not([open]) summary span:first-child { display: none; }
+  [data-shell="android"] .intent-pad .intent-field:has(> details:not([open])) :is(textarea, textarea.intent-ghost, .intent-stream) {
+    max-height: min(calc(2lh + var(--s-4)), 100dvh - 8px);
+  }
+  [data-shell="android"] .intent-pad .intent-tools:has(.intent-choices) {
+    --touch: clamp(36px, 50dvh - 2px, 44px);
+  }
+  [data-shell="android"] .intent-pad .intent-tools :is(button, input, select) { padding-block: 0; }
+  [data-shell="android"] .intent-pad .intent-choices { padding-block: 0; }
+  [data-shell="android"] .intent-pad:has(.intent-choices) .composer-row { align-self: start; }
+}

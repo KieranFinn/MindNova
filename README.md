@@ -3,8 +3,14 @@
 <p align="center"><a href="docs/demo.mp4">观看 MindNova 4K 片头</a> · 7.6 秒 · 60 帧/秒</p>
 
 <p align="center">
-  <a href="docs/features/windows.md#安装与更新"><img src="docs/images/button-windows.png" height="40" alt="Windows 版安装方法"></a>&nbsp;
+  <a href="docs/features/windows.md#安装与更新"><img src="docs/images/button-windows.png" height="40" alt="Windows 版安装方法"></a>
   <a href="#安装"><img src="docs/images/button-mac.png" height="40" alt="Mac 版安装方法"></a>
+  <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.23.3/MindNova-1.23.3-arm64.apk"><img src="docs/images/button-android.png" height="40" alt="下载安卓版 1.23.3 · ARM64 APK"></a>
+</p>
+
+<p align="center">
+  Android 8.0+ · <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.23.3/MindNova-1.23.3-arm64.apk">手机版 1.23.3（36.5 MB）</a> · <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.23.3/MindNova-1.23.3-universal.apk">通用包（55.3 MB）</a> · <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.23.3/SHA256SUMS.txt">SHA-256</a><br>
+  下载后打开 APK，按手机提示确认安装。
 </p>
 
 和 AI 对话的学习工具。对话可以从任意一句回答分叉，走过的路会画成图；走得够远之后，还能回头分析自己是怎么一步步想明白的。
@@ -56,7 +62,7 @@ Mac 本地版生成期间可以切换会话。点左栏「设置」上方的[后
 
 **Windows 10 / 11 x64** 请看 [Windows 安装与源码构建](docs/features/windows.md)。仓库中的版本为 1.23.3。[正式发布页](https://github.com/KieranFinn/MindNova/releases/latest)可能仍是早期版本，下载时请核对版本号。
 
-**Android 8.0 及以上** 支持 64 位 ARM 手机和 x86_64 模拟器。仓库提供[源码构建与安装步骤](docs/features/android.md#从源码打包)，APK 需要签名后安装。安卓软件包不随桌面版自动发布。
+**Android 8.0 及以上**　大多数手机点[下载安卓版](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.23.3/MindNova-1.23.3-arm64.apk)即可。x86_64 模拟器请用[通用包](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.23.3/MindNova-1.23.3-universal.apk)，两个包选一个。更新前请先备份，遇到签名冲突请保留旧应用。详见[安卓安装与更新](docs/features/android.md#安装与更新)。
 
 手机上长按回答可引用原句或直接开始分支。宽表、公式和代码可以单独横向滑动。横屏可以并排看图和讲解、对照上题解析和新题。图谱分组与分区字号见[手机操作](docs/features/android.md#在手机上操作)。
 

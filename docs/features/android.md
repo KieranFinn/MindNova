@@ -39,10 +39,12 @@ Android 支持本机资料管理，不开放 Mac 上的外部工具配对和会�
 
 ## 安装与更新
 
+普通手机点[下载 1.23.3 手机版](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.23.3/MindNova-1.23.3-arm64.apk)，x86_64 模拟器点[下载通用包](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.23.3/MindNova-1.23.3-universal.apk)。下载完成后，从通知栏或「下载」文件夹打开 APK，按系统提示确认安装。首次安装时，部分手机会询问是否允许当前浏览器或文件管理器安装应用。请先核对下载来源，安装后可以关闭这项权限。
+
 - 最低 Android 8.0，需支持 Web 消息通道的 Android System WebView。首次启动会准备本机引擎，慢设备可能需要多等几秒。如提示系统网页组件过旧，请更新 WebView 后再打开。
 - 普通 64 位 ARM 手机选择 arm64 包。通用包还包含 x86_64。二者应用标识均为 `io.github.kieranfinn.deepmindquery`，只需安装一个。暂不提供 32 位包。
 - 只有标识、签名证书与版本号满足 Android 更新条件时才能覆盖已有应用。同一版本自己构建的调试包和发行包通常签名不同。遇到签名冲突先保留旧应用和资料，核对原来的签名密钥。
-- 仓库不含私钥、用户数据库或签名 APK。GitHub 上现有的自动发布流程只发布桌面包。
+- 两个安装包均已签名，可用 [SHA-256 校验文件](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.23.3/SHA256SUMS.txt)核对下载内容。安卓包单独保存在 [android-1.23.3 标签](https://github.com/KieranFinn/MindNova/tree/android-1.23.3)。桌面发布页不提供安卓包。
 
 ## 从源码打包
 

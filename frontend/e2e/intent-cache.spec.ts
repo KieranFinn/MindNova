@@ -3,7 +3,7 @@ import { answers, composer, currentTitle, selectTreeNode, send } from './helpers
 import { settings, open, options } from './embeddedIntent';
 import { branch, buttons, nodes } from './intentModel';
 
-test('不限方向在星图中完整可选，降低上限保留草稿，恢复上限和重开都不重复请求', async ({page}) => {
+test('不限方向分页可选，降低上限保留草稿，恢复上限和重开都不重复请求', async ({page}) => {
   await page.setViewportSize({width:1320,height:760});
   await open(page,true);
   const counts:(number|null)[]=[];
@@ -25,7 +25,8 @@ test('不限方向在星图中完整可选，降低上限保留草稿，恢复�
   await answers(page).last().getByRole('button',{name:'从这里分支'}).click();
   const chips = page.getByRole('group',{name:'预测方向'}).locator('button[title]');
   await expect(chips).toHaveCount(19);
-  await expect(page.locator('.intent-map [data-predicted]')).toHaveCount(19);
+  await page.getByRole('button',{name:'下一组预测'}).click();
+  await expect(page.getByRole('button',{name:'上一组预测'})).toBeEnabled();
   await chips.last().click();
   await expect(composer(page)).toHaveAttribute('placeholder','怎样检验第19项？');
   await expect(page.locator('.intent-map')).toContainText('子主题19');
@@ -165,15 +166,13 @@ test('悬停只有快捷键，单击预览，Shift 单击仅创建目标分支�
   await branch(page).click();
   const input=composer(page);
   const node=(i:number)=>nodes(page).filter({hasText:angles[i].title});
-  const hint=page.locator('.intent-map [role=tooltip]:visible');
-  // 用圆点命中区，等新增方向结束移动再核对提示。
-  await node(1).locator('..').hover();
+  const hint=page.locator('.intent-map [role=tooltip]');
+  await node(1).hover();
   await expect(hint).toHaveText('Shift＋单击创建分支');
   await expect(hint).toBeInViewport({ratio:.99});
   await expect(node(1)).not.toHaveAttribute('title',/.+/);
   await expect(input).toHaveAttribute('placeholder','还能调哪些变量？');
   await node(0).click();
-  await input.hover();
   await expect(hint).toHaveCount(0);
   await expect(input).toHaveAttribute('placeholder',angles[0].question);
   await input.fill('我自己的距离问题');

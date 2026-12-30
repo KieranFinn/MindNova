@@ -1,4 +1,7 @@
-import { useRef } from 'react';
+import { LiveComposer, useLamp } from '../companion/signals';
+import { Perch } from '../companion/Companion';
+import { sendKey, shoo } from '../companion/roam';
+import { useContext, useEffect, useRef } from 'react';
 import { singlePress } from '../../shared/keyboard';
 import { useIntentOption } from '../intent/preferences';
 import { driftStage, lightStyle, useLights, type Stage, type Light } from '../intent/lights';
@@ -37,14 +40,22 @@ export function ComposerAction({ action, state, disabled, warning, run, pulse }:
   const lights = useLights();
   const phase = action === 'stop' ? 'answering' : state;
   const visible = light && phase !== 'off' && lights[phase].enabled ? phase : 'off';
+  const overlay = light && pulse ? driftStage(pulse) : undefined;
+  useLamp('base', visible === 'off' ? undefined : visible, visible === 'off' ? undefined : lights[visible]);
+  useLamp('drift', overlay, overlay && lights[overlay]);
+  const live = useContext(LiveComposer);
+  // 桌宠只顶替发送。停止、补全和停止预测要一下就生效，它不过来挡着。
+  const sending = live && (action === 'send' || action === 'branch');
+  useEffect(() => sending ? sendKey.onPointerLeave : undefined, [sending]);
+  const shooed = useRef(false);
   const pressed = useRef<Action>();
   const { icon, name } = actions[action];
   const help = action === 'fill' ? '补全到输入框，仍可修改' : action === 'stop' ? '停止回答 (Esc)' : name;
   const signal = state === 'failed' && warning ? warning : signals[state];
   const label = [signal, help].filter(Boolean).join(' · ');
-  return <div className="composer-action" data-signal={visible} title={label}>
+  return <div className="composer-action" data-signal={visible} title={label} {...(sending ? sendKey : undefined)}>
     {visible !== 'off' && <Ring key={visible} stage={visible} light={lights[visible]} />}
-    {light && pulse && <Ring key={pulse} stage={driftStage(pulse)} light={lights[driftStage(pulse)]} />}
+    {overlay && <Ring key={pulse} stage={overlay} light={lights[overlay]} />}
     {visible === 'failed' && <span className="prediction-warning" aria-hidden="true">!</span>}
     <button type="button" className="send-button" data-action={action}
       aria-label={name} aria-description={signal || undefined} title={label} disabled={disabled} onKeyDown={singlePress}
@@ -53,12 +64,18 @@ export function ComposerAction({ action, state, disabled, warning, run, pulse }:
         // 预测恰在按下与松开间返回时不替用户点新动作。补全后的第二击也不能发送。
         const changed = pressed.current !== undefined && pressed.current !== action;
         pressed.current = undefined;
-        if (!event.detail || (event.detail === 1 && !changed)) run();
+        // 桌宠顶替发送键时，第一下请它回去，再点一下才发送。连着点两下也算，键盘按下不受影响。
+        const again = shooed.current;
+        shooed.current = !!event.detail && sending && shoo();
+        if (shooed.current) return;
+        if (event.detail && (event.detail > (again ? 2 : 1) || changed)) return;
+        run();
       }}>
       <svg key={action} width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.05" aria-hidden="true">
         {icon}
       </svg>
+      {sending && <Perch place="send"/>}
     </button>
   </div>;
 }

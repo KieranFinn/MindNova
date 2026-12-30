@@ -42,6 +42,7 @@ class DriftPrompt:
             return None
         after, _ = self.state.observe(result, answer_id, self.question, "")
         stage = 2 if after.second == answer_id else 1 if after.first == answer_id else 0
-        if not stage and kind in ("偏移", "同向偏移"):
+        # 已经有完整的一对时仍复用有效预判，不为同一建议重复亮灯或重做判断。
+        if not stage and not self.state.second and kind in ("偏移", "同向偏移"):
             return None
         return stage, {"drift":kind, "cue":cue if stage else "", "direction":after.direction if stage == 1 else ""}

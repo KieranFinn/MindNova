@@ -5,6 +5,7 @@ import type { Entrance } from './stage';
 import { calm } from '../../shared/motion';
 import { endOf, plateFrames, typeFrames, type Growth } from './growth';
 import type { StarVisual } from './starLayout';
+import { NodePerch } from '../companion/Companion';
 
 export type TopicNode = Node<{
   star?: StarVisual; shortcut?:string;
@@ -114,10 +115,12 @@ export const GraphNode = memo(function GraphNode({ id, data, selected }: NodePro
         style={{'--dot':dot.radius*2+'px','--hit':dot.hit+'px'} as React.CSSProperties}>
         {card}
         {selected && <i className="star-ring" aria-hidden="true"><i/></i>}
+        <NodePerch id={id}/>
         {dot.side!==undefined&&<span className="star-caption" aria-hidden="true"
-          style={{width:dot.width,marginLeft:dot.shift,marginTop:dot.side}}>{data.title}</span>}
+          style={{width:dot.width,marginLeft:dot.shift,marginTop:dot.side,
+            '--away-x':dot.side ? 0 : Math.sign(dot.shift),'--away-y':Math.sign(dot.side)} as React.CSSProperties}>{data.title}</span>}
         {data.shortcut && <span className="intent-shortcut" role="tooltip">{data.shortcut}</span>}
-      </div>:card}
+      </div>:<>{card}<NodePerch id={id}/></>}
       <Handle type="source" position={Position.Bottom} isConnectable={false} />
     </div>
   );

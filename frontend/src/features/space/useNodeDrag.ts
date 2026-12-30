@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as Press } from 'react';
 import type { ConversationNode } from '../../shared/types';
+import { LEAF_ONLY } from '../../shared/structureGuard';
+import { PARKED_PARENT } from './model';
 import { useEvent } from '../../shared/useEvent';
 import type { Point } from '../graph/layout';
 import { canGrab, grab } from './grab';
@@ -8,6 +10,7 @@ import { dropTarget, pointerOf, type Destination, type DropTarget, type FlowEven
 interface Drag {
   node: ConversationNode;
   over: Destination | null;
+  blocked?: string;
   origin: 'flow' | 'list';
 }
 
@@ -15,6 +18,7 @@ interface Drag {
 export function useNodeDrag(
   regionId: string | null,
   onDrop: (node: ConversationNode, target: DropTarget, at: Point) => void,
+  { parents, owners }: { parents: Set<string>; owners: Map<string, string> },
 ) {
   const [held, setHeld] = useState<Drag | null>(null);
   const shadow = useRef<HTMLDivElement | null>(null);
@@ -36,11 +40,16 @@ export function useNodeDrag(
 
   const follow = useEvent((node: ConversationNode, page: Document, at: Point, origin: Drag['origin']) => {
     const target = dropTarget(page, at);
-    const over = !target?.regionId || target.regionId === node.regionId ? target?.kind ?? null : null;
+    const kind = !target?.regionId || target.regionId === node.regionId ? target?.kind ?? null : null;
+    const owner = owners.get(node.id);
+    const returning = owner && (kind === 'graph' || kind === 'tree');
+    const blocked = (returning || kind === 'shelf' || kind === 'capsules') && parents.has(node.id) ? LEAF_ONLY
+      : returning && owner !== node.id ? PARKED_PARENT : undefined;
+    const over = blocked ? null : kind;
     position.current = at;
     paint(shadow.current);
-    if (current.current?.node.id !== node.id || current.current.over !== over) {
-      const next = { node, over, origin };
+    if (current.current?.node.id !== node.id || current.current.over !== over || current.current.blocked !== blocked) {
+      const next = { node, over, origin, blocked };
       current.current = next;
       setHeld(next);
     }

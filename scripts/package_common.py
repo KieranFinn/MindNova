@@ -10,6 +10,11 @@ from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parent.parent
 PARTS = ("app", "domain", "infra", "services", "web")
+# 仅旧图谱评测和兼容测试使用。历史回放仍需 infra/repositories/graph_views.py。
+LEGACY_GRAPH_SERVICES = (
+    "discovery_service.py", "graph_views.py", "grouping.py",
+    "relation_judge.py", "relation_service.py", "semantic_service.py",
+)
 # 运行时要用的包。版本取自 requirements-lock.txt，和 Mac 版、测试用的一致
 PACKAGES = (
     "aiosqlite", "anyio", "fastapi", "greenlet", "httpx2", "markdown-it-py", "pydantic", "pydantic-settings",
@@ -33,9 +38,11 @@ def copy_frontend(target: Path, *, android: bool = False) -> None:
     page.write_text(html.replace("<head>", f"<head>\n    {meta}", 1), encoding="utf-8")
 
 
-def copy_backend(target: Path) -> None:
+def copy_backend(target: Path, *, android: bool = False) -> None:
     for part in PARTS:
-        shutil.copytree(PROJECT / "backend" / part, target / part, ignore=shutil.ignore_patterns("__pycache__"))
+        excluded = LEGACY_GRAPH_SERVICES if android and part == "services" else ()
+        ignore = shutil.ignore_patterns("__pycache__", *excluded)
+        shutil.copytree(PROJECT / "backend" / part, target / part, ignore=ignore)
 
 
 def install_packages(target: Path) -> None:
@@ -52,7 +59,7 @@ def main() -> None:
     out = Path(sys.argv[1])
     android = "--android" in sys.argv
     copy_frontend(out / ("assets/frontend" if android else "frontend"), android=android)
-    copy_backend(out / "backend")
+    copy_backend(out / "backend", android=android)
     if android:
         # 两个内嵌引擎使用同一份运行依赖。版本由打包工具统一取自锁文件。
         (out / "requirements.txt").write_text("\n".join(PACKAGES) + "\n", encoding="utf-8")

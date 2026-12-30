@@ -153,7 +153,7 @@ test('时间轴上今年的日期不写年份', () => {
   assert.equal(dayLabel(new Date(2025, 11, 31).toISOString(), now), '2025年12月31日');
 });
 
-test('移入自由区再移回思维星图，回放里也看得到，删掉之后不留痕迹', () => {
+test('移入自由区再移回图谱，回放里也看得到，删掉之后不留痕迹', () => {
   const frames = buildFrames([
     start,
     step('branch', 'a', { title: '学习率', parent: 'r', fork: null }),
@@ -163,7 +163,7 @@ test('移入自由区再移回思维星图，回放里也看得到，删掉之�
     step('delete', 'a', { title: '学习率', nodes: ['a'] }),
   ]);
   assert.deepEqual(frames.map((frame) => frame.nodes.a?.placement), [undefined, 'main', 'independent', 'main', 'independent', undefined]);
-  assert.deepEqual(frames.slice(2, 4).map((frame) => frame.headline), ['把「学习率」移入自由区', '把「学习率」移回思维星图']);
+  assert.deepEqual(frames.slice(2, 4).map((frame) => frame.headline), ['把「学习率」移入自由区', '把「学习率」移回图谱']);
   assert.equal(toneOf(frames[2].step), 'minor');
 });
 

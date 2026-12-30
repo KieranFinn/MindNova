@@ -1,6 +1,7 @@
 """R07、H01、H06、S02：只改展示，撤下语义边和删除真实节点时同步清理。"""
 import uuid
 
+from tests.legacy_graph import legacy_graph_client as client
 from tests.http_helpers import new_region
 from tests.test_relations_api import everything, root, training
 

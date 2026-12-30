@@ -42,7 +42,6 @@ body {
 .capsule-input { container-type: inline-size; }
 .capsule-input input::placeholder { font-size: min(1em, max(var(--base-12), 7.5cqi)); }
 .conversation-header, .tools-header { height: auto; min-height: var(--header); }
-.right-sidebar .view-switch button { min-width: 0; overflow-wrap: anywhere; }
 .free-shelf[data-slim] .shelf-empty {
   font-size: min(var(--f-12), max(var(--base-12), 5.5cqi));
   line-height: 1.2;

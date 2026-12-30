@@ -80,8 +80,7 @@ test('超过 20 条仍可按标题和正文找回原对话与草稿，收纳和�
   await createRegion(page, '光和影子');
   await expect(rail(page).locator('.capsule-list')).toBeHidden();
   await fresh(page).click();
-  await expect(rail(page).getByRole('button', { name: '新胶囊参考研究区域' })).toHaveCount(0);
-  await expect(fresh(page)).toBeFocused();
+  await expect(rail(page).getByRole('button', { name: '新胶囊参考研究区域' })).toContainText('先写问题');
   await fresh(page).fill(name);
   await fresh(page).press('Enter');
   await expect(answers(page)).toHaveCount(1);

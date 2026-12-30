@@ -73,7 +73,7 @@ export function distant(point: Point, viewport: Viewport, size: Size) {
   return Math.hypot(x / Math.max(1, size.width) - .5, y / Math.max(1, size.height) - .5) > 1;
 }
 
-/** 清单从哪一边盖上来。盖多少，和 relations.css 里写的一致。 */
+/** 计算画布被面板遮住后的可见范围。 */
 export type Covered = 'bottom' | 'right';
 
 /** 没被盖住的那一块。 */

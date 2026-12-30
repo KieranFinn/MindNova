@@ -1,5 +1,6 @@
 """区域、节点和它们之间的线、图谱坐标。"""
 
+import json
 import math
 from collections import defaultdict
 from datetime import datetime
@@ -18,7 +19,7 @@ from infra.schema import DBPractice, DBPracticeCase
 from infra.repositories.relations import delete_relations
 from infra.repositories.figures import delete_figures
 from infra.repositories.node_basis import delete_basis
-from infra.db import DBCapsuleAdoption, DBDiagram
+from infra.db import DBCapsuleAdoption, DBDiagram, DBStep
 from infra.repositories.graph_views import delete_views, remove_view_members
 from infra.repositories.storage import reclaim_space, region_usage, storage_usage
 
@@ -169,7 +170,25 @@ class NodeRepository(SQLiteRepository):
         await self.db.execute(update(DBNode).where(DBNode.id == node.id).values(title=node.title))
         await self._flush()
 
-    async def reparent(self, node: Node, parent_id: str | None, affected: list[str], delta: int) -> None:
+    async def has_children(self, node_ids: tuple[str, ...]) -> bool:
+        return await self.db.scalar(select(DBNode.id).where(DBNode.parent_id.in_(node_ids)).limit(1)) is not None
+
+    async def detached_from(self, node: Node, parent_id: str) -> bool:
+        """只允许撤销最近的独立操作，旧收纳或已删除的同编号节点不能沿用。"""
+        result = await self.db.execute(select(DBStep.kind, DBStep.data).where(
+            DBStep.region_id == node.region_id, DBStep.node_id == node.id,
+            DBStep.kind.in_(("reparent", "root", "delete", "capsule", "capsule_return")),
+        ).order_by(DBStep.seq.desc()).limit(1))
+        row = result.first()
+        if not row or row.kind != "reparent":
+            return False
+        try:
+            data = json.loads(row.data)
+        except (TypeError, ValueError, RecursionError):
+            return False
+        return isinstance(data, dict) and data.get("before") == parent_id and "parent" in data and data["parent"] is None
+
+    async def reparent(self, node: Node, parent_id: str | None, depth: int) -> None:
         # 只能移除服务层已经核对过、没有读取权限的旧上层线。绝不改写 branch 和 merge。
         if node.parent_id:
             await self.db.execute(delete(DBLink).where(
@@ -180,12 +199,7 @@ class NodeRepository(SQLiteRepository):
             await self._connect(node.region_id, [Link(parent_id, node.id, "lift")])
         await self.db.execute(update(DBNode).where(
             DBNode.id == node.id, DBNode.region_id == node.region_id,
-        ).values(parent_id=parent_id))
-        if delta:
-            for offset in range(0, len(affected), 500):
-                await self.db.execute(update(DBNode).where(
-                    DBNode.region_id == node.region_id, DBNode.id.in_(affected[offset:offset + 500]),
-                ).values(depth=DBNode.depth + delta))
+        ).values(parent_id=parent_id, depth=depth))
         await self._flush()
 
     async def attach_roots(self, region_id: str, parent_id: str) -> None:
@@ -194,9 +208,8 @@ class NodeRepository(SQLiteRepository):
         await self._connect(region_id, [Link(parent_id, root_id, "lift") for root_id in roots.scalars().all()])
         await self.db.execute(
             update(DBNode).where(DBNode.region_id == region_id, DBNode.parent_id.is_(None))
-            .values(parent_id=parent_id)
+            .values(parent_id=parent_id, depth=1)
         )
-        await self.db.execute(update(DBNode).where(DBNode.region_id == region_id).values(depth=DBNode.depth + 1))
         await self._flush()
 
     async def confirm_virtual(self, node_id: str) -> bool:

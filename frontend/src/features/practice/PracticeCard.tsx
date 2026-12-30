@@ -7,6 +7,7 @@ import { onPhone } from '../../shared/shell';
 import { DockSurface, DockToggle, useDockItem } from '../interactive/Dock';
 import { useConnection } from '../interactive/conversation';
 import { Coverage } from './Coverage';
+import { act } from '../companion/roam';
 import type { PracticeBook } from './book';
 import { stage, summary, type Entry, type Change, type Practice } from './model';
 import { renderPractice } from './render';
@@ -116,10 +117,11 @@ export function PracticeCard(props:Props) {
     const current = stage(row.items,row);
     action.current = change.type;
     close(false);
-    let link:string | undefined;
+    let link:string | undefined, reply:'nod'|'tilt'|undefined;
     if (change.type==='pick' && !current.done) {
       const question = current.current;
       const missed = row.items[question].correct!==change.choice;
+      reply = missed ? 'tilt' : 'nod';
       if (missed || cases.focus(scope) || cases.follows(scope)) {
         link = cases.show(row,question,change.choice,row.cursor+1,missed?'auto':'stay');
       } else cases.back(scope);
@@ -131,6 +133,7 @@ export function PracticeCard(props:Props) {
     const pending = session.change(change,link,link ? cases.focus(scope)?.active.get().state.tour.index : undefined);
     if (!pending) return;
     void pending.then(ok=>{
+      if (ok && reply) act(reply);
       if (!ok || !card.current || card.current.dataset.practice!==row.id) return;
       if (change.type==='dispute') void cases.load(active,true);
       const nextRow = session.get().row;

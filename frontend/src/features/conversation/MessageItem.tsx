@@ -1,6 +1,7 @@
 import { memo, startTransition, useLayoutEffect, useRef, useState } from 'react';
 import type { BranchTrigger } from '../intent/useIntentEngine';
 import { perFrame } from '../../shared/motion';
+import { onPhone } from '../../shared/shell';
 import { Thinking } from '../../shared/Thinking';
 import { AnswerIllustrations } from '../interactive/AnswerIllustrations';
 import type { Anchor, EvidenceSpan, Message, StreamState } from '../../shared/types';
@@ -90,6 +91,15 @@ export const MessageItem = memo(function MessageItem({
     return unmark ?? undefined;
   }, [highlightedAt, highlightedQuote, highlightedSpan, message.content, stale]);
 
+  const meta = <span className="message-meta">
+    <span>{message.role === 'user' ? '你' : 'MindNova'}</span>
+    {message.seq > 0 && <span>#{message.seq}</span>}
+    {message.status === 'interrupted' && <span className="status-badge">未完成</span>}
+    {message.status === 'generating' && <span className="waiting">正在回答</span>}
+  </span>;
+  const inline = onPhone && complete && !!message.context?.audit;
+  const receipt = complete && message.context &&
+    <ContextReceipt trace={message.context} message={message} onNavigate={onNavigate} lead={inline ? meta : undefined}/>;
   return (
     <><article
       ref={article}
@@ -101,17 +111,12 @@ export const MessageItem = memo(function MessageItem({
     >
       {stale && <span className="warning-banner" role="alert">原消息有变化，请重新核对出处。</span>}
       {highlightedAt && !stale && !exact && <span key={highlightedAt} className="highlight-flash" />}
-      {!waiting && <div className="message-meta">
-        <span>{message.role === 'user' ? '你' : 'MindNova'}</span>
-        {message.seq > 0 && <span>#{message.seq}</span>}
-        {message.status === 'interrupted' && <span className="status-badge">未完成</span>}
-        {message.status === 'generating' && <span className="waiting">正在回答</span>}
-      </div>}
+      {!waiting && (inline ? receipt : meta)}
       {waiting ? <Thinking label="正在准备回答…" /> : message.role === 'assistant'
         ? <InlineAnswer text={content} messageId={message.id} requestId={message.requestId} complete={complete} streaming={streaming} />
         : <HtmlContent text={message.content} complete={message.status === 'completed'} authored={message.role === 'user'} />}
       {streaming && !waiting && <PendingFooter branch={canBranch && !!trigger} />}
-      {complete && message.context && <ContextReceipt trace={message.context} message={message} onNavigate={onNavigate} />}
+      {!inline && receipt}
       {complete && (
         <AnswerIllustrations key={message.id} message={message} article={article}>
           {canBranch && trigger && (

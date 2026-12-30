@@ -24,6 +24,7 @@ export interface GraphViewProps {
   /** 聚焦时 positions 是局部排版，重新整理要看原图是否有手动坐标。 */
   moved?: boolean;
   activeNodeId: string | null;
+  followSelection?: boolean;
   generating?: Set<string>;
   /** 本机工作区才可展示已经授权下发的资料计数，回放及跟学默认关闭。 */
   showResearch?: boolean;

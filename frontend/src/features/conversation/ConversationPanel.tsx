@@ -1,4 +1,5 @@
 import { onPhone } from '../../shared/shell';
+import { Companion } from '../companion/Companion';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Hint } from '../../shared/Hint';
 import { PaneButton, SearchButton, type Panes } from '../../shared/PaneButton';
@@ -37,6 +38,7 @@ interface ConversationPanelProps extends ThreadProps, ComposerControls {
   /** 打开的是灵感胶囊；regionName 是现在打开的区域，可以直接放进去。 */
   capsule?: { regionName?: string; onAdopt: () => void };
   returnAction?: ReactNode;
+  backLink?: ReactNode;
   /** 这个节点和融合有关时才有。 */
   merge?: MergeSide;
 }
@@ -94,7 +96,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
   return (
     <main className="conversation-panel">
       <header className="conversation-header">
-        <PaneButton side="left" panes={props.panes} />
+        <div className="header-side"><PaneButton side="left" panes={props.panes} />
         <div className="conversation-title">
           <PathTrail path={path} onChoose={onNavigate} onOpen={showPath} />
           <span className="depth-label">
@@ -103,11 +105,15 @@ export function ConversationPanel(props: ConversationPanelProps) {
             {node.rounds > 0 && ` · ${node.rounds} 轮对话`}
             {research.available && ' · 本机只读资料 · 不自动发给模型'}
           </span>
+        </div></div>
+        {!props.parked && <Companion/>}
+        <div className="header-side">
+          {props.returnAction}
+          <SearchButton panes={props.panes} />
+          <PaneButton side="right" panes={props.panes} />
         </div>
-        {props.returnAction}
-        <SearchButton panes={props.panes} />
-        <PaneButton side="right" panes={props.panes} />
       </header>
+      {props.backLink}
 
       <Linger>
         {showingPath && (
@@ -171,6 +177,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
         loadError={props.loadError}
         hideEmpty={research.pending || !!research.page}
         highlight={props.highlight}
+        reading={props.reading}
         onRetryLoad={props.onRetryLoad}
         onQuote={props.onQuote}
         onDiagram={showTool && !readOnly ? showDiagram : undefined}

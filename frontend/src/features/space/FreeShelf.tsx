@@ -3,6 +3,7 @@ import type { SpaceActions } from '../../app/useSpaceActions';
 import { useRovingList } from '../../shared/useRovingList';
 import { useFlip } from '../../shared/useFlip';
 import type { CapsuleDrag } from '../capsule/useCapsuleDrag';
+import { NodePerch } from '../companion/Companion';
 
 interface Props {
   actions: SpaceActions;
@@ -40,7 +41,7 @@ export function FreeShelf({ actions, drag, active, onSelect }: Props) {
       <div className="shelf-caption">
         <span>自由区</span>
         {owners.size > 0 && <span className="count-badge">{owners.size}</span>}
-        {over ? <small>松手暂存</small> : owners.size > 0 && <small>拖回上方展开</small>}
+        {over ? <small>松手暂存</small> : owners.size > 0 && <small>无子节点时可拖回上方</small>}
       </div>
       {!heads.length ? <div className="shelf-empty">把节点或灵感胶囊拖到这里</div> :
         <div className="shelf-strip" ref={strip} onWheel={event => {
@@ -67,6 +68,7 @@ export function FreeShelf({ actions, drag, active, onSelect }: Props) {
                 <small>{selected && active && node.id !== active ? parked[active]?.title :
                   below ? `${below} 个分支` : node.rounds ? `${node.rounds} 轮对话` :
                     node.researchCount ? `${node.researchCount} 条资料` : '新思路'}</small>
+                <NodePerch id={node.id}/>
               </button>
               </div>
             );

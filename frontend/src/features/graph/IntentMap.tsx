@@ -6,6 +6,7 @@ import { predictionLayout } from './predictionLayout';
 import { GraphView } from './GraphView';
 import { useMapBox } from './useMapBox';
 import { MapPages } from './MapPages';
+import { chooseBranch } from '../companion/roam';
 
 /** 候选只参与预览。明确创建时由分支输入框共用的流程写入。 */
 export function IntentMap({ parent, pad, full, leaveFull, showAll }: {
@@ -43,6 +44,7 @@ export function IntentMap({ parent, pad, full, leaveFull, showAll }: {
     const item = id === parent.id ? undefined : rows.find(row => id === 'intent-' + row.id);
     if (id !== parent.id && !item) return;
     leaveFull();
+    if (item) chooseBranch('node:'+id);
     pad.pickItem(item, click);
   };
   return <>

@@ -8,6 +8,7 @@ import { androidDocument, nativeShell, packagedDocument, send, tellNative } from
  * 开发时在浏览器里打开没有外壳，这里就什么都不做。
  */
 type ShellMessage =
+  | { kind: 'companion'; state: import('../features/companion/window').CompanionState | null }
   | { kind: 'drag' }
   | { kind: 'saveInteractive'; name: string; text: string }
   | { kind: 'backup' }
@@ -79,7 +80,7 @@ export function tellShell(message: ShellMessage): void {
 
 /** 按住这几块的空白处可以拖动窗口，双击放大，和系统的标题栏一样。 */
 const TITLE_BAR = '.brand-row, .conversation-header, .tools-header';
-const CONTROLS = 'button, a, input, textarea, select';
+const CONTROLS = 'button, a, input, textarea, select, .companion';
 
 export function useWindowDrag(): void {
   useEffect(() => {

@@ -1,3 +1,4 @@
+import { LiveComposer } from '../features/companion/signals';
 import { useStore } from 'zustand';
 import { useEvent } from '../shared/useEvent';
 import { inertRef } from '../shared/Linger';
@@ -37,7 +38,9 @@ export function Talk({ app }: { app: AppModel }) {
   const covered = !!app.drawer && !(app.drawer === 'right' && app.dock.visible);
   return <>{[0, 1].map(index => (
     <div className="conversation-seat" key={index} hidden={slot !== index} ref={inertRef(covered)}>
-      {index === slot ? view : index === retained?.slot ? retained.view : null}
+      <LiveComposer.Provider value={index === slot}>
+        {index === slot ? view : index === retained?.slot ? retained.view : null}
+      </LiveComposer.Provider>
     </div>
   ))}</>;
 }
@@ -84,6 +87,14 @@ function ActiveTalk({ app, parked = false, drift }: { app: AppModel; parked?: bo
       intentEngine={parked ? undefined : app.intentEngine}
       inspiration={parked ? undefined : app.inspiration.preview}
       highlight={app.highlight}
+      reading={app.reading}
+      backLink={!parked && app.backLink && <div className="reading-return">
+        <button className="text-button" type="button" onClick={app.backLink.resume}>
+          ← {app.backLink.replay ? '返回回放' : '返回刚才的位置'}
+        </button>
+        <span>{app.backLink.title}</span>
+        <button className="icon-button" type="button" onClick={app.backLink.dismiss} aria-label="关闭返回提示">×</button>
+      </div>}
       offline={app.offline}
       modelWait={app.starting === node.id ? <span role="status">正在创建研究区域…</span>
         : !app.settings ? <ModelPending retry={app.retrySettings} />
@@ -108,6 +119,7 @@ function ActiveTalk({ app, parked = false, drift }: { app: AppModel; parked?: bo
       merge={app.merging.side}
       returnAction={node.adoptionVersion && !node.parentId && !node.lockedBy && (
         <ReturnCapsule key={node.id} node={node} count={app.capsules.length} generating={app.generating.has(node.id)}
+          hasChildren={app.actions.spaces.parents.has(node.id)}
           onPark={node.placement === 'main' ? () => app.actions.move(node.id, 'independent') : undefined}
           onReturn={app.capsuleFlow.withdraw} />
       )}

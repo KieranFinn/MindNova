@@ -10,6 +10,12 @@ Mac 外壳连不上本机引擎或尚未收到应答头就断开时，返回 503
 
 Mac 主窗口专用的 `GET /_inline/font-families` 由原生外壳直接处理，仅在打开字体设置时读取。它返回含 `name` 和 `title` 的字体族数组，省略路径和字体内容。请求须携带本窗口的 `X-MindNova-Client`，缺失或不匹配返回 403，其他方法返回 405。网页端没有该接口，仍可添加用户自行选择的字体文件。
 
+## Mac 桌宠消息
+
+主窗口顶层文档用 `mindnova:host` 发送 `{kind:"companion",state}`。传 `null` 收回浮窗。其余消息由 `CompanionState` 核对字段和取值，校验通过后才向独立浮窗派发 `mindnova:companion`。外观状态只包含 `theme`、`finish`、`paused` 和 `lights`，其中 `paused` 目前固定为 `false`。每盏灯包含 `stage`、`color`、`motion`、`ms`、`strength`、`length` 和本次显示序号 `id`。
+
+浮窗只加载包内资源，不能访问引擎或取得主窗口令牌。浮窗自行关闭或加载失败时，主窗口收到 `mindnova:companion-closed`。设计边界见[设计说明](../DESIGN.md)中的桌宠一条。
+
 ## 区域和节点
 
 | 接口 | 作用 |
@@ -21,7 +27,6 @@ Mac 主窗口专用的 `GET /_inline/font-families` 由原生外壳直接处理�
 | `DELETE /regions/{region_id}` | 普通删除仍返回 `{"status":"ok"}`。存储管理传 `?expectedRevision=…`，持有写锁复核该区内容版本与运行任务。变化或忙碌返回 409，版本格式错误返回 422。成功额外返回删除范围 `nodeIds` 供界面清理草稿 |
 | `GET /regions/{region_id}/export` | 导出成 Markdown 文件：路径树、对话、旧版卡片存档、最近的报告 |
 | `GET /regions/{region_id}/timeline` | 演化记录，按先后排好。每步 `{"seq", "kind", "at", "nodeId", "data", "inferred", "texts"}`，字段见下 |
-| `POST /regions/{region_id}/relations/preview` | 查找候选或手动比对两端原话，默认按共同词项在本机查找。见下文“寻找联系” |
 | `GET /regions/{region_id}/nodes` | 区域里的全部节点，带轮数 `rounds`。仅本机管理端的研究节点附带独立条数 `researchCount`，不含研究正文 |
 | `POST /regions/{region_id}/nodes` | 旧接口，必须带 `parent_id`。新代码用下面这个 |
 | `POST /nodes/{parent_node_id}/children` | 从一句回答分叉。`{title, forkMessageId, selection?}`。选区与回答不符时仅按回答分叉，不采用未核对的文字 |
@@ -32,7 +37,13 @@ Mac 主窗口专用的 `GET /_inline/font-families` 由原生外壳直接处理�
 | `PATCH /nodes/{node_id}` | 改标题 |
 | `PUT /nodes/{node_id}/space` | 将一次拖动或撤销作为一个事务提交。传 `{regionId, adoption, before, after, expectedEntry?, restoreEntry?}`。前后状态均为 `{parent, placement, point}`。校验原位置、区域、收纳凭据与层级，无权改动原文来源。返回 `rootNodeId` |
 | `PUT /nodes/{node_id}/placement` | 放到图谱的自由区，或者放回来。`{"placement": "independent"}` 或 `"main"`。可传 `regionId` 核对所属区域。融合来源也可以移动。未确认的方向与灵感胶囊返回 409 |
-| `DELETE /nodes/{node_id}` | 删除节点和它下面的整棵子树。最后一个起点不能单独删 |
+| `DELETE /nodes/{node_id}` | 只删除一个没有子节点的节点。最后一个起点不能单独删 |
+
+**结构操作从叶节点开始。** 服务端按完整区域的 `parentId` 判断有没有直接子节点。已折叠、视图中隐藏、暂存在自由区和待探索的子节点都算。单独的来源、引用、融合连线不改变这个判断。
+
+- 删除、移入或移出自由区、改换上层、独立成起点、退回胶囊、分离偏移对话只允许处理叶节点。批量移动、融合和延伸要核对双方。向上归纳需要区域内全部起点都是叶节点。
+- 撤销按提交时的结构重新检查。撤销分离同时检查原节点和新节点。仍可查看、改名、继续对话、普通分支、接收挂入的叶节点、只调整画布坐标和管理整个区域。原有的冻结、来源和收纳限制仍有效。
+- 存在子节点时提示“请先处理子节点，再操作当前节点。”，返回 409 `node_has_children`。退回胶囊沿用 409 `return_blocked`，单节点删除沿用 400 和字符串 `detail`。拒绝时不写入结构、布局或演化步骤。已启动的模型任务保留原请求记录。
 
 所有 `parentId` 为空的节点都是起点，区域的 `rootNodeId` 是默认入口。节点的 `abstractionReason` 保存共同主题的依据，`virtual` 表示待探索，`suggestedQuestion` 是输入框里的预设提问，抽象时由模型写好，最多 100 字。新建区域、分支、同级起点和灵感胶囊时，都可以带上 `id`（标准写法的小写 UUID），后台照着建；区域还可以带 `rootNodeId`。不带就由后台起。编号已经用过的返回 409（区域返回 400），格式不对的返回 422。抽象预览里的 `nodeIds` 是采用之后各节点的编号，先是上层，后面依次是建议的方向。
 
@@ -40,11 +51,11 @@ Mac 主窗口专用的 `GET /_inline/font-families` 由原生外壳直接处理�
 
 单起点可以推荐 1～2 个待探索的同级候选。`siblings[i]` 是标题，`siblingQuestions[i]` 是同次生成的预设提问，对应 `nodeIds[i+1]`。采用后问题保存在该节点的 `suggestedQuestion`。多起点的两个候选列表均为空。抽象生成的父子关系没有分叉回答，不继承对方对话。
 
-返回预览、按请求编号取回预览、采用时均复查输入。起点正在回答、起点问答变化或树结构变化返回 409 `roots_changed`。拖动坐标和在已有下级分支中聊天不影响预览。只要有一个节点因融合被冻结，预览和采用都会返回 409 并提示先消解，因为采用会改变所有后代的深度。预览过期返回 409 `preview_expired`。已经完成的模型调用不会因预览失效而自动重发。
+向上归纳在调用模型前、返回预览、按请求编号取回预览和采用时均复查输入。起点新增子节点时按上述结构限制拒绝。起点正在回答、起点问答或其他输入变化返回 409 `roots_changed`。只拖动坐标不影响预览。任一起点因融合被冻结时返回 409 并提示先消解。预览过期返回 409 `preview_expired`。已经完成的模型调用不会因预览失效而自动重发。
 
 节点的 `sources` 是连到它的线，每条 `{"sourceId", "kind", "through"}`。`kind` 是 `branch`（分支）、`lift`（抽象归拢）、`merge`（融合）或 `related`（只是有关）。`through` 是模型看得到来处的哪条回答为止，为空就是看不到。`parentId` 只表示归在谁名下。
 
-节点的 `placement` 是 `main` 或 `independent`，只表示画在哪，它下面的分支跟着一起画过去。
+节点的 `placement` 是 `main` 或 `independent`，只表示画在哪。自由区节点下的新分支跟随上层显示。仅有 `lift` 归属且允许拆分的叶节点可在自由区直接独立，保留自身的 `placement`。撤销时可重新挂回仍在自由区的上层。
 
 一次挪动两个来源时，`PUT /nodes/{node_id}/placement` 可带 `companionId` 指定同一区域的另一节点。只有拖回单个节点到 `main` 时可以带 `at` 指定有限数值坐标 `{x, y}`。先核对所有目标，再把摆放、坐标和对应演化步骤一起提交。失败后整次操作都不生效。成功时返回路径中这一个节点。
 
@@ -57,66 +68,15 @@ Mac 主窗口专用的 `GET /_inline/font-families` 由原生外壳直接处理�
 | `POST /regions/{region_id}/merges/preview` | 挑内容。`{"sourceIds": [A, B], "mode"}`。`local`（默认）在本机摘录，不花钱；`model` 请模型提炼，调用一次 |
 | `POST /regions/{region_id}/merges/apply` | 生成新节点，**调用一次模型**。`{"id", "nodeId", "draftId", "selectedIds", "question"}` |
 | `GET /regions/{region_id}/merges/{merge_id}` | 一次融合的摘要、出处和来源 |
-| `POST /regions/{region_id}/merges/{merge_id}/dissolve` | 消解：放开两个来源，新节点留着。再调一次什么都不发生 |
+| `POST /regions/{region_id}/merges/{merge_id}/dissolve` | 消解要求融合结果是叶节点。保留结果，只解除两个来源的冻结。旧版父子节点间的融合也可以解锁，原归属不变。已消解时重复请求无副作用 |
 | `POST /regions/{region_id}/extensions` | 延伸：从 `targetId` 的 `forkMessageId` 分出去，另连一条 `related` 线到 `sourceId`。`{"id", "sourceId", "targetId", "forkMessageId", "title"}`，返回新节点，不调模型 |
 
-- 预览返回 `{draftId, options, sources}`。每个选项是 `{"id", "nodeId", "kind", "text", "quotes"}`，`kind` 是 `excerpt` 原话，或者模型提炼的 `question`、`conclusion`、`method`、`limit`、`open`。`quotes` 和寻找联系的原话字段一样。`sources` 写明两边各有几轮、读了几轮。
+- 预览返回 `{draftId, options, sources}`。每个选项是 `{"id", "nodeId", "kind", "text", "quotes"}`，`kind` 是 `excerpt` 原话，或者模型提炼的 `question`、`conclusion`、`method`、`limit`、`open`。`quotes` 记录来源节点、消息、原文范围和版本。`sources` 写明两边各有几轮、读了几轮。
 - 草稿只在内存里，一刻钟后过期，再用返回 409，`draft_expired`。`selectedIds` 两边都要有，否则返回 422。只把选中的文字和 `question` 发给模型。
 - `id` 和 `nodeId` 由界面起。`id` 也是请求编号，见“会花钱的请求”。连接断开就停止；已经在保存的会存完。
-- 两个来源要在同一个区域、已确认、各有至少一轮完整问答、没在回答、没在别的融合里，否则返回 409。打开之后来源又变了，也返回 409。
+- 两个来源须在同一个区域，均已确认、各有至少一轮完整问答、没在回答、没在别的融合里。模型提炼和融合生成前后都会复查两个来源，期间新增分支返回 409 `node_has_children`，不会冻结来源或写入融合结果。
 - 融合返回 `{"id", "resultId", "active", "question", "sources", "sections", "disputes"}`。`sections` 是摘要，`disputes` 是两边对不上的说法，每段带 `quotes`。来源删掉以后，它的 `title` 是 `null`，指向它的原话不再列。
 - 正在融合的节点（来源和结果）不能删除，要先消解。
-
-### 寻找联系
-
-`POST /regions/{region_id}/relations/preview` 默认接收 `{}`，查整个区域。`mode` 默认 `local`，按共同词项查找，支持 `scoreVersion: "terms-v1"`。也可显式选择 `semantic`。预览不写入正式联系，断开连接会停止查找。
-
-- 从某个节点出发传 `focusId`。`limit` 取 1 至 50，默认给单个节点 3 条、整个区域 20 条。`offset` 取 0 至 100000，默认 0。跨区域返回 422，找不到区域或起始节点返回 404。
-- 同时传 `focusId`、`otherId` 可手动比较两个不同的正式节点，已有分支也能比较。每端都要有完整问答。默认先对照共同词项，没有命中就选两端最近一轮完整问答里的提问。
-- 指定 `fromMessageId` 或 `toMessageId` 时按人选的消息比对，未指定的一端取最近一轮的提问。手选返回一条 `method: "manual"`、`rankScore: 0` 的候选。越界消息、未完成问答及离线占位回答返回 422。
-- 对应的 `fromSpan`、`toSpan` 可进一步指定原文范围，每个片段均传 `{start, end, revision}` 和所属一端的消息编号。引用范围为 `[start, end)`，从 0 开始按 Unicode 码点计，限 1 至 400 字，不能全是空白。不传范围则手选默认取消息开头至多 400 字。消息的 `revision` 必须与当前正文匹配，过期返回 409 和 `evidence_changed`，非法位置返回 422。手选片段在模型判断、保存和重读时都维持所选范围。
-
-```json
-{
-  "draftId": "…",
-  "revision": "2f0c…",
-  "coverage": {"eligible": 4, "skipped": 1, "complete": true, "unconfirmed": 1, "unanswered": 0, "leftOutQuestions": 0, "connected": 1},
-  "total": 1,
-  "items": [{
-    "id": "A:B", "fromId": "A", "toId": "B", "kind": "candidate", "method": "terms-v1", "rankScore": 0.083,
-    "words": ["反复越过"], "reason": "两边都说到「反复越过」",
-    "evidence": {
-      "from": [{"nodeId": "A", "messageId": "a2", "seq": 2, "role": "assistant", "start": 5, "end": 9, "revision": "9b1e…", "quote": "步长太大会反复越过最低点。"}],
-      "to": [{"nodeId": "B", "messageId": "b2", "seq": 2, "role": "assistant", "start": 14, "end": 18, "revision": "77ac…", "quote": "比例项太强就会超调，数值反复越过目标。"}]
-    }
-  }]
-}
-```
-
-- 词项查找的 `from` 和 `to` 一一对应，最多两处，来自不同的问答。`start`、`end` 标出匹配内容在消息原文里的范围，按 Unicode 码点从 0 计数，不含 `end`。`quote` 是它所在的整句。每段原话的 `revision` 对应完整消息。
-- `rankScore` 只用来排先后，不是可信度。`total` 是一共找到几条，不受 `limit` 影响。
-- `coverage`：`eligible` 有完整问答、参加了比较的节点数；`skipped` 没参加的，等于 `unconfirmed`（没确认）加 `unanswered`（没有完整问答）；`leftOutQuestions` 参加的节点里没得到完整回答的提问数；`connected` 本来就和出发的节点连着、没有再列的节点数。
-- `revision` 随节点标题、是否确认和消息内容变化，拖动位置不影响。
-
-### 保留、修改和忽略联系
-
-写操作要带小写 UUID `requestId`。同一次请求重发可查回结果，不能把同一编号用于其他内容。预览的 `draftId` 只在内存中保留，最多 15 分钟。用候选的 `id` 作 `proposalId`，服务端从草稿和原消息核对双方及出处。
-
-| 接口 | 作用 |
-|---|---|
-| `GET /regions/{region_id}/relations` | 返回已保留联系数组，可按 `nodeId`、`kind`、`status` 组合筛选 |
-| `POST /regions/{region_id}/relations` | 保留。传 `{draftId, proposalId, fromId, toId, kind, reason, requestId}` 和该类型要求的条件，返回保存的联系 |
-| `PATCH /regions/{region_id}/relations/{relation_id}` | 修改。传 `{expectedVersion, fromId, toId, kind, reason, requestId}` 及条件。两端只能互换。更换原话时另传一整对 `draftId`、`proposalId`，否则复验现有原话。返回修改后的联系 |
-| `DELETE /regions/{region_id}/relations/{relation_id}` | 撤下。查询参数必填 `expectedVersion` 和 `requestId`。返回 `{"status":"ok"}`，保留节点、分支和对话 |
-| `POST /regions/{region_id}/relations/dismissals` | 忽略当前这组原话。传 `{draftId, proposalId, requestId}`，返回 `{dismissalId}` |
-| `GET /regions/{region_id}/relations/dismissals` | 列出仍有效的忽略记录，每条含 `{id, fromId, toId, createdAt, evidence}` |
-| `DELETE /regions/{region_id}/relations/dismissals/{dismissal_id}` | 恢复这条线索。查询参数必填 `requestId`，返回 `{"status":"ok"}`。忽略和恢复均不写入演化记录 |
-
-- 返回的联系含 `{id, regionId, fromId, toId, kind, reason, fromCondition, toCondition, mechanism, method, version, status, createdAt, evidence}`。`evidence` 沿用预览的双端格式。`version` 从 1 开始，编辑或状态变化时递增。保存及撤下分别记录 `relation_save`、`relation_remove`。
-- `reason` 必填，最多 500 字。方向从 `fromId` 指向 `toId`。包含 `hierarchy` 从上位到下位、组成 `component` 从整体到构件、前置 `prerequisite` 从先修到后续，三种分别查环。应用 `application` 从方法到场景。因果 `causal` 从原因到结果，另填 `fromCondition` 和 `mechanism`。
-- 相似 `similar`、互补 `complement`、矛盾 `contradiction`、类比 `analogy` 无向，返回时按节点编号排序，条件和证据随两端一起交换。矛盾必填 `fromCondition`、`toCondition`，类比必填 `mechanism`。两端条件各最多 240 字，机制最多 500 字。
-- 联系正常时为 `active`。同组原话同时判为互补和矛盾时，两条转为 `review`，等待复核。列表读取时也会复验原文，已变化的原话不返回，相关联系转为 `review`。
-- 编号不存在返回 404，类型字段缺失、候选与端点不符返回 422。409 包括 `draft_expired`、`draft_changed`、`evidence_changed`、`relation_changed`、`duplicate_relation` 和 `relation_cycle`。遇到环时错误消息列出冲突路径。
 
 ### 静态图示
 
@@ -137,27 +97,6 @@ Mac 主窗口专用的 `GET /_inline/font-families` 由原生外壳直接处理�
 - `refs` 用 `m1` 等局部编号对应 `sources` 里的 `key`。出处还含 `{available, messageId, seq, role, start, end}`。原文失效时 `available` 为假，消息和位置字段均为 `null`，不能继续跳转。删除所属节点也会清除图示。
 - 节点或图示不存在返回 404。混用范围、出处错误、图种无效或本地资料过多返回 422。草稿过期、原文或模型配置变化、回答进行中返回 409，需重新预览。模型返回非法图示时返回 502 和 `invalid_answer`，原有图示不变。
 
-## 图谱视图与主题分组
-
-探索路径沿用原有的节点来源和布局接口。下表中的 `view` 可取 `hierarchy`（知识层级）或 `network`（关系网）。保存时用当前 `version` 作为 `expectedVersion`，并提供新 UUID `requestId`。同一次保存重试使用原编号。状态已变化会返回 409，需重新读取。
-
-| 接口 | 作用 |
-|---|---|
-| `GET /regions/{region_id}/views/{view}` | 返回 `{view, version, template, primary, pinned, groups, roots, positions}`。没有保存过时版本为 0 |
-| `PUT /regions/{region_id}/views/{view}` | 每次只提交一项。用 `positions` 局部更新正式节点的坐标，或用 `groups` 替换整套主题组。提交 `template` 返回 422 |
-| `DELETE /regions/{region_id}/views/{view}` | 用查询参数传入版本和请求编号，仅清空当前视图的手动位置 |
-| `POST /regions/{region_id}/views/hierarchy/preview` | 选填 `nodeIds`、`pinnedParents`、`rootThreshold`（默认 0.65）、`useVectors`（默认关闭）。返回 `draftId`、`revision`、版本、根、主边、次边、固定项及降级提示 |
-| `POST /regions/{region_id}/views/hierarchy/apply` | 用 `draftId` 复核当前版本、节点、原文和包含边，只改变所选子节点的展示父表 |
-| `POST /regions/{region_id}/groups/preview` | 提交 `threshold`（0 到 1），可指定 `nodeIds`、`method`（默认 `terms`，可选本机向量 `semantic`）、`depth`（1 至 8，默认 3）。返回 `draftId`、版本、候选、完整子树 `trees`、原文、未知距离对数及可用的命名模型 |
-| `POST /regions/{region_id}/groups/name` | 单独确认一次模型调用。传 `{draftId, proposalIds, modelProfileId, expectedVersion, requestId, maxCalls: 1}`，这里的版本取自预览的 `model.version`。返回新草稿，未通过原文核对的建议会有提示 |
-| `POST /regions/{region_id}/groups/apply` | 传 `{draftId, names, expectedVersion, requestId}`，`names` 按候选编号指定最终组名，版本取自视图。只保存选中的组，不调用模型 |
-
-- 位置格式为 `{nodeId, x, y}`。Mac 1.20 的关系网查询保留兼容字段 `template`，值固定为 `all`。历史操作可以原样回放。整理和拖动不会改变思维脉络。
-- 只从已保留、证据仍然有效的包含关系中选父。省略 `pinnedParents` 时沿用现有固定项，传空对象可清空所选范围的固定项，值为 `null` 表示固定成根。有环的固定关系返回 409 和冲突路径。
-- 手动组的写入格式为 `{id, name, members}`。编号为独立 UUID，名字 1 至 40 字，至少两名成员，可引用下级组。一个成员只归一组，分类子树整个参与分组。出处随成员脱离而清理。主题组不授予对话的读写权限。
-- 命名和采用均可附加 `members`。以候选编号为键，值为希望保留的上层主题编号数组。默认保留该候选的所有成员，不能加人、拆开下级、重复勾选或让两个组部分重合。每组至少两个上层主题。模型命名按收窄后的范围提供原文，只保留能逐条核实引文与理由的完整子树。若少于两个上层主题，不建议名称，保留手动编辑。候选的 `excluded` 列出本轮或此前因缺乏依据被移出的上层主题。要扩大已确认的材料范围，需要重新预览。
-- 自动分组一次至多 160 个正式节点。只有另行请求命名时才向指定模型提供预览里选中的提问摘录和局部编号，每次至多 6 组、18 个节点、30 处归组理由。可全程在本机手动命名。
-
 ## 灵感胶囊
 
 | 接口 | 作用 |
@@ -176,7 +115,9 @@ Mac 1.19.2 已停用旧版胶囊参考预览和知识卡读写接口，原路径
 
 ## 演化记录
 
-新增的 `kind` 包括 `relation_save` 保留或修订联系、`relation_remove` 撤下联系、`view_tree` 分类树或网状模板、`group` 分组、`view_move` 和 `view_tidy` 移动与整理、`capsule_return` 撤回、`diagram` 保存图示。回放使用当时的快照，不会重新请模型判断。
+Mac 当前开发版和 Android 1.25.0 只维护[图谱位置](#图谱位置)和原始分支。旧的 `/regions/{region_id}/relations`、`/views`、`/groups` 及各自子路径已停用，直接请求返回 404。升级不清空历史数据。
+
+历史 `kind` 包括 `relation_save` 保留或修订联系、`relation_remove` 撤下联系、`view_tree` 分类树或网状模板、`group` 分组、`view_move` 和 `view_tidy` 移动与整理、`capsule_return` 撤回、`diagram` 保存图示。回放使用当时的快照，不会重新请模型判断。
 
 原有步骤包括 `start` 建立区域、`root` 添加新思路、`capsule` 放进灵感胶囊、`branch` 分支、`merge` 融合、`dissolve` 消解、`extend` 延伸、`abstract` 抽象、`confirm` 确认关联、`rename` 节点改名、`delete` 删节点、`ask` 提问、旧版 `knowledge` 和 `forget` 记录、`report` 生成报告、`move` 拖动、`tidy` 重新整理、`placement` 移入自由区或放回来、`reparent` 改变归属、`rename_region` 区域改名。`data` 是重做这一步需要的内容，从头依次重做，就得到任何一刻的图谱。`inferred` 为真表示那时没有记录，是推算的。`texts` 是问题开头（最多 200 字）、知识或报告概览里现在还在的部分。连着拖动的几下合成一步。
 
@@ -619,35 +560,6 @@ Mac 1.20 升级时清除旧快照中的图示内容和状态，保留初始与�
 - 胶囊参考预览的 `profileName` 和 `recipient` 指明本轮接收方。融合预览的 `recipient` 包含 `profileName`、`label`、`offline`、`remote`、`ready`。从本地摘录切换到模型提炼时传 `previousDraftId`，按这份草稿校验两段对话和接收方。换模板、换账号或资料变化后要重新选择。
 - 提炼时可传 `recentTurns`，顺序与 `sourceIds` 一致。例如 `[2, 1]` 表示最多取第一侧最近两轮、第二侧最近一轮。两侧都只读完整问答，实际覆盖见 `sources[].turnsRead` 和 `turns`。本地摘录不接受轮次参数。
 - 在同一个本地引擎里，两个不同的融合草稿即使问题不同，只要有共同来源就不能同时生成。后提交的请求立即返回 409 和 `merge_source_busy`，不调用模型，保留该草稿。先提交的若取消或失败，可手动重试。若已生成，先消解再重新选择。已完成的请求按原编号取回结果。
-
-## 多维候选和按需判断
-
-`POST /regions/{region_id}/relations/preview` 默认在本机执行词项搜索。设置 `mode` 为 `semantic` 时使用已分配的本机向量服务，没有配置或服务失败时回退到词项搜索，原因见 `note`。不会自动调用关系判断模型。指定 `otherId` 时直接核对手选的两个节点。
-
-| 参数 | 取值与含义 |
-|---|---|
-| `template` | `general` 综合、`topic` 主题、`analogy` 跨领域类比。默认 `general` |
-| `scoreVersion` | 可省略。词项模式对应 `terms-v1`，多维模式对应 `dimensions-v1` |
-| `focusId`、`offset`、`limit` | 可聚焦一个节点，跳过指定数量的候选。每次最多取 50 条 |
-
-结果中 `total` 为候选总数，`items` 为当前页。多维候选带 `dimensions`，其中 `T` 为主题、`C` 为概念、`M` 为机制、`Q` 为问题、`K` 为局部知识。`channels` 列出入选渠道，`sources` 给出各维度的双侧原句，`missing` 说明缺失原因。`s`、`sTopic`、`x` 分别用于综合、主题和类比排序。`coverageWeight` 和 `topicWeight` 为前两项的可用权重。缺失分值为 `null`。分数本身不表示已确认的关系或方向。
-
-`POST /regions/{region_id}/relations/analyze` 每次仅判断同一份草稿中明确选择的 1 至 8 对不同节点。请求体中的模板编号须为关系任务当前实际使用的模板，版本须与配置一致。示例编号应替换为当前预览及配置的真实值。
-
-```json
-{
-  "draftId": "preview-id",
-  "proposalIds": ["candidate-id"],
-  "modelProfileId": "local-chat",
-  "expectedVersion": 2,
-  "maxCalls": 1,
-  "requestId": "87c9a66a-1785-4909-a390-ff7eb23448e0"
-}
-```
-
-- 只发送所选 `evidence.from` 与 `evidence.to` 中的引文及局部编号。请求不可附加原文。全部材料和输入预算通过核验后，整批最多调用一次。离线演示返回零次调用。相同请求编号和内容可取回原结果。
-- 返回新的 `draftId`、原文版本 `revision`、所选对数 `total`、完成判断的对数 `judged`、调用次数 `calls` 和 `items`。每项保留原始 `proposalId`。明确表示不建议连线或材料不足也计入已判断。无法核对的结果给出 `reason`，不会写入图谱。
-- 每项的 `relations` 可有多个建议。各自带新 `proposalId`、类型、方向、解释、条件、机制、可选强度及双侧证据。确认时向 `POST /regions/{region_id}/relations` 提交新草稿和所采纳建议的编号，附经用户核对的解释字段及新的请求编号。`evidence` 和 `strength` 仅供核对。草稿只在本次运行中短暂保留，过期后重新发起判断可能再次计费。
 
 ## 学习记录与个人证据
 

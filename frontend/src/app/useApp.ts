@@ -5,7 +5,6 @@ import { useReports } from '../features/analysis/useReports';
 import { reviewBudget } from '../features/intent/preferences';
 import { completedRounds, useMessageStream } from '../features/conversation/useMessageStream';
 import type { RootAction } from '../features/region/RootActions';
-import { useRelations } from '../features/relations/useRelations';
 import { useModelSettings } from '../features/settings/useModelSettings';
 import { useUpdate } from '../features/update/useUpdate';
 import { errorText, exportRegion } from '../shared/api';
@@ -13,7 +12,7 @@ import type { SearchTarget } from '../features/conversation/searchTarget';
 import { RECENT_COUNT } from '../shared/capsule';
 import { onPhone, realModelOnly, tellShell, useWindowDrag } from '../shared/shell';
 import { rememberedNode, useAppStore } from '../shared/store';
-import type { ConversationNode, FigureIntent, Message, PanelSelection, SearchOrder } from '../shared/types';
+import type { ConversationNode, FigureIntent, Message, PanelSelection } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
 import { questionTitle } from '../shared/words';
 import { useDrawer } from './useDrawer';
@@ -35,7 +34,6 @@ export function useApp() {
   const { activeRegionId, activeNodeId, panel, selectNode, selectPanel } = useAppStore();
   const [drawer, setDrawer, shell, sides] = useDrawer();
   const [rootAction, setRootAction] = useState<RootAction | null>(null);
-  const [replaying, setReplaying] = useState(false);
   const [graphFull, setGraphFull] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState<boolean | 'secret' | 'model' | 'intent' | 'storage'>(false);
   const [notice, setNotice] = useState('');
@@ -49,14 +47,18 @@ export function useApp() {
   const loadConversation = useEvent((nodeId: string, regionId?: string, messages?: Message[]) => {
     void chat.loadMessages(nodeId, undefined, regionId, messages);
   });
-  const { highlight, openNode, openCapsule, locate, visit, setOut, comeBack } = useNavigation((nodeId, regionId, messages) => {
-    setDrawer(null);
-    loadConversation(nodeId, regionId, messages);
-  });
   // 自动恢复不应收起用户在启动期间刚打开的侧栏。
   const restoreNode = useEvent((nodeId: string, regionId: string) => {
     selectNode(nodeId);
     loadConversation(nodeId, regionId);
+  });
+  const { highlight, reading, openNode, openCapsule, locate, visit, setOut, comeBack, origin, returnTo, stay,
+    replay, openReplay, closeReplay, fromReplay } = useNavigation({
+    shell, drawer, setDrawer, graphFull, setGraphFull,
+    arrived(nodeId, regionId, messages) {
+      setDrawer(null);
+      loadConversation(nodeId,regionId,messages);
+    },
   });
   const { capsules, ...capsuleBox } = useCapsules(setNotice);
   const workspace = useWorkspace(openNode, restoreNode, setNotice, useEvent((id: string) => {
@@ -93,7 +95,6 @@ export function useApp() {
   });
   const { nodes, writingId } = merging;
   const generating = useMemo(() => (writingId ? new Set([...talking, writingId]) : talking), [talking, writingId]);
-  const relations = useRelations(activeRegionId, nodes);
   // 侧栏首问和从回答展开的追问沿用配图偏好，不带主对话中暂选的图。
   const sendFirst = useEvent((nodeId: string, text: string, requestId?: string) =>
     chat.send(nodeId, text, requestId, { figures: 'off' as const }));
@@ -125,6 +126,11 @@ export function useApp() {
   const activeRegion = regions.find((region) => region.id === activeRegionId);
   const capsule = capsules.find((item) => item.id === activeNodeId);
   const activeNode = activeNodeId ? nodes[activeNodeId] ?? capsule : undefined;
+  const previous = origin && (nodes[origin.nodeId] ?? capsules.find(item => item.id === origin.nodeId));
+  const backLink = previous && origin && {
+    title: previous.title, replay: !!origin.replay, dismiss: stay,
+    resume: () => returnTo(nodes[previous.id] ? 'dialogue' : 'capsule'),
+  };
 
   const selectPath = useEvent((nodeId: string) => {
     openNode(nodeId);
@@ -164,7 +170,17 @@ export function useApp() {
   const { startAt, fromPreview } = useBranch({
     addChild: workspace.addChild, composer, openNode, send:sendFirst,
   });
-  const addToDraft = useEvent((text: string) => {
+  const draftTargets = [origin?.panel === 'report' && previous?.id !== activeNodeId ? previous : undefined, activeNode]
+    .filter((node): node is ConversationNode => !!node && !!nodes[node.id] && !node.lockedBy && node.id !== writingId);
+  const addToDraft = useEvent((text: string, target: string) => {
+    if (!draftTargets.some(node => node.id === target) || useAppStore.getState().activeRegionId !== activeRegionId) {
+      setNotice('这段对话暂时无法写入草稿，请重新选择。');
+      return;
+    }
+    // 查来源只是临时跳转。明确选择草稿去向后，关闭报告也留在接收草稿的节点。
+    if (target !== activeNodeId) returnTo('draft');
+    if (useAppStore.getState().activeNodeId !== target) return;
+    stay();
     if (intentEngine.pad) intentEngine.close();
     composer.add(text);
     setDrawer(null);
@@ -189,7 +205,7 @@ export function useApp() {
     drafts: composer.drafts,
     paused: !settings || !activeNodeId || !!page?.loading || !!page?.error
       || !!chat.streams[activeNodeId] || talking.size > 0 || !!writingId || moving || workspace.nodesLoading
-      || graphFull || replaying || !!settingsOpen || !!search || !!actions.menu || !!rootAction || !!notice || !!merging.session
+      || graphFull || !!replay || !!settingsOpen || !!search || !!actions.menu || !!rootAction || !!notice || !!merging.session
       || composer.finding || !!removal.deletion || !!capsuleFlow.transfer || !!actions.blocked,
     setDraft: composer.setDraft, canPrefill: composer.canPrefill,
     focus: () => { setDrawer(null); composer.focus(); },
@@ -246,16 +262,6 @@ export function useApp() {
     setDrawer(null);
     comeBack((nodeId) => nodeId in nodes);
   });
-  const findRelations = useEvent((focusId: string | null, order?: SearchOrder) => {
-    // 清单里点“重新找”“看整个区域”不算重新出发
-    if (!relations.search || (focusId && focusId !== relations.search.focusId)) setOut();
-    void relations.find(focusId, order);
-  });
-  const closeRelations = useEvent(() => {
-    relations.close();
-    comeBack((nodeId) => nodeId in nodes);
-  });
-
   const exportFile = useEvent(async (regionId: string) => {
     try {
       await exportRegion(regionId);
@@ -310,14 +316,13 @@ export function useApp() {
       closing(merging.partnerFor, () => merging.setPartnerFor(null)),
       closing(merging.session, merging.closeSession),
       closing(merging.extending, () => merging.setExtending(null)),
-      closing(replaying, () => setReplaying(false)),
+      closing(replay, closeReplay),
       closing(settingsOpen, () => setSettingsOpen(false)),
-      closing(graphFull && relations.search, closeRelations),
       closing(graphFull, () => setGraphFull(false)),
       closing(drawer, () => setDrawer(null)),
-      closing(relations.search, closeRelations),
       closing(intentEngine.pad, intentEngine.close),
       closing(inspiration.preview, inspiration.close),
+      closing(backLink, () => backLink?.resume()),
       closing(activeNode?.parentId, () => openNode(activeNode!.parentId!)),
       closing(capsule && homeNode(), () => openNode(homeNode()!)),
     ],
@@ -328,17 +333,17 @@ export function useApp() {
 
   return {
     // 正开着什么
-    activeRegionId, activeRegion, activeNodeId, activeNode, capsule, capsules, regions, nodes, generating, highlight,
+    activeRegionId, activeRegion, activeNodeId, activeNode, capsule, capsules, regions, nodes, generating, highlight, reading, backLink,
     firstUse: realModelOnly && (!onPhone || !settings || needsModel) && !regions.length && !capsules.length && !activeNodeId && !createRequest && !drawer,
     offline: settings?.provider === 'fake', needsModel, starting,
     // 各块数据
-    workspace, chat, composer, inspiration, intentEngine, merging, actions, relations, reporting, removal, drag, capsuleFlow, settings, setSettings, retrySettings, update,
+    workspace, chat, composer, inspiration, intentEngine, merging, actions, reporting, removal, drag, capsuleFlow, settings, setSettings, retrySettings, update,
     // 抽屉和窗口。拿起胶囊时右栏先换成图谱，才有地方放
     shell, drawer, setDrawer, sides, dock, panel: moving ? 'graph' as const : panel, showPanel,
-    rootAction, setRootAction, replaying, setReplaying, graphFull, setGraphFull, settingsOpen, setSettingsOpen, notice, setNotice, createRequest,
+    rootAction, setRootAction, replay, openReplay, closeReplay, fromReplay, graphFull, setGraphFull, settingsOpen, setSettingsOpen, notice, setNotice, createRequest,
     // 能做的事
-    openNode, openCapsule, visit, selectPath, startStudy, startAt, branchLatest, ask, addToDraft, quoteText, sendDraft, reloadMessages,
-    closeReport, findRelations, closeRelations, exportFile, search, openSearch, setSearch, jumpToHit,
+    openNode, openCapsule, visit, selectPath, startStudy, startAt, branchLatest, ask, draftTargets, addToDraft, quoteText, sendDraft, reloadMessages,
+    closeReport, exportFile, search, openSearch, setSearch, jumpToHit,
   };
 }
 

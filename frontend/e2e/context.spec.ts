@@ -55,6 +55,7 @@ test('监督条：发之前就看得到会带什么，打字停下来才算，�
   await expect.poll(() => asked[asked.length - 1]).toBe(continuation);
   expect(asked.length).toBeLessThan(4); // 不是每个字都去算一次
 
+  await page.locator('.node-input > summary').click();
   await rows(page).getByRole('button', { name: /来源 · 监督条 #2/ }).click();
   await expect(currentTitle(page)).toHaveText('监督条');
   await expect(page.locator('.message.highlighted')).toContainText('步长怎么选');
@@ -90,6 +91,7 @@ test('上下文收起即停止交互，途中反向展开保留位置，减少�
   await page.setViewportSize({ width: 650, height: 480 });
   const trigger = line(page);
   await trigger.click();
+  await page.locator('.node-permissions > summary').click();
   const details = page.locator('.context-parts .audit-panel > details');
   await details.locator(':scope > summary').click();
   await expect(details.getByRole('button', {name:'排除来源', exact:true})).toBeVisible();
@@ -186,7 +188,8 @@ test('展开显示整理进度、学习反馈与按来源计时，更新不重�
     const json = await response.json();
     if (req.includePreview && json.preview) {
       Object.assign(json.preview, {
-        progress:{seq:2,initial:'影子长度怎样测量？',question:'影子长度怎样测量？',answer:'保持光源不动，测量影长。',
+        progress:{seq:2,initial:'影子长度怎样测量？',question:'影子长度怎样测量？',
+          answer:'### 观察步骤\n1. **保持光源不动**，测量影长。\n2. [改变角度](https://example.invalid) ![图](https://example.invalid/a.png)',
           goal:'弄清影响影长的因素',shift:'距离、角度',known:'固定光源后记录影长',open:'倾斜时怎么办？',
           topics:[{text:'如何只改变一个条件？',merges:2}]},
         feedback:[{concept:'相似三角形',observation:'独立验证',change:'已纠正'}],
@@ -203,9 +206,22 @@ test('展开显示整理进度、学习反馈与按来源计时，更新不重�
   await line(page).click();
   const preview = page.locator('.node-preview');
   await expect(preview).toContainText('整理至 #2');
+  await expect(page.locator('.context-parts .node-section > summary')).toHaveCount(4);
+  await expect(page.locator('.node-section[open]')).toHaveCount(0);
+  await expect(line(page).locator('i')).toHaveCSS('height','1px');
+  await expect(line(page).locator('.context-meter')).toHaveCSS('box-shadow','none');
+  await preview.locator('.node-overview > summary').press('Enter');
+  await expect(preview.locator('.node-recent dl')).toBeHidden();
+  await preview.locator('.node-progress > summary').click();
   await expect(preview).toContainText('距离 → 角度');
+  await preview.locator('.node-recent > summary').click();
+  await expect(preview.locator('.node-summary strong')).toHaveText('保持光源不动');
+  await expect(preview.locator('.node-summary :is(img, a)')).toHaveCount(0);
+  await preview.locator('.node-topics > summary').click();
   await expect(preview).toContainText('合并 2 次');
+  await preview.locator('.node-feedback > summary').click();
   await expect(preview).toContainText('独立验证 · 已纠正');
+  await preview.locator('.node-runs > summary').click();
   const stages = preview.locator('.run-row');
   await expect(stages).toHaveCount(3);
   await expect(stages.nth(1)).toContainText('首词 305 ms · 引擎 1.32 秒');
@@ -213,10 +229,18 @@ test('展开显示整理进度、学习反馈与按来源计时，更新不重�
   finished = true;
   await expect(stages.last()).toContainText('5.12 秒');
   await expect(stages.last()).not.toContainText('进行中');
+  await expect(preview.locator('.node-runs')).toHaveAttribute('open');
+  await expect(preview.locator('.node-progress')).toHaveAttribute('open');
   await expect(preview.locator('.node-input')).toContainText('影子长度怎样测量？');
   await expect(preview).not.toContainText('诊断');
   expect(models).toBe(0);
   await page.setViewportSize({width:346,height:860});
+  await preview.locator('.node-input > summary').click();
+  const pair = rows(page).first().locator('.node-pair');
+  await expect(pair.locator('summary > span')).toHaveCount(2);
+  await expect(pair.locator('summary > span > span').last()).toHaveCSS('white-space','nowrap');
+  await pair.locator('summary').click();
+  await expect(pair.locator('summary > span > span').last()).toHaveCSS('white-space','pre-wrap');
   await expect(line(page)).toContainText('上次首字');
   for (const item of [line(page),preview]) {
     await expect.poll(()=>item.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);

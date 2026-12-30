@@ -14,7 +14,7 @@ export function dropTarget(page: Document, at: Point): DropTarget | null {
 }
 
 export function spaceAt(hit: Element | null): DropTarget | null {
-  if (!hit || hit.closest('dialog, .relations, .map-scope, .react-flow__controls, .react-flow__minimap')) return null;
+  if (!hit || hit.closest('dialog, .map-scope, .react-flow__controls, .react-flow__minimap')) return null;
   const element = hit.closest<HTMLElement>('[data-space]');
   const key = element?.dataset.space;
   if (!element || (key !== 'tree' && key !== 'shelf' && key !== 'graph' && key !== 'capsules')) return null;

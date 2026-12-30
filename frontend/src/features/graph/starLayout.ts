@@ -3,9 +3,15 @@ import { NODE_SIZE, family, type Point, type Size, type Topic } from './layout.t
 import type { Viewport } from './viewport';
 
 export type MapStyle = 'tree' | 'orbit';
+/** tree 保留旧版横向坐标的含义。方向仅属于画布，不写入用户的布局选项。 */
+export type StarPlane = MapStyle | 'down';
+export function treePlane(box:Size,slot:'side'|'bottom'|'full') {
+  return slot==='side'||(slot==='full'&&box.height>=box.width)?'down':'tree';
+}
 export type DotSize = 'small' | 'auto' | 'large';
 export type StarPrefs = { layout:MapStyle; size:DotSize; axis:boolean };
 export type Constellation = {
+  plane:StarPlane; lanes?:Map<string,number>;
   places: Map<string, Point>; levels: Map<string, number>; groups: Set<string>;
   home: Viewport; middle: Point; width:number; height:number; spacing:number;
 };
@@ -15,7 +21,7 @@ const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(v,max));
 const tau=2*Math.PI;
 
 /** 真实树保持创建顺序。只按 parentId 排层，融合与关联仍由来源边单独绘制。 */
-export function starLayout(nodes:Record<string,Topic>, pins:LayoutPosition[], box:Size, layout:MapStyle,
+export function starLayout(nodes:Record<string,Topic>, pins:LayoutPosition[], box:Size, layout:StarPlane,
   reservation?:{parent:string; remaining:number}):Constellation {
   const {ordered,children,roots}=family(Object.values(nodes));
   const levels=new Map<string,number>(), groups=new Set<string>(), places=new Map<string,Point>();
@@ -38,7 +44,7 @@ export function starLayout(nodes:Record<string,Topic>, pins:LayoutPosition[], bo
   // 历史快照即使缺父级或成环也不能丢点、死循环。
   for(const n of ordered)if(!levels.has(n.id)){roots.push(n);visit(n)}
   const kids=(n:Topic)=>(children.get(n.id)??[]).filter(c=>levels.get(c.id)===levels.get(n.id)!+1);
-  // 预测只预留纵向空间和扇区，绝不把未生成的方向加入节点表或键盘导航。
+  // 预测只预留同级空间和扇区，绝不把未生成的方向加入节点表或键盘导航。
   const leftFor=(n:Topic)=>reservation?.parent===n.id ? reservation.remaining : 0;
   for(let i=queue.length-1;i>=0;i--){
     const n=queue[i];let leaves=leftFor(n),depth=0;
@@ -50,38 +56,53 @@ export function starLayout(nodes:Record<string,Topic>, pins:LayoutPosition[], bo
   const leaves=roots.reduce((s,n)=>s+widths.get(n.id)!,0);
   const depth=roots.reduce((s,n)=>Math.max(s,heights.get(n.id)!),0);
   const width=Math.max(180,box.width),height=Math.max(150,box.height);
-  // 拥挤时两轴等比扩展，适应画布后仍能用满横向空间。
   const total=queue.length+(reservation?.remaining??0);
-  const loose=clamp((16-total)/10,0,1);
-  const inset=width<460?31:48;
-  const margin=inset+loose*(Math.min(width*.17,84)-inset);
-  const expand=Math.max(1,Math.min(4.7,depth*27/(width-2*margin)),(leaves-1)*22/(height-76));
-  const spanX=Math.min(Math.max((width-2*margin)*expand,depth*18),width*4.6,
-    Math.max(1,depth)*(350+(1-loose)*width));
-  const spanY=Math.max(height-76,(leaves-1)*22);
   const mid={x:width/2,y:height/2};
-  const step=Math.min(spanY/Math.max(1,leaves-1),Math.max(105,Math.min(175,width*.35)));
   const set=(n:Topic,x:number,y:number)=>places.set(n.id,{x:x-w/2,y:y-h/2});
   let spacing=42;
-  if(layout==='tree'){
+  let lanes:Map<string,number>|undefined;
+  let spread=0;
+  if(layout!=='orbit'){
+    // 主轴排层，横轴排同级。全是独立起点时继续竖排，避免在侧栏挤成一行。
+    const down=layout==='down'&&depth>0;
+    const length=down?height:width, breadth=down?width:height;
+    const padding=down?clamp(length*.12,40,82):clamp(length*.12,31,72);
+    const reach=length-2*padding;
+    const across=breadth-(down?84:76);
+    const step=Math.min(Math.max(across,Math.min((leaves-1)*22,breadth*4.6))/Math.max(1,leaves-1),
+      down?148:clamp(length*.35,105,175));
+    // 竖排按缩放后的真实宽度留出上下边距，避免宽树的起点贴边。
+    if(down)spread=step*Math.max(0,leaves-1);
+    const expand=Math.min(4.6,Math.max(1,depth*27/reach,down?(spread+56)/width:(leaves-1)*22/across));
+    const span=Math.min(reach*expand,depth*(down?230:350)*expand);
+    const startAt=length/2-span/2;
     const offsets=new Map<string,number>();
-    function block(list:Topic[],start:number,x:number){
+    function block(list:Topic[],start:number,along:number){
       for(const n of list){
         const mass=widths.get(n.id)!;
-        const y=mid.y+(start+(mass-leaves)/2)*step;
-        offsets.set(n.id,start);set(n,x,y);start+=mass;
+        const cross=breadth/2+(start+(mass-leaves)/2)*step;
+        offsets.set(n.id,start);
+        if(down)set(n,cross,along);
+        else set(n,along,cross);
+        start+=mass;
       }
     }
-    const left=mid.x-spanX/2;
-    block(roots,0,depth?left:mid.x);
+    block(roots,0,startAt);
     for(const n of queue){
-      const x=places.get(n.id)!.x+w/2;
-      // 分支各自使用余下宽度，某一条加深不挤瘪其他子树。
+      const p=places.get(n.id)!;
+      const at=down?p.y+h/2:p.x+w/2;
+      // 分支各自使用余下空间，某一条加深不挤瘪其他子树。
       const remaining=Math.max(heights.get(n.id)!,Math.min(4,depth)-levels.get(n.id)!,1);
-      block(kids(n),offsets.get(n.id)!,x+(left+spanX-x)/remaining);
+      block(kids(n),offsets.get(n.id)!,at+(startAt+span-at)/remaining);
     }
-    spacing=Math.min(42,step,spanX/Math.max(1,depth));
+    spacing=Math.min(42,step,depth?span/depth:42);
+    if(down&&spread+56>width){
+      // 叶子很密时，按各自子树的可用宽度限制圆点和命中区，保留上层节点的辨识度。
+      lanes=new Map();
+      for(const [id,mass] of widths)lanes.set(id,Math.min(step*mass,span/depth));
+    }
   }else{
+    const loose=clamp((16-total)/10,0,1);
     // 只有一棵树有分支时，它的起点居中。其他独立起点单独占扇区，不虚构关系。
     const branching=roots.filter(n=>heights.get(n.id)!>0);
     const hub=roots.length===1?roots[0]:branching.length===1?branching[0]:undefined;
@@ -165,13 +186,17 @@ export function starLayout(nodes:Record<string,Topic>, pins:LayoutPosition[], bo
     }
   }
   let left=0,top=0,right=width,bottom=height;
+  if(lanes&&!pinned.size){
+    // 包含暂未到达的同级预测位置，流式补齐时视口不移动。
+    left=mid.x-spread/2-28;right=mid.x+spread/2+28;
+  }
   for(const p of places.values()){
     left=Math.min(left,p.x+w/2-28);right=Math.max(right,p.x+w/2+28);
     top=Math.min(top,p.y+h/2-35);bottom=Math.max(bottom,p.y+h/2+35);
   }
   const zoom=Math.max(.2,Math.min(width/(right-left),height/(bottom-top)));
   const home={zoom,x:mid.x-(left+right)/2*zoom,y:mid.y-(top+bottom)/2*zoom};
-  return {places,levels,groups,home,middle:mid,width,height,spacing};
+  return {plane:layout,places,levels,groups,home,middle:mid,width,height,spacing,lanes:pinned.size?undefined:lanes};
 }
 
 /** 按当前视口分配标题空位。拥挤时只收起标题，保留节点与全部关系。 */
@@ -189,6 +214,7 @@ export function starLabels(map:Constellation,nodes:Record<string,Topic>,active:s
     return true;
   };
   const main=active?nodes[active]:null;
+  const parents=new Set(Object.values(nodes).map(n=>n.parentId));
   const items=Object.values(nodes).map(n=>{
     const level=levels.get(n.id)??0;
     const close=n.parentId===active||n.id===main?.parentId||(!!main?.parentId&&n.parentId===main.parentId);
@@ -197,8 +223,11 @@ export function starLabels(map:Constellation,nodes:Record<string,Topic>,active:s
     const x=(p.x+w/2)*home.zoom+home.x,y=(p.y+h/2)*home.zoom+home.y;
     let diameter=rank===5?Math.max(15,(prefs.layout==='orbit'?23:19)-(prefs.size==='small'?5:0)):n.predicted?16:prefs.size==='small'?7:prefs.size==='large'?18:
       rank>=4?16:rank===3?13:level<2?14:rank===2?10:7;
-    diameter=Math.min(diameter/Math.sqrt(home.zoom),Math.max(rank===5?19:7,map.spacing*.78));
-    const dot:StarVisual={radius:diameter/2,hit:Math.max(diameter,Math.min(38,map.spacing-1)),shift:0,width:0,tier:level,cool:groups.has(n.id)};
+    const lane=map.lanes?.get(n.id);
+    diameter=lane?Math.min(diameter/home.zoom,lane*.76):
+      Math.min(diameter/Math.sqrt(home.zoom),Math.max(rank===5?19:7,map.spacing*.78));
+    const hit=lane?Math.min(38/home.zoom,lane-1):Math.min(38,map.spacing-1);
+    const dot:StarVisual={radius:diameter/2,hit:Math.max(diameter,hit),shift:0,width:0,tier:level,cool:groups.has(n.id)};
     result.set(n.id,dot);
     reserve(x,y,diameter*home.zoom/2+2,diameter*home.zoom/2+2);
     return {n,dot,rank,x,y};
@@ -214,9 +243,14 @@ export function starLabels(map:Constellation,nodes:Record<string,Topic>,active:s
     const gap=dot.radius*home.zoom+(rank===5&&prefs.layout==='orbit'?15:5);
     const labelHeight=18;
     const mid=clamp(x,span/2+3,width-span/2-3);
-    for(const [cx,cy] of [[mid,y+gap+10],[mid,y-gap-10],[x+gap+span/2,y],[x-gap-span/2,y]]){
+    const above=[mid,y-gap-10],below=[mid,y+gap+10];
+    const sides=[[x+gap+span/2,y],[x-gap-span/2,y]];
+    const slots=map.plane==='down'&&parents.has(n.id)
+      ? dot.tier===0||map.lanes?[above,...sides,below]:[...sides,above,below]
+      : [below,above,...sides];
+    for(const [cx,cy] of slots){
       if(cx-span/2<1||cx+span/2>width-1||cy<10||cy>height-10)continue;
-      if(rank<5&&!reserve(cx,cy,span/2+1,labelHeight/2,false))continue;
+      if(!reserve(cx,cy,span/2+1,labelHeight/2,false))continue;
       reserve(cx,cy,span/2+1,labelHeight/2);
       dot.width=span;dot.side=(cy-y)/home.zoom;dot.shift=(cx-x)/home.zoom;break;
     }

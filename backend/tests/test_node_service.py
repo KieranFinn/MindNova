@@ -38,7 +38,7 @@ async def test_abstraction_rolls_back_all_changes_on_failure(region_service, nod
     from domain.abstraction import Abstraction, Suggestion
 
     region = await region_service.create_region("主题")
-    await node_service.create_child_node(region.root_node_id, "子节点")
+    await node_service.add_root(region.id, "另一个起点")
     before = await region_service.list_nodes_by_region(region.id)
 
     async def fail():
@@ -46,7 +46,7 @@ async def test_abstraction_rolls_back_all_changes_on_failure(region_service, nod
 
     monkeypatch.setattr(node_service.unit_of_work, "commit", fail)
     with pytest.raises(RuntimeError, match="模拟写入失败"):
-        await node_service.apply_abstraction(region.id, [before[0]], Abstraction("上层", "联系", [Suggestion("候选", "候选什么？")]))
+        await node_service.apply_abstraction(region.id, before, Abstraction("上层", "联系", [Suggestion("候选", "候选什么？")]))
     assert (await region_service.get_region(region.id)).root_node_id == region.root_node_id
     assert await region_service.list_nodes_by_region(region.id) == before
 
@@ -120,13 +120,13 @@ async def test_update_node_not_found(node_service: NodeService):
 
 
 @pytest.mark.asyncio
-async def test_delete_node_subtree(
+async def test_delete_node_bottom_up_only(
     node_service: NodeService,
     region_service: RegionService,
     message_repo: MessageRepository,
     summary_repo: NodeSummaryRepository,
 ):
-    """删除 Node 应级联删除子树、消息和摘要。"""
+    """有子节点时不动任何数据，自底向上删除时只清理对应节点的消息和摘要。"""
     region = await region_service.create_region("测试区")
     root = (await region_service.list_nodes_by_region(region.id))[0]
     child = await node_service.create_child_node(root.id, "子节点")
@@ -151,7 +151,14 @@ async def test_delete_node_subtree(
     )
     await summary_repo.save(summary)
 
-    # 删除子节点，其子树应被删除
+    await node_service.unit_of_work.commit()
+    before = await region_service.list_nodes_by_region(region.id)
+    with pytest.raises(ConflictError, match="先处理子节点"):
+        await node_service.delete_node(child.id)
+    assert await region_service.list_nodes_by_region(region.id) == before
+    assert (await message_repo.get_by_node(grandchild.id))[0].id == msg.id
+    assert (await summary_repo.list_by_node(grandchild.id))[0].id == summary.id
+    await node_service.delete_node(grandchild.id)
     await node_service.delete_node(child.id)
 
     assert await node_service.get_node(child.id) is None

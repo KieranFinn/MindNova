@@ -2,8 +2,8 @@ import { SpaceOverlay } from '../features/space/SpaceOverlay';
 import { MessageSearch } from '../features/conversation/MessageSearch';
 import { ConfirmTransfer } from '../features/capsule/CapsuleActions';
 import { RootDialog } from '../features/region/RootActions';
-import { HierarchyDialog, Replay, SettingsDialog } from '../features/panels';
-import { useEffect, useState } from 'react';
+import { Replay, SettingsDialog } from '../features/panels';
+import { useEffect } from 'react';
 import { VersionNote } from '../features/update/UpdateNotice';
 import { Linger } from '../shared/Linger';
 import { DeletionDialog } from './Deletion';
@@ -16,19 +16,16 @@ import type { AppModel } from './useApp';
 export function Dialogs({ app }: { app: AppModel }) {
   const { activeRegion, notice, removal, rootAction, workspace } = app;
   const { deletion } = removal;
-  const [target, setTarget] = useState<number>();
   useEffect(() => {
-    if (!app.replaying) setTarget(undefined);
     const jump = (event: Event) => {
       const entry = (event as CustomEvent<{ regionId: string; seq: number }>).detail;
       if (entry?.regionId === activeRegion?.id && Number.isSafeInteger(entry?.seq)) {
-        setTarget(entry.seq);
-        app.setReplaying(true);
+        app.openReplay(entry.seq);
       }
     };
     window.addEventListener('mindnova:replay', jump);
     return () => window.removeEventListener('mindnova:replay', jump);
-  }, [activeRegion?.id, app.setReplaying, app.replaying]);
+  }, [activeRegion?.id, app.openReplay]);
   const { transfer, confirmTransfer, cancelTransfer } = app.capsuleFlow;
   const abstract = app.settings?.taskModels?.abstract ?? app.settings;
   return (
@@ -51,20 +48,17 @@ export function Dialogs({ app }: { app: AppModel }) {
       <Linger>
         {app.settingsOpen && (
           <SettingsDialog settings={app.settings} retrySettings={app.retrySettings} onSaved={app.setSettings} onClean={removal.clean}
+            activePredictions={app.intentEngine.activePredictions}
             focus={typeof app.settingsOpen === 'string' ? app.settingsOpen : undefined} onClose={() => app.setSettingsOpen(false)}>
             <VersionNote update={app.update} />
           </SettingsDialog>
         )}
       </Linger>
       <Linger>
-        {rootAction && activeRegion && (rootAction === 'organize' ?
-          <HierarchyDialog key={'organize:' + activeRegion.id} regionId={activeRegion.id} nodes={app.nodes}
-            onChange={app.relations.onChange} onClose={() => app.setRootAction(null)}
-            onAbstract={() => app.setRootAction('abstract')} />
-          : <RootDialog
+        {rootAction && activeRegion && (
+          <RootDialog
             key={activeRegion.id}
             action={rootAction}
-            onOrganize={() => app.setRootAction('organize')}
             region={activeRegion}
             nodes={app.nodes}
             model={abstract}
@@ -82,14 +76,14 @@ export function Dialogs({ app }: { app: AppModel }) {
       </Linger>
       <MergeDialogs merging={app.merging} onExtend={workspace.extend} onExtended={app.startAt} />
       <Linger>
-        {app.replaying && activeRegion && (
+        {app.replay && activeRegion && (
           <Replay
-            target={target} key={`${activeRegion.id}:${target ?? 0}`}
+            target={app.replay.seq} picked={app.replay.picked} key={`${activeRegion.id}:${app.replay.seq ?? 0}`}
             regionId={activeRegion.id}
             regionName={activeRegion.name}
             present={app.nodes}
-            onOpen={app.openNode}
-            onClose={() => app.setReplaying(false)}
+            onOpen={app.fromReplay}
+            onClose={app.closeReplay}
           />
         )}
       </Linger>

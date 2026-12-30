@@ -42,11 +42,11 @@ async def test_every_action_becomes_one_step_in_order(client):
     region = await new_region(client, "梯度下降")
     url, root = f"/api/v1/regions/{region['id']}", region["rootNodeId"]
     answer = await ask(client, root, "步长怎么选")
+    draft = (await client.post(f"{url}/abstract")).json()
+    parent = (await client.post(f"{url}/abstract/apply", json={"draftId": draft["draftId"]})).json()
     child = (await client.post(f"/api/v1/nodes/{root}/children", json={"title": "学习率"})).json()
     await client.patch(f"/api/v1/nodes/{child['id']}", json={"title": "学习率衰减"})
     await client.patch(f"/api/v1/nodes/{child['id']}", json={"title": "学习率衰减"})
-    draft = (await client.post(f"{url}/abstract")).json()
-    parent = (await client.post(f"{url}/abstract/apply", json={"draftId": draft["draftId"]})).json()
     nodes = (await client.get(f"{url}/nodes")).json()
     idea = next(node for node in nodes if node["virtual"])
     await ask(client, idea["id"], "我自己想的问题")
@@ -68,7 +68,7 @@ async def test_every_action_becomes_one_step_in_order(client):
     steps = await steps_of(client, region["id"])
 
     assert kinds(steps) == [
-        "start", "sent", "ask", "branch", "rename", "abstract", "sent", "ask",
+        "start", "sent", "ask", "abstract", "branch", "rename", "sent", "ask",
         "confirm", "root", "move", "tidy", "sent", "ask", "sent", "ask", "sent", "ask",
         "report", "rename_region", "delete",
     ]
@@ -189,12 +189,10 @@ async def test_region_from_before_recording_is_rebuilt_and_marked(client):
     region = await new_region(client, "梯度下降")
     url, root = f"/api/v1/regions/{region['id']}", region["rootNodeId"]
     await ask(client, root, "步长怎么选")
-    await client.post(f"{url}/roots", json={"title": "牛顿法"})
-    await client.post(f"/api/v1/nodes/{root}/children", json={"title": "学习率"})
     draft = (await client.post(f"{url}/abstract")).json()
-    await client.post(f"{url}/abstract/apply", json={"draftId": draft["draftId"]})
-    again = (await client.post(f"{url}/abstract")).json()
-    top = (await client.post(f"{url}/abstract/apply", json={"draftId": again["draftId"]})).json()
+    top = (await client.post(f"{url}/abstract/apply", json={"draftId": draft["draftId"]})).json()
+    await client.post(f"{url}/roots", json={"title": "另一个起点"})
+    await client.post(f"/api/v1/nodes/{root}/children", json={"title": "学习率"})
     idea = next(node for node in (await client.get(f"{url}/nodes")).json() if node["virtual"])
     await ask(client, idea["id"], "我自己想的问题")
     await client.post(f"/api/v1/nodes/{idea['id']}/confirm")

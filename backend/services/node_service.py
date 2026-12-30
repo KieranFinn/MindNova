@@ -26,7 +26,7 @@ from domain.ports import (
     UnitOfWork,
 )
 from services.errors import ConflictError, InvalidReferenceError, NotFoundError, assert_unlocked
-from services.visibility import require_node
+from services.visibility import require_leaves, require_node
 
 
 @dataclass(frozen=True)
@@ -68,6 +68,10 @@ class NodeService:
 
     async def get_node(self, node_id: str) -> Node | None:
         return await self.node_repo.get_by_id(node_id)
+
+    async def require_leaves(self, *node_ids: str) -> None:
+        """在当前写事务中核对涉及的节点，供跨节点操作使用。"""
+        await require_leaves(self.node_repo, *node_ids)
 
     async def create_node(
         self,
@@ -114,6 +118,7 @@ class NodeService:
             # 延伸和融合共用选择条件。普通分支仍可从融合结果的完整回答继续。
             if reference.virtual:
                 raise ConflictError("参考的节点还没确认")
+            await self.require_leaves(parent.id, reference.id)
             if await self.merge_repo.busy([parent.id, reference.id]):
                 raise ConflictError("这两个节点中有一个正在融合，请先消解")
             for source in (parent, reference):
@@ -183,10 +188,10 @@ class NodeService:
         roots = [node for node in nodes if node.parent_id is None]
         if not roots:
             raise NotFoundError("找不到区域起点，请重新打开区域")
-        # 采用后所有后代的深度也会增加，不能漏掉被融合冻结的分支。
-        for node in nodes:
-            assert_unlocked(node)
         ids = [root.id for root in roots]
+        await require_leaves(self.node_repo, *ids, region_nodes=nodes)
+        for root in roots:
+            assert_unlocked(root)
         messages = await self.message_repo.get_by_nodes(ids)
         if any(m.status == "generating" for m in messages) or await self.generation_repo.any_active(ids):
             raise ConflictError("有起点正在回答，请等回答完成再抽象", "roots_changed")
@@ -297,6 +302,8 @@ class NodeService:
             nodes.append(node)
 
         first = nodes[0]
+        if any(node.placement != placement for node in nodes):
+            await self.require_leaves(*ids)
         for node in nodes:
             if node.placement != placement:
                 await self.history.record(node.region_id, "placement", node.id, to=placement)
@@ -309,36 +316,18 @@ class NodeService:
         await self.unit_of_work.commit()
         return replace(first, placement=placement)
 
-    def subtree_ids(self, nodes: list[Node], root_id: str) -> list[str]:
-        children: dict[str | None, list[str]] = {}
-        for node in nodes:
-            children.setdefault(node.parent_id, []).append(node.id)
-        result: list[str] = []
-        pending = [root_id]
-        visited: set[str] = set()
-        while pending:
-            current = pending.pop()
-            if current in visited:
-                raise ConflictError("节点关系里有环，无法安全修改")
-            visited.add(current)
-            result.append(current)
-            pending.extend(children.get(current, []))
-        return result
-
     async def delete_node(self, node_id: str) -> None:
         # 两个窗口同时删除各自的起点时，后一个必须看到前一个删除后的树。
         node = await require_node(self.node_repo, node_id, writing=True)
         region_nodes = await self.node_repo.get_by_region(node.region_id)
-        subtree = self.subtree_ids(region_nodes, node_id)
-
-        if busy := await self.merge_repo.busy(subtree):
-            title = next(item.title for item in region_nodes if item.id in busy)
-            raise ConflictError(f"「{title}」正在一次融合里，先消解，再删除")
+        await require_leaves(self.node_repo, node_id, region_nodes=region_nodes)
+        if await self.merge_repo.busy([node_id]):
+            raise ConflictError(f"「{node.title}」正在一次融合里，先消解，再删除")
 
         other_roots = [item for item in region_nodes if item.parent_id is None and item.id != node_id]
         if node.parent_id is None and not other_roots:
             raise ConflictError("最后一个根节点不能单独删除，请删除整个区域")
-        await self.history.record(node.region_id, "delete", node_id, title=node.title, nodes=subtree)
+        await self.history.record(node.region_id, "delete", node_id, title=node.title, nodes=[node_id])
 
         if node.parent_id is None:
             region = await self.region_repo.get_by_id(node.region_id)
@@ -346,7 +335,7 @@ class NodeService:
                 if not await self.region_repo.replace_root(region.id, node.id, other_roots[0].id):
                     raise ConflictError("区域起点已变化，请重新打开区域")
 
-        await self.erase(subtree)
+        await self.erase([node_id])
         await self.report_repo.mark_region_stale(node.region_id)
         await self.unit_of_work.commit()
 

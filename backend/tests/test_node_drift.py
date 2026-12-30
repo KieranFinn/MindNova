@@ -12,6 +12,7 @@ from infra.schema import DBPractice, DBPracticeCase, DBStudy
 from infra.repositories.study import StudyRepository
 from domain.evidence import content_revision
 from tests.test_history import steps_of
+from services.drift_prompt import DriftPrompt
 from tests.test_node_basis import Local, ROOT, new_region, read, send, settled, turn
 
 
@@ -34,7 +35,14 @@ def test_no_drift_for_extensions_and_no_baseline_pollution():
     assert "自行车" not in chat.drift.baseline and "哈哈" not in chat.drift.baseline
     same = add(5, chat, "后轮齿数呢？", "同向偏移")
     assert same.drift.second == same.message and same.drift.first == first.message
-    assert add(6, same, "梯度是什么？", "主线").drift.first == ""
+    again = DriftPrompt(same.drift, "自行车传动比呢？", 4096)
+    assert again.validate(classified(again.question, "偏移", "传动比"), "a6")[0] == 0
+    for i in range(6, 9):
+        same = add(i, same, "梯度是什么？", "主线")
+        assert same.drift.first == first.message and same.drift.second == "a5"
+    assert not add(9, same, "继续讲梯度", "主线").drift.first
+    boundary = add(4, first, "后轮齿数呢？", "同向偏移")
+    assert boundary.drift.rounds == 5 and boundary.drift.second == boundary.message
     other = add(5, chat, "太空飞船如何转向？", "偏移", "航天")
     assert other.drift.first == other.message and not other.drift.second
     assert not add(1, base, "这个呢？", "同向偏移").drift.first
@@ -60,13 +68,16 @@ class Review(Local):
         return classified(q, "主线")
 
 
-async def scenario(client):
+async def scenario(client, *, smalltalk=True):
     local = Review()
     app.dependency_overrides[get_embedded_intent] = lambda:local
     root = (await new_region(client))["rootNodeId"]
     path = ROOT + root
     turns = []
-    for q in ("机器如何学习？", "自行车换挡为什么省力？", "哈哈", "那后轮齿轮有什么影响？"):
+    questions = ["机器如何学习？", "自行车换挡为什么省力？", "那后轮齿轮有什么影响？"]
+    if smalltalk:
+        questions.insert(2, "哈哈")
+    for q in questions:
         answer = await send(client, root, q, "答复"+q)
         await settled()
         turns.append(answer["id"])
@@ -74,9 +85,98 @@ async def scenario(client):
         if len(turns) == 2:
             assert view.get("stage") == 1, (view, local.calls, await read(root))
             assert (await client.post(path+"/drift",json={"action":"accept","proof":view["proof"]})).status_code == 409
-    assert len(local.calls) == 4 and local.calls[-1].get("待观察方向") == "自行车传动", local.calls
+    assert len(local.calls) == len(questions) and local.calls[-1].get("待观察方向") == "自行车传动", local.calls
     assert view["stage"] == 2 and view["event"] == turns[-1], view
     return path, turns, {"proof":view["proof"],"action":"accept"}
+
+
+@pytest.mark.parametrize("hide", [False, True])
+async def test_undo_keeps_confirmed_pair_until_node_refresh(client, hide):
+    path, answers, decision = await scenario(client, smalltalk=False)
+    src = path.removeprefix(ROOT)
+    local = app.dependency_overrides[get_embedded_intent]()
+    original = (await read(src))[0]
+    moved = (await client.post(path+"/drift", json=decision)).json()
+    assert not (await read(src))[0].drift.first
+    assert not (await read(moved["nodeId"]))[0].drift.first
+    undo = await client.post(ROOT+moved["nodeId"]+"/drift", json={"action":"undo", "proof":moved["undo"]})
+    assert undo.status_code == 200, undo.text
+    restored = (await read(src))[0]
+    assert restored.drift.rounds == 3 and restored.drift.baseline == original.drift.baseline
+    assert restored.references == original.references and restored.overview == original.overview
+    view = (await client.get(path+"/drift", params={"message":answers[-1]})).json()
+    assert view["stage"] == 2 and [view["first"],view["event"]] == answers[1:]
+    assert view["direction"] == "自行车传动" and view["proof"] != decision["proof"]
+    assert (await client.post(path+"/drift", json=decision)).status_code == 409
+    assert len(local.calls) == 3
+    if hide:
+        action = {"action":"dismiss","proof":view["proof"]}
+        assert (await client.post(path+"/drift", json=action)).status_code == 200
+        assert (await client.get(path+"/drift", params={"message":answers[-1]})).json() == {}
+    fourth = await send(client, src, "机器如何学习新的知识？", "给出例子")
+    await settled()
+    held = (await read(src))[0].drift
+    assert held.rounds == 4 and held.hidden is hide and [held.first,held.second] == answers[1:]
+    next_view = (await client.get(path+"/drift", params={"message":fourth["id"]})).json()
+    if hide:
+        assert next_view == {}
+    else:
+        assert next_view["stage"] == 2 and next_view["event"] == answers[-1]
+    fifth = await send(client, src, "机器学习时如何验证结果？", "测试结果")
+    await settled()
+    refreshed = (await read(src))[0].drift
+    assert refreshed.rounds == 5 and refreshed.baseline and refreshed == refreshed.clear()
+    assert (await client.get(path+"/drift", params={"message":fifth["id"]})).json() == {}
+
+
+async def test_failed_refresh_preserves_pair_and_undo_can_repeat(client, monkeypatch):
+    path, answers, decision = await scenario(client)
+    src = path.removeprefix(ROOT)
+    for _ in range(2):
+        moved = (await client.post(path+"/drift", json=decision)).json()
+        payload = {"action":"undo", "proof":moved["undo"]}
+        assert (await client.post(ROOT+moved["nodeId"]+"/drift", json=payload)).status_code == 200
+        view = (await client.get(path+"/drift", params={"message":answers[-1]})).json()
+        assert [view["first"],view["event"]] == [answers[1],answers[3]]
+        decision["proof"] = view["proof"]
+    local = app.dependency_overrides[get_embedded_intent]()
+    assert len(local.calls) == 4
+    before = (await read(src))[0]
+
+    async def invalid(*args):
+        return {}
+
+    with monkeypatch.context() as patch:
+        patch.setattr(local, "understand", invalid)
+        await send(client, src, "机器如何学习？", "样本")
+        await settled()
+    assert (await read(src))[0] == before
+    await send(client, src, "机器如何学习新的知识？", "举个例子")
+    await settled()
+    state = (await read(src))[0].drift
+    assert state.rounds == 5 and not state.first
+
+
+async def test_drift_accept_and_undo_recheck_both_nodes_but_dismiss_still_works(client):
+    path, answers, decision = await scenario(client)
+    body = {"title": "与偏移无关的分支", "forkMessageId": answers[0]}
+    child = (await client.post(path + "/children", json=body)).json()["id"]
+    original = (await client.get(path + "/messages")).json()
+    denied = await client.post(path + "/drift", json=decision)
+    assert denied.status_code == 409 and denied.json()["detail"]["code"] == "node_has_children"
+    assert (await client.get(path + "/messages")).json() == original
+    assert (await client.delete(ROOT + child)).status_code == 200
+    moved = (await client.post(path + "/drift", json=decision)).json()
+    target = ROOT + moved["nodeId"]
+    payload = {"action": "undo", "proof": moved["undo"]}
+    for node in (path, target):
+        branch = (await client.post(node + "/children", json={"title": "新分支"})).json()["id"]
+        denied = await client.post(target + "/drift", json=payload)
+        assert denied.status_code == 409 and denied.json()["detail"]["code"] == "node_has_children"
+        assert len((await client.get(target + "/messages")).json()) == 4
+        assert (await client.delete(ROOT + branch)).status_code == 200
+    assert (await client.post(target + "/drift", json=payload)).status_code == 200
+    assert (await client.get(path + "/messages")).json() == original
 
 
 @pytest.mark.parametrize("action", ["accept", "dismiss", "conflict", "late", "changed", "rollback"])
@@ -85,9 +185,11 @@ async def test_move_two_turns(client, action):
     src = path.split("/")[-1]
     original = (await client.get(path+"/messages")).json()
     if action == "dismiss":
+        assert (await client.post(path + "/children", json={"title": "允许忽略提醒"})).status_code == 200
         result = await client.post(path+"/drift", json={**decision,"action":"dismiss"})
         assert result.status_code == 200, result.text
-        assert not (await read(src))[0].drift.first
+        held = (await read(src))[0].drift
+        assert held.hidden and held.first == answers[1] and held.second == answers[-1]
         assert (await client.get(path+"/messages")).json() == original
         assert (await client.post(path+"/drift", json=decision)).status_code == 409
         return

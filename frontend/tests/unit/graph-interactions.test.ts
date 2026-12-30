@@ -14,6 +14,7 @@ import {
   canDetach, canShift, entryAfter, groupBySpace, latestMove, movedNodes, pose, reverse, whyParent, type MoveRecord,
 } from '../../src/features/space/model.ts';
 import { project } from '../../src/features/views/projection.ts';
+import { LEAF_ONLY } from '../../src/shared/structureGuard.ts';
 import type { Message, SavedView, SpaceMove } from '../../src/shared/types/index.ts';
 
 const first = newNode('a', 'local', '起点');
@@ -27,21 +28,23 @@ const attach: SpaceMove = {
   before: pose(first, saved), after: { placement: 'main', parent: peer.id, point: { x: -75, y: 200 } },
 };
 
-test('改变归属只加无读取权限的线，原始回答与延伸来源仍需保留', () => {
+test('已有后代不能改挂。旧结构回滚仍只删归属线，保留原始回答与延伸来源', () => {
   const after = movedNodes(nodes, attach);
   const extension = newExtension('x', branch, 'reply', '延伸', peer.id);
-  assert.equal(whyParent(nodes, 'a', 'c'), '');
+  assert.equal(whyParent(nodes, 'a', 'c'), LEAF_ONLY);
+  assert.equal(whyParent(nodes, 'c', 'a'), '');
   assert.equal(canDetach(after.a), true);
   assert.deepEqual(after.a.sources, [{ sourceId: 'c', kind: 'lift', through: null }]);
   assert.deepEqual(after.b.sources, branch.sources);
   assert.equal(after.b.depth, 2);
-  assert.equal(whyParent(after, 'c', 'b'), '层级不能形成循环');
+  assert.equal(whyParent(after, 'c', 'b'), LEAF_ONLY);
   assert.equal(canDetach(extension), false);
   assert.equal(whyParent({ ...nodes, x: extension }, 'x', 'c'), '保留原分支和来源回答');
   assert.deepEqual(movedNodes(after, reverse(attach, 'c')), nodes);
 });
 
 test('撤销更换区域起点时同时核对旧作用域、手动坐标与收纳批次', () => {
+  const nodes = { a: first, c: peer };
   assert.ok(canShift(nodes, saved, region, attach));
   assert.ok(!canShift(nodes, [], region, attach));
   assert.ok(!canShift(nodes, saved, { ...region, id: 'other' }, attach));
@@ -54,9 +57,20 @@ test('撤销更换区域起点时同时核对旧作用域、手动坐标与收�
   const undo = reverse(attach, entry);
   assert.equal(entry, peer.id);
   assert.equal(canShift(after, layout, current, undo), true);
+  assert.equal(canShift({ ...after, b: branch }, layout, current, undo), false);
   assert.equal(canShift(after, layout, region, undo), false);
   assert.equal(entryAfter(after, current, undo), first.id);
   assert.deepEqual(undo.after.point, { x: 320, y: 88 });
+});
+
+test('虚节点、暂存分支与普通分支同样阻止结构写入，仍可调整父项画布位置', () => {
+  const adjust = { ...attach, after: { ...attach.after, parent: null } };
+  for (const child of [branch, { ...branch, placement: 'independent' as const }, { ...branch, virtual: true }]) {
+    const items = { ...nodes, b: child };
+    assert.equal(canShift(items, saved, region, attach), false);
+    assert.equal(canShift(items, saved, region, adjust), true);
+    assert.equal(canShift(items, saved, region, { ...adjust, after: { ...adjust.after, placement: 'independent' } }), false);
+  }
 });
 
 test('跨区收纳的短时撤销只属于出发和目标区域，切走后不会覆盖第三个区域的操作', () => {

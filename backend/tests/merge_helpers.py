@@ -61,11 +61,14 @@ async def call(client, method: str, path: str, status: int = 200, **body) -> dic
     return response.json()
 
 
-async def two(client) -> tuple[str, str, str]:
-    """一个区域，A 从起点分出来，B 是另一个起点，各聊两轮。"""
+async def two(client, *, roots=False) -> tuple[str, str, str]:
+    """一个区域，A 默认从起点分出来，B 是另一个起点，各聊两轮。"""
     region = await new_region(client, "训练")
     first = await ask(client, region["rootNodeId"], "先随便聊聊")
-    a = (await call(client, "POST", f"/nodes/{region['rootNodeId']}/children", title="学习率", forkMessageId=first["id"]))["id"]
+    if roots:
+        a = (await call(client, "POST", f"/regions/{region['id']}/roots", title="学习率"))["id"]
+    else:
+        a = (await call(client, "POST", f"/nodes/{region['rootNodeId']}/children", title="学习率", forkMessageId=first["id"]))["id"]
     b = (await call(client, "POST", f"/regions/{region['id']}/roots", title="小批量"))["id"]
     for node_id, questions in ((a, ("步长太大会来回震荡吗", "秘密甲不要带走")), (b, ("样本太少梯度噪声会变大吗", "秘密乙不要带走"))):
         for question in questions:

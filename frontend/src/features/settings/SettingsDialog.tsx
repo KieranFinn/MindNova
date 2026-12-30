@@ -9,19 +9,24 @@ import { localAddress, originOf, TASKS, usesLocalIntent } from '../../shared/pro
 import { noMenuBar, onPhone, realModelOnly } from '../../shared/shell';
 import { APPEARANCES, applyTheme, readAppearance } from '../../shared/theme';
 import type { ModelSettings, ModelSettingsInput, ModelTask } from '../../shared/types';
+import { configure, finishes, float, useCompanion } from '../companion/signals';
+import { canFloat } from '../companion/window';
 import { localResources } from '../intent/preferences';
+import type { PredictionActivity } from '../intent/jobs';
 import { LocalIntentPanel } from './LocalIntentPanel';
 import { GraphicPacks } from './GraphicPacks';
 import { ModelPending } from './ModelPending';
 import { ProfileManager } from './ProfileManager';
 import { ConnectionFields } from './ConnectionFields';
 import { IntentPreferences } from './IntentPreferences';
+import { AutomationPreferences } from './AutomationPreferences';
 import { FontPreferences } from './FontPreferences';
 import { TextSizePreferences } from './TextSizePreferences';
 import { DEFAULT_PRESET } from './presets';
 import './settingsMenu.css';
 
 interface SettingsDialogProps {
+  activePredictions: () => PredictionActivity[];
   focus?: 'secret' | 'model' | 'intent' | 'storage';
   retrySettings?: () => void;
   onClean: (id: string, revision: string) => Promise<void>;
@@ -34,6 +39,7 @@ interface SettingsDialogProps {
 const pages = [
   ['model', '模型管理', 'M12 2 3 7v10l9 5 9-5V7l-9-5ZM3 7l9 5 9-5M12 12v10'],
   ['tasks', '任务分配', 'M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M10 4a2 2 0 1 1 0 4 2 2 0 0 1 0-4ZM16 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4ZM8 16a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z'],
+  ['automation', '自动化', 'M12 2 4 14h7l-1 8 10-13h-8l1-7Z'],
   ['intent', '意图识别', 'M3 10v4M7.5 6v12M12 3v18M16.5 7v10M21 10v4'],
   ['graphics', '图形库', 'M12 2 2 7l10 5 10-5L12 2ZM2 12l10 5 10-5M2 17l10 5 10-5'],
   ['appearance', '外观与提示', 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18ZM12 3v18M16 6v12'],
@@ -41,7 +47,7 @@ const pages = [
 ] as const;
 type Section = typeof pages[number][0];
 
-export function SettingsDialog({ settings, retrySettings, onSaved, onClose, onClean, children, focus }: SettingsDialogProps) {
+export function SettingsDialog({ settings, retrySettings, onSaved, onClose, onClean, children, focus, activePredictions }: SettingsDialogProps) {
   const [selected, select] = useState<Section | undefined>(focus === 'secret' ? 'model' : focus);
   const [jump, point] = useState<'intent' | 'local' | 'templates'>();
   const [loaded, setLoaded] = useState(false);
@@ -116,7 +122,9 @@ export function SettingsDialog({ settings, retrySettings, onSaved, onClose, onCl
             <ProfileManager settings={settings} view={view} focusIntent={jump === 'intent'} tab={templateBack}
               onSaved={profilesSaved} onManage={() => go('model', 'local')} onBack={() => go('model')} />
           </div>}
-          {page === 'intent' && <IntentPreferences settings={settings} onTasks={() => go('tasks', 'intent')} />}
+          {page === 'automation' && <AutomationPreferences settings={settings} predictions={activePredictions()}
+            onIntent={() => go('intent')} onTasks={() => go('tasks')} />}
+          {page === 'intent' && <IntentPreferences settings={settings} onAutomation={() => go('automation')} onTasks={() => go('tasks', 'intent')} />}
           {page === 'graphics' && <GraphicPacks />}
           {page === 'appearance' && <Preferences />}
           {page === 'storage' && <><StorageManager onClean={onClean} />{children}</>}
@@ -146,7 +154,10 @@ function Choices<T extends string>({ title, name, choices, current, disabled, ch
   </fieldset>;
 }
 
+const FINISHES = finishes.map((label, id) => ({ id:String(id), label }));
+
 function Preferences() {
+  const pet = useCompanion();
   const [theme, setTheme] = useState(readAppearance);
   const { mode, seen, setMode, forget } = useHints();
   return <>
@@ -160,6 +171,11 @@ function Preferences() {
         重新显示初次说明
       </button>
     </Choices>
+    {pet.awake && <Choices name="companion" title="桌宠 · 卫星材质" choices={FINISHES} current={String(pet.finish)}
+      onPick={value => configure({finish:Number(value)})}>
+      {canFloat && <button type="button" className="text-button" onClick={() => float(!pet.pinned)}>{pet.pinned ? '收回桌宠' : '悬浮到桌面'}</button>}
+      <button type="button" className="text-button branch-button" onClick={() => configure({awake:false})}>变回标志</button>
+    </Choices>}
   </>;
 }
 
@@ -198,7 +214,7 @@ export function ModelForm({ settings, onSaved, onProfiles, focus, first }: Model
   const testing = useRef<AbortController | null>(null);
   useEffect(() => () => testing.current?.abort(), []);
   const assigned = (Object.keys(settings.taskModels ?? {}) as ModelTask[])
-    .filter(task => task !== 'intent' || !usesLocalIntent(settings)).map((task) => {
+    .filter(task => task !== 'relation' && (task !== 'intent' || !usesLocalIntent(settings))).map((task) => {
     const profile = settings.taskModels?.[task]?.profileName;
     return profile ? `${TASKS[task]}「${profile}」` : TASKS[task];
   });

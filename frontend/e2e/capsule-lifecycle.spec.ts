@@ -102,7 +102,7 @@ test('C01 拖入后撤回，原对话与草稿跟着走，原区域回放不再�
   expect(leaks).toEqual([]);
 });
 
-test('C01 收纳后新增分支时保留起点和依赖，提供自由区', async ({ page }) => {
+test('C01 收纳后新增分支时保留起点和依赖，禁止退回或整枝暂存', async ({ page }) => {
   const region = own('独立存放');
   const title = own('迎风的种子');
   await page.goto('/');
@@ -113,20 +113,21 @@ test('C01 收纳后新增分支时保留起点和依赖，提供自由区', asyn
   await send(page, '收纳后的新问题');
   await branchLast(page, '依赖这个来源');
   await selectTreeNode(page, title);
-  await (await back(page, title)).click();
-  const blocked = dialog(page, '暂时无法退回灵感胶囊');
-  await expect(blocked).toContainText('分支或来源依赖这段对话');
-  await expect(blocked).toContainText('自由区');
-  await blocked.getByRole('button', { name: '暂存到自由区' }).click();
-  await expect(page.locator('.free-shelf .count-badge')).toHaveText('2');
-  await expect(page.locator('.tree-shelf')).toContainText('依赖这个来源');
+  await expect(page.getByRole('button', { name: '退回胶囊', exact: true })).toBeDisabled();
+  const menu = await nodeMenu(page, title);
+  await expect(menu).toContainText('请先处理子节点');
+  await expect(menu.getByRole('button', { name: '退回灵感胶囊' })).toBeDisabled();
+  await expect(menu.getByRole('button', { name: '暂存到自由区' })).toBeDisabled();
+  await expect(menu.getByRole('button', { name: /撤销上一步移动/ })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('list', { name: '思维脉络' })).toContainText('依赖这个来源');
   await expect(pill(page, title)).toHaveCount(0);
   await expect(answers(page)).toHaveCount(2);
   const r = await regionId(page, region);
   await expect.poll(async () => {
     const nodes = await (await page.request.get(`/api/v1/regions/${r}/nodes`)).json();
     return nodes.find((n: { title: string }) => n.title === title)?.placement;
-  }).toBe('independent');
+  }).toBe('main');
 });
 
 test('C01 收纳后只续聊本节点可退回，撤销退回仍是同一份对话和未发草稿', async ({ page }) => {

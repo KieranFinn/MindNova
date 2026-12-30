@@ -6,6 +6,7 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import VERSION, settings
+from app.drift import DriftActions
 from app.deps_diagrams import DiagramService, diagrams_for
 from app.deps_practice import creating as illustrations_in_progress, get_practices as get_practices, learning_for
 from domain.model_profiles import ModelProfiles, Task
@@ -13,8 +14,6 @@ from domain.model_settings import ModelSettings
 from domain.ports import EmbeddingClient, EventBus, LLMClient, ModelSettingsStore, UnitOfWork
 from infra.db import engine, get_db
 from infra.repositories.node_basis import BasisRepository
-from infra.repositories.drift import DriftRepository
-from services.node_drift import DriftService
 from infra.repositories.study import StudyRepository
 from infra.repositories.inspiration import InspirationRepository
 from services.study_context import StudyContext
@@ -44,13 +43,9 @@ from services.context_manager import ContextWindowConfig
 from services.context_native import NativeContext
 from services.conversation_service import ConversationService
 from services.drafts import Drafts
-from services.discovery_service import DiscoveryService
 from services.export_service import ExportService
 from services.history_service import HistoryService
 from services.figure_service import FigureService
-from services.graph_views import GraphViews, TreePreview
-from infra.repositories.graph_views import GraphViewRepository
-from infra.repositories.relations import RelationRepository as GraphRelations
 from services.layout_service import LayoutService
 from services.merge_drafts import MergeDrafts, MergeRecipient
 from services.merge_service import MergeService
@@ -59,8 +54,6 @@ from services.node_summaries import MessageSummarizer
 from services.operations import LiveOperations, Operations
 from services.profile_service import ProfileClient, ProfileService
 from services.region_service import RegionService
-from services.relation_service import RelationService
-from services.semantic_service import RelationDraft, SemanticService
 from services.settings_service import SettingsService
 from services.update_service import UpdateService
 
@@ -70,8 +63,6 @@ merge_drafts = MergeDrafts()
 follow_up_results: Drafts[list[str]] = Drafts()
 rule_repairs: Drafts[RuleRepair | ReasonRepair] = Drafts()
 live_operations = LiveOperations()
-tree_drafts: Drafts[TreePreview] = Drafts()
-relation_drafts: Drafts[RelationDraft] = Drafts()
 
 
 def get_settings_store() -> ModelSettingsStore:
@@ -218,6 +209,12 @@ async def get_node_service(
     )
 
 
+def get_drift_actions(
+    request: Request, db: AsyncSession = Depends(get_db), nodes: NodeService = Depends(get_node_service),
+) -> DriftActions:
+    return DriftActions(db, nodes, request.app.state)
+
+
 async def get_capsule_service(
     db: AsyncSession = Depends(get_db),
     nodes: NodeService = Depends(get_node_service),
@@ -238,42 +235,9 @@ async def get_capsule_service(
     )
 
 
-async def get_graph_views(
-    db: AsyncSession = Depends(get_db),
-    history: HistoryService = Depends(get_history_service),
-) -> GraphViews:
-    return GraphViews(
-        RegionRepository(db), NodeRepository(db), GraphRelations(db), MessageRepository(db),
-        GraphViewRepository(db), tree_drafts, history,
-    )
-
-
 async def get_operations(db: AsyncSession = Depends(get_db)) -> Operations:
     """和业务服务共用一个数据库会话，“做成了”才能和结果一起存。"""
     return Operations(OperationRepository(db), SQLAlchemyUnitOfWork(db), live_operations)
-
-
-async def get_relation_service(db: AsyncSession = Depends(get_db)) -> RelationService:
-    """没有模型，也没有提交的能力：它只能看。"""
-    return RelationService(RegionRepository(db), NodeRepository(db), MessageRepository(db), GraphRelations(db))
-
-
-async def get_discovery_service(
-    local: RelationService = Depends(get_relation_service), embedding: EmbeddingClient | None = Depends(get_embedding_client),
-    profiles: ModelProfiles = Depends(get_model_profiles),
-) -> DiscoveryService:
-    selected = profiles.for_task("embedding")
-    return DiscoveryService(local, embedding, profiles.version, selected.input_budget if selected else None)
-
-
-async def get_semantic_service(
-    db: AsyncSession = Depends(get_db),
-    history: HistoryService = Depends(get_history_service),
-) -> SemanticService:
-    return SemanticService(
-        RegionRepository(db), NodeRepository(db), MessageRepository(db), GraphRelations(db),
-        relation_drafts, history, SQLAlchemyUnitOfWork(db),
-    )
 
 
 async def get_merge_service(
@@ -380,7 +344,3 @@ async def get_export_service(db: AsyncSession = Depends(get_db)) -> ExportServic
         ReportRepository(db),
         MergeRepository(db),
     )
-
-
-async def get_drift_service(db: AsyncSession = Depends(get_db), nodes: NodeService = Depends(get_node_service)):
-    return DriftService(nodes, DriftRepository(db))

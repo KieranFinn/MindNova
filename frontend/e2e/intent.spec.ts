@@ -1,7 +1,7 @@
 import { registerPhoneIntent, registerSelectionCases } from './intentSelection';
 import { expect, test, type Page } from '@playwright/test';
 import { wheelPolicy } from './graph-wheel';
-import { phrase, next, question, answer, ideas, related, buttons, branch, nodes, wait, fixture, count } from './intentModel';
+import { phrase, next, question, answer, ideas, related, buttons, branch, nodes, wait, fixture, count, checkPendingSelection, checkRenderedSelection } from './intentModel';
 import { answers, artifact, composer, createRegion, currentTitle, regionId, rootAction, selectRegion, selectTreeNode, selectText, send } from './helpers';
 
 // 使用临时数据库和本机合成服务，经过正式 HTTP 流、锚点和模型回执。整组独占实验引擎的模型配置。

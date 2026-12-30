@@ -27,8 +27,11 @@ export function InferenceTimes({timing, runs}:{timing:Timing; runs:InferenceStag
     ? duration(audit.elapsedMs - audit.beforeSendMs) : '';
   const earlier = (row:InferenceStage) => row.seq != null && row.seq !== seq && row.status !== 'running';
   const prior = runs.filter(earlier);
-  return <section className="node-runs">
-    <h4>推理用时{seq != null && <small>#{seq}</small>}</h4>
+  const running = runs.some(row=>row.status === 'running');
+  return <details className="node-section node-runs">
+    <summary>推理用时<small>{seq != null && '#' + seq + ' · '}
+      {running ? '进行中' : timing?.issue || timing?.elapsed || runs.length + ' 次调用'}</small></summary>
+    <div>
     <dl>
       {timing && <div className="run-row">
         <dt>{timing.issue ? '对话请求 · ' + timing.issue : '对话回答'}<small>{timing.audit.receiver}</small></dt>
@@ -42,5 +45,6 @@ export function InferenceTimes({timing, runs}:{timing:Timing; runs:InferenceStag
       <summary>其他轮次 · {prior.length} 次调用</summary>
       <dl>{prior.map((row,i)=><Stage key={i} row={row} earlier />)}</dl>
     </details>}
-  </section>;
+    </div>
+  </details>;
 }

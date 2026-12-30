@@ -7,14 +7,12 @@ from tests.http_helpers import ask, new_region
 from tests.merge_helpers import watch
 
 
-async def test_abstract_all_roots_keeps_the_original_trees_and_context(client):
+async def test_abstract_all_leaf_roots_preserves_context_and_allows_new_branches(client):
     region = await new_region(client, "梯度下降")
     url = f"/api/v1/regions/{region['id']}"
     root = region["rootNodeId"]
     original = await ask(client, root, "步长怎么选")
-    child = (await client.post(f"/api/v1/nodes/{root}/children", json={"title": "学习率"})).json()
     await ask(client, root, "第二问")
-    await ask(client, child["id"], "分支问题")
     second = (await client.post(f"{url}/roots", json={"title": "牛顿法"})).json()
     assert second["depth"] == 0 and second["parentId"] is None and not second["virtual"]
     report = await saved_report(client, region["id"], await report_body(client, region["id"], root))
@@ -23,7 +21,7 @@ async def test_abstract_all_roots_keeps_the_original_trees_and_context(client):
     await client.put(f"{url}/layout", json=layout)
     draft = (await client.post(f"{url}/abstract")).json()
     assert draft["parent"] == "优化方法" and not draft["siblings"] and draft["reason"]
-    assert len((await client.get(f"{url}/nodes")).json()) == 3
+    assert len((await client.get(f"{url}/nodes")).json()) == 2
     body = {"draftId": draft["draftId"]}
     results = await asyncio.gather(*(client.post(f"{url}/abstract/apply", json=body) for _ in range(2)))
     assert sorted(item.status_code for item in results) == [200, 409]
@@ -32,6 +30,8 @@ async def test_abstract_all_roots_keeps_the_original_trees_and_context(client):
     assert (await client.get(f"{url}/analysis/bigbang")).json()["stale"]
     updated = (await client.get(url)).json()
     assert updated["rootNodeId"] == parent["id"] and updated["name"] == region["name"]
+    child = (await client.post(f"/api/v1/nodes/{root}/children", json={"title": "学习率", "forkMessageId": original["id"]})).json()
+    await ask(client, child["id"], "分支问题")
     tree = (await client.get(f"{url}/nodes")).json()
     assert {n["id"]: (n["parentId"], n["depth"], n["forkMessageId"]) for n in tree} == {
         parent["id"]: (None, 0, None),

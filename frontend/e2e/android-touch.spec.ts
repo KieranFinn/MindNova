@@ -1,9 +1,9 @@
-import { androidChannel } from './androidChannel';
 import { expect, type Page } from '@playwright/test';
 import { draw, forward, test } from './graphics';
 import { composer, createRegion, currentTitle, send } from './helpers';
 
-// 仅模拟 WebView 的消息通道。每条测试的 HTTP 请求仍由 graphics 路由交给独立的离线引擎。
+import { androidChannel } from './androidChannel';
+
 async function android(page: Page) {
   await androidChannel(page);
   await page.goto('/');
@@ -18,7 +18,14 @@ test('移动端返回逐层关闭路径、图谱全屏和工具抽屉，草稿�
   const input = composer(page);
   await input.fill('第一行');
   await input.press('Enter');
-  await page.getByRole('button', { name: '查看完整路径' }).tap();
+  const pathButton = page.getByRole('button', { name: '查看完整路径' });
+  expect((await pathButton.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  const title = await pathButton.locator('span').first().boundingBox();
+  const progress = await page.locator('.conversation-header .depth-label').boundingBox();
+  const header = await page.locator('.conversation-header').boundingBox();
+  expect(title!.y + title!.height).toBeLessThanOrEqual(progress!.y + 1);
+  expect(progress!.y + progress!.height).toBeLessThan(header!.y + header!.height);
+  await pathButton.tap();
   await expect(page.getByRole('dialog', { name: '完整路径' })).toBeVisible();
   await back(page);
   await expect(page.locator('dialog:modal')).toHaveCount(0);
@@ -241,8 +248,9 @@ test('设置在手机逐层返回，软键盘不挡输入，换字号再打开�
   await page.reload();
   await expect(page.locator('body')).toHaveAttribute('data-large-map-text', '');
   await page.getByRole('button', { name: '打开探索工具' }).tap();
-  const tabs = page.locator('.view-switch button');
+  const tabs = page.locator('.star-switch > button');
   await expect(tabs).toHaveCount(3);
+  await expect(page.getByLabel('图谱视图')).toHaveCount(0);
   await expect.poll(() => tabs.evaluateAll(items => items.every(item => item.scrollWidth <= item.clientWidth + 1))).toBe(true);
   await back(page);
   await open();
@@ -350,4 +358,40 @@ test('横屏键盘上方保留首个命中和翻页，长摘要也能看到关�
   await expect(hit.locator('mark')).toBeInViewport({ ratio:1 });
   await page.getByRole('button',{ name:'上一页' }).tap();
   await expect(hit).toContainText('#1');
+});
+
+test('对话工具细排但好点，展开节点仍能逐层看问答，收回保留草稿', async ({page})=>{
+  await android(page);
+  await send(page, '为什么影子有时很长，有时很短？');
+  const input = composer(page);
+  await input.fill('打算追问高度');
+  const branch = page.locator('.message-actions > .branch-button').last();
+  await expect(branch).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+  for (const control of [branch, page.locator('.composer-row .send-button')]) {
+    const rect = await control.boundingBox();
+    expect(Math.min(rect!.height,rect!.width)).toBeGreaterThanOrEqual(44);
+  }
+  const line=page.locator('.context-line');
+  expect((await line.boundingBox())!.height).toBeLessThanOrEqual(36);
+  const calls:string[]=[];
+  page.on('request', r=>{ if(r.method()==='POST' && /\/(intent|messages|practices)(\?|$)/.test(r.url())) calls.push(r.url()); });
+  const receipt = page.locator('.audit-receipt');
+  await expect(receipt.locator('summary .message-meta')).toContainText('MindNova');
+  await receipt.getByText('依据', { exact:true }).tap();
+  await expect(receipt.locator('.audit-panel')).toContainText('只有这个问题本身');
+  await receipt.locator(':scope > summary').tap();
+  await line.tap();
+  const menu=page.locator('.context-parts');
+  await expect(menu.locator('.node-section[open]')).toHaveCount(0);
+  await menu.locator('.node-overview > summary').tap();
+  const pair=menu.locator('.node-overview .node-pair');
+  await expect(pair.locator('summary > span')).toHaveCount(2);
+  await pair.locator('summary').tap();
+  await expect(pair).toHaveAttribute('open','');
+  await menu.locator('.node-input > summary').tap();
+  await expect(menu.locator('.node-input')).toContainText('打算追问高度');
+  expect(await menu.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await line.tap();
+  await expect(input).toHaveValue('打算追问高度');
+  expect(calls).toEqual([]);
 });

@@ -213,6 +213,9 @@ class Snapshot:
             # 每五轮只从已经核对的主线中取目标和方向，不将待分离的问题写回基线。
             focus = " · ".join(x for x in (overview.goal or state.baseline or initial, overview.shift) if x)
             state = replace(state, baseline=" ".join(focus.split())[:100].strip())
+            # 与新基线一起提交。恰在本轮首次确认的建议留到下一周期。
+            if state.rounds % 5 == 0 and state.baseline and state.second and state.second != self.target.key:
+                state = state.clear()
         return Basis(scope_of(self.node), self.receiver, self.target.answer.seq, self.target.key,
                      (*refs, stamp(self.target)), initial, question, answer, overview, topics,
                      background, self.origin.proof if self.origin else "", state)

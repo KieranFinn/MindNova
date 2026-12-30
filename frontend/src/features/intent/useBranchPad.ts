@@ -185,18 +185,31 @@ export function useBranchPad(flow:ReturnType<typeof useChatPrediction>,
     empty:predictive && known && page.empty && !map && !question,
     thinking:!!question && !question.studyStamp, mapping:!!map && !map.studyStamp, failed:!!firstError, mapFailed:!!mapError, failure:firstError ?? mapError,
   } : undefined;
-  // 自动预生成时不占用输入框。用户查看时只展开现有候选，不再请求首问。
+  // 手动分支在第一个能展示的标题出现时提醒。预览和最终结果共用任务编号。
+  const livePad = pad && map && preview?.length && pad.rows.some(row => row.id.startsWith(map.id+'/'));
+  // 自动预生成不占输入框。若用户趁生成时展开，直接接入这条流，不能重新请求。
   const arrival = flow.arrival;
   const latest = messages?.[messages.length - 1];
-  const cached = !pad && mapping && arrival?.automatic && owner && latest &&
-    bindAnswer(owner,latest,version,undefined,embedded) && book && findPage(book,latest);
+  const auto = !pad && mapping && owner && latest ? bindAnswer(owner,latest,version,undefined,embedded) : undefined;
+  const task = auto && flow.policy.autoMap ? jobs.lookup(auto.key,'map') : undefined;
+  const liveAuto = task?.frame?.branches && auto && visibleBranches(task.frame.branches,auto.input,Object.values(nodes)).length
+    ? task.id : undefined;
+  const cached = auto && flow.policy.autoMap && arrival?.automatic && book && latest && findPage(book,latest);
   const available = cached && cached.id === arrival?.page && cached.model === model && flow.checked(cached.study)
     && owner && latest && visibleBranches(cached.rows ?? [],{nodeId:owner.id,regionId:owner.regionId,messageId:latest.id},Object.values(nodes));
-  const reveal = available && available.length && cached && owner ? () => {
+  const autoNotice = liveAuto ?? (available && available.length ? arrival?.id : undefined);
+  const reveal = autoNotice && owner && latest ? () => {
     if (!present(owner.id)) return;
-    save(owner, data => { if (data.pages.some(p => p.id === cached.id)) data.active = cached.id; });
+    save(owner, data => {
+      const saved = findPage(data,latest);
+      if (liveAuto && auto && jobs.lookup(auto.key,'map')?.id === liveAuto) {
+        data.active = ensurePage(data,latest,model).id;
+      } else if (saved && saved.model === model && saved.rows?.length) data.active = saved.id;
+    });
     bump(n => n + 1);
   } : undefined;
-  const mapNotice = arrival && (reveal || pad?.key === arrival.page && pad.rows.length) ? arrival.id : undefined;
+  const mapNotice = livePad ? map.id : pad
+    ? (arrival?.page === pad.key && pad.rows.length ? arrival.id : undefined)
+    : autoNotice;
   return { pad, open, close, opening, mapNotice, reveal };
 }

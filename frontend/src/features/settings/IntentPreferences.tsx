@@ -1,4 +1,5 @@
 import type { ModelSettings } from '../../shared/types';
+import { modeNames } from '../../shared/automation';
 import {
   choices, selectIntent, setIntentOption, strategies, useIntentOption, useIntentPolicy, type Choice,
 } from '../intent/preferences';
@@ -26,10 +27,10 @@ const strategiesText = {
   active:'给复杂问题更多资源，仍遵守触发设置。',
 };
 
-export function IntentPreferences({ settings, onTasks }: {
-  settings: ModelSettings | null; onTasks: () => void;
+export function IntentPreferences({ settings, onTasks, onAutomation }: {
+  settings: ModelSettings | null; onTasks: () => void; onAutomation: () => void;
 }) {
-  const { configured: c, mode, target, embedded, chat, first, mapping, autoFirst, autoMap, resources, backgroundWindow, change } = useIntentPolicy(settings);
+  const { configured: c, mode, automation, target, embedded, chat, first, mapping, autoFirst, autoMap, resources, backgroundWindow, change } = useIntentPolicy(settings);
   const review = useTaskPermission(settings, 'nodeContext');
   const model = settings?.taskModels?.intent ?? settings;
   const current = embedded ? '本机 · Qwen3.5-2B' + (target ? '' : '（未就绪）')
@@ -55,6 +56,11 @@ export function IntentPreferences({ settings, onTasks }: {
       aria-label={'当前模型 ' + current + '，前往任务分配'}>
       <span>当前模型</span><strong>{current}</strong><span aria-hidden="true">›</span>
     </button>
+    {automation !== 'explore' && <p className="panel-description">
+      <button type="button" className="text-button" onClick={onAutomation}>{modeNames[automation]} ›</button>
+      {automation === 'focus' ? '补全和预测均已暂停。' : '分支建议仅在点击时生成，暂停灵感、新思路首问和节点整理。'}
+      下方选项仍可修改并保留。
+    </p>}
     <fieldset className="choice-group" aria-label="意图建议">
       <legend>补全功能</legend>
       {choices.map(({ id, label }) => <label className="choice" key={id}>
@@ -63,13 +69,13 @@ export function IntentPreferences({ settings, onTasks }: {
       </label>)}
     </fieldset>
     <p className="panel-description">
-      {disabled ? '自动预测已关闭，仍可手动提问和创建分支。'
+      {disabled || automation === 'focus' ? '自动预测已关闭，仍可手动提问和创建分支。'
         : !target ? embedded ? '本机模型未就绪，预测已暂停。' : '选择可用的推理模型后生效。'
         : <>
           {automatic && '回答完成后最多一次。'}{extra ? '分支时按需合并，最多一次。' : (first || mapping) && '优先使用预生成结果。'}
           {!automatic && !extra && '聊天和分支预测已暂停。'}
           {embedded ? '只在本机处理。' : <>交给「{target.to}」处理，可能收费。</>}
-          {review.allowed && !only && automatic && '另已允许 ' + review.recipient + ' 整理节点，每轮最多 1 次，可能收费。'}
+          {automation === 'explore' && review.allowed && !only && automatic && '另已允许 ' + review.recipient + ' 整理节点，每轮最多 1 次，可能收费。'}
         </>}
     </p>
     <fieldset className="choice-group" aria-label="运行策略">
@@ -91,7 +97,7 @@ export function IntentPreferences({ settings, onTasks }: {
         {field('新思路首问补全','opening',[auto,off],only)}
         <p>{only ? '仅分支模式下，点击分支才会预测。' : '名称可参考本节点最近的获准问答和进展，首问按新名称和获准的节点笔记生成。不继承其他分支对话。'}
           {!embedded && '两项新思路补全各最多调用一次 API，开启后可能收费。'}</p>
-        <Switch option="ideas" label="灵感胶囊虚影" disabled={!chat} />
+        <Switch option="ideas" label="灵感胶囊虚影" disabled={mode !== 'auto' || c.chat === 'off'} />
         <p>预测只使用已提交的问答、选区及允许的前文，不读取未发送的草稿。</p>
         <h4>资源上限</h4>
         {field('最大上下文','window',[auto,...[4,8,16,...!embedded ? [] : c.memory === '3' ? [32] : [32,64,128]].map(k=>[String(k*1024), k+'K'] as const)])}

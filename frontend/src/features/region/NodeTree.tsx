@@ -3,6 +3,7 @@ import { memo, useLayoutEffect, useMemo, useRef, useState, type RefObject } from
 import type { ConversationNode } from '../../shared/types';
 import { onPhone } from '../../shared/shell';
 import { useEvent } from '../../shared/useEvent';
+import { useAppStore } from '../../shared/store';
 import { useFlip } from '../../shared/useFlip';
 import { rowMotion, usePresence } from '../../shared/usePresence';
 import { ancestorPath, family } from '../graph/layout';
@@ -29,10 +30,13 @@ export const NodeTree = memo(function NodeTree({
   const { owners, onMap, parked } = actions.spaces;
   const activeShelf = activeNodeId && owners.get(activeNodeId);
   const [folded, fold] = useState(false);
-  // 仅在选中另一条路径或改换上层时展开，用户自己收起后不会被后续回答反复打开。
+  const browsing = useRef(false);
+  const reselected = useAppStore(state => state.nodeReselection);
+  // 主动定位（包括再次选中当前节点）或路径变化才展开。普通刷新保留手动折叠。
   const lineage = useMemo(() => ancestorPath(activeShelf ? parked : onMap, activeNodeId)
     .map(item => item.id).join('/'), [parked, onMap, activeShelf, activeNodeId]);
   useLayoutEffect(() => {
+    browsing.current = false;
     const ids = lineage.split('/').slice(0, -1);
     if (!ids.length) return;
     setCollapsed(previous => {
@@ -41,7 +45,7 @@ export const NodeTree = memo(function NodeTree({
       ids.forEach(id => next.delete(id));
       return next;
     });
-  }, [lineage]);
+  }, [lineage, activeShelf, reselected]);
   const { roots, children, rootCount } = useMemo(() => {
     const tree = family(Object.values(nodes), owners);
     tree.roots.sort((a, b) => Number(b.id === rootNodeId) - Number(a.id === rootNodeId));
@@ -70,17 +74,16 @@ export const NodeTree = memo(function NodeTree({
   useFlip(treeList, treeRows);
   useFlip(shelfList, freeRows);
   const current = useRef<HTMLDivElement>(null);
-  const browsing = useRef<string | null>(null);
   const listed = shown.some(({ item, leaving }) => !leaving && item.node.id === activeNodeId);
   useLayoutEffect(() => {
     // 用户正在看上层。重新展开时留在手边，避免跳回仍然选中的末端。
-    if (browsing.current === activeNodeId) return;
-    browsing.current = null;
+    if (browsing.current) return;
     const row = current.current;
     const tree = row?.parentElement;
     if (!row || !tree || !listed) return;
     const side = tree.closest<HTMLElement>('.left-sidebar');
     const reveal = () => {
+      if (browsing.current) return;
       revealRow(tree, row);
       // 短窗口里侧栏本身也会滚动。搜索、创建和编辑胶囊时保留输入框的位置。
       if (side && side.scrollHeight > side.clientHeight && !side.matches(':has(input:focus)')) revealRow(side, row);
@@ -91,10 +94,10 @@ export const NodeTree = memo(function NodeTree({
     observer.observe(tree);
     observer.observe(row);
     return () => observer.disconnect();
-  }, [activeNodeId, activeShelf, listed, folded]);
+  }, [activeNodeId, activeShelf, lineage, reselected, listed, folded]);
 
   const toggle = useEvent((nodeId: string) => {
-    browsing.current = activeNodeId;
+    browsing.current = true;
     const next = new Set(collapsed);
     if (!next.delete(nodeId)) next.add(nodeId);
     setCollapsed(next);
@@ -132,7 +135,7 @@ export const NodeTree = memo(function NodeTree({
       </div>
       <div className="node-tree" ref={treeList} role="list" aria-label="思维脉络" data-space="tree" data-receive={over === 'tree' || undefined}>
         {render(treeRows, treeList)}
-        {!mapCount && <p className="tree-drop-note">拖到这里，加入思维星图</p>}
+        {!mapCount && <p className="tree-drop-note">拖到这里，加入图谱</p>}
       </div>
       {!compact && <ShelfDivider slot="tree" />}
       <div className="tree-shelf" data-space="shelf" data-receive={over === 'shelf' || undefined}>

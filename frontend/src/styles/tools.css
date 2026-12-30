@@ -16,7 +16,10 @@
 .report-content h3 { margin: var(--s-24) 0 var(--s-8); color: var(--accent); font-size: var(--f-15); font-weight: 700; }
 .report-content h4 { margin: 0; font-size: var(--f-13); font-weight: 650; }
 .report-content li > p { margin: 0; }
-.report-content li > .branch-button { margin: var(--s-4) 0 0 calc(-1 * var(--s-8)); }
+.report-draft { margin-top: var(--s-4); display: flex; flex-wrap: wrap; gap: var(--s-4); align-items: center; font-size: var(--f-12); color: var(--ink-soft); }
+.report-draft label { display: flex; align-items: center; gap: var(--s-8); max-width: 100%; white-space: nowrap; }
+.report-draft select { min-width: 0; text-overflow: ellipsis; }
+.report-draft span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .report-cards, .report-steps { display: grid; gap: var(--s-8); margin: 0; padding: 0; list-style: none; }
 .report-cards > li { padding: var(--s-12); border: 1px solid var(--line); border-radius: var(--r-10); background: var(--card); }
 .report-steps { gap: 0; }

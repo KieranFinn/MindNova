@@ -2,6 +2,7 @@ import {
   applyAbstraction, confirmNode, createChild, createRoot, deleteNode, dissolveMerge, extendNode, updateNode,
 } from '../shared/api';
 import { rememberedNode, rememberNode, useAppStore } from '../shared/store';
+import { LEAF_ONLY, parentIds } from '../shared/structureGuard';
 import type { AbstractionPreview, Anchor, ConversationNode, Region } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
 import { lifted, newBranch, newExtension, newNode, undoLift } from './drawn';
@@ -30,11 +31,16 @@ export function useNodeChanges({ nodes, setNodes, positions, setPositions, setRe
     (child) => createChild(child, anchor.messageId, anchor.selection),
   ));
   /** 延伸：也是分支，另外连一条线说明参考了谁。 */
-  const extend = useEvent((anchor: Anchor, title: string, referenceId: string) => grow(
-    anchor,
-    (parent) => newExtension(crypto.randomUUID(), parent, anchor.messageId, title, referenceId),
-    (child) => extendNode(child, anchor.messageId, referenceId),
-  ));
+  const extend = useEvent((anchor: Anchor, title: string, referenceId: string) => {
+    const parents = parentIds(nodes);
+    if (parents.has(anchor.nodeId) || parents.has(referenceId)) {
+      onError(LEAF_ONLY);
+      return null;
+    }
+    return grow(anchor,
+      (parent) => newExtension(crypto.randomUUID(), parent, anchor.messageId, title, referenceId),
+      (child) => extendNode(child, anchor.messageId, referenceId));
+  });
 
   /** 消解融合：两个来源马上能继续聊。 */
   const release = useEvent((mergeId: string) => {
@@ -42,6 +48,11 @@ export function useNodeChanges({ nodes, setNodes, positions, setPositions, setRe
     const held = list.filter((node) => node.lockedBy === mergeId);
     const result = list.find((node) => node.mergeId === mergeId);
     if (!held.length) return Promise.resolve(true);
+    // 历史融合可能锁住一对祖孙。只校验结果，释放来源不会移动它们的归属。
+    if (result && parentIds(nodes).has(result.id)) {
+      onError(LEAF_ONLY);
+      return Promise.resolve(false);
+    }
     const hold = (lockedBy: string | null) => setNodes((current) => ({
       ...current, ...indexed(held.filter((node) => current[node.id]).map((node) => ({ ...current[node.id], lockedBy }))),
     }));
@@ -80,6 +91,8 @@ export function useNodeChanges({ nodes, setNodes, positions, setPositions, setRe
   });
 
   const adopt = useEvent(async (region: Region, preview: AbstractionPreview) => {
+    const parents = parentIds(nodes);
+    if (Object.values(nodes).some(node => !node.parentId && parents.has(node.id))) return onError(LEAF_ONLY);
     const before = nodes;
     const [parentId] = preview.nodeIds;
     const back = backFrom(region, preview.nodeIds);
@@ -126,26 +139,30 @@ export function useNodeChanges({ nodes, setNodes, positions, setPositions, setRe
       : current));
   });
 
-  const removeNodes = useEvent(async (node: ConversationNode, subtree: Set<string>) => {
-    const gone = Object.values(nodes).filter((item) => subtree.has(item.id));
-    const places = positions.filter((item) => subtree.has(item.nodeId));
-    const nextRoot = Object.values(nodes).find((item) => !item.parentId && !subtree.has(item.id));
+  const removeNode = useEvent(async (node: ConversationNode) => {
+    const gone = nodes[node.id];
+    if (!gone || parentIds(nodes).has(node.id)) {
+      onError(gone ? LEAF_ONLY : '这个节点不在了');
+      return false;
+    }
+    const places = positions.filter((item) => item.nodeId === node.id);
+    const nextRoot = Object.values(nodes).find((item) => !item.parentId && item.id !== node.id);
     const swapRoot = (from: string, to: string) => setRegions((current) => current.map((region) => (
       region.rootNodeId === from ? { ...region, rootNodeId: to } : region)));
     if (!node.parentId && nextRoot) swapRoot(node.id, nextRoot.id);
-    takeBack(subtree, node.parentId ?? nextRoot?.id);
+    takeBack(new Set([node.id]), node.parentId ?? nextRoot?.id);
     const done = await saved(deleteNode(node), () => {
       if (!node.parentId && nextRoot) swapRoot(nextRoot.id, node.id);
       if (useAppStore.getState().activeRegionId !== node.regionId) return;
-      add(gone);
+      add([gone]);
       setPositions((current) => [...current, ...places]);
     }, `「${node.title}」没删掉，请重试`);
     // 删除落盘后再清理其他节点的来源。失败回滚时原来的连线仍然在。
     if (done && useAppStore.getState().activeRegionId === node.regionId) {
       setNodes((current) => {
-        const affected = Object.values(current).filter((item) => item.sources.some((link) => subtree.has(link.sourceId)));
+        const affected = Object.values(current).filter((item) => item.sources.some((link) => link.sourceId === node.id));
         return affected.length ? { ...current, ...indexed(affected.map((item) => ({
-          ...item, sources: item.sources.filter((link) => !subtree.has(link.sourceId)),
+          ...item, sources: item.sources.filter((link) => link.sourceId !== node.id),
         }))) } : current;
       });
     }
@@ -160,5 +177,5 @@ export function useNodeChanges({ nodes, setNodes, positions, setPositions, setRe
     void refresh();
   });
 
-  return { addChild, extend, release, addRoot, adopt, receive, releaseCapsule, confirmVirtual, renameNode, removeNodes };
+  return { addChild, extend, release, addRoot, adopt, receive, releaseCapsule, confirmVirtual, renameNode, removeNode };
 }

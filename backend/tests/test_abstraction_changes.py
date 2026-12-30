@@ -80,21 +80,21 @@ async def test_preview_questions_match_the_saved_virtual_nodes_and_client_cannot
     assert len(model.seen) == 1
 
 
-async def test_frozen_descendants_block_preview_and_apply_until_the_merge_dissolves(client):
+async def test_frozen_roots_block_preview_and_apply_until_the_merge_dissolves(client):
     area = await new_region(client, "训练方法")
     region, root = area["id"], area["rootNodeId"]
     url = f"/regions/{region}"
     await ask(client, root, "训练开始")
-    a = (await call(client, "POST", f"/nodes/{root}/children", title="学习率"))["id"]
-    b = (await call(client, "POST", f"/nodes/{root}/children", title="小批量"))["id"]
+    a = (await call(client, "POST", url + "/roots", title="学习率"))["id"]
+    b = (await call(client, "POST", url + "/roots", title="小批量"))["id"]
     await ask(client, a, "步长太大会来回震荡吗")
     await ask(client, b, "样本太少梯度噪声会变大吗")
     old = await call(client, "POST", url + "/abstract")
     made = await merge(client, region, a, b)
     frozen = await nodes_of(client, region)
     assert {key for key, n in frozen.items() if n["lockedBy"]} == {a, b}
-    assert all(frozen[key]["parentId"] == root for key in (a, b))
-    forbid("有冻结后代时不应调用抽象模型")
+    assert all(frozen[key]["parentId"] is None for key in (a, b))
+    forbid("有冻结起点时不应调用抽象模型")
     before = await everything()
     for path, body in (("/abstract", {}), ("/abstract/apply", {"draftId": old["draftId"]})):
         blocked = await call(client, "POST", url + path, 409, **body)
@@ -115,14 +115,14 @@ async def test_stale_input_is_rechecked_without_relying_on_activity_time_or_roun
     region, root = area["id"], area["rootNodeId"]
     url = f"/regions/{region}/abstract"
     answer = await ask(client, root, "原问题")
-    child = (await call(client, "POST", f"/nodes/{root}/children", title="步长"))["id"]
+    peer = (await call(client, "POST", f"/regions/{region}/roots", title="步长"))["id"]
     draft = await call(client, "POST", url)
     if change == "branch":
-        await call(client, "POST", f"/nodes/{child}/children", title="新后代")
+        await call(client, "POST", f"/nodes/{peer}/children", title="新后代")
     elif change == "rename":
-        await call(client, "PATCH", f"/nodes/{child}", title="新分支名")
+        await call(client, "PATCH", f"/nodes/{peer}", title="新起点名")
     elif change == "delete":
-        await call(client, "DELETE", f"/nodes/{child}")
+        await call(client, "DELETE", f"/nodes/{peer}")
     elif change == "interrupted":
         await client.post(f"/api/v1/nodes/{root}/messages?stream=v2", json={"content": "[模拟中断] 新问题"})
     else:
@@ -135,25 +135,28 @@ async def test_stale_input_is_rechecked_without_relying_on_activity_time_or_roun
             await session.commit()
     before = await everything()
     forbid("采用旧预览不能重跑模型")
-    await changed(client, url + "/apply", draftId=draft["draftId"])
+    if change == "branch":
+        for path, body in ((url, {}), (url + "/apply", {"draftId": draft["draftId"]})):
+            denied = await call(client, "POST", path, 409, **body)
+            assert denied["detail"]["code"] == "node_has_children"
+    else:
+        await changed(client, url + "/apply", draftId=draft["draftId"])
     assert await everything() == before
 
 
-async def test_branch_conversation_and_coordinates_are_not_abstract_inputs(client):
+async def test_coordinates_are_not_abstract_inputs(client):
     area = await new_region(client, "梯度下降")
     root, region = area["rootNodeId"], area["id"]
     url = f"/regions/{region}"
     await ask(client, root, "原问题")
-    child = (await call(client, "POST", f"/nodes/{root}/children", title="分支"))["id"]
     model = watch()
     draft = await call(client, "POST", url + "/abstract")
-    await ask(client, child, "分支中的私有内容")
-    assert "分支中的私有内容" not in model.seen[0]
-    await call(client, "PUT", url + "/layout", positions=[{"nodeId": child, "x": 1, "y": 2}])
+    assert len(model.seen) == 1
+    await call(client, "PUT", url + "/layout", positions=[{"nodeId": root, "x": 1, "y": 2}])
     forbid("采用时不得再次调用模型")
     await call(client, "POST", url + "/abstract/apply", draftId=draft["draftId"])
-    assert (await nodes_of(client, region))[child]["rounds"] == 1
-    assert (await call(client, "GET", url + "/layout"))["positions"] == [{"nodeId": child, "x": 1, "y": 2}]
+    assert (await nodes_of(client, region))[root]["rounds"] == 1
+    assert (await call(client, "GET", url + "/layout"))["positions"] == [{"nodeId": root, "x": 1, "y": 2}]
 
 
 async def test_busy_peer_blocks_preview_and_apply_then_arriving_answer_invalidates_old_draft(client):

@@ -47,7 +47,7 @@ def hold() -> Held:
 
 async def paid_requests(client) -> dict[str, tuple[str, dict, str]]:
     """每一种会花钱的请求：地址、内容、登记的名字。"""
-    region, a, b = await two(client)
+    region, a, b = await two(client, roots=True)
     said = (await call(client, "GET", f"/nodes/{a}/messages"))[1]["id"]
     return {
         "abstract": (f"/regions/{region}/abstract", {}, region),
@@ -217,7 +217,7 @@ async def test_a_number_cannot_be_used_for_something_else(client):
 
 
 async def test_follow_up_recovery_is_bound_to_the_original_question_and_committed_request(client):
-    region, a, b = await two(client)
+    region, a, b = await two(client, roots=True)
     source = (await call(client, "GET", f"/nodes/{a}/messages"))[1]["id"]
     other = (await new_region(client, "另区"))["rootNodeId"]
     path = f"/nodes/{a}/follow-ups"

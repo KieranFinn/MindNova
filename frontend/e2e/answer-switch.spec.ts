@@ -271,3 +271,72 @@ test('离开后生成失败，打开原任务只读错误，主动重试才发�
     release.resolve();
   }
 });
+
+test('回执连续失联保留待核对，刷新和手动核对只查询原请求', async ({ page }) => {
+  await twoConversations(page);
+  const key = 'mindnova.pending-analysis.v1';
+  const requestId = 'a2000000-0000-4000-8000-000000000001';
+  const pending = await answers(page).first().evaluate((el, { key, requestId }) => {
+    const regionId = localStorage.getItem('deep_mind_hybrid_last_region')!;
+    const nodeId = localStorage.getItem('deep_mind_hybrid_node_' + regionId)!;
+    const record = { requestId, kind: 'diagram', nodeId, regionId,
+      messageId: el.getAttribute('data-message-id'), startedAt: Date.now() };
+    localStorage.setItem(key, JSON.stringify([record]));
+    return [record];
+  }, { key, requestId });
+  const calls: string[] = [];
+  let state: 'unknown' | 'committed' | undefined;
+  page.on('request', req => {
+    if (req.url().includes(requestId) || (req.method() !== 'GET' && /\/(illustrations|practices)$/.test(req.url()))) {
+      calls.push(req.method());
+    }
+  });
+  await page.route('**/operations/' + requestId, route =>
+    state ? route.fulfill({ json: { requestId, state } }) : route.fulfill({ status: 503, body: '{}' }));
+  const read = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null'), key);
+  await page.reload();
+  const panel = await openTasks(page);
+  await expect(panel.getByText('待核对', { exact: true })).toBeVisible();
+  await expect(panel).not.toContainText('未完成');
+  await expect(panel.getByRole('button', { name: '清除已结束记录' })).toHaveCount(0);
+  expect(await read()).toEqual(pending);
+  expect(calls).toEqual(Array(5).fill('GET'));
+  state = 'unknown';
+  await page.reload();
+  await openTasks(page);
+  await expect(panel.getByText('待核对', { exact: true })).toBeVisible();
+  expect(await read()).toEqual(pending);
+  state = 'committed';
+  await panel.getByRole('button', { name: '重新核对回执' }).click();
+  await expect(panel).toContainText('已完成');
+  expect(await read()).toBeNull();
+  expect(calls).toEqual(Array(7).fill('GET'));
+});
+
+test('停止图解未确认时不误报完成，核对仍用原编号且不再发生成请求', async ({ page }) => {
+  await twoConversations(page);
+  const { gate, sent, cancelled } = await holdGeneration(page, 'illustrations');
+  const stored = () => page.evaluate(() => localStorage.getItem('mindnova.pending-analysis.v1'));
+  let state = 'unknown';
+  await page.route('**/operations/**', route => route.fulfill({ json: { state, requestId: sent[0] } }));
+  try {
+    const answer = answers(page).last();
+    await answer.getByRole('button', { name: '图解', exact: true }).click();
+    await expect.poll(() => sent.length).toBe(1);
+    await answer.getByRole('button', { name: '停止图解' }).click();
+    await expect.poll(() => cancelled).toEqual([sent[0]]);
+    gate.resolve(false);
+    await expect(answer.getByRole('button', { name: '核对图解回执' })).toBeVisible();
+    const panel = await openTasks(page);
+    await expect(panel.getByText('待核对', { exact: true })).toBeVisible();
+    await expect(panel).not.toContainText('已完成');
+    expect(await stored()).toContain(sent[0]);
+    state = 'cancelled';
+    const read = page.waitForRequest(r => r.method() === 'GET' && r.url().endsWith('/operations/' + sent[0]));
+    await panel.getByRole('button', { name: '重新核对回执' }).click();
+    await read;
+    await expect(panel).toContainText('已停止');
+    expect(await stored()).toBeNull();
+    expect(sent).toHaveLength(1);
+  } finally { gate.resolve(false); }
+});

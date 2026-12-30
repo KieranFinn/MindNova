@@ -4,6 +4,8 @@ import { EvidenceLinks } from './EvidenceLinks';
 import { afterReading } from '../../shared/afterReading';
 import { CapsuleMark } from '../capsule/CapsuleMark';
 import type { Inspiration, Preview } from './useInspiration';
+import { Perch } from '../companion/Companion';
+import { choose } from '../companion/roam';
 import '../../styles/inspiration.css';
 
 /** 独立于全局队列，不参与计数、排序、拖放或删除。 */
@@ -19,9 +21,9 @@ export function IdeaChip({ offer }: { offer: NonNullable<Inspiration['offer']> }
     if (row) return afterReading(row, offer.shown, { ratio: 0.65, ms: 600, focus: true });
   }, [offer]);
   return <div className="idea-chip" ref={element}>
-    <button type="button" className="idea-open" onClick={offer.open}
+    <button type="button" className="idea-open" onClick={() => { choose('idea'); offer.open(); }}
       aria-label={'在本对话预览追问 · ' + offer.title} title={offer.title + ' · 预览本节点追问'}>
-      <CapsuleMark /><span>{offer.title}</span>
+      <Perch place="idea"><CapsuleMark /></Perch><span>{offer.title}</span>
     </button>
     <button type="button" className="idea-dismiss" onClick={offer.dismiss} aria-label="忽略这条灵感" title="忽略这条灵感">×</button>
   </div>;

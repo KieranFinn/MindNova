@@ -19,7 +19,6 @@ import './styles/markdown.css';
 import './styles/tools.css';
 import './styles/graph.css';
 import './styles/views.css';
-import './styles/relations.css';
 import './styles/merge.css';
 import './styles/replay.css';
 import './styles/dialog.css';

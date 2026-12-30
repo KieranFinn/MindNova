@@ -62,7 +62,7 @@ export default function Workspace({ writing, lock }: Lock) {
       if (stop.signal.aborted) return;
       setDirectory(undefined);
       report(error instanceof ApiError && error.status === 404 ?
-        '请在 MindNova 应用中打开「外部资料」，接入助手整理的 MTL 文件。' :
+        '请在 Mac 或 Android 版 MindNova 中打开「外部资料」，接入助手整理的 MTL 文件。' :
         errorText(error, '无法读取本机研究资料。'));
     }).finally(() => { if (!stop.signal.aborted) pending(false); });
     return () => stop.abort();

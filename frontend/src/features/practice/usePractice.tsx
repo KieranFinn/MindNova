@@ -4,6 +4,7 @@ import { ApiError, isLost } from '../../shared/api/core';
 import { generatePractice, type Advance } from '../../shared/api/practice';
 import { preferences } from '../../shared/preferences';
 import { onPhone } from '../../shared/shell';
+import { automationMode } from '../../shared/automation';
 import type { Message } from '../../shared/types';
 import { AnalysisSettings, Disclosure } from '../analysis/AnalysisAccess';
 import { TaskElapsed, useBackgroundAction } from '../analysis/BackgroundTasks';
@@ -96,7 +97,7 @@ export function usePractice(message:Message, drawing:boolean) {
   const start = useEvent(async (more?:More) => {
     if (!available || !index.ready || access.running || !message.revision) return;
     if (more && (latest?.id!==more.row.id || entry?.id!==more.row.id || practice.read(entry).get().row!==more.row ||
-        !(more.plan ? settings?.version===access.target?.version && !!recipient(settings) && !paused(more.row.id)
+        !(more.plan ? automationMode()==='explore' && settings?.version===access.target?.version && !!recipient(settings) && !paused(more.row.id)
           : more.row.extendable))) return;
     const here = origin.current;
     if (!here) return;
@@ -168,14 +169,15 @@ export function usePractice(message:Message, drawing:boolean) {
       title={entry && !access.running ? '查看这条回答的练习' : index.error ? '重新读取本机练习' : undefined}
       disabled={access.running ? access.stopping : first && (!available || !index.ready)}
       onClick={()=>{
-        if (access.running) access.stop();
+        if (access.waiting) access.check();
+        else if (access.running) access.stop();
         else if (entry) { focusPractice(entry.nodeId,entry.id); locate(n=>n+1); }
         else if (index.error) void practice.load();
         else void start();
-      }}>{access.running ? access.stopping ? '正在停止…' : adding ? '停止补题':'停止生题' : entry ? '查看练习' : index.error ? '重读练习' : '生题'}</button>
+      }}>{access.waiting ? '核对生题回执' : access.running ? access.stopping ? '正在停止…' : adding ? '停止补题':'停止生题' : entry ? '查看练习' : index.error ? '重读练习' : '生题'}</button>
     {!onPhone && first && !access.running && <span role="tooltip" id={id} className="illustration-cost">{note}</span>}
   </>;
-  const feedback = access.running
+  const feedback = access.waiting ? <div className="answer-scene-progress" role="status">{access.phase}</div> : access.running
     ? <div className="answer-scene-progress">
         <span role="status" title={automatic ? supplement : undefined}>
           {access.stopping ? '正在停止…' : automatic ?
@@ -195,7 +197,7 @@ export function usePractice(message:Message, drawing:boolean) {
       advance={prior===entry.id ? advance : undefined} previous={entry.id===latest?.id ? previous : undefined}
       frozen={held} next={enabled ? async()=>{ await start(); } : undefined}
       refill={enabled ? (row,plan)=>start({row,plan}) : undefined}
-      status={feedback} stop={access.running && !access.stopping ? access.stop : undefined}
+      status={feedback} stop={access.running && !access.stopping && !access.waiting ? access.stop : undefined}
       busy={access.running} adding={adding} note={note} supplement={supplement} cancelExtra={cancelExtra}
       modelVersion={access.target?.version} jump={jump} />
   </div>;

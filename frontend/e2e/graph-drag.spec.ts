@@ -1,4 +1,3 @@
-import { androidChannel } from './androidChannel';
 import { expect, test, type Locator } from '@playwright/test';
 import { artifact, branchLast, createRegion, currentTitle, send } from './helpers';
 
@@ -14,8 +13,7 @@ function gaps(card: Locator) {
   });
 }
 
-test('Android · 拖动中间节点时保留整张卡、轮次和上下连线，侧栏与全屏都可撤回', async ({page}) => {
-  await androidChannel(page);
+test('拖动中间节点时保留整张卡、轮次和上下连线，侧栏与全屏都可撤回', async ({page}) => {
   await page.setViewportSize({width: 1220, height: 850});
   await page.emulateMedia({reducedMotion:'reduce', colorScheme:'dark'});
   await page.goto('/');

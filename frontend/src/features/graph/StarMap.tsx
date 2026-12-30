@@ -6,8 +6,9 @@ import type { BranchPad } from '../intent/useIntentEngine';
 import { FindNode } from '../views/ViewLinks';
 import { GraphView } from './GraphView';
 import type { Topic } from './layout';
-import { starLayout, type StarPrefs } from './starLayout';
+import { starLayout, treePlane, type StarPlane, type StarPrefs } from './starLayout';
 import { useMapBox, useScopeMotion } from './useMapBox';
+import { chooseBranch, greet } from '../companion/roam';
 import './stars.css';
 
 type Props = ComponentProps<typeof GraphView> & {
@@ -22,11 +23,12 @@ function initialPrefs():StarPrefs {
   return {layout:p?.layout==='orbit'?'orbit':'tree', size:p?.size==='large'||p?.size==='small'?p.size:'auto', axis:p?.axis!==false};
 }
 
-function MapSwitch({prefs, change}:{prefs:StarPrefs; change:(p:Partial<StarPrefs>)=>void}) {
+function MapSwitch({prefs,down,change}:{prefs:StarPrefs; down:boolean; change:(p:Partial<StarPrefs>)=>void}) {
   return <div className="star-switch" role="group" aria-label="星图布局">
-    <button aria-pressed={prefs.layout==='tree'} onClick={()=>change({layout:'tree'})}>
+    <button aria-pressed={prefs.layout==='tree'} title={down?'从上往下展开':'从左向右展开'}
+      data-direction={down?'down':'right'} onClick={()=>change({layout:'tree'})}>
       <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10H16M6 10C11 10 8 4 15 4M6 10C11 10 8 16 15 16"/>
-        <circle cx="3" cy="10" r="1.5"/>{[4,10,16].map(y=><circle key={y} cx="16" cy={y} r="1"/>)}</svg>横向脉络
+        <circle cx="3" cy="10" r="1.5"/>{[4,10,16].map(y=><circle key={y} cx="16" cy={y} r="1"/>)}</svg>树状脉络
     </button>
     <button aria-pressed={prefs.layout==='orbit'} onClick={()=>change({layout:'orbit'})}>
       <svg viewBox="0 0 20 20" aria-hidden="true"><ellipse cx="10" cy="10" rx="10" ry="5" transform="rotate(-40 10 10)"/>
@@ -70,19 +72,19 @@ function useListPreview() {
 
 // 旧卡片坐标没有所属布局。自动排布只沿用在该布局明确拖过的位置。
 const pinKey='mindnova.stars.pins.v1';
-type Pin = LayoutPosition & {layout:StarPrefs['layout']};
+type Pin = LayoutPosition & {layout:StarPlane};
 function readPins(){
   const result=new Map<string,Pin>();
   try{
     const rows=JSON.parse(preferences.getItem(pinKey)||'[]');
     if(Array.isArray(rows))for(const p of rows.slice(-1200)){
       if(typeof p?.nodeId==='string'&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&
-        (p.layout==='tree'||p.layout==='orbit'))result.set(p.nodeId,p);
+        (p.layout==='tree'||p.layout==='down'||p.layout==='orbit'))result.set(p.nodeId,p);
     }
   }catch{ /* 无标记的坐标仍可通过手动位置查看。 */ }
   return result;
 }
-function useStarPins(points:LayoutPosition[],layout:StarPrefs['layout'],ready:boolean){
+function useStarPins(points:LayoutPosition[],layout:StarPlane,ready:boolean){
   const [pins,update]=useState(readPins);
   const previous=useRef<Map<string,LayoutPosition>>();
   useLayoutEffect(()=>{
@@ -112,8 +114,11 @@ function useStarPins(points:LayoutPosition[],layout:StarPrefs['layout'],ready:bo
 export function StarMap({full,tidy,transferring,pad,parent,leaveFull,hidePredictions,...props}:Props) {
   const {box,size,dock,setDock}=useMapBox(true,full,true);
   const [prefs,setPrefs]=useState(initialPrefs);
+  const tree=treePlane(size,full?'full':'side');
+  const plane=prefs.layout==='orbit'?'orbit':tree;
   const [restore,setRestore]=useState(false);
-  const pins=useStarPins(props.positions,prefs.layout,!!Object.keys(props.nodes).length);
+  const pins=useStarPins(props.positions,plane,!!Object.keys(props.nodes).length);
+  // 显式查看旧位置时进出全屏仍留在手动视图。自动排布才根据方向筛选。
   const manual=restore&&props.positions.length>0;
   const positions=manual?props.positions:pins;
   useEffect(()=>{if(!props.positions.length)setRestore(false)},[props.positions.length]);
@@ -127,7 +132,7 @@ export function StarMap({full,tidy,transferring,pad,parent,leaveFull,hidePredict
   const [menu,present]=useState<string>();
   const [jump,locate]=useState<{id:string}>();
   const preview=useListPreview();
-  useScopeMotion(box,prefs.layout);
+  useScopeMotion(box,plane);
   // 流式首问、输入框草稿和光效变化不应触发重新排布。
   const rows=JSON.stringify(pad?.rows.map(row=>[row.id,row.title])??[]);
   const answer=pad?.answer.id;
@@ -144,8 +149,8 @@ export function StarMap({full,tidy,transferring,pad,parent,leaveFull,hidePredict
   },[props.nodes,parent,answer,rows]);
   const count=pad?.rows.length??0;
   const remaining=count?Math.max(0,Math.min(12,pad?.limit??4)-count):0;
-  const map=useMemo(()=>starLayout(nodes,positions,size,prefs.layout,
-    parent&&remaining?{parent:parent.id,remaining}:undefined),[nodes,positions,size,prefs.layout,parent,remaining]);
+  const map=useMemo(()=>starLayout(nodes,positions,size,plane,
+    parent&&remaining?{parent:parent.id,remaining}:undefined),[nodes,positions,size,plane,parent,remaining]);
   const pick=pad?.pick&&'intent-'+pad.pick.id;
   const active=pick&&nodes[pick]?pick:props.activeNodeId;
   const choose=(id:string,click?:React.MouseEvent)=>{
@@ -153,6 +158,7 @@ export function StarMap({full,tidy,transferring,pad,parent,leaveFull,hidePredict
       const row=pad.rows.find(r=>'intent-'+r.id===id);
       if(!row&&id!==parent?.id)return;
       leaveFull?.();
+      if(row)chooseBranch('node:'+id);
       pad.pickItem(row,click);
     }else if(props.nodes[id]) props.onSelect(id,click);
   };
@@ -161,11 +167,18 @@ export function StarMap({full,tidy,transferring,pad,parent,leaveFull,hidePredict
     else (props.onMenu??props.spaces?.showMenu)?.(id,at);
   };
   return <>
-    <MapSwitch prefs={prefs} change={change}/>
-    {finding&&<FindNode nodes={Object.values(props.nodes)} onClose={()=>find(false)}
-      onSelect={id=>{find(false);locate({id});props.onSelect(id)}}/>}
+    <MapSwitch prefs={prefs} down={tree==='down'} change={change}/>
+    {finding&&<FindNode nodes={Object.values({ ...props.nodes, ...props.spaces?.spaces.parked })} onClose={()=>find(false)}
+      onSelect={id=>{
+        find(false);
+        const owner = props.spaces?.spaces.owners.get(id);
+        if (owner) leaveFull?.();
+        else locate({id});
+        props.onSelect(id);
+        greet('wink');
+      }}/>}
     <div className={'scope-canvas stellar '+prefs.layout+(pad?' intent-map':'')} ref={box}>
-      {dock&&<GraphView {...props} positions={positions} viewportKey={props.scene+':stars:'+prefs.layout}
+      {dock&&<GraphView {...props} positions={positions} viewportKey={props.scene+':stars:'+plane}
         star={{map,prefs,tidy,full,manual,preview:transferring?undefined:preview,jump,shortcut:pad?.shortcut}}
         nodes={nodes} activeNodeId={active} layoutSize={size} miniMap={false} dock={dock}
         onSelect={choose} onMenu={showMenu}/>}

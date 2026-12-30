@@ -99,6 +99,8 @@ async def test_c01_unproven_or_no_longer_independent_cannot_move(client, change)
     before = await everything()
     refused = await withdraw(client, node)
     assert refused.status_code == 409, refused.text
+    if change == "child":
+        assert refused.json()["detail"] == {"code": "return_blocked", "message": "请先处理子节点，再操作当前节点。"}
     assert await everything() == before and await titles(client) == []
 
 

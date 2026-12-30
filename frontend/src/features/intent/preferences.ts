@@ -1,4 +1,5 @@
 import { useMemo, useSyncExternalStore } from 'react';
+import { automationMode, useAutomation } from '../../shared/automation';
 import { permits } from '../../shared/taskPermission';
 import { preferences } from '../../shared/preferences';
 import { installedRevision, localAddress, modelLabel, originOf, usesLocalIntent } from '../../shared/profileTemplate';
@@ -71,7 +72,7 @@ function read(raw: string | null): Record<string, string> {
 
 // 功能随人走，允许后台发送和新思路收费的选择只对用户当时确认的接收方生效。
 function policy(settings: ModelSettings | null, mode: Value, raw: string | null,
-  question: boolean, directions: boolean, ideas: boolean) {
+  question: boolean, directions: boolean, ideas: boolean, automation = automationMode()) {
   const target = recipient(settings);
   const embedded = usesLocalIntent(settings);
   const recipientKey = embedded ? 'embedded' : JSON.stringify([target?.to,settings?.version]);
@@ -105,16 +106,17 @@ function policy(settings: ModelSettings | null, mode: Value, raw: string | null,
     : saving ? 4096 : active ? 16384 : 8192));
   const backgroundWindow = embedded && configured.window === 'auto' ? Math.min(window, active ? 16384 : 4096) : window;
   const resources = { memoryGb, window, idleSeconds:Number(configured.idle) || (saving ? 60 : active ? 600 : 300) };
-  const allowed = !!target && mode !== 'off';
+  const exploring = automation === 'explore';
+  const allowed = automation !== 'focus' && !!target && mode !== 'off';
   const chat = allowed && mode === 'auto' && configured.chat !== 'off';
   const first = allowed && configured.first !== 'off';
   const mapping = allowed && configured.map !== 'off';
   return {
-    mode, target, embedded, configured, allowed, resources, backgroundWindow, first, mapping, chat,
-    autoFirst: first && configured.first === 'auto', autoMap: mapping && configured.map === 'auto',
+    automation, mode, target, embedded, configured, allowed, resources, backgroundWindow, first, mapping, chat,
+    autoFirst: exploring && first && configured.first === 'auto', autoMap: exploring && mapping && configured.map === 'auto',
     name: allowed && mode === 'auto' && configured.name !== 'off',
-    opening: allowed && mode === 'auto' && configured.opening !== 'off',
-    ideas: mode === 'auto' && configured.chat !== 'off' && ideas,
+    opening: exploring && allowed && mode === 'auto' && configured.opening !== 'off',
+    ideas: exploring && mode === 'auto' && configured.chat !== 'off' && ideas,
     limit:configured.limit === 'unlimited' ? null : Number(configured.limit),
     parallel:embedded ? 1 : Number(configured.parallel) || (active ? 2 : 1),
     change(key: Choice, next: string) {
@@ -130,7 +132,7 @@ function policy(settings: ModelSettings | null, mode: Value, raw: string | null,
 
 /** 只在实际提交且允许自动预测时附带整理预算。本机未就绪就略过。 */
 export function reviewBudget(settings: ModelSettings | null, version: number) {
-  if (!settings || version !== settings.version || saved() !== 'auto') return;
+  if (!settings || version !== settings.version || saved() !== 'auto' || automationMode() !== 'explore') return;
   const plan = policy(settings, 'auto', snapshot(), false, false, preferences.getItem('mindnova.intent.ideas') !== 'off');
   if (!plan.chat && !plan.autoFirst && !plan.autoMap && !plan.name && !plan.opening) return;
   const budget = { ...plan.resources, window:plan.backgroundWindow };
@@ -149,9 +151,10 @@ export function reviewBudget(settings: ModelSettings | null, version: number) {
 
 export function useIntentPolicy(settings: ModelSettings | null) {
   const mode = useIntentSetting();
+  const automation = useAutomation();
   const first = useIntentOption('question'), map = useIntentOption('directions'), ideas = useIntentOption('ideas');
   const raw = useSyncExternalStore(subscribe, snapshot);
-  return useMemo(() => policy(settings,mode,raw,first,map,ideas),[settings,mode,raw,first,map,ideas]);
+  return useMemo(() => policy(settings,mode,raw,first,map,ideas,automation),[settings,mode,raw,first,map,ideas,automation]);
 }
 
 function recipient(settings: ModelSettings | null) {

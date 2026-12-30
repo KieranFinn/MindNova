@@ -35,7 +35,7 @@ export function useChatPrediction(settings:ModelSettings|null, nodes:Record<stri
       refresh();
     });
   });
-  const lifetime = JSON.stringify([model,policy.allowed,chat,autoFirst,autoMap,first,mapping,ideas,
+  const lifetime = JSON.stringify([model,policy.automation,policy.allowed,chat,autoFirst,autoMap,first,mapping,ideas,
     policy.name,policy.opening,embedded,parallel,limit,resources,policy.backgroundWindow]);
   const jobs = useMemo(() => predictions(notify,parallel,embedded),[notify,lifetime,parallel,embedded]);
   useLayoutEffect(() => () => {
@@ -55,7 +55,7 @@ export function useChatPrediction(settings:ModelSettings|null, nodes:Record<stri
       book?.pages.some(p => p.answer === latest.id && p.model === model && !p.study && (p.first !== undefined || p.rows)))
     ? { nodeId:owner.id, messageId:latest.id, revision:latest.revision, regionId:owner.regionId,
         adoptionVersion:owner.adoptionVersion ?? null, proof:'' } : undefined;
-  const checked = useStudyAccess(version,embedded ? localRevision : undefined,legacy,
+  const checked = useStudyAccess(version,embedded && policy.allowed ? localRevision : undefined,legacy,
     book?.next?.study,book?.name?.study,book?.opening?.study,
     ...(book?.pages.filter(p => p.id === book.active || p.answer === latest?.id).map(p => p.study) ?? []));
   const save = useEvent((node:ConversationNode, edit:(entry:Book)=>void) => {
@@ -233,11 +233,11 @@ export function useChatPrediction(settings:ModelSettings|null, nodes:Record<stri
   const home = book && latest && findPage(book,latest);
   const changed = (row?:Next|Page) => row?.model === model && (row.study ?? legacy)?.messageId === latest?.id
     ? checked.changed(row.study ?? legacy) : undefined;
-  const stamp = embedded && policy.allowed && latest && latest === messages?.[messages.length-1] && owner && !owner.lockedBy &&
+  const stamp = policy.automation === 'explore' && embedded && policy.allowed && latest && latest === messages?.[messages.length-1] && owner && !owner.lockedBy &&
     (chat && book?.next?.text !== null && changed(book?.next) || policy.name && changed(book?.name)
       || (first || mapping) && (changed(home) || changed(active)));
   useStudyRefresh(stamp || undefined, revision => {
-    if (!owner || !latest || !embedded || !policy.allowed) return;
+    if (!owner || !latest || !embedded || !policy.allowed || policy.automation !== 'explore') return;
     jobs.cancel(task => task.node === owner.id && !!task.studyStamp && task.studyStamp !== revision);
     ask(owner,latest,{automatic:true,studyStamp:revision});
     if (active?.selection && changed(active) === revision) {

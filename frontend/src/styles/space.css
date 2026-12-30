@@ -1,4 +1,4 @@
-/* 思维脉络与思维星图共享两个区域。自由区随视口定位，和星图共用同一张底。 */
+/* 思维脉络与图谱共享两个区域。自由区随视口定位，和图谱共用同一张底。 */
 .graph-place:has(> .star-map) {
   background: radial-gradient(circle at 50% 30%, var(--bg), var(--side));
   box-shadow: inset 0 0 0 1px var(--line);

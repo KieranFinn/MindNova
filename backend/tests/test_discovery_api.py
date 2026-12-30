@@ -6,7 +6,10 @@ from itertools import combinations
 
 import pytest
 
-from app.deps import get_embedding_client, get_llm_client, get_relation_client, get_relation_service
+from app.deps import get_embedding_client, get_llm_client, get_relation_client
+from tests.legacy_graph import legacy_graph_client as client
+from tests.legacy_graph import legacy
+from tests.legacy_graph.deps import get_relation_service
 from app.main import app
 from domain.ports import LLMError
 from infra.db import get_db
@@ -131,7 +134,7 @@ async def test_disconnecting_during_a_batch_interrupts_the_local_model(client):
                 done.set()
 
     app.dependency_overrides[get_embedding_client] = Slow
-    await post_and_hang_up(f"/api/v1/regions/{region['id']}/relations/preview", {"mode": "semantic"}, began)
+    await post_and_hang_up(f"/api/v1/regions/{region['id']}/relations/preview", {"mode": "semantic"}, began, application=legacy)
     assert done.is_set()
 
 

@@ -12,6 +12,13 @@ type Failure = keyof typeof failures | 'incomplete';
 export function failureText(reason?:Failure) {
   return reason && reason !== 'incomplete' ? failures[reason] : undefined;
 }
+export interface PredictionActivity {
+  id: string;
+  node: string;
+  parts: Part[];
+  started: boolean;
+  stop: () => void;
+}
 type Job = {
   key: string;
   node: string;
@@ -68,6 +75,7 @@ export function predictions(onChange: () => void, parallel: number, embedded: bo
     const { signal } = task.controller;
     task.started = true;
     running++;
+    onChange();
     if (!embedded) nextStart = performance.now() + 250;
     try {
       const forecast = await task.send(signal, frame => {
@@ -129,6 +137,11 @@ export function predictions(onChange: () => void, parallel: number, embedded: bo
     selectedKey = undefined;
     clearTimeout(timer);
   }
+  // 设置只拿任务说明。停止操作绑定这一次请求，不能误停刚接替同一位置的新任务。
+  const active = (): PredictionActivity[] => Array.from(tasks, task => ({
+    id: task.id, node: task.node, parts: task.parts, started: !!task.started,
+    stop: () => cancel(item => item === task),
+  }));
   const failure = (key:string, part:Part) => failed.get(key)?.get(part);
-  return { run, cancel, select, clear, lookup, promote, failure, failed:(key:string, part:Part)=>!!failure(key,part) };
+  return { run, cancel, select, clear, lookup, promote, active, failure, failed:(key:string, part:Part)=>!!failure(key,part) };
 }

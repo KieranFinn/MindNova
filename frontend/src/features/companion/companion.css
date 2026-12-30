@@ -1,0 +1,69 @@
+/* 标志和桌宠共用一格，醒来、离开和回来都不挪动标题栏里的其他内容。 */
+.companion {
+  position: relative; display: grid; place-items: center; flex: none; width: 72px; height: 56px;
+  user-select: none; -webkit-user-select: none;
+}
+.companion > * { grid-area: 1/1; }
+.companion-mark {
+  display: block; width: 72px; height: 56px; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  opacity: calc(1 - (var(--depth) - .3) / .5);
+  scale: calc(1 + .4 * var(--depth) * var(--depth) * (3 - 2 * var(--depth)));
+}
+.companion:not(:has(canvas[data-renderer="webgl"])) .companion-mark { opacity: 1; scale: 1; }
+.companion:has([role="button"]) .companion-mark { pointer-events: none; }
+/* 起初是一枚跟着主题走的平面标志，和旁边的线条图标一样轻。 */
+.companion-mark svg { display: block; width: 100%; height: 100%; }
+.companion-mark stop { stop-color: var(--accent); }
+.emblem-orbit { stroke: var(--accent); stroke-width: calc(1.5px + 1.3px * var(--depth)); }
+.emblem-far { opacity: calc(.62 - .3 * var(--depth)); }
+.emblem-ball { fill: color-mix(in srgb, var(--accent) 34%, var(--bg)); }
+.emblem-moon { fill: var(--accent); }
+/* 每点一下，光泽、液面和高光各多一分。 */
+.emblem-glass { fill: url(#emblem-glass); opacity: calc(3 * var(--depth)); }
+.emblem-water { fill: var(--accent); opacity: calc(1.6 * var(--depth) - .12); }
+.emblem-shine { stroke: var(--ink); stroke-width: 1.3; stroke-linecap: round; opacity: calc(2 * var(--depth) - .1); }
+.companion-visual[data-seed] canvas[data-renderer="webgl"] { opacity: calc((var(--depth) - .08) / .55); }
+@media (prefers-reduced-motion: no-preference) {
+  .companion-mark { transition: opacity .3s ease-out, scale .34s var(--ease-settle); }
+  .companion-mark :is(path,circle), .companion-visual[data-seed] canvas { transition: opacity .3s ease-out, stroke-width .3s ease-out; }
+  /* 真的醒了就利落让开，不留重影。 */
+  .companion:has([role="button"]) .companion-mark { transition-duration: .12s; }
+  [data-falling] .companion-mark, [data-falling] .companion-mark :is(path,circle),
+  [data-falling] .companion-visual[data-seed] canvas { transition-duration: 1.1s; transition-timing-function: ease-in-out; }
+}
+.welcome-panel .companion { margin-inline: auto; }
+
+/* 寄身处不接管点按，节点、按钮和拖动仍按原来的方式工作。 */
+.companion-perch { display: block; position: relative; flex: none; pointer-events: none; width: 44px; height: 44px; }
+
+/* 星图：站在圆点上，大小不随缩放改变。 */
+.star-spot .companion-perch {
+  position: absolute; left: 50%; top: 50%; translate: -50% -50%;
+  width: calc(68px * var(--counter,1)); height: calc(68px * var(--counter,1)); transition: translate var(--t-move) var(--ease);
+}
+.star-spot:has(.companion-visual) .star-ring { display: none; }
+.star-spot:has(.companion-visual) .star-caption { translate: calc(-50% + var(--away-x) * 12px * var(--counter,1)) calc(-50% + var(--away-y) * 10px * var(--counter,1)); }
+.stellar .react-flow__node-topic .star-spot:has(.companion-visual):not(:hover) .graph-node { opacity: 0; }
+@media (hover:hover) {
+  /* 展开的是标题卡片，它就坐到卡片边上，和快捷键提示各占一侧。 */
+  .stellar:not(:has(.dragging)) .star-spot:hover .companion-perch { translate: calc(-50% + var(--dx,0px) * var(--counter)) calc(-50% + (var(--dy,0px) + 54px) * var(--counter)); }
+  .stellar:not(:has(.dragging)) .star-spot[data-tip="below"]:hover .companion-perch { translate: calc(-50% + var(--dx,0px) * var(--counter)) calc(-50% + (var(--dy,0px) - 54px) * var(--counter)); }
+}
+/* 卡片样式的图谱：趴在右上角，不挡标题。 */
+.node-stage > .companion-perch { position: absolute; right: -14px; top: -26px; }
+.shelf-item .companion-perch { position: absolute; right: var(--s-4); top: 50%; translate: 0 -50%; width: 40px; height: 40px; }
+.shelf-item:has(.companion-perch) { position: relative; padding-right: var(--s-48); }
+
+.idea-open .companion-perch, .map-arrival .companion-perch { width: 32px; height: 32px; margin: calc(-1 * var(--s-4)) calc(-1 * var(--s-4)) calc(-1 * var(--s-4)) calc(-1 * var(--s-8)); }
+.map-arrival:has(.companion-perch) { display: inline-flex; align-items: center; gap: var(--s-8); }
+.capsule-ghost-body .companion-perch, .move-shadow .companion-perch { margin: calc(-1 * var(--s-8)) calc(-1 * var(--s-4)) calc(-1 * var(--s-8)) calc(-1 * var(--s-12)); }
+.move-shadow:has(.companion-perch) { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; column-gap: var(--s-8); overflow: visible; }
+.move-shadow .companion-perch { grid-row: span 2; }
+
+/* 发送键：它占着这个位置，点一下才让出来。此时点按不会发送，所以不显示箭头。 */
+.send-button .companion-perch { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 76px; height: 76px; }
+.composer-action .send-button:is(:hover,:disabled,:enabled):has(.companion-visual) { background: transparent; }
+.composer-action .send-button:has(.companion-visual) svg { visibility: hidden; animation: none; }
+.composer-action .send-button:disabled:has(.companion-visual) { pointer-events: none; }
+.composer-action:has(.companion-visual) { cursor: pointer; }
+.composer-action:has(.companion-visual) .intent-light { opacity: 0; }

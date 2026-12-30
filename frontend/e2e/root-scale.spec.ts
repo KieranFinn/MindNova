@@ -1,4 +1,3 @@
-import { androidChannel } from './androidChannel';
 import { expect, test, type Page } from '@playwright/test';
 import { artifact, createRegion, currentTitle, regionId, send, rootAction } from './helpers';
 
@@ -89,8 +88,7 @@ test('采用前由实线标出原起点，虚线指向两个待探索方向，�
   await expect(page.locator('.node-tree .tree-row')).toHaveCount(1);
 });
 
-test('Android · 添加同级再向上抽象，窄栏仍能看全六个节点，刷新后也能直接选中最初的起点', async ({ page }) => {
-  await androidChannel(page);
+test('添加同级再向上抽象，窄栏仍能看全六个节点，刷新后也能直接选中最初的起点', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto('/');
   await createRegion(page, '梯度下降');

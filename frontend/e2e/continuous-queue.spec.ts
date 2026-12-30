@@ -85,6 +85,37 @@ test('只在已保存的选择后调序，按需连续补题，刷新零重发',
   await expect.poll(()=>log.refills.length).toBe(3);
 });
 
+test('专注与辅助模式暂停分析和连续补题，仍可手动补题并保留整组暂停',async({page})=>{
+  const log=calls(page);
+  const card=await open(page);
+  const change=async(name:string)=>{
+    await page.getByRole('button',{name:/^设置/}).click();
+    await page.getByRole('navigation',{name:'设置分类'}).getByRole('button',{name:'自动化'}).click();
+    await page.getByRole('radio',{name}).check();
+    await page.getByRole('button',{name:'关闭设置'}).click();
+  };
+  await change('专注模式');
+  await expect(card).toContainText('专注模式 · 已暂停模型分析和自动补题');
+  for (let i=0;i<3;i++) await pick(card);
+  await change('辅助模式');
+  for (let i=0;i<2;i++) await pick(card);
+  const more=card.getByRole('button',{name:'再来几个例子'});
+  await expect(more).toBeVisible();
+  expect(log.local).toBe(0);
+  expect(log.refills).toHaveLength(0);
+  await more.click();
+  await expect.poll(()=>log.refills.length).toBe(1);
+  expect(log.refills[0]).toMatchObject({automatic:false,scope:'focus_once'});
+  await expect(card.getByRole('button',{name:'停止补题'})).toHaveCount(0);
+  await change('探索模式');
+  await card.getByRole('button',{name:'连续练习 · 暂停'}).click();
+  await change('专注模式');
+  await change('探索模式');
+  await expect(card.getByRole('button',{name:'恢复连续练习'})).toBeVisible();
+  expect(log.refills).toHaveLength(1);
+  expect(log.local).toBe(0);
+});
+
 test('没有练习设置栏，旧许可关闭、日额度耗尽也会继续按需补题',async({page})=>{
   await page.addInitScript(()=>localStorage.setItem('mindnova.practice.continuous.v1',JSON.stringify({
     local:false,recipient:'',paused:false,day:new Date().toDateString(),used:24,limit:24,

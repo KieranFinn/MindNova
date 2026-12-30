@@ -299,7 +299,7 @@ test('融合：点下去新节点马上长出来；停止或没写成就收回�
   await dropOn(page, 'merge');
   await (await pickBoth(page)).click();
   await expect(currentTitle(page)).toHaveText('没写成 ＋ 小批量', { timeout: 400 });
-  await expect(node(page, '没写成 ＋ 小批量').getByLabel('正在融合')).toBeAttached();
+  await expect(node(page, '没写成 ＋ 小批量')).toContainText('正在融合');
   await expect(page.getByText('正在把挑好的 2 条写成一段开头')).toBeVisible();
   await selectTreeNode(page, '没写成'); // 写的这几秒，来源也先别动，免得白写
   await expect(composer(page)).toHaveCount(0);
@@ -341,7 +341,7 @@ test('延伸：从对方的回答分出去，带上一句话，由人来发', as
   await expect(composer(page)).toBeVisible(); // 延伸不冻结谁
 });
 
-test('融合：手机和键盘不用拖，寻找联系里也能直接融合', async ({ page }) => {
+test('融合：手机和键盘不用拖，图谱保留独立的融合入口', async ({ page }) => {
   await twoTopics(page, '不用拖');
   await send(page, '步长太大会来回震荡吗，这里也说一次');
   await page.setViewportSize({ width: 390, height: 844 });
@@ -359,9 +359,7 @@ test('融合：手机和键盘不用拖，寻找联系里也能直接融合', as
   await expect(page.locator('dialog.leaving')).toHaveCount(0);
   await page.screenshot({ path: artifact('手机-融合.png'), animations: 'disabled' });
   await dialog(page, '融合').getByRole('button', { name: '取消' }).click();
-  await page.locator('.graph-actions').getByRole('button', { name: '寻找联系' }).click();
-  await page.getByRole('region', { name: '寻找联系' }).getByRole('button', { name: '融合这两个' }).click();
-  await expect(dialog(page, '融合').getByRole('checkbox').first()).toBeVisible();
+  await expect(page.locator('.graph-actions').getByRole('button', { name: '寻找联系' })).toHaveCount(0);
 });
 
 test('融合：写好的那一刻断了线，或者刚好按了停止，都照做成的算，不再花一次钱', async ({ page }) => {

@@ -1,5 +1,5 @@
 /* 触摸与外接鼠标可以随时切换，应用内的常用入口始终保留手指所需的空间。 */
-[data-shell="android"] :is(.button, .text-button, .small-button, .icon-button, .context-line, .breadcrumbs button,
+[data-shell="android"] :is(.button, .text-button, .small-button, .icon-button, .breadcrumbs button,
   .capsule-input input, .source-banner button, .choice, .preset,
   .tool-tabs button, .rs-nav button, .research-workspace select, .share-range select,
   .replay-finder input, .replay-finder select, .timeline-track input, .space-menu button) {
@@ -21,7 +21,8 @@
 }
 [data-shell="android"] .source-banner > span:first-child { flex: 1 0 25%; }
 [data-shell="android"] .context-bar { padding-top: 0; }
-[data-shell="android"] .context-bar:empty::before { height: var(--touch); }
+[data-shell="android"] .context-bar:empty::before,
+[data-shell="android"] .context-line { min-height: var(--s-32); }
 [data-shell="android"] .context-bar + .composer { padding-top: var(--s-4); }
 [data-shell="android"] .composer textarea { resize: none; }
 [data-shell="android"] .figure-attachment > span { flex: 1 1 0; min-width: 0; }

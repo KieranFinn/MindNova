@@ -8,6 +8,8 @@ const NODE_PREFIX = 'deep_mind_hybrid_node_';
 interface AppState {
   activeRegionId: string | null;
   activeNodeId: string | null;
+  /** 主动再次定位当前节点。消息、布局和面板刷新不改变这个计数。 */
+  nodeReselection: number;
   panel: PanelSelection;
   selectRegion: (regionId: string | null) => void;
   selectNode: (nodeId: string | null) => void;
@@ -32,6 +34,7 @@ export function forgetRegion(regionId: string): void {
 export const useAppStore = create<AppState>((set) => ({
   activeRegionId: preferences.getItem(REGION_KEY),
   activeNodeId: null,
+  nodeReselection: 0,
   panel: 'graph',
   selectRegion: (activeRegionId) => {
     if (activeRegionId) preferences.setItem(REGION_KEY, activeRegionId);
@@ -40,6 +43,7 @@ export const useAppStore = create<AppState>((set) => ({
   },
   selectNode: (activeNodeId) => set((state) => {
     if (state.activeRegionId) rememberNode(state.activeRegionId, activeNodeId);
+    if (activeNodeId && activeNodeId === state.activeNodeId) return { nodeReselection: state.nodeReselection + 1 };
     return { activeNodeId };
   }),
   selectCapsule: (activeNodeId) => set({ activeNodeId }),

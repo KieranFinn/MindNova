@@ -1,6 +1,24 @@
 import { useLayoutEffect, useRef } from 'react';
 import { calm, play, timing } from '../../shared/motion';
 
+export interface ReadingPosition {
+  top: number | null;
+  messageId?: string;
+  offset?: number;
+}
+
+/** 查原文时另存阅读锚点。同一对话内的高亮滚动也会更新日常位置，不能用它返回。 */
+export function capturePosition(root: HTMLElement | null): ReadingPosition | undefined {
+  const box = root?.querySelector<HTMLElement>('.conversation-seat:not([hidden]) .message-scroll');
+  if (!box?.clientHeight) return;
+  if (box.scrollHeight - box.clientHeight - box.scrollTop <= 2) return { top: null };
+  const edge = box.getBoundingClientRect().top;
+  const message = Array.from(box.querySelectorAll<HTMLElement>('[data-message-id]'))
+    .find(item => item.getBoundingClientRect().bottom > edge);
+  return { top: box.scrollTop, messageId: message?.dataset.messageId,
+    offset: message && message.getBoundingClientRect().top - edge };
+}
+
 /** 栏宽改变会让前面的长文重新换行。记住正在读的文字和它距阅读区上沿的距离。 */
 function readingSpot(box: HTMLElement, column: HTMLElement) {
   const view = box.getBoundingClientRect();
@@ -21,7 +39,7 @@ function readingSpot(box: HTMLElement, column: HTMLElement) {
 }
 
 /** 同一轮输出中，浏览器派发 scroll 时正文可能已长了几行。按实际写入的位置辨别主动翻阅。 */
-export function useReadingPosition(nodeId: string, ready: boolean, highlight: unknown, request?: string) {
+export function useReadingPosition(nodeId: string, ready: boolean, highlight: unknown, request?: string, reading?: ReadingPosition) {
   const scroller = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLDivElement>(null);
   const places = useRef(new Map<string, number>());
@@ -31,6 +49,13 @@ export function useReadingPosition(nodeId: string, ready: boolean, highlight: un
   useLayoutEffect(() => {
     const box = scroller.current, text = column.current;
     if (!ready || !box || !text) return;
+    if (reading) {
+      const message = reading.messageId && text.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(reading.messageId)}"]`);
+      if (reading.top === null) places.current.delete(nodeId);
+      else places.current.set(nodeId, message && reading.offset !== undefined
+        ? box.scrollTop + message.getBoundingClientRect().top - box.getBoundingClientRect().top - reading.offset
+        : reading.top);
+    }
     let frame = 0, last = 0;
     let following = !highlight && !places.current.has(nodeId);
     let written = box.scrollTop;
@@ -117,7 +142,7 @@ export function useReadingPosition(nodeId: string, ready: boolean, highlight: un
       box.removeEventListener('scroll', moved);
       jump.current = undefined;
     };
-  }, [nodeId, ready, highlight]);
+  }, [nodeId, ready, highlight, reading]);
 
   // 在别处等待回答后回到此节点，应当保留离开前的阅读位置。
   useLayoutEffect(() => {

@@ -35,7 +35,7 @@ def same_roots(expected: list[ExpectedRoot], roots: list[Node], messages: list[M
 
 
 def abstraction_revision(nodes: list[Node], root_messages: list[Message]) -> str:
-    """采用会改变全树深度，但只用起点问答。分支聊天、拖动和切换视图不改变输入。"""
+    """所有起点都必须没有子节点。校验树和起点问答，拖动坐标和切换视图不改变输入。"""
     return fingerprint_of({
         "tree": [
             (n.id, n.created_at.isoformat(), n.title, n.parent_id, n.depth, n.virtual, n.merge_id, n.adoption_version,

@@ -73,6 +73,9 @@ export function ExtendDialog({ source, target, onSwap, onExtend, onClose }: Exte
             <span>首问草稿<Hint id="extend.draft" inline>：会放进新分支的输入框，你改好再发送</Hint></span>
             <textarea rows={2} value={draft} placeholder="选上面的一句，或者直接写你想问的" onChange={(event) => setDraft(event.target.value)} />
           </label>
+          <p className="muted">建立分支会记录对「{source.title}」的参考，即使只手写首问也会保留这条联系。
+            {(source.adoptionVersion || target.adoptionVersion) && '有关联的对话可能无法退回灵感胶囊。'}
+            只想从回答继续时，请在原回答下点「从这里分支」。</p>
         </>
       )}
       <div className="modal-actions">

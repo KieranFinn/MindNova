@@ -1,3 +1,4 @@
+import { Companion } from '../features/companion/Companion';
 import { useStore } from 'zustand';
 import { Hint } from '../shared/Hint';
 import { isSubmitKey } from '../shared/keyboard';
@@ -42,7 +43,7 @@ export function Welcome({ loading, error, app, panes, onRetry }: WelcomeProps) {
   return <main className="welcome-panel">
     <header className="conversation-header">
       {!app.firstUse && <PaneButton side="left" panes={panes} />}
-      {onPhone && <div className="phone-brand"><Logo />MindNova</div>}
+      {onPhone ? <div className="phone-brand"><Companion />MindNova</div> : <Companion/>}
       {!app.firstUse && <PaneButton side="right" panes={panes} />}
     </header>
     {loading ? <Thinking late label="正在打开…" /> : error ? (

@@ -1,3 +1,5 @@
+import { CompanionWatch } from './features/companion/Watch';
+import { canFloat, CompanionWindow } from './features/companion/window';
 import { DockContext } from './features/interactive/Dock';
 import { InteractionDivider } from './app/InteractionDivider';
 import { SideLights } from './features/intent/SideLights';
@@ -25,11 +27,10 @@ export default function App() {
         <DockContext.Provider value={app.dock}><Talk app={app} /></DockContext.Provider>
         {!app.firstUse && <RightSide app={app} />}
       </AnalysisSettings.Provider>
-      {app.relations.search && !app.drawer && (
-        <button className="button primary back-to-relations" onClick={() => app.showPanel('graph')}>回到比较</button>
-      )}
       {!app.firstUse && <InteractionDivider {...app.sides} dock={!!app.dock.item} />}
       {!app.firstUse && <SideLights app={app} />}
+      <CompanionWatch app={app} />
+      {canFloat && <CompanionWindow />}
       <Dialogs app={app} />
       {onPhone && <AndroidPicker shell={app.shell} />}
       <CapsuleGhost held={app.drag.held} ghost={app.drag.ghost} />

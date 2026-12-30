@@ -1,5 +1,5 @@
 import { LazyDetails } from '../../shared/Fold';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { getReceipt } from '../../shared/api';
 import { useRead } from '../../shared/useRead';
 import { useModelRevision } from '../../shared/modelRevision';
@@ -118,12 +118,17 @@ function Submitted({ trace, message, onNavigate }: ReceiptProps) {
   </>;
 }
 
-export function ContextReceipt(props: ReceiptProps) {
+export function ContextReceipt({ lead, ...props }: ReceiptProps & { lead?: ReactNode }) {
   const { trace } = props;
   const { audit } = trace;
   if (!audit) return <p className="receipt">{receiptText(trace)}</p>;
-  return <LazyDetails className="receipt audit-receipt" title={receiptText(trace)} release>
+  const label = receiptText(trace);
+  const title = lead ? <>{lead}<span className="receipt-toggle">
+    {!!trace.studySeqs?.length && '含学习记录 · '}{!!trace.shortened?.length && '部分节选 · '}依据
+  </span></> : label;
+  return <LazyDetails className="receipt audit-receipt" title={title} release>
     {() => <div className="audit-panel">
+      {lead && <p>{label}</p>}
       <Submitted {...props} />
       <details className="audit-diagnostics">
         <summary>诊断</summary>

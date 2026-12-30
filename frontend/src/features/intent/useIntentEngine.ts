@@ -129,7 +129,7 @@ export function useIntentEngine(options: Options) {
   const note = target && (first || mapping) ? branchPlan(first,mapping) + target.to + (target.local ? '' : '，可能收费。') : undefined;
   const trigger = useMemo(() => ({ active:pad?.anchor.messageId, open, note }), [pad?.anchor.messageId,open,note]);
   const disclosure = target && (chat || owner?.regionId !== 'capsules' && (autoFirst || autoMap))
-    ? { ...target, note:(policy.embedded ? '新回答后预测。获准的练习变化会在本机后台更新建议。' : '新回答后最多预测一次。') + '将本轮问答与允许的前文交给 ' + target.to + (target.local ? '。' : '，可能收费。') }
+    ? { ...target, note:(policy.embedded && policy.automation === 'explore' ? '新回答后预测。获准的练习变化会在本机后台更新建议。' : '新回答后最多预测一次。') + '将本轮问答与允许的前文交给 ' + target.to + (target.local ? '。' : '，可能收费。') }
     : undefined;
   const invalidate = useEvent((node:ConversationNode, moved:string[], deleted:boolean) => {
     jobs.cancel(task => task.node === node.id);
@@ -142,7 +142,10 @@ export function useIntentEngine(options: Options) {
       delete data.opening;
     });
   });
-  return { trigger, pad, inline, opening, disclosure, inspiration, mapNotice, reveal, forAnswer:flow.begin, close, invalidate,
+  const activePredictions = () => jobs.active().map(job => ({
+    ...job, node: (job.node === owner?.id ? owner : nodes[job.node])?.title || '其他会话',
+  }));
+  return { trigger, pad, inline, opening, disclosure, inspiration, mapNotice, reveal, activePredictions, forAnswer:flow.begin, close, invalidate,
     startName:flow.startName, stopName:flow.stopName, nameHint:flow.nameHint, startThought:flow.startThought };
 }
 export type IntentEngine = ReturnType<typeof useIntentEngine>;

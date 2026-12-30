@@ -148,7 +148,7 @@ export function AnswerIllustrations({ message, article, children }: Props) {
         onClick={()=>void trigger()}>图解</button>}
       {!onPhone && direct && <span role="tooltip" id={note} className="illustration-cost" data-repeated={hint === practice.hint}>{hint}</span>}
       {access.running && <button type="button" className="text-button" disabled={access.stopping}
-        onClick={access.stop}>停止图解</button>}
+        onClick={access.waiting ? access.check : access.stop}>{access.waiting ? '核对图解回执' : '停止图解'}</button>}
       {practice.trigger}
       <CopyButton text={() => message.content} />
       {onPhone && <PhoneUsage practice={practice.notice}
@@ -156,9 +156,9 @@ export function AnswerIllustrations({ message, article, children }: Props) {
     </div>
     {practice.status}
     {access.running && <div className="answer-scene-progress">
-      <span role="status" className="waiting">{access.stopping ? '正在停止…' : access.phase}</span>
-      <TaskElapsed startedAt={access.startedAt} />
-      <Disclosure target={access.target} id={note} />
+      <span role="status" className={access.waiting ? undefined : 'waiting'}>{access.stopping ? '正在停止…' : access.phase}</span>
+      {!access.waiting && <TaskElapsed startedAt={access.startedAt} />}
+      {!access.waiting && access.target && <Disclosure target={access.target} id={note} />}
     </div>}
     {!access.running && ((!current && loadError) || error || access.error || stopped) &&
       <div className="answer-scene-error" role={stopped ? 'status' : 'alert'}>

@@ -53,7 +53,7 @@ export async function fixture(page:Page, work:(calls:ModelCall[])=>Promise<void>
         : question;
       content=JSON.stringify(complete);
       await wait(options.slow ? 1300 : 100);
-      if (combined && !options.broken && !options.fromChat && !res.destroyed) {
+      if (combined && !options.broken && (!options.fromChat || options.gate) && !res.destroyed) {
         expect(body.stream).toBe(true);
         res.writeHead(200,{'Content-Type':'text/event-stream'});
         const delta = (part:string, finish_reason:string|null=null) => res.write('data: '+JSON.stringify({

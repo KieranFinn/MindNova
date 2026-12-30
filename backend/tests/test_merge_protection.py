@@ -17,7 +17,8 @@ from tests.test_operations import hold
 
 async def test_different_intents_sharing_a_source_do_not_pay_twice_or_block_disjoint_work(client):
     region, a, b = await two(client)
-    third = next(key for key in await nodes_of(client, region) if key not in (a, b))
+    third = (await call(client, "POST", f"/regions/{region}/roots", title="第三个方向"))["id"]
+    await ask(client, third, "第三个例子")
     fourth = (await call(client, "POST", f"/regions/{region}/roots", title="其他方向"))["id"]
     await ask(client, fourth, "再看看另一个例子")
     path = f"/regions/{region}/merges/apply"
@@ -179,9 +180,17 @@ async def test_after_dissolution_and_deletion_only_live_sources_have_references(
     answer = await ask(client, result, "从融合节点继续")
     child = (await call(client, "POST", f"/nodes/{result}/children", title="新分支", forkMessageId=answer["id"]))["id"]
     await ask(client, child, "分叉后的提问")
-    original = {key: await call(client, "GET", f"/nodes/{key}/messages") for key in (result, child)}
+    original = {result: await call(client, "GET", f"/nodes/{result}/messages")}
     path = f"/regions/{region}/merges/{made['id']}"
+    before = await everything()
+    denied = await call(client, "POST", path + "/dissolve", 409)
+    assert denied["detail"]["code"] == "node_has_children"
+    assert await everything() == before
+    await call(client, "DELETE", f"/nodes/{child}")
     await call(client, "POST", path + "/dissolve")
+    child = (await call(client, "POST", f"/nodes/{result}/children", title="消解后分支"))["id"]
+    await ask(client, child, "消解后的提问")
+    original[child] = await call(client, "GET", f"/nodes/{child}/messages")
     for source in (a, b):
         await ask(client, source, "消解后仍可提问")
     await call(client, "DELETE", f"/nodes/{a}")

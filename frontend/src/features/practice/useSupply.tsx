@@ -1,5 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { coachPractice, type Advance } from '../../shared/api/practice';
+import { automationMode, modeNames, useAutomation } from '../../shared/automation';
 import { useEvent } from '../../shared/useEvent';
 import { AnalysisSettings } from '../analysis/AnalysisAccess';
 import { permits, useTaskPermission } from '../../shared/taskPermission';
@@ -43,15 +44,17 @@ function opportunity(result:Promise<unknown>,ms:number) {
 export function useSupply(props:Props) {
   const { activeId,nodeId,regionId,latest,card,row,modelVersion,supplement,adding,refill,cancelExtra }=props;
   const settings = useContext(AnalysisSettings);
+  const mode = useAutomation();
+  const exploring = mode === 'explore';
   const address = recipient(settings);
   const {stopped:paused, setPaused} = usePause(activeId);
   const localCoach = useLocalCoach();
   const coach = useTaskPermission(settings,'coach');
-  const local = !coach.model && localCoach.enabled ? localModel(settings) : undefined;
-  const enabled = !!local || coach.allowed;
+  const local = exploring && !coach.model && localCoach.enabled ? localModel(settings) : undefined;
+  const enabled = exploring && (!!local || coach.allowed);
   const clock = useRef(new AnswerClock());
   const job = useRef<AbortController>();
-  const active = !!address && !paused;
+  const active = exploring && !!address && !paused;
   const prior = useRef(active);
   const [failed,fail] = useState('');
   const idle = useRef<ReturnType<typeof setTimeout>>();
@@ -82,7 +85,7 @@ export function useSupply(props:Props) {
     job.current?.abort();
     prepare(false);
     think(false);
-    if (current.id!==activeId || !latest || current.legacy || current.rounds.length!==1 ||
+    if (!exploring || automationMode()!=='explore' || current.id!==activeId || !latest || current.legacy || current.rounds.length!==1 ||
         !current.cursor || !visible(card.current)) return;
     const controller = new AbortController();
     job.current=controller;
@@ -149,7 +152,9 @@ export function useSupply(props:Props) {
     setPaused(true);
     cancelExtra();
   });
-  const control = !allowed ? null : <>
+  const control = !allowed ? null : !exploring ? (
+    <span className="practice-muted">{modeNames[mode]} · 已暂停模型分析和自动补题</span>
+  ) : <>
     <button type="button" className="text-button practice-auto" aria-pressed={!stopped}
       onClick={()=>{ if (stopped) { fail(''); setPaused(false); } else stop(); }}
       title={stopped ? '从下一次作答开始按需补题' : supplement}>

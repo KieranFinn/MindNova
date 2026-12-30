@@ -21,7 +21,7 @@ class LoopbackProvider:
         await self.server.wait_closed()
 
 
-async def post_and_hang_up(path: str, body: dict, after: str | asyncio.Event) -> str:
+async def post_and_hang_up(path: str, body: dict, after: str | asyncio.Event, *, application=app) -> str:
     """像真实浏览器那样中途断开：直接走 ASGI 协议，收到 after 这段文字、或 after 事件发生后，报告连接已断。"""
     hung_up = after if isinstance(after, asyncio.Event) else asyncio.Event()
     received: list[str] = []
@@ -46,7 +46,7 @@ async def post_and_hang_up(path: str, body: dict, after: str | asyncio.Event) ->
         "headers": [(b"host", b"test"), (b"content-type", b"application/json")],
         "client": ("127.0.0.1", 1), "server": ("test", 80),
     }
-    await asyncio.wait_for(app(scope, receive, send), timeout=5)
+    await asyncio.wait_for(application(scope, receive, send), timeout=5)
     return "".join(received)
 
 

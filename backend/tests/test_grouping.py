@@ -4,7 +4,9 @@ import uuid
 
 import pytest
 
-from app.deps import get_discovery_service, get_model_profiles, get_relation_client
+from app.deps import get_model_profiles, get_relation_client
+from tests.legacy_graph import legacy_graph_client as client
+from tests.legacy_graph.deps import get_discovery_service
 from app.main import app
 from domain.matching import match_score
 from domain.model_profiles import ModelProfiles

@@ -15,6 +15,7 @@ from services import graph_views
 from services.discovery_service import DiscoveryService
 from services.drafts import discard_region
 from services.vector_cache import VectorCache, embeddings
+from tests.legacy_graph import legacy_graph_client as client
 from tests.http_helpers import LoopbackProvider, ask, new_region
 from tests.merge_helpers import forbid
 from tests.test_graph_views import change, path

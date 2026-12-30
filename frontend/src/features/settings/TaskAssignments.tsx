@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { realModelOnly } from '../../shared/shell';
+import { modeNames } from '../../shared/automation';
 import { useTaskPermission } from '../../shared/taskPermission';
 import { CAPABILITIES, installedRevision, originOf, profileFor, required, TASKS, usesLocalIntent } from '../../shared/profileTemplate';
 import type { IntentSource, ModelProfile, ModelProfiles, ModelSettings, ModelTask, TaskAssignments } from '../../shared/types';
@@ -9,7 +10,8 @@ import './taskAssignments.css';
 
 const localId = '@local'; // 模板编号不允许 @，此值只存在于选择框。
 const light: ModelTask[] = ['intent', 'nodeContext', 'coach'];
-const deep = (Object.keys(TASKS) as ModelTask[]).filter(t => t !== 'chat' && !light.includes(t));
+const available = (Object.keys(TASKS) as ModelTask[]).filter(t => t !== 'relation');
+const deep = available.filter(t => t !== 'chat' && !light.includes(t));
 
 interface Props {
   state: ModelProfiles;
@@ -34,7 +36,7 @@ export function TaskPanel({ state, settings, busy, focusIntent, onManage, onSave
   const focus = useRef<HTMLSelectElement>(null);
   const review = useTaskPermission(settings, 'nodeContext');
   const coach = useTaskPermission(settings, 'coach');
-  const { mode } = useIntentPolicy(settings);
+  const { mode, automation } = useIntentPolicy(settings);
   const localCoach = useLocalCoach();
   const current = { ...state, defaultId, tasks };
   const local = settings.localIntent;
@@ -43,7 +45,7 @@ export function TaskPanel({ state, settings, busy, focusIntent, onManage, onSave
   const ready = installedRevision(local);
   const device = local || embedded ? '本机 · Qwen3.5-2B' + (ready ? '' : '（未就绪）') : '本机不可用，跳过';
   const dirty = state.defaultId !== defaultId || source !== state.intentSource ||
-    (Object.keys(TASKS) as ModelTask[]).some(t => state.tasks[t] !== tasks[t]);
+    available.some(t => state.tasks[t] !== tasks[t]);
   const currentIntent = profileFor(current, 'intent');
   const toAPI = !embedded && currentIntent?.provider === 'openai' &&
     (usesLocalIntent(settings) || profileFor(state, 'intent')?.id !== currentIntent.id);
@@ -112,7 +114,7 @@ export function TaskPanel({ state, settings, busy, focusIntent, onManage, onSave
         aria-checked={localCoach.enabled} onClick={localCoach.toggle}>本机分析与调序<span aria-hidden="true" /></button>)}
     </div>;
   }
-  const targets = new Set((Object.keys(TASKS) as ModelTask[])
+  const targets = new Set(available
     .filter(t => t !== 'intent' || !embedded).map(t => profileFor(current,t))
     .filter(p => p?.provider === 'openai').map(p => originOf(p!.baseUrl)));
   return <form className="task-assignments" onSubmit={event => {
@@ -123,6 +125,9 @@ export function TaskPanel({ state, settings, busy, focusIntent, onManage, onSave
       <h3>轻量任务</h3>
       {local && needsLocal && <button type="button" className="text-button" onClick={onManage}>管理本机模型 ›</button>}
     </div>
+    {automation !== 'explore' && <p className="panel-description">
+      {modeNames[automation]}下，{automation === 'focus' ? '意图识别、' : ''}节点整理、练习分析和自动补题暂停。可提前调整模型和授权。
+    </p>}
     <fieldset className="task-group" aria-label="轻量任务" disabled={busy || state.locked}>
       {light.map(row)}
     </fieldset>

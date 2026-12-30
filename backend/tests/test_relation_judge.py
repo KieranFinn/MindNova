@@ -10,6 +10,7 @@ from domain.evidence import Evidence
 from domain.relation_judge import KINDS, Selection, findings, materials
 from domain.semantic import SYMMETRIC
 from infra import llm_client
+from tests.legacy_graph import legacy_graph_client as client
 from tests.http_helpers import ask, new_region
 from tests.test_model_profiles import KEY, put, route
 from tests.test_profile_connections import Provider

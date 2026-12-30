@@ -13,6 +13,8 @@ from domain.relation_search import Stopped
 from infra.db import Base, get_db
 from infra.llm_client import FakeLLMClient
 from services import relation_service
+from tests.legacy_graph import legacy_graph_client as client
+from tests.legacy_graph import legacy
 from tests.http_helpers import ask, new_region, post_and_hang_up
 
 
@@ -152,7 +154,7 @@ async def test_closing_the_preview_stops_the_work(client, monkeypatch):
         raise Stopped
 
     monkeypatch.setattr(relation_service, "_search", endless)
-    await post_and_hang_up(f"/api/v1/regions/{region['id']}/relations/preview", {}, started)
+    await post_and_hang_up(f"/api/v1/regions/{region['id']}/relations/preview", {}, started, application=legacy)
     assert ended == [True]
 
 

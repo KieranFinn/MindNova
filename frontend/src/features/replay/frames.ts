@@ -220,7 +220,7 @@ export function buildFrames(steps: TimelineStep[]): Frame[] {
           const same = nodes[id]?.placement === step.data.to;
           change(id, { placement: step.data.to });
           if (same) return `还原${named(id)}的位置`;
-          return `把${named(id)}${step.data.to === 'independent' ? '移入自由区' : '移回思维星图'}`;
+          return `把${named(id)}${step.data.to === 'independent' ? '移入自由区' : '移回图谱'}`;
         }
         const { before, parent } = step.data;
         const sources = (nodes[id]?.sources ?? []).filter(link => !(link.sourceId === before && link.kind === 'lift'));

@@ -5,11 +5,11 @@
 <p align="center">
   <a href="docs/features/windows.md#安装与更新"><img src="docs/images/button-windows.png" height="40" alt="Windows 版安装方法"></a>
   <a href="#安装"><img src="docs/images/button-mac.png" height="40" alt="Mac 版安装方法"></a>
-  <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2/MindNova-1.25.2-arm64.apk"><img src="docs/images/button-android.png" height="40" alt="下载安卓版 1.25.2 · ARM64 APK"></a>
+  <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.26.0/MindNova-1.26.0-arm64.apk"><img src="docs/images/button-android.png" height="40" alt="下载安卓版 1.26.0 · ARM64 APK"></a>
 </p>
 
 <p align="center">
-  Android 8.0+ · <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2/MindNova-1.25.2-arm64.apk">下载 1.25.2（ARM64 · 36.4 MB）</a> · <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2/SHA256SUMS.txt">SHA-256</a> · <a href="https://github.com/KieranFinn/MindNova/tree/android-1.25.2-src">安卓源码</a><br>
+  Android 8.0+ · <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.26.0/MindNova-1.26.0-arm64.apk">下载 1.26.0（ARM64 · 36.4 MB）</a> · <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.26.0/SHA256SUMS.txt">SHA-256</a> · <a href="https://github.com/KieranFinn/MindNova/tree/android-1.26.0-src">安卓源码</a><br>
   下载后打开 APK，按手机提示确认安装。更新请直接覆盖安装，保留原有资料。
 </p>
 
@@ -21,7 +21,7 @@
 
 [Android 使用手册和 3 段实录](docs/features/android.md)　·　[Mac 图解和讲解的新入口](docs/features/figures.md)
 
-Android 1.25.2 为图解、练习和预测等任务自动请求结构化输出，已有模板无需重新配置。详见[连接模型](docs/features/android.md#连接模型)和[手机操作](docs/features/android.md#在手机上操作)。
+Android 1.26.0 可以在图谱上按住预测虚节点 1 秒，左滑接受、右滑拒绝。松手生效，滑回原位可取消。接受只创建分支，首问由你确认发送。详见[手机操作](docs/features/android.md#在手机上操作)。
 
 基础手册收录 80 段视频，合计 13 分 30 秒。每项功能都配有案例、独立短片、操作步骤和结果核对。下载仓库后，打开 `docs/guide/index.html` 即可离线检索和播放。
 
@@ -64,7 +64,7 @@ Mac 本地版生成期间可以切换会话。点左栏「设置」上方的[后
 
 **Windows 10 / 11 x64** 请看 [Windows 安装与源码构建](docs/features/windows.md)。Windows 版请使用主分支提供的版本。[正式发布页](https://github.com/KieranFinn/MindNova/releases/latest)可能仍是早期版本，下载时请核对版本号。
 
-**Android 8.0 及以上**　64 位 ARM 手机和模拟器可[下载安卓版 1.25.2](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2/MindNova-1.25.2-arm64.apk)。更新前请先备份，遇到签名冲突请保留旧应用。详见[安卓安装与更新](docs/features/android.md#安装与更新)。
+**Android 8.0 及以上**　64 位 ARM 手机和模拟器可[下载安卓版 1.26.0](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.26.0/MindNova-1.26.0-arm64.apk)。更新前请先备份，遇到签名冲突请保留旧应用。详见[安卓安装与更新](docs/features/android.md#安装与更新)。
 
 手机上长按回答可引用原句或直接开始分支。宽表、公式和代码可以单独横向滑动。横屏可以并排看图和讲解、对照上题解析和新题。图谱分组与分区字号见[手机操作](docs/features/android.md#在手机上操作)。
 
@@ -132,7 +132,7 @@ Mac 1.21.0 在输入框上方显示[上下文用量条](docs/features/context.md
 
 在 Apple Silicon Mac 上，自动建议与节点整理都用内置模型时，可在回答输出期间[预读长回答](docs/features/models.md#回答预读)。无需更换聊天模型。
 
-在「设置 → 意图识别」中配置补全行为和运行策略。点顶部的当前模型，直达「任务分配」的意图识别一行。点「从这里分支」，灰字与虚节点随模型输出出现。在「高级设置 → 资源上限」可调整虚节点数量。Mac 本机版也可以选中表头、标题、正文或普通代码，点「就这句分支」。划词预测只暂存最近一次，详见[划词与草稿](docs/features/models.md#划词与草稿)。点虚节点查看首问，等文字完整后按 Tab 或 Enter 填入，修改后再发。开发版支持[桌面快捷键](docs/features/models.md#划词与草稿)和[安卓长按滑动](docs/features/android.md#在手机上操作)，可以直接接受或拒绝一条预测。切到别处再回来，仍可接着改。补全、新思路和分支可以共用[当前节点的进展](docs/features/context.md#节点笔记)。Mac 1.20.1 在作答保存后自动更新获准的[本机学习反馈](docs/features/context.md#练习与本机补全)。回到旧回答划词时，会取用当时保存且仍获准的背景。详见[发送键与意图设置](docs/features/models.md#发送键与意图设置)和[图解导出与容量](docs/features/figures.md#导出和容量)。
+在「设置 → 意图识别」中配置补全行为和运行策略。点顶部的当前模型，直达「任务分配」的意图识别一行。点「从这里分支」，灰字与虚节点随模型输出出现。在「高级设置 → 资源上限」可调整虚节点数量。Mac 本机版也可以选中表头、标题、正文或普通代码，点「就这句分支」。划词预测只暂存最近一次，详见[划词与草稿](docs/features/models.md#划词与草稿)。点虚节点查看首问，等文字完整后按 Tab 或 Enter 填入，修改后再发。桌面开发版支持[桌面快捷键](docs/features/models.md#划词与草稿)。安卓可[长按滑动](docs/features/android.md#在手机上操作)接受或拒绝一条预测。切到别处再回来，仍可接着改。补全、新思路和分支可以共用[当前节点的进展](docs/features/context.md#节点笔记)。Mac 1.20.1 在作答保存后自动更新获准的[本机学习反馈](docs/features/context.md#练习与本机补全)。回到旧回答划词时，会取用当时保存且仍获准的背景。详见[发送键与意图设置](docs/features/models.md#发送键与意图设置)和[图解导出与容量](docs/features/figures.md#导出和容量)。
 
 在「设置 → 模型管理」选择 OpenAI、DeepSeek 或「自定义」。Ollama、LM Studio 和其他兼容服务通过「自定义」连接。可手动获取列表或直接输入型号。查看[模型连接、下载和费用](docs/features/models.md)。
 

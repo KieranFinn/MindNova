@@ -4,6 +4,13 @@
 
 版本号怎么加：改样式、修毛病加最后一段（1.1.001 → 1.1.002）；加了新功能才加中间一段（1.1.002 → 1.2）；大改才加第一段。
 
+## 1.26.0
+
+Android · [下载 1.26.0](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.26.0/MindNova-1.26.0-arm64.apk) · [核对安装包](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.26.0/SHA256SUMS.txt)
+
+- 按住图谱中已经生成的预测虚节点 1 秒，左滑接受，右滑拒绝，松手生效。滑回原位可取消，轻点仍可预览首问。
+- 接受时创建分支，首问留待确认。拒绝只移除所选方向，已编辑的标题和问题仍能在草稿里找回。详见[手机操作](features/android.md#在手机上操作)。
+
 ## 1.25.2
 
 Android · [下载 1.25.2](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2/MindNova-1.25.2-arm64.apk) · [核对安装包](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2/SHA256SUMS.txt)

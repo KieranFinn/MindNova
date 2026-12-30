@@ -1,7 +1,15 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ideas, phrase, question, buttons, branch, nodes, fixture, checkPendingSelection, checkRenderedSelection } from './intentModel';
 import { composer, createRegion, currentTitle, regionId, selectTreeNode, send } from './helpers';
 import { androidChannel } from './androidChannel';
+
+export async function checkPartialDirection(page:Page,first:Locator) {
+  await first.click({button:'right',modifiers:['Shift']});
+  await expect(nodes(page)).toHaveCount(1);
+  await expect(buttons(page,'预览首问')).toHaveCount(0);
+  await first.click({modifiers:['Shift']}); // 首问仍在生成，只能预览。
+  await expect(page.locator('.intent-stream')).toHaveText(ideas[0].question.slice(0,3));
+}
 
 export function registerPhoneIntent() {
   test.use({ viewport: { width: 320, height: 658 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });

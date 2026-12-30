@@ -106,7 +106,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
             {research.available && ' · 本机只读资料 · 不自动发给模型'}
           </span>
         </div></div>
-        {!props.parked && <Companion/>}
+        {!props.parked && <Companion active={!onPhone || props.panes.drawer!=='left'}/>}
         <div className="header-side">
           {props.returnAction}
           <SearchButton panes={props.panes} />
@@ -207,6 +207,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
       )}
       {!branch && !held && merge?.kind !== 'writing' && props.drift?.banner}
       {!branch && !held && merge?.kind !== 'writing' && <Composer
+        phoneDraft={props.phoneDraft}
         pulse={props.drift?.pulse}
         intent={suggestNext && (!engine?.opening || opening) ? engine?.inline : undefined}
         source={opening && <Original text={opening.original} selected={!!prefix} />}

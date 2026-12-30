@@ -6,8 +6,11 @@ import { isCompletionKey, isComposingKey, isSubmitKey } from '../../shared/keybo
 import { onPhone } from '../../shared/shell';
 import type { InlineHint } from '../intent/useIntentEngine';
 import { ComposerAction, DismissPrediction } from './ComposerAction';
+import { useSendPause } from '../companion/useSendPause';
 
 export interface ComposerControls {
+  /** 安卓前台可见的草稿。即使文字相同，切换节点和分支方向也要重新计时。 */
+  phoneDraft?: string;
   inspiration?: Preview;
   /** 正在用离线演示模型，回答不是真的。 */
   offline: boolean;
@@ -55,7 +58,7 @@ function StreamingHint({ text }: { text: string }) {
 }
 
 export const Composer = memo(function Composer({
-  pulse,
+  pulse, phoneDraft,
   value, suggestedQuestion, inspiration, waitingForHistory, generating, error, settingsError, offline, modelWait, summaryNote, focusRequest,
   onChange, onSend, onCancel, onOpenSettings, references, mode, intent, branch, source, disclosure,
 }: ComposerProps) {
@@ -70,6 +73,7 @@ export const Composer = memo(function Composer({
   const waiting = !!intent?.busy && !generating;
   const stopPrediction = intent?.stop ?? intent?.dismiss;
   const action = generating ? 'stop' : ghost && !partial ? 'fill' : waiting && !value ? 'predict' : branch ? 'branch' : 'send';
+  useSendPause(input, composing, canSend ? phoneDraft : undefined, value);
   const signal = generating ? 'off' : waiting ? 'working' : intent?.failed ? 'failed'
     : (ghost && (inspiration || intent)) || (!value && branch?.hasOptions) ? 'ready'
     : disclosure || branch?.predictive || (source && intent) ? 'idle' : 'off';

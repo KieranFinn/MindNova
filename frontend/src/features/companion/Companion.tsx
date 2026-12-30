@@ -1,4 +1,4 @@
-import { createContext, memo, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createContext, memo, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { HOME, visible, type Place } from './route';
 import { configure, useCompanion } from './signals';
 import { Seed, Visual } from './Visual';
@@ -8,19 +8,18 @@ const KNOCKS = 10, GAP = 800;
 
 /** 平面的标志。球、环和卫星的位置与醒来后的桌宠一致，光泽、液面和环的厚度随 --depth 逐级长出来。 */
 const Emblem = memo(function Emblem() {
+  // 手机侧栏和标题栏会同时存在，渐变和裁剪只引用各自的 SVG。
+  const id=useId();
   return <svg viewBox="-36 -28 72 56" fill="none" aria-hidden="true">
     <defs>
-      <radialGradient id="emblem-glass" cx=".34" cy=".26" r=".85">
+      <radialGradient id={id+'-glass'} cx=".34" cy=".26" r=".85">
         <stop offset="0" stopOpacity=".1" /><stop offset=".62" stopOpacity=".22" /><stop offset="1" stopOpacity=".5" />
       </radialGradient>
-      <linearGradient id="emblem-orbit" gradientUnits="userSpaceOnUse" x1="-22" x2="22">
-        <stop offset="0" stopOpacity=".28" /><stop offset="1" />
-      </linearGradient>
-      <clipPath id="emblem-ball"><circle r="11.4" /></clipPath>
+      <clipPath id={id+'-ball'}><circle r="11.4" /></clipPath>
     </defs>
     <path className="emblem-orbit emblem-far" transform="rotate(-33)" d="M-21.5 0A21.5 8.4 0 0 1 21.5 0" />
-    <circle className="emblem-ball" r="11.4" /><circle className="emblem-glass" r="11.4" />
-    <path className="emblem-water" clipPath="url(#emblem-ball)" d="M-12 3.2Q-5 .8 0 3T12 2.6V12H-12Z" />
+    <circle className="emblem-ball" r="11.4" /><circle className="emblem-glass" fill={'url(#'+id+'-glass)'} r="11.4" />
+    <path className="emblem-water" clipPath={'url(#'+id+'-ball)'} d="M-12 3.2Q-5 .8 0 3T12 2.6V12H-12Z" />
     <path className="emblem-shine" d="M-7.6-4.6A8.9 8.9 0 0 1-2.6-8.5" />
     <g transform="rotate(-33)">
       <path className="emblem-orbit" d="M-21.5 0A21.5 8.4 0 0 0 21.5 0" />
@@ -29,9 +28,14 @@ const Emblem = memo(function Emblem() {
   </svg>;
 });
 
-/** 彩蛋。平时是一枚平面的标志，每点一下多一分立体，连点十下长成活的桌宠，中途停手便退回平面。
- *  不提示、不计入帮助，也不占用任何功能入口。 */
-export const Companion = memo(function Companion() {
+/** 只在当前可操作的标题栏接管画布。收起时也一起清掉尚未完成的连点。 */
+export const Companion = memo(function Companion({active=true}:{active?:boolean}) {
+  return active ? <LiveMark/> :
+    <span className="companion"><span className="companion-mark"><Emblem/></span></span>;
+});
+
+/** 彩蛋。每点一下多一分立体，连点十下醒来，中途停手便退回平面。 */
+function LiveMark() {
   const awake=useCompanion(s=>s.awake), here=useCompanion(s=>s.awake && s.at===HOME);
   const knocks=useRef({count:0,at:0});
   const [level,rise]=useState(0), [seeded,seed]=useState(false);
@@ -55,7 +59,7 @@ export const Companion = memo(function Companion() {
     {seeded && !here && <Seed depth={level/KNOCKS}/>}
     {here && <Visual place={HOME}/>}
   </span>;
-});
+}
 
 /** 同一个节点会同时出现在图谱和回放里，用前缀分开。 */
 export const PerchScope = createContext('node:');

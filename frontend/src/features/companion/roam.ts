@@ -1,4 +1,5 @@
 import { calm } from '../../shared/motion';
+import { onPhone } from '../../shared/shell';
 import { DROP, HOME, destination, drop, enqueue, pick, release, touch, visible, type Act, type Place, type Route, type Visit } from './route';
 import { useCompanion } from './signals';
 
@@ -59,7 +60,8 @@ function travel() {
   if (timer !== undefined && bound === next.place) return;
   clearTimeout(timer);
   bound = next.place;
-  if (next.quick || calm()) return arrive();
+  // 手机继续打字或点走时，立即交还发送键，不留下能被误点的淡出画面。
+  if (next.quick || (onPhone && state.at==='send') || calm()) return arrive();
   useCompanion.setState({ leaving:true });
   timer = setTimeout(arrive,OUT);
 }

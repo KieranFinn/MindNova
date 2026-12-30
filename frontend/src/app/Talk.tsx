@@ -1,4 +1,5 @@
 import { LiveComposer } from '../features/companion/signals';
+import { onPhone } from '../shared/shell';
 import { useStore } from 'zustand';
 import { useEvent } from '../shared/useEvent';
 import { inertRef } from '../shared/Linger';
@@ -78,6 +79,8 @@ function ActiveTalk({ app, parked = false, drift }: { app: AppModel; parked?: bo
       drift={drift}
       node={node}
       parked={parked}
+      phoneDraft={onPhone && !parked && !app.drawer && !app.settingsOpen && !app.graphFull && !app.dock.selected
+        ? node.id : undefined}
       nodes={app.nodes}
       messages={page?.messages ?? NO_MESSAGES}
       stream={chat.streams[node.id]}

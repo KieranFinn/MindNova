@@ -1,5 +1,6 @@
 /* 标志和桌宠共用一格，醒来、离开和回来都不挪动标题栏里的其他内容。 */
 .companion {
+  --depth: 0;
   position: relative; display: grid; place-items: center; flex: none; width: 72px; height: 56px;
   user-select: none; -webkit-user-select: none;
 }
@@ -19,7 +20,7 @@
 .emblem-ball { fill: color-mix(in srgb, var(--accent) 34%, var(--bg)); }
 .emblem-moon { fill: var(--accent); }
 /* 每点一下，光泽、液面和高光各多一分。 */
-.emblem-glass { fill: url(#emblem-glass); opacity: calc(3 * var(--depth)); }
+.emblem-glass { opacity: calc(3 * var(--depth)); }
 .emblem-water { fill: var(--accent); opacity: calc(1.6 * var(--depth) - .12); }
 .emblem-shine { stroke: var(--ink); stroke-width: 1.3; stroke-linecap: round; opacity: calc(2 * var(--depth) - .1); }
 .companion-visual[data-seed] canvas[data-renderer="webgl"] { opacity: calc((var(--depth) - .08) / .55); }

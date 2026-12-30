@@ -3,6 +3,7 @@ import { Perch } from '../companion/Companion';
 import { sendKey, shoo } from '../companion/roam';
 import { useContext, useEffect, useRef } from 'react';
 import { singlePress } from '../../shared/keyboard';
+import { onPhone } from '../../shared/shell';
 import { useIntentOption } from '../intent/preferences';
 import { driftStage, lightStyle, useLights, type Stage, type Light } from '../intent/lights';
 import './composerAction.css';
@@ -46,14 +47,15 @@ export function ComposerAction({ action, state, disabled, warning, run, pulse }:
   const live = useContext(LiveComposer);
   // 桌宠只顶替发送。停止、补全和停止预测要一下就生效，它不过来挡着。
   const sending = live && (action === 'send' || action === 'branch');
-  useEffect(() => sending ? sendKey.onPointerLeave : undefined, [sending]);
+  const hover = sending && !onPhone;
+  useEffect(() => hover ? sendKey.onPointerLeave : undefined, [hover]);
   const shooed = useRef(false);
   const pressed = useRef<Action>();
   const { icon, name } = actions[action];
   const help = action === 'fill' ? '补全到输入框，仍可修改' : action === 'stop' ? '停止回答 (Esc)' : name;
   const signal = state === 'failed' && warning ? warning : signals[state];
   const label = [signal, help].filter(Boolean).join(' · ');
-  return <div className="composer-action" data-signal={visible} title={label} {...(sending ? sendKey : undefined)}>
+  return <div className="composer-action" data-signal={visible} title={label} {...(hover ? sendKey : undefined)}>
     {visible !== 'off' && <Ring key={visible} stage={visible} light={lights[visible]} />}
     {overlay && <Ring key={pulse} stage={overlay} light={lights[overlay]} />}
     {visible === 'failed' && <span className="prediction-warning" aria-hidden="true">!</span>}

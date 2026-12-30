@@ -6,6 +6,8 @@ type Body = { canvas:HTMLCanvasElement; player?:Player; todo:((player:Player)=>v
 let body:Body | undefined;
 let retire:ReturnType<typeof setTimeout> | undefined;
 const KEEP = 20_000;
+/** 没有绘制能力时保留原来的发送箭头。 */
+export const canPaint = () => body?.canvas.dataset.renderer === 'webgl';
 
 function withPlayer(use:(player:Player)=>void) {
   if (body?.player) use(body.player);

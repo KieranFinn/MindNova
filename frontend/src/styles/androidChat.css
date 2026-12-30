@@ -13,10 +13,12 @@
 [data-shell="android"] .conversation-header .header-side .capsule-return {
   max-width: min(21vw, 12em); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-[data-shell="android"] .conversation-header :is(.companion, .companion-mark) {
+[data-shell="android"] :is(.companion, .companion-mark) {
   width: var(--touch); height: var(--touch);
 }
-[data-shell="android"] .conversation-header .companion-mark svg { width: 88%; margin-inline: auto; }
+[data-shell="android"] .companion-mark svg { width: 88%; margin-inline: auto; }
+[data-shell="android"] .brand-row .companion { margin-inline: calc(-1 * var(--s-8)); }
+[data-shell="android"] .phone-brand .companion { margin: 0; }
 [data-shell="android"] .conversation-header .header-side .icon-button svg { width: 19px; height: 19px; stroke-width: 1.55; }
 [data-shell="android"] .conversation-header .conversation-title { margin-left: 0; }
 [data-shell="android"] .pane-switch {
@@ -72,7 +74,6 @@
 }
 [data-shell="android"] .phone-opening { align-items: center; justify-content: center; gap: var(--s-12); }
 [data-shell="android"] .phone-opening .phone-brand { flex: none; font-size: var(--f-24); gap: var(--s-12); }
-[data-shell="android"] .phone-opening .brand-mark { width: var(--s-48); height: var(--s-48); }
 [data-shell="android"] .phone-opening .thinking { margin: 0; }
 [data-shell="android"] .welcome-content { padding-inline: var(--phone-inset); }
 [data-shell="android"] .first-connection h1 { margin-bottom: var(--s-8); }
@@ -133,6 +134,7 @@
   background-clip: padding-box; border: var(--s-6) solid transparent;
 }
 [data-shell="android"] .composer-row .send-button svg { width: 19px; height: 19px; stroke-width: 1.7; }
+[data-shell="android"] .send-button .companion-perch { width: var(--s-48); height: var(--s-48); }
 [data-shell="android"] .composer-row .intent-light { inset: var(--s-4); }
 [data-shell="android"] .composer-row [data-signal="idle"] .intent-light::before { opacity: .18; }
 [data-shell="android"] .composer-row .composer-action .intent-light::before,

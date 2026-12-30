@@ -1,4 +1,4 @@
-// 启动图和页面共用几何与光照。只有系统自适应图标绘制绿底。
+// 系统启动图沿用桌面图标的前景。只有系统自适应图标绘制绿底。
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const resources = '../../android/app/src/main/res/';
@@ -26,23 +26,7 @@ const shapes = [
   ['#965124', circle(81.8, 19.5, 9.2)],
   ['moon', circle(81.8, 19.1, 8.6)],
 ];
-const defs = Object.entries(paints).map(([id,[kind,p,colors]]) => {
-  const [x,y,r,b] = p;
-  const at = kind === 'linear' ? `x1="${x}" y1="${y}" x2="${r}" y2="${b}"` : `cx="${x}" cy="${y}" r="${r}"`;
-  return `    <${kind}Gradient id="${id}" gradientUnits="userSpaceOnUse" ${at}>` +
-    colors.map((c,i) => `<stop offset="${i/(colors.length-1)}" stop-color="${c}"/>`).join('') + `</${kind}Gradient>`;
-});
-const paths = shapes.map(([color,d,tilt]) =>
-  `  <path${tilt ? ' transform="rotate(-36 50 50)"' : ''} fill="${paints[color] ? 'url(#'+color+')' : color}" d="${d}"/>`);
 const note = '<!-- 由 frontend/apps/androidIcon.mjs 生成 -->';
-put('../src/app/Orbit.svg', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
-  ${note}
-  <defs>
-${defs.join('\n')}
-  </defs>
-${paths.join('\n')}
-</svg>
-`);
 function paint(color) {
   if (!paints[color]) return '';
   const [kind,[x,y,r,b],colors] = paints[color];

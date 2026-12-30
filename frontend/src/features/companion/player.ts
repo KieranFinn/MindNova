@@ -19,6 +19,8 @@ const parseColor = (value:string) => {
 export function createPlayer(canvas:HTMLCanvasElement) {
   const page=canvas.ownerDocument, data=canvas.dataset;
   const media=matchMedia('(prefers-reduced-motion: reduce)');
+  const phone=page.documentElement.dataset.shell==='android';
+  let awaken=phone;
   let mind:Mind={finish:0}, visible=false, hands=false, frame=0, last=0, opened=-1e4, began=0;
   // 醒之前随点击一级级长出体积。tint 是标志的主题色，醒来后慢慢换成心情的颜色。
   let grown=1, growing=1, tint=0;
@@ -121,6 +123,14 @@ export function createPlayer(canvas:HTMLCanvasElement) {
   // 标志里的球比桌宠小一圈，长大的过程先慢后快再慢。
   const size=()=>.7125+.2875*grown*grown*(3-2*grown);
 
+  function play(name:Act) {
+    if (name==='hatch') awaken=false;
+    if (stopped()) return;
+    if (name==='hatch') opened=performance.now()+240;
+    const [mood,move]=acts[name];
+    pet.pose.play(mood,move);
+  }
+
   function animate(now:number) {
     frame=0;
     if (!shown() || !glass || stopped()) return;
@@ -128,6 +138,12 @@ export function createPlayer(canvas:HTMLCanvasElement) {
     const elapsed=last ? now-last : 16;
     if (last && elapsed<32) return;
     last=now;
+    // 恢复时要等画布真正可见。预热或后台加载的时间不占用变身动画。
+    if (awaken && pet.free && !pet.dormant) {
+      grown=0;
+      tint=1;
+      play('hatch');
+    }
     pet.attend(seat(),mind.look);
     const watching=pet.near>.2 ? '' : undefined;
     if (data.watching!==watching) { if (watching===undefined) delete data.watching; else data.watching=watching; }
@@ -197,7 +213,10 @@ export function createPlayer(canvas:HTMLCanvasElement) {
     unbind?.();
     unsense?.();
     unbind=unsense=undefined;
-    if (stopped()) for (let i=0;i<60;i++) pet.tick(1/120);
+    if (stopped()) {
+      awaken=false;
+      for (let i=0;i<60;i++) pet.tick(1/120);
+    }
     else {
       unsense=pet.sense(canvas);
       if (hands && canvas.parentElement) unbind=pet.interact(canvas.parentElement,canvas);
@@ -211,7 +230,11 @@ export function createPlayer(canvas:HTMLCanvasElement) {
   theme.observe(canvas.closest('[data-theme]') ?? page.documentElement,{attributes:true,attributeFilter:['data-theme','data-shifting']});
   resize.observe(canvas);
   intersection.observe(canvas);
-  page.addEventListener('visibilitychange',refresh);
+  const visibility=()=>{
+    if (phone && page.hidden && pet.free && !stopped()) awaken=true;
+    refresh();
+  };
+  page.addEventListener('visibilitychange',visibility);
   media.addEventListener('change',rest);
   canvas.addEventListener('webglcontextlost',lost);
   canvas.addEventListener('webglcontextrestored',refresh);
@@ -226,6 +249,7 @@ export function createPlayer(canvas:HTMLCanvasElement) {
       const changed=hands!==touchable || bound!==canvas.parentElement;
       hands=touchable;
       bound=canvas.parentElement;
+      if (phone && changed && hands && bound?.closest('.drawer-open')) awaken=true;
       lift(false);
       if (fresh) pet.land();
       if (changed) rest(); else refresh();
@@ -245,6 +269,7 @@ export function createPlayer(canvas:HTMLCanvasElement) {
     /** 标志长出几分体积，满了就是醒来。 */
     grow(depth:number) {
       if (depth<1) {
+        awaken=false;
         if (!pet.dormant) { pet.dormant=true; pet.pose.hush(true); grown=growing=0; tint=1; }
         if (depth>growing) pet.nudge(depth);
         growing=depth;
@@ -258,13 +283,7 @@ export function createPlayer(canvas:HTMLCanvasElement) {
       if (!pet.dormant) tint=0;
       refresh();
     },
-    act(name:Act) {
-      if (stopped()) return;
-      // 从标志里出来时先是一颗空玻璃球，随后睁眼。
-      if (name==='hatch') opened=performance.now()+240;
-      const [mood,move]=acts[name];
-      pet.pose.play(mood,move);
-    },
+    act:play,
     dispose() {
       stop();
       unbind?.();
@@ -273,7 +292,7 @@ export function createPlayer(canvas:HTMLCanvasElement) {
       intersection.disconnect();
       theme.disconnect();
       media.removeEventListener('change',rest);
-      page.removeEventListener('visibilitychange',refresh);
+      page.removeEventListener('visibilitychange',visibility);
       canvas.removeEventListener('webglcontextlost',lost);
       canvas.removeEventListener('webglcontextrestored',refresh);
       glass?.dispose();

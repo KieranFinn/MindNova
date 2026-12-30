@@ -42,7 +42,7 @@ function containCard(e:React.PointerEvent<HTMLDivElement>) {
   spot.style.setProperty('--expanded',w+'px');
   spot.style.setProperty('--dx',Math.min(frame.right-w/2-5,Math.max(frame.left+w/2+5,x))-x+'px');
   spot.style.setProperty('--dy',Math.min(frame.bottom-38,Math.max(frame.top+38,y))-y+'px');
-  spot.dataset.tip=y-frame.top>83?'above':'below';
+  spot.dataset.tip=y-frame.top>94?'above':'below';
 }
 
 /** 外面一层只管登场和退场，里面的卡片管平时的状态：状态变来变去，不会让登场再演一遍。 */
@@ -112,6 +112,7 @@ export const GraphNode = memo(function GraphNode({ id, data, selected }: NodePro
       <Handle type="target" position={Position.Top} isConnectable={false} />
       {dot ? <div className={'star-spot'+(dot.cool?' cool':'')+(data.generating?' busy':'')}
         data-tier={dot.tier} onPointerEnter={containCard}
+        onPointerDown={event=>{delete event.currentTarget.dataset.tip;}}
         style={{'--dot':dot.radius*2+'px','--hit':dot.hit+'px'} as React.CSSProperties}>
         {card}
         {selected && <i className="star-ring" aria-hidden="true"><i/></i>}

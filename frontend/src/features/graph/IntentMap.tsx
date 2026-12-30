@@ -5,6 +5,7 @@ import type { Topic } from './layout';
 import { predictionLayout } from './predictionLayout';
 import { GraphView } from './GraphView';
 import { useMapBox } from './useMapBox';
+import { useDirectionSwipe } from './useDirectionSwipe';
 import { MapPages } from './MapPages';
 import { chooseBranch } from '../companion/roam';
 
@@ -37,11 +38,22 @@ export function IntentMap({ parent, pad, full, leaveFull, showAll }: {
     const area = event.currentTarget.getBoundingClientRect(), rect = card.getBoundingClientRect();
     const width = Math.min(166,area.width - 8);
     const left = Math.max(4,Math.min(area.width-width-4,rect.left-area.left+(rect.width-width)/2));
-    const side = rect.top - area.top >= 44 ? {bottom:area.bottom-rect.top+6} : {top:rect.bottom-area.top+6};
+    const side = rect.top - area.top >= 62 ? {bottom:area.bottom-rect.top+6} : {top:rect.bottom-area.top+6};
     setHover({id,size,style:{left,width,...side}});
   };
+  const direction = (id:string) => id === parent.id ? undefined : rows.find(row => id === 'intent-' + row.id);
+  const scope = pad.readyForShortcut && !menu ? JSON.stringify([pad.key,ids,tree.page,full]) : undefined;
+  const swipe = useDirectionSwipe(scope,(id,action)=>{
+    const item = direction(id);
+    if (!item || !tree.shown[id] || !scope) return;
+    if (action==='accept') {
+      leaveFull();
+      chooseBranch('node:'+id);
+    }
+    pad.applyDirection(item,action);
+  });
   const choose = (id:string, click?:React.MouseEvent) => {
-    const item = id === parent.id ? undefined : rows.find(row => id === 'intent-' + row.id);
+    const item = direction(id);
     if (id !== parent.id && !item) return;
     leaveFull();
     if (item) chooseBranch('node:'+id);
@@ -55,13 +67,17 @@ export function IntentMap({ parent, pad, full, leaveFull, showAll }: {
       <button type="button" onClick={showAll}>看全图</button>
     </div>
     <div className="scope-canvas intent-map" ref={box} onPointerOver={point} onPointerLeave={hide}
-      onPointerDownCapture={hide} onWheelCapture={hide} onKeyDownCapture={hide}>
+      onPointerDownCapture={hide} onTouchStartCapture={swipe.start} onWheelCapture={hide} onKeyDownCapture={hide}>
       {/* 先测量右栏再挂载。分页变动时让画布只接收新页中的节点和尺寸。 */}
       {dock && <GraphView scene={'intent:'+pad.key+':'+tree.page} slots={tree.slots} freshPrediction={pad.fresh}
         nodes={tree.shown} positions={tree.positions} activeNodeId={tree.shown[selected] ? selected : parent.id}
-        layoutSize={size} localTree={tree.across ? 'wide' : 'rows'} dock={dock} onSelect={choose} onMenu={present} />}
+        layoutSize={size} localTree={tree.across ? 'wide' : 'rows'} dock={dock} onSelect={choose}
+        onMenu={(id,_,click) => { if (!pad.rejectItem(direction(id),click)) present(id); }} />}
       {hover && hover.size === size && tree.shown[hover.id] && pad.shortcut &&
         <span key={hover.id} className="intent-shortcut" role="tooltip" style={hover.style}>{pad.shortcut}</span>}
+      {swipe.cue && <div className="intent-swipe" style={{top:swipe.cue.top}} data-action={swipe.cue.action}>
+        <span>← 接受</span><span>拒绝 →</span>
+      </div>}
     </div>
     {menu && tree.shown[menu] && <Modal title={tree.shown[menu].title} onClose={() => present(undefined)}>
       <div className="modal-actions">

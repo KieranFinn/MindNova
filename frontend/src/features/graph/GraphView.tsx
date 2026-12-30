@@ -187,7 +187,10 @@ function Canvas({ freshPrediction,slots,star,followSelection,
   });
   const menu: NodeMouseHandler = useEvent((event, node) => {
     event.preventDefault();
-    if (nodes[node.id]) (onMenu ?? spaces?.showMenu)?.(node.id, { x: event.clientX, y: event.clientY });
+    if (!nodes[node.id]) return;
+    const at = { x: event.clientX, y: event.clientY };
+    if (onMenu) onMenu(node.id, at, event);
+    else spaces?.showMenu(node.id, at);
   });
   const zoomHere: NodeMouseHandler = useEvent((_, node) => {
     const zoom = overview ? Math.min(1.8, Math.max(1.1, currentView().zoom * 1.4)) : 1.1;

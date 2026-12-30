@@ -30,6 +30,13 @@ interface Handoff {
   picked?: string;
 }
 
+function directionShortcut(event:React.MouseEvent | undefined, button:0|2) {
+  return event?.button === button && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey
+    && (button === 2 || event.detail > 0);
+}
+
+const written = (draft?:Draft) => !!(draft?.title?.trim() || draft?.text.trim());
+
 /** 预览只引用来源。用户手写按方向的稳定编号保存，即使某条流中止也不丢。 */
 export function useBranchPad(flow:ReturnType<typeof useChatPrediction>,
   {owner,nodes,messages,present,focusInput,selectGraph,create}:Options) {
@@ -60,7 +67,7 @@ export function useBranchPad(flow:ReturnType<typeof useChatPrediction>,
   },[owner,answer,mapping,key,preview,known,page?.rows,limit,nodes]);
   // 更新方向只替换模型内容。已改写的方向即使不再被推荐，也能从原位置找回自己的文字。
   const detached = page ? Object.keys(page.edits).filter(id => id &&
-    (page.edits[id].title?.trim() || page.edits[id].text.trim()) && !rows.some(row => row.id === id)) : [];
+    written(page.edits[id]) && !rows.some(row => row.id === id)) : [];
   const chosen = page?.picked;
   const pick = rows.find(row => row.id === chosen);
   const draftKey = pick?.id ?? (chosen && page?.edits[chosen] ? chosen : '');
@@ -68,8 +75,8 @@ export function useBranchPad(flow:ReturnType<typeof useChatPrediction>,
   const suggestion = draftKey ? pick?.question : phrase ?? undefined;
   const partial = !!(draftKey ? map && !preview?.some(r => map.id+'/'+r.index === draftKey && r.complete)
     : question && !(fromChat ? question.frame?.firstComplete : question.frame?.complete));
-  const readyToCreate = !!(known && page?.rows?.length && !page.empty);
-  const shortcut = useTip()('Shift＋单击创建分支');
+  const readyForShortcut = !!(known && page?.rows?.length && !page.empty);
+  const shortcut = useTip()('Shift＋左键创建分支\nShift＋右键拒绝方向');
   const active = owner && page && !owner.lockedBy && !owner.virtual && !!answer;
   const anchor = owner && answer && { nodeId:owner.id, messageId:answer.id, selection };
   const mutate = useEvent((edit:(item:Page)=>void) => {
@@ -137,21 +144,39 @@ export function useBranchPad(flow:ReturnType<typeof useChatPrediction>,
     transfer({ child:viewKey(child,-1), model, source:owner, answer, selection, occurrence, key,
       text:hint, picked:field || undefined });
   });
-  const pickItem = useEvent((item?:Row|string, click?:React.MouseEvent) => {
-    if (!active || !owner || !present(owner.id)) return;
-    const target = typeof item === 'string' ? undefined : item && rows.find(row => row.id === item.id);
-    if (typeof item === 'string' ? !detached.includes(item) : item && !target) return;
-    // 只接受本次点击的完整方向。预览中的半句、键盘激活和旧草稿均无创建权限。
-    if (target && readyToCreate && click?.shiftKey && click.button === 0
-        && click.detail > 0 && !click.ctrlKey && !click.metaKey && !click.altKey) {
+  // 鼠标和触屏只操作当前页已生成的方向，不能把流式预览、独立草稿或旧手势当成正式方向。
+  const applyDirection = useEvent((item:Row, action:'accept'|'reject') => {
+    if (!active || !owner || !present(owner.id) || !readyForShortcut) return;
+    const target = rows.find(row => row.id === item.id);
+    if (!target) return;
+    if (action === 'accept') {
       const saved = page.edits[target.id];
       const title = shortTitle(saved?.title?.trim() || target.title);
       const content = (selection ? quote(selection) : '') + (saved?.text || target.question);
       return accept(page.id,title,content,false,target.id);
     }
+    mutate(p => {
+      if (p.model !== model || !p.rows?.some(row => row.id === item.id)) return;
+      // 保留空数组表示这批已处理完，重开不补发。手写内容仍由独立草稿持有。
+      p.rows = p.rows.filter(row => row.id !== item.id);
+      if (p.picked === item.id && !written(p.edits[item.id])) delete p.picked;
+    });
+  });
+  const pickItem = useEvent((item?:Row|string, click?:React.MouseEvent) => {
+    if (!active || !owner || !present(owner.id)) return;
+    const target = typeof item === 'string' ? undefined : item && rows.find(row => row.id === item.id);
+    if (typeof item === 'string' ? !detached.includes(item) : item && !target) return;
+    if (target && readyForShortcut && directionShortcut(click,0)) return applyDirection(target,'accept');
     mutate(p => { p.picked = typeof item === 'string' ? item : target?.id; });
     bump(n => n+1);
     focusInput();
+  });
+  const rejectItem = useEvent((item?:Row, click?:React.MouseEvent) => {
+    if (!item || !click || !directionShortcut(click,2)) return false;
+    click.preventDefault();
+    click.stopPropagation();
+    applyDirection(item,'reject');
+    return true;
   });
   const child = handoff && owner && !owner.rounds && !messages?.length && handoff.model === model &&
     viewKey(owner,-1) === handoff.child && (handoff.picked ? mapping : first) ? handoff : undefined;
@@ -180,8 +205,8 @@ export function useBranchPad(flow:ReturnType<typeof useChatPrediction>,
   const pad = active && anchor && answer && owner ? {
     key:page.id, anchor, answer, selection, predictive, rows, detached, pick, focus, edit, draft, draftKey,
     draftLabel:(id:string)=>shortTitle(page.edits[id]?.title || page.edits[id]?.text || ''),
-    fresh:arriving === answer.id, limit, shortcut:readyToCreate ? shortcut : undefined,
-    accept, close, pickItem, stop, suggestion, partial,
+    fresh:arriving === answer.id, limit, shortcut:readyForShortcut ? shortcut : undefined,
+    accept, close, pickItem, rejectItem, applyDirection, readyForShortcut, stop, suggestion, partial,
     empty:predictive && known && page.empty && !map && !question,
     thinking:!!question && !question.studyStamp, mapping:!!map && !map.studyStamp, failed:!!firstError, mapFailed:!!mapError, failure:firstError ?? mapError,
   } : undefined;

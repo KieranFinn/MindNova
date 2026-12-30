@@ -38,7 +38,7 @@ export interface GraphViewProps {
   /** 位置变化时滑过去要多久，毫秒。 */
   glide?: number;
   onSelect: (nodeId: string, click?: React.MouseEvent) => void;
-  onMenu?: (id: string, at: Point) => void;
+  onMenu?: (id: string, at: Point, click?: React.MouseEvent) => void;
   /** 哪一边被清单盖住了。盖着的时候只在露出来的地方看，拿掉以后回到原来的视角。 */
   covered?: Covered | null;
   /** 不给就不能拖动。 */

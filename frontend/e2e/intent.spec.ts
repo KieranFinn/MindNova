@@ -304,6 +304,9 @@ test('真实分段先显示标题和灰字，末项抵达不推移首项，切�
       await expect.poll(()=>tip.evaluateAll(list=>list.length ? Number(getComputedStyle(list[0]).opacity) : 0),
         {timeout:2300,intervals:[15,30,45]}).toBeGreaterThan(0);
       await page.screenshot({path:artifact('live-tip.png')});
+      await first.click({button:'right',modifiers:['Shift']});
+      await expect(nodes(page)).toHaveCount(1);
+      await expect(buttons(page,'预览首问')).toHaveCount(0);
       await first.click({modifiers:['Shift']}); // 首问仍在生成，只能预览。
       await expect(page.locator('.intent-stream')).toHaveText(ideas[0].question.slice(0,3));
       await input.press('Tab');

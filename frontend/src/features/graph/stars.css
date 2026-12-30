@@ -129,7 +129,7 @@
     transition-delay:105ms;
   }
   .stellar .graph-canvas:not([data-node-dragging]) .star-spot:hover .graph-node > :is(strong, span, svg) { opacity:1; transition:opacity .12s .22s; }
-  .stellar .graph-canvas:not([data-node-dragging]) .star-spot:hover .intent-shortcut { display:block; }
+  .stellar .graph-canvas:not([data-node-dragging]) .star-spot[data-tip]:hover .intent-shortcut { display:block; }
 }
 @media (prefers-reduced-motion:no-preference) {
   .star-spot.busy .graph-node { animation:star-pulse 1.5s ease-in-out infinite; }

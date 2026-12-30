@@ -153,16 +153,18 @@ export function StarMap({full,tidy,transferring,pad,parent,leaveFull,hidePredict
     parent&&remaining?{parent:parent.id,remaining}:undefined),[nodes,positions,size,plane,parent,remaining]);
   const pick=pad?.pick&&'intent-'+pad.pick.id;
   const active=pick&&nodes[pick]?pick:props.activeNodeId;
+  const direction=(id:string)=>pad?.rows.find(r=>'intent-'+r.id===id);
   const choose=(id:string,click?:React.MouseEvent)=>{
     if(pad && (id===parent?.id||nodes[id]?.predicted)){
-      const row=pad.rows.find(r=>'intent-'+r.id===id);
+      const row=direction(id);
       if(!row&&id!==parent?.id)return;
       leaveFull?.();
       if(row)chooseBranch('node:'+id);
       pad.pickItem(row,click);
     }else if(props.nodes[id]) props.onSelect(id,click);
   };
-  const showMenu:NonNullable<Props['onMenu']>=(id,at)=>{
+  const showMenu:NonNullable<Props['onMenu']>=(id,at,click)=>{
+    if(pad&&nodes[id]?.predicted&&pad.rejectItem(direction(id),click))return;
     if(pad&&(id===parent?.id||nodes[id]?.predicted))present(id);
     else (props.onMenu??props.spaces?.showMenu)?.(id,at);
   };

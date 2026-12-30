@@ -104,6 +104,7 @@ export function BranchComposer({ pad, controls, note }: Props) {
         {pad.detached.map((id,i)=><option key={id} value={id}>{i+1} · {pad.draftLabel(id)}</option>)}
       </select>}
       {pad.rows.map(row => <button type="button" key={row.id} title={pad.shortcut}
+        onContextMenu={event => pad.rejectItem(row,event)}
         aria-pressed={row === pick} onClick={event => pad.pickItem(row,event)}>{row.title}</button>)}
     </div>}
   </div>;

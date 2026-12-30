@@ -8,6 +8,8 @@ import { Talk } from './app/Talk';
 import { useApp } from './app/useApp';
 import { AnalysisSettings } from './features/analysis/AnalysisAccess';
 import { CapsuleGhost } from './features/capsule/CapsuleGhost';
+import { AndroidPicker } from './shared/AndroidPicker';
+import { onPhone } from './shared/shell';
 
 /** 只负责把各块摆好：数据和动作在 app/useApp.ts，画面在 features 里。 */
 export default function App() {
@@ -29,6 +31,7 @@ export default function App() {
       {!app.firstUse && <InteractionDivider {...app.sides} dock={!!app.dock.item} />}
       {!app.firstUse && <SideLights app={app} />}
       <Dialogs app={app} />
+      {onPhone && <AndroidPicker shell={app.shell} />}
       <CapsuleGhost held={app.drag.held} ghost={app.drag.ghost} />
     </div>
   );

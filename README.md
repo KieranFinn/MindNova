@@ -21,6 +21,8 @@
 
 [Android 使用手册和 3 段实录](docs/features/android.md)　·　[Mac 图解和讲解的新入口](docs/features/figures.md)
 
+Android 1.24.3 本地版的单选列表和光效配色跟随应用主题，见[手机选择面板](docs/features/android.md#手机选择面板)。上方下载链接仍指向已发布的 1.24.2。
+
 基础手册收录 80 段视频，合计 13 分 30 秒。每项功能都配有案例、独立短片、操作步骤和结果核对。下载仓库后，打开 `docs/guide/index.html` 即可离线检索和播放。
 
 [提出第一问](docs/guide/lessons/region.md)　·　[沿原句分支](docs/guide/lessons/sentence.md)　·　[操作交互图解](docs/guide/lessons/figure-create.md)　·　[备份对话](docs/guide/lessons/backup.md)

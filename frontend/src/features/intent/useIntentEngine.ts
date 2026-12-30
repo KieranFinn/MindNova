@@ -5,6 +5,7 @@ import type { Anchor, ConversationNode, Message, ModelSettings, Region } from '.
 import { useEvent } from '../../shared/useEvent';
 import { useInspiration } from '../inspiration/useInspiration';
 import { bindAnswer } from './model';
+import { failureText } from './jobs';
 import { clearBook, forgetOldSelections, proof } from './notebook';
 import { branchPlan } from './preferences';
 import { useBranchPad } from './useBranchPad';
@@ -100,7 +101,8 @@ export function useIntentEngine(options: Options) {
   },[wake,bound?.key,blocked,occupied,jobs,recover]);
   const partial = !!(opening?.partial || intro?.partial || pending && !pending.frame?.complete);
   const busy = !!(opening?.busy || pending || intro?.busy);
-  const failed = !!(bound && jobs.failed(bound.key,'chat') || intro && jobs.failed(intro.key,'opening'));
+  const failure = (bound && jobs.failure(bound.key,'chat')) || (intro && jobs.failure(intro.key,'opening'));
+  const failed = !!failure;
   const dismiss = useEvent(() => {
     if (opening) return opening.dismiss();
     if (!key) return;
@@ -123,7 +125,7 @@ export function useIntentEngine(options: Options) {
     if (picked) { choose(undefined); fold(key); }
   });
   const inline: InlineHint | undefined = !pad && !inspiration.preview && (opening || key && key !== dismissed) && (text || busy || failed)
-    ? { text, partial, related:picked && idea ? idea.title : undefined, busy, failed, dismiss, fill } : undefined;
+    ? { text, partial, related:picked && idea ? idea.title : undefined, busy, failed, warning:failureText(failure), dismiss, fill } : undefined;
   const note = target && (first || mapping) ? branchPlan(first,mapping) + target.to + (target.local ? '' : '，可能收费。') : undefined;
   const trigger = useMemo(() => ({ active:pad?.anchor.messageId, open, note }), [pad?.anchor.messageId,open,note]);
   const disclosure = target && (chat || owner?.regionId !== 'capsules' && (autoFirst || autoMap))

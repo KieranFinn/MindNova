@@ -29,6 +29,13 @@ class LLMError(RuntimeError):
         self.code = code
 
 
+class LLMOutputLimit(LLMError):
+    """服务明确以 length 结束。断网、超时和取消不能据此恢复结果。"""
+
+    def __init__(self, message: str):
+        super().__init__("llm_interrupted", message)
+
+
 class UnitOfWork(Protocol):
     async def commit(self) -> None: ...
 

@@ -85,7 +85,8 @@ async def test_timeout_and_end_are_distinct(monkeypatch, parts, code):
     assert len(calls) == 1 and closed == [True]
 
 
-@pytest.mark.parametrize("task", ["NODE_BASIS_JSON", "PRACTICE_COACH_JSON", "INTENT_COMBINED_JSON"])
+@pytest.mark.parametrize("task", ["NODE_BASIS_JSON", "PRACTICE_COACH_JSON", "INTENT_COMBINED_JSON",
+                                 "INTENT_CHAT_JSON", "INTENT_BRANCH_JSON", "INTENT_BRANCHES_JSON"])
 async def test_lightweight_tasks_only_send_once(monkeypatch, task):
     client, calls, _ = wire(monkeypatch, b"private", status=400)
     client.output_limit = None
@@ -93,8 +94,7 @@ async def test_lightweight_tasks_only_send_once(monkeypatch, task):
         messages = [{"role": "system", "content": task + "\n只输出 JSON"}, *PROMPT]
         _ = [x async for x in client.chat_stream(messages, json_output=True)]
     assert len(calls) == 1
-    if task == "INTENT_COMBINED_JSON":
-        assert json.loads(calls[0].content)["max_tokens"] == 2048
+    assert "max_tokens" not in json.loads(calls[0].content)
 
 
 @pytest.mark.parametrize("status, count, probe", [(307, 1, False), (400, 2, False), (400, 1, True), (429, 1, False)])

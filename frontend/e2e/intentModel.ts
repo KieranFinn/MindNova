@@ -26,6 +26,7 @@ type ModelCall = {system:string;messages:Call[]; max?: number};
 
 export async function fixture(page:Page, work:(calls:ModelCall[])=>Promise<void>, options:{
   answer?:string;
+  limited?:boolean;
   many?:number; slow?:boolean; broken?:boolean; noChat?:boolean; delayAnswer?:boolean; gate?: (stage:number)=>Promise<void>; fromChat?:boolean;
 }={}) {
   const calls:ModelCall[]=[];
@@ -58,7 +59,10 @@ export async function fixture(page:Page, work:(calls:ModelCall[])=>Promise<void>
         const delta = (part:string, finish_reason:string|null=null) => res.write('data: '+JSON.stringify({
           id:'sim',object:'chat.completion.chunk',model:'fixture',choices:[{index:0,delta:{content:part},finish_reason}],
         })+'\n\n');
-        if (options.gate) {
+        if (options.limited) {
+          delta(JSON.stringify({ completion:phrase, branches:branches.slice(0,1) }).slice(0,-2)
+            + ',{"title":"未完成方向","question":"还没写完', 'length');
+        } else if (options.gate) {
           let offset = 0;
           const chunks=[branches[0].question.slice(0,3),branches[0].question+'"',branches[1].title+'"'];
           for (const [index,segment] of chunks.entries()) {
@@ -82,7 +86,9 @@ export async function fixture(page:Page, work:(calls:ModelCall[])=>Promise<void>
     }
     if (res.destroyed) return;
     res.writeHead(200,{'Content-Type':'text/event-stream'});
-    const frame = { id:'sim',object:'chat.completion.chunk',model:'fixture',choices:[{index:0,delta:{content},finish_reason:'stop'}] };
+    const limited = options.limited && system==='INTENT_CHAT_JSON';
+    const frame = { id:'sim',object:'chat.completion.chunk',model:'fixture',choices:[{index:0,
+      delta:{content:limited ? '{"completion":"半截预测' : content},finish_reason:limited ? 'length' : 'stop'}] };
     res.end('data: '+JSON.stringify(frame)+'\n\ndata: [DONE]\n\n');
   });
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));

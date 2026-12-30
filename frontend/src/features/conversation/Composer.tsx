@@ -113,6 +113,8 @@ export const Composer = memo(function Composer({
       )}
       {references && !generating && <div className="reference-row">{references}</div>}
       {inspiration && !generating && <IdeaNote key={inspiration.idea.token} preview={inspiration} />}
+      {!branch && !generating && !value && intent?.failed && intent.warning &&
+        <div className="intent-status" role="status">{intent.warning}</div>}
       {intent?.related && !value && <div className="intent-status">
         <span>灵感 · {intent.related}</span>
         <button type="button" className="text-button" onClick={intent.dismiss}>收起</button>

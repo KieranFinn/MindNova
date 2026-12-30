@@ -6,6 +6,7 @@ import { questionTitle } from '../../shared/words';
 import { Composer, type ComposerControls } from '../conversation/Composer';
 import { Markdown } from '../conversation/Markdown';
 import type { BranchPad } from './useIntentEngine';
+import { failureText } from './jobs';
 import './intent.css';
 
 export const Original = memo(function Original({ text, selected }: { text: string; selected: boolean }) {
@@ -72,12 +73,10 @@ export function BranchComposer({ pad, controls, note }: Props) {
     queueMicrotask(() => { submitted.current = false; });
   };
   const waiting = pad.mapping || pad.thinking;
-  const status = pad.failure === 'intent_selection_mismatch' ? '选区与原文不一致，请重新划选或直接提问'
-    : pad.failure === 'intent_budget' ? '预测模型的输入预算不足，可缩小选区或直接提问'
-    : pad.failed && pad.mapFailed ? '预测未完成，可以直接提问'
+  const status = failureText(pad.failure) ?? (pad.failed && pad.mapFailed ? '预测未完成，可以直接提问'
     : pad.mapFailed ? '未能获取分支方向' : pad.failed && !pick ? '未能获取首问'
     : typed ? '提问后创建新分支'
-    : pad.empty ? '暂无建议，可以直接提问或换个选区' : '';
+    : pad.empty ? '暂无建议，可以直接提问或换个选区' : '');
   const toolbar = <div className="intent-tools">
     <div className="intent-head">
       <span>从 #{answer.seq} 分支</span>

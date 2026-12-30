@@ -23,6 +23,7 @@ class Prediction:
     first: str | None = None
     missing: tuple[str, ...] = ()
     study_proof: str | None = None
+    output_limited: bool = False
 
 
 @dataclass(frozen=True)

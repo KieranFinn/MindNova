@@ -1,7 +1,17 @@
 import type { Forecast, PartialForecast, Preview } from '../../shared/api/intent.ts';
 
 export type Part = 'chat' | 'first' | 'map' | 'name' | 'opening';
-type Failure = 'intent_selection_mismatch' | 'intent_budget' | 'incomplete';
+const failures = {
+  intent_selection_mismatch:'选区与原文不一致，请重新划选或直接提问',
+  intent_budget:'预测模型的输入预算不足，可缩小选区或直接提问',
+  intent_output_limit:'预测达到输出上限，可直接提问',
+  intent_timeout:'预测超时，可直接提问',
+  intent_format:'建议格式不完整，可直接提问',
+};
+type Failure = keyof typeof failures | 'incomplete';
+export function failureText(reason?:Failure) {
+  return reason && reason !== 'incomplete' ? failures[reason] : undefined;
+}
 type Job = {
   key: string;
   node: string;
@@ -71,12 +81,13 @@ export function predictions(onChange: () => void, parallel: number, embedded: bo
       if (task.studyStamp) return;
       for (const part of task.parts) {
         const name = part === 'map' ? 'branches' : part === 'first' && !task.parts.includes('chat') ? 'branch' : part;
-        if (forecast.missing?.includes(name)) flag(task.key,part);
+        if (forecast.missing?.includes(name)) flag(task.key,part,forecast.outputLimited ? 'intent_output_limit' : 'incomplete');
       }
     } catch (error) {
       // 只保留约定的状态码，不将服务商报文或原文带入提示。
       const code = error && typeof error==='object' && 'code' in error ? error.code : undefined;
-      const reason = code==='intent_selection_mismatch' || code==='intent_budget' ? code : 'incomplete';
+      const reason = typeof code==='string' && Object.prototype.hasOwnProperty.call(failures,code)
+        ? code as keyof typeof failures : 'incomplete';
       if (!signal.aborted && !task.studyStamp) for (const part of task.parts) flag(task.key,part,reason);
     } finally {
       running--;

@@ -23,6 +23,7 @@ export interface Input extends Partial<Resources> {
 }
 export type Direction = { id?: string; title: string; question: string };
 export interface Forecast {
+  outputLimited?: boolean;
   studyProof?: string;
   completion: string | null;
   title?: string | null;

@@ -312,7 +312,7 @@ Mac 客户端展开时可选传 `includePreview: true`。本机计划额外返�
 
 可选 `readAhead:{chat,first,directions,capsule,limit?}` 描述本轮已启用的自动建议。前四项为布尔值，`limit` 接受 2、4、8 或 null，省略时为 4。仅同轮本机合并任务可用，不能指定正文或缓存标识。省略、核心不支持或预读失败时按原流程处理。预读不生成建议、笔记和额外 API 请求。正式推理返回的本机 `usage.reusedTokens` 是 `inputTokens` 中已复用的部分，缺省视为零。
 
-可选 `joinPrediction: true` 表示客户端已计划在本轮落库后请求自动建议。只有同一来源及权限的自动请求通过预算检查后才能合并，不增加权限。合并请求沿用组合预测的 2,048 token 输出上限，用户配置的上限更低时分开执行。内部的 `note` 单独核对，不写进公开预测响应或流式预览。已发出的合并 API 请求缺少该字段时不会自动重试。合并预测、独立节点整理和练习分析遇到格式拒绝时均不自动重发。
+可选 `joinPrediction: true` 表示客户端已计划在本轮落库后请求自动建议。只有同一来源及权限的自动请求通过预算检查后才能合并，不增加权限。模板明确设置的输出上限低于 2,048 token 时分开执行。API 预测只在模板设置了输出上限时传入 `max_tokens`。内部的 `note` 单独核对，不写进公开预测响应或流式预览。已发出的合并 API 请求缺少该字段时不会自动重试。合并预测、独立节点整理和练习分析遇到格式拒绝时均不自动重发。
 
 [话题偏移](features/models.md#话题偏移)在本机可随提问预判，回答保存后由节点整理确认。模型可返回 `drift`（主线、闲聊、不确定、偏移、同向偏移）与 `direction`（新方向短标题），缺少分类的旧输出沿用主线整理。以下接口不触发推理。
 
@@ -327,6 +327,8 @@ Mac 客户端展开时可选传 `includePreview: true`。本机计划额外返�
 Mac 1.20.1 内置模型的预测在绑定来源回答时附 `studyProof`，用于核对本机缓存，不能代替授权。向来源节点发送 `POST /nodes/{node_id}/intent/access`，传入 `{regionId,messageId,revision,modelVersion,localRevision,adoptionVersion?,proof,detectChanges?}`，`proof` 取已保存的 `studyProof`。旧版普通缓存可省略它探测是否有新反馈，缺少凭据永远不能得到 `true`。默认返回布尔值。只有 `true` 可以继续展示原建议。设 `detectChanges:true` 时，仍有权限且练习反馈发生变化可返回 `{"changed":"新版本标记"}`，客户端用该标记合并本机后台刷新，丢弃迟到结果。核验接口不调用模型，不返回学习记录。权限失效或无法核对时隐藏建议并保留用户输入。原生成请求的来源或权限已失效时返回 409，不能转交其他模型重试。
 
 意图和新思路生成接口默认返回 JSON `{completion, title, branches, capsule, first, missing}`。方向和灵感均为 `{title, question}`。`missing` 标记未能生成的字段，空数组或 `null` 也可以是有效的无建议结果。`Accept: text/event-stream` 时按实际输出发送零到多个 `preview` 快照，可含 `completion/complete`、`first/firstComplete` 和 `branches[{index,title,question,complete}]`。按请求与序号跟踪方向。未完成的问句只可预览，最终以通过校验的 `suggestions` 事件为准。`error` 或流中断时丢弃未完成结果，保留手写输入。
+
+上游明确返回 `finish_reason: "length"` 时，服务只接受已经闭合且通过校验的建议。成功恢复的会话或分支预测附带 `outputLimited: true`，没写完的字段仍按 `missing` 处理。没有完整建议的流式请求可返回 `intent_output_limit`，格式校验失败为 `intent_format`，预测超时为 `intent_timeout`。取消和断线不恢复临时结果。
 
 预测不写入节点、消息或真实胶囊。服务端短暂保留回执结果，重取须复用相同参数和请求号。已过期的回执不再触发模型。客户端分开保存已确认建议和用户编辑，重新打开历史对话不会自动补发请求。
 

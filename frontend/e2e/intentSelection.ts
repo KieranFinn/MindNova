@@ -1,10 +1,31 @@
 import { expect, test } from '@playwright/test';
-import { ideas, question, buttons, branch, nodes, fixture, checkPendingSelection, checkRenderedSelection } from './intentModel';
+import { ideas, phrase, question, buttons, branch, nodes, fixture, checkPendingSelection, checkRenderedSelection } from './intentModel';
 import { composer, createRegion, currentTitle, regionId, selectTreeNode, send } from './helpers';
 import { androidChannel } from './androidChannel';
 
 export function registerPhoneIntent() {
   test.use({ viewport: { width: 320, height: 658 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+
+  test('手机区分预测输出上限，只接收完整方向，不重试', async ({page}) => {
+    await androidChannel(page);
+    await fixture(page, async calls => {
+      await createRegion(page, '室内光线');
+      await send(page, question, '先看物体');
+      await expect(page.getByRole('status').filter({hasText:'预测达到输出上限'})).toBeVisible();
+      await expect(composer(page)).toHaveValue('');
+      await branch(page).tap();
+      const directions = page.locator('.intent-choices');
+      const first = directions.getByRole('button', {name:ideas[0].title});
+      await expect(composer(page)).toHaveAttribute('placeholder',phrase);
+      await expect(first).toBeVisible();
+      await expect(directions).not.toContainText('未完成方向');
+      await first.tap();
+      await expect(composer(page)).toHaveAttribute('placeholder',ideas[0].question);
+      await expect(composer(page)).toHaveValue('');
+      expect(calls.filter(c=>c.system.startsWith('INTENT_')).map(c=>[c.system,c.max]))
+        .toEqual([['INTENT_CHAT_JSON',undefined],['INTENT_COMBINED_JSON',undefined]]);
+    }, {limited:true});
+  });
 
   test('手机打开费用说明不调用模型，转屏后选中方向、补全和改写草稿都能继续', async ({ page }) => {
     await androidChannel(page);

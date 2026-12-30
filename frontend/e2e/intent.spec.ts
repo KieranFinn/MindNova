@@ -53,7 +53,7 @@ test('完整回答先出现，灰字与虚节点各自抵达，切换保存各�
     expect(count(calls,'INTENT_COMBINED_JSON')).toBe(1);
     expect(count(calls,'INTENT_BRANCH_JSON')).toBe(0);
     expect(count(calls,'INTENT_CHAT_JSON')).toBe(1);
-    expect(calls.filter(c=>c.system.startsWith('INTENT_')).map(c=>c.max).sort()).toEqual([2048,768]);
+    expect(calls.filter(c=>c.system.startsWith('INTENT_')).map(c=>c.max)).toEqual([undefined,undefined]);
     expect(JSON.stringify(calls)).not.toContain('留在主线的实验草稿');
     await buttons(page,'分支提问').click();
     await expect(currentTitle(page)).toHaveText('灯升高后，影子为什么变短');

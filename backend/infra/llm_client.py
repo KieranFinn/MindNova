@@ -11,17 +11,17 @@ from app.config import settings
 from domain.abstraction import title_key
 from domain.message import OFFLINE_NOTE, LLMMessage
 from domain.model_settings import ModelSettings, origin_of
-from domain.ports import LLMClient, LLMError
+from domain.ports import LLMClient, LLMError, LLMOutputLimit
 from infra.thinking_filter import ThinkingFilter
 
 logger = logging.getLogger(__name__)
 _INTERRUPTED = "和模型的连接中途断了，回答不完整，请重试"
 # 官方文档写明支持“只输出 JSON”的服务，2026-12-22 核对；别家不确定，不传这个参数
 _JSON_MODE = {"https://api.deepseek.com", "https://api.openai.com"}
-_INTENT_LIMITS = {"INTENT_CHAT_JSON": 768, "INTENT_BRANCH_JSON": 512, "INTENT_BRANCHES_JSON": 1536,
-                  "INTENT_COMBINED_JSON": 2048, "INTENT_NAME_JSON": 128, "INTENT_OPENING_JSON": 384}
+_INTENT_TASKS = ("INTENT_CHAT_JSON", "INTENT_BRANCH_JSON", "INTENT_BRANCHES_JSON",
+                 "INTENT_COMBINED_JSON", "INTENT_NAME_JSON", "INTENT_OPENING_JSON")
 _JSON_TASKS = ("ABSTRACTION_JSON", "FOLLOW_UPS_JSON", "BIGBANG_JSON", "MERGE_POINTS_JSON", "MERGE_JSON",
-               *_INTENT_LIMITS)
+               *_INTENT_TASKS)
 _SINGLE_CALL = tuple(task + "\n" for task in (*_JSON_TASKS, "RELATION_JUDGE_JSON", "GROUP_JSON", "DIAGRAM_JSON",
                                               "NODE_BASIS_JSON", "PRACTICE_COACH_JSON",
                                               "DIAGRAM_REVIEW_JSON", "DIAGRAM_CASE_JSON", "PRACTICE_JSON", "PRACTICE_PATHS_JSON"))
@@ -162,13 +162,9 @@ class OpenAILLMClient:
 
     async def chat_stream(self, messages: list[LLMMessage], json_output: bool = False) -> AsyncIterator[str]:
         payload = {"model": self.model, "messages": normalize_messages(messages), "stream": self.use_stream}
-        limit = self.output_limit
-        if messages and messages[0]["role"] == "system":
-            task = messages[0]["content"].partition("\n")[0]
-            if cap := _INTENT_LIMITS.get(task):
-                limit = min(limit, cap) if limit is not None else cap
-        if limit is not None:
-            payload["max_tokens"] = limit
+        # 推理模型还会从输出预算扣除思考词元。遵守用户的模板上限，未设置时交给服务商。
+        if self.output_limit is not None:
+            payload["max_tokens"] = self.output_limit
         strict = json_output and origin_of(self.base_url) in _JSON_MODE
         if strict:
             payload["response_format"] = {"type": "json_object"}
@@ -195,7 +191,16 @@ class OpenAILLMClient:
                                 yield text
                         else:
                             await response.aread()
-                            yield _complete(response.json())
+                            data = response.json()
+                            choices = data.get("choices")
+                            if (not data.get("error") and choices and choices[0].get("finish_reason") == "length"
+                                    and messages and messages[0]["role"] == "system"
+                                    and messages[0]["content"].partition("\n")[0] in _INTENT_TASKS):
+                                content = (choices[0].get("message") or {}).get("content")
+                                if isinstance(content, str) and (text := ThinkingFilter().feed(content)):
+                                    yield text
+                                raise LLMOutputLimit("预测达到模型的输出上限。")
+                            yield _complete(data)
                         return
         except TimeoutException:
             raise LLMError("llm_timeout", "模型太久没有回应，请稍后重试") from None
@@ -295,7 +300,7 @@ async def _read(response: Response, whole: bool = False) -> AsyncIterator[str]:
         raise LLMError("llm_interrupted", _INTERRUPTED) from None
     if finished == "length":
         advice = "请缩小范围重试" if whole else "可以要求模型简短回答或调高输出上限"
-        raise LLMError("llm_interrupted", f"回答达到长度上限，内容不完整，{advice}")
+        raise LLMOutputLimit(f"回答达到长度上限，内容不完整，{advice}")
     if finished != "stop":
         raise LLMError("llm_interrupted", _INTERRUPTED)
     if text := thinking.flush():

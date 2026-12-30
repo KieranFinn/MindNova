@@ -9,7 +9,7 @@ from domain.figure_blocks import prose
 from domain.message import LLMMessage, Message, OFFLINE_NOTE
 from domain.model_json import read_object
 from domain.model_profiles import ModelProfile
-from domain.ports import GenerationRepository, LLMClient, MessageRepository, NodeRepository, RepositoryIntegrityError
+from domain.ports import GenerationRepository, LLMClient, LLMOutputLimit, MessageRepository, NodeRepository, RepositoryIntegrityError
 from services.visibility import visible_segments
 from services.inference_timing import first_chunk
 from services.errors import AnalysisValidationError, ConflictError, ContextBudgetExceeded, InvalidReferenceError, NotFoundError, assert_unlocked
@@ -124,20 +124,27 @@ class AnswerModel:
     request_id: str | None = None
     model_version: int | None = None
 
-    async def ask(self, messages: list[LLMMessage], purpose: str = "图解", *, emit: Callable[[str], None] | None = None) -> dict:
+    async def ask(self, messages: list[LLMMessage], purpose: str = "图解", *,
+                  emit: Callable[[str], None] | None = None,
+                  recover_limit: Callable[[str], dict] | None = None) -> dict:
         self.guard()
         structured = "structured" in self.profile.capabilities
         chunks: list[str] = []
         size = 0
         async with aclosing(self.client.chat_stream(messages, json_output=structured)) as stream:
-            async for chunk in stream:
-                first_chunk(chunk)
-                size += len(chunk.encode("utf-8"))
-                if size > _MAX_OUTPUT:
-                    raise AnalysisValidationError(f"模型返回的{purpose}过大，已停止接收。原回答不受影响。")
-                chunks.append(chunk)
-                if emit:
-                    emit(chunk)
+            try:
+                async for chunk in stream:
+                    first_chunk(chunk)
+                    size += len(chunk.encode("utf-8"))
+                    if size > _MAX_OUTPUT:
+                        raise AnalysisValidationError(f"模型返回的{purpose}过大，已停止接收。原回答不受影响。")
+                    chunks.append(chunk)
+                    if emit:
+                        emit(chunk)
+            except LLMOutputLimit:
+                if recover_limit and (saved := recover_limit("".join(chunks))):
+                    return saved
+                raise
         result = read_object("".join(chunks))
         if not result:
             raise AnalysisValidationError("模型返回的内容不完整，本次未修改已有内容。")

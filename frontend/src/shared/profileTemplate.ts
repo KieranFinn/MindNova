@@ -41,7 +41,8 @@ export function settingsFrom(state: ModelProfiles): ModelSettings {
     taskModels[task] = { provider: selected.provider, model: selected.model, baseUrl: selected.baseUrl, profileName: selected.name };
   }
   return {
-    provider: chat.provider, model: chat.model, baseUrl: chat.baseUrl, keyOrigins: chat.hasKey ? [originOf(chat.baseUrl)] : [],
+    provider: chat.provider, model: chat.model, baseUrl: chat.baseUrl,
+    chatReady: chat.provider !== 'fake' && chat.ready, keyOrigins: chat.hasKey ? [originOf(chat.baseUrl)] : [],
     version: state.version, profileName: chat.name, problem: state.problem ?? undefined, locked: state.locked, taskModels,
     intentSource: state.intentSource,
   };

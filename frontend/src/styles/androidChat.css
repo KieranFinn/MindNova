@@ -52,7 +52,16 @@
 [data-shell="android"] .phone-opening .phone-brand { flex: none; font-size: var(--f-24); gap: var(--s-12); }
 [data-shell="android"] .phone-opening .brand-mark { width: var(--s-48); height: var(--s-48); }
 [data-shell="android"] .phone-opening .thinking { margin: 0; }
-[data-shell="android"] .welcome-content:not(.first-connection) { padding-inline: var(--phone-inset); }
+[data-shell="android"] .welcome-content { padding-inline: var(--phone-inset); }
+[data-shell="android"] .first-connection h1 { margin-bottom: var(--s-8); }
+[data-shell="android"] .first-connection .setup-note { margin-bottom: var(--s-16); }
+[data-shell="android"] .first-connection .backup-entry { margin: var(--s-12) auto 0; display: block; }
+[data-shell="android"] .composer-notes .connect-chat {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: .22em;
+}
 [data-shell="android"] .first-composer {
   border-radius: var(--s-24);
   box-shadow: 0 var(--s-8) var(--s-24) color-mix(in srgb, var(--shadow) 34%, transparent);

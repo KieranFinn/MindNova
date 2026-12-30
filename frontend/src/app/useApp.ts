@@ -329,7 +329,7 @@ export function useApp() {
   return {
     // 正开着什么
     activeRegionId, activeRegion, activeNodeId, activeNode, capsule, capsules, regions, nodes, generating, highlight,
-    firstUse: realModelOnly && !regions.length && !capsules.length && !activeNodeId && !createRequest && !drawer,
+    firstUse: realModelOnly && (!onPhone || !settings || needsModel) && !regions.length && !capsules.length && !activeNodeId && !createRequest && !drawer,
     offline: settings?.provider === 'fake', needsModel, starting,
     // 各块数据
     workspace, chat, composer, inspiration, intentEngine, merging, actions, relations, reporting, removal, drag, capsuleFlow, settings, setSettings, retrySettings, update,

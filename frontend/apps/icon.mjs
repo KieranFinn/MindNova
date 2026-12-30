@@ -1,4 +1,4 @@
-// cd frontend && node apps/icon.mjs --mac 只生成 Mac 图标。省略参数则同时生成 Windows 和 Android 的原有图标。
+// cd frontend && node apps/icon.mjs --mac 只生成 Mac 图标。--android 只生成安卓图标，省略参数生成全部。
 import { chromium } from '@playwright/test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const ROOT = path.join(import.meta.dirname, '..', '..');
-// Windows 和 Android 保留原图形。
+// Windows 保留原图形。
 const NIGHT = '#06090b', STAR = '#ffffff', K = Math.SQRT1_2;
 // 100 见方里的尺寸：外圆半径 36；内圆小一些，往左下偏，圆就朝着开口越来越厚
 const R = 36, HOLE = 23.5, SHIFT = 5, GAP = 19, BALL = 8.5, AWAY = 45;
@@ -62,6 +62,10 @@ function icon(size, plate) {
       </g></g></g></svg>`;
 }
 
+if (process.argv.includes('--android')) {
+  await import('./androidIcon.mjs');
+  process.exit(0);
+}
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 const page = await browser.newPage();
 async function png(size, plate) {
@@ -129,20 +133,4 @@ sizes.forEach((size, index) => {
 });
 writeFileSync(path.join(ROOT, 'windows/AppIcon.ico'), Buffer.concat([table, ...images]));
 await browser.close();
-
-// 安卓：108 见方的画布，系统只保证中间 66 的圆看得见。单色图标只用轮廓，颜色由系统换
-const size = 0.62, front = outline([54 - 50 * size, 54 - 50 * size, size]);
-writeFileSync(path.join(ROOT, 'android/app/src/main/res/drawable/icon_front.xml'), `<?xml version="1.0" encoding="utf-8"?>
-<!-- 由 frontend/apps/icon.mjs 生成，不要手改 -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
-    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:pathData="${front.ring}">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="radial" android:centerX="${front.starAt[0]}" android:centerY="${front.starAt[1]}" android:gradientRadius="${round(REACH * size)}">
-${LIGHT.filter((_, index) => index % 2 === 0).map(({ part, color }) => `                <item android:offset="${part}" android:color="${color}" />`).join('\n')}
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path android:fillColor="${STAR}" android:pathData="${front.star}" />
-</vector>
-`);
+await import('./androidIcon.mjs');

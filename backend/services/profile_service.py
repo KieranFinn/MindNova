@@ -24,9 +24,10 @@ def require_model_version(current: int, expected: int | None, *, started: bool =
 
 
 class ProfileService:
-    def __init__(self, store: ModelSettingsStore, probe: CapabilityProbe):
+    def __init__(self, store: ModelSettingsStore, probe: CapabilityProbe, *, real_only: bool = False):
         self.store = store
         self.probe = probe
+        self.real_only = real_only
 
     def current(self) -> ModelProfiles:
         return self.store.load_profiles()
@@ -59,6 +60,8 @@ class ProfileService:
         state = self._mutable(expected_version)
         old = state.find(profile_id)
         if provider == "fake":
+            if self.real_only:
+                raise ValueError("请先连接对话模型")
             if api_key or base_url or model:
                 raise ValueError("离线演示不需要网址、模型名和密钥")
             settings = replace(old.settings, provider="fake") if old else ModelSettings("fake", "", "")
@@ -87,7 +90,10 @@ class ProfileService:
                intent_source: IntentSource | None = None) -> ModelProfiles:
         state = self._mutable(expected_version)
         for profile_id in {default_id, *tasks.values()}:
-            if not self._require(state, profile_id).settings.ready:
+            selected = self._require(state, profile_id).settings
+            if self.real_only and selected.provider == "fake":
+                raise ValueError("请为任务选择已连接的模型")
+            if not selected.ready:
                 raise ValueError("选中的模型还没有密钥，请先补齐设置")
         return self._save(replace(state, default_id=default_id, tasks=tasks,
                                   intent_source=intent_source or state.intent_source))

@@ -87,7 +87,7 @@ function ActiveTalk({ app, parked = false, drift }: { app: AppModel; parked?: bo
       offline={app.offline}
       modelWait={app.starting === node.id ? <span role="status">正在创建研究区域…</span>
         : !app.settings ? <ModelPending retry={app.retrySettings} />
-        : app.needsModel && <button type="button" className="text-button" onClick={() => app.setSettingsOpen('model')}>
+        : app.needsModel && <button type="button" className="text-button connect-chat" onClick={() => app.setSettingsOpen('model')}>
           连接模型后继续提问
         </button>}
       summaryNote={summaryNote}

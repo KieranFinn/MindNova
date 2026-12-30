@@ -193,7 +193,8 @@ export function ModelForm({ settings, onSaved, onProfiles, focus, first }: Model
   const [result, setResult] = useState<ModelResult | null>(null);
   const issue = fieldIssue(result);
   const locked = settings.locked || busy || stale;
-  const keyKnown = settings.keyOrigins.includes(originOf(baseUrl));
+  const keyKnown = settings.keyOrigins.includes(originOf(baseUrl))
+    && !(settings.chatReady === false && settings.provider !== 'fake' && originOf(settings.baseUrl) === originOf(baseUrl));
   const testing = useRef<AbortController | null>(null);
   useEffect(() => () => testing.current?.abort(), []);
   const assigned = (Object.keys(settings.taskModels ?? {}) as ModelTask[])

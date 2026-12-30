@@ -54,9 +54,11 @@ export function Welcome({ loading, error, app, panes, onRetry }: WelcomeProps) {
     ) : settings && app.needsModel ? (
       <section className="welcome-content first-connection" aria-labelledby="connect-title">
         <h1 id="connect-title">连接模型</h1>
+        {onPhone && <p className="panel-description setup-note">还没有可用的对话模型。保存连接后就可以提问。</p>}
         {settings.locked ? <p className="warning-banner" role="alert">
           {settings.problem ?? '模型由启动环境指定。请检查模型与密钥设置，或取消 LLM_PROVIDER 后重新打开。'}
         </p> : <FirstConnection settings={settings} onSaved={app.setSettings} first />}
+        {onPhone && <button className="text-button backup-entry" type="button" onClick={() => app.setSettingsOpen('storage')}>从备份恢复</button>}
       </section>
     ) : (
       <form className="welcome-content" onSubmit={event => { event.preventDefault(); send(); }}>

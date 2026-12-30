@@ -130,6 +130,8 @@ def _response(service: SettingsService, include_version: bool, local: EmbeddedIn
         model=settings.model,
         base_url=settings.base_url,
         key_origins=service.key_origins(),
+        # 判断当前实际对话模板，不能拿同一服务上其他模板的可用状态代替。
+        chat_ready=(settings.provider != "fake" and settings.ready) if service.real_only and include_version else None,
         local_intent=LocalResponse.model_validate(local.status()) if local and include_version else None,
         intent_source=state.intent_source if include_version else None,
         locked=state.locked,

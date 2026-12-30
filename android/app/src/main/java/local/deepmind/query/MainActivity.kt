@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
@@ -53,6 +54,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var frame: FrameLayout
     private var launchMark: ImageView? = null
     private lateinit var web: WebView
+    private val refresh by lazy { InteractionRefresh(window, web) }
     private val previews = PreviewPages()
     private val documents = Documents(this, { tell(it) }) { if (active) web.reload() }
     private val decoder = Executors.newSingleThreadExecutor()
@@ -88,14 +90,15 @@ class MainActivity : ComponentActivity() {
         }
         active = true
         frame = FrameLayout(this)
-        // 系统启动图退场后，透明的 WebView 下保留原图标直到首屏绘制。它不遮挡页面，也不延迟交互。
-        val size = (160 * resources.displayMetrics.density).toInt()
-        launchMark = ImageView(this).apply {
-            setImageResource(R.mipmap.icon)
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            frame.addView(this, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
-        }
         frame.addView(web)
+        // 首次绘制前，WebView 即使先提交了一个空白帧，也保持同一份图标和主题色。
+        launchMark = ImageView(this).apply {
+            setImageResource(R.drawable.icon_front)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            frame.addView(this, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER))
+        }
         // 同一方向的键盘和系统栏取最大值，避免重复留白。
         ViewCompat.setOnApplyWindowInsetsListener(frame) { view, insets ->
             val bars = insets.getInsets(
@@ -136,10 +139,21 @@ class MainActivity : ComponentActivity() {
         if (active) ViewCompat.requestApplyInsets(frame)
     }
 
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (active && event.actionMasked != MotionEvent.ACTION_MOVE) refresh.input(event.actionMasked)
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (active && event.actionMasked == MotionEvent.ACTION_SCROLL) refresh.input(event.actionMasked)
+        return super.dispatchGenericMotionEvent(event)
+    }
+
     override fun onStart() {
         super.onStart()
         if (active) {
             web.onResume()
+            refresh.resume()
             if (page == null) {
                 frame.removeCallbacks(checkPage)
                 frame.postDelayed(checkPage, 20_000)
@@ -150,6 +164,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         if (active) {
             frame.removeCallbacks(checkPage)
+            refresh.pause()
             web.onPause()
         }
         super.onStop()
@@ -170,6 +185,7 @@ class MainActivity : ComponentActivity() {
     private fun dispose() {
         if (!active) return
         active = false
+        refresh.pause()
         detachPage()
         frame.removeView(web)
         web.destroy()
@@ -270,7 +286,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun paint(background: String?, dark: Boolean) {
-        frame.setBackgroundColor(if (background != null && COLOR.matches(background)) background.toColorInt() else getColor(R.color.paper))
+        val color = if (background != null && COLOR.matches(background)) background.toColorInt() else getColor(R.color.paper)
+        frame.setBackgroundColor(color)
+        launchMark?.setBackgroundColor(color)
         WindowCompat.getInsetsController(window, frame).run {
             isAppearanceLightStatusBars = !dark
             isAppearanceLightNavigationBars = !dark

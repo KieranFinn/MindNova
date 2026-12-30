@@ -477,11 +477,11 @@ Mac 1.20 升级时清除旧快照中的图示内容和状态，保留初始与�
 
 | 接口 | 作用 |
 |---|---|
-| `GET /settings/model` | 当前的模型设置。只说哪些地址已有密钥（`keyOrigins`），不返回密钥 |
+| `GET /settings/model` | 当前的模型设置。只说哪些地址已有密钥（`keyOrigins`），不返回密钥。只允许真实模型的窗口传 `includeVersion=true` 时，`chatReady` 表示当前对话模板具备所需配置，不代表联网验证成功 |
 | `POST /settings/model/catalog` | 只读服务提供的型号列表，不写入配置，不测试聊天能力 |
 | `GET /settings/local-intent` | Apple Silicon 应用的本机意图偏好、模型文件与运行状态 |
 | `POST /settings/local-intent` | 管理权重和推理进程，不改变聊天连接或任务分配 |
-| `PUT /settings/model` | 保存。`{"provider", "model", "base_url", "api_key"}`，`provider` 是 `fake` 或 `openai` |
+| `PUT /settings/model` | 保存。`{"provider", "model", "base_url", "api_key"}`，`provider` 是 `fake` 或 `openai`。Android 正式窗口只允许 `openai`，也禁止创建或分配演示模板 |
 | `POST /settings/model/test` | 用所填配置发出测试请求，不保存修改。返回 `ok`、`message`、`latencyMs`，失败可带 `code`。修改模型后仍需显式保存 |
 | `GET /settings/storage` | 仍返回数据库路径 `database`。本机管理端可传 `?usage=true` 附带占用统计。响应禁止缓存，暂时无法读取文件时返回 503 |
 

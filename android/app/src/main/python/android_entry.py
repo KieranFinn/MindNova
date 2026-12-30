@@ -24,6 +24,8 @@ def use_system_certificates() -> None:
 
 
 def start(listener):
+    # 配置须在导入引擎前生效。旧版演示记录仍可读取，不能再生成占位回答。
+    os.environ["MINDNOVA_REAL_MODEL_ONLY"] = "1"
     use_system_certificates()
     from app.bridge import Engine
     from app.main import app

@@ -45,7 +45,8 @@ export async function backupToFile(signal: AbortSignal): Promise<boolean> {
 export const inMacPreview = () => typeof document !== 'undefined' && document.documentElement.dataset.preview === 'true';
 const inMacWindow = () => typeof document !== 'undefined' && document.documentElement.dataset.shell === 'window';
 /** 主窗口载入前已标记外壳。全屏切换不改变模型策略，独立预览仍可跑隔离样例。 */
-export const realModelOnly = typeof document !== 'undefined' && document.documentElement.dataset.realModelOnly === 'true';
+export const realModelOnly = androidDocument ||
+  (typeof document !== 'undefined' && document.documentElement.dataset.realModelOnly === 'true');
 export const canReadResearch = () => inMacWindow() || packagedDocument;
 
 /** 只在打开外观设置时向 Mac 主窗口取字体族名称，绝不传给模型。 */

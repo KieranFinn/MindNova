@@ -98,11 +98,11 @@ def get_update_service() -> UpdateService:
 
 
 async def get_settings_service(store: ModelSettingsStore = Depends(get_settings_store)) -> SettingsService:
-    return SettingsService(store, client_for, read_catalog)
+    return SettingsService(store, client_for, read_catalog, real_only=settings.mindnova_real_model_only)
 
 
 async def get_profile_service(store: ModelSettingsStore = Depends(get_settings_store)) -> ProfileService:
-    return ProfileService(store, probe_capability)
+    return ProfileService(store, probe_capability, real_only=settings.mindnova_real_model_only)
 
 
 async def get_model_profiles(store: ModelSettingsStore = Depends(get_settings_store)) -> ModelProfiles:

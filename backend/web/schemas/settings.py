@@ -149,6 +149,7 @@ class ModelSettingsResponse(ApiModel):
     model: str
     base_url: str
     key_origins: list[str]
+    chat_ready: bool | None = None
     locked: bool
     version: int | None = None
     profile_name: str | None = None

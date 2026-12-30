@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="icon_background">#06090b</color>
+    <color name="icon_background">#15574D</color>
     <color name="accent">#0D6B5F</color>
     <color name="paper">#F7FAF8</color>
     <style name="AppBase" parent="android:Theme.Material.Light.NoActionBar" />
-    <style name="App" parent="AppBase">
+    <style name="App" parent="ApplicationTheme" />
+    <style name="ApplicationTheme" parent="AppBase">
         <item name="android:windowBackground">@color/paper</item>
         <item name="android:colorAccent">@color/accent</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

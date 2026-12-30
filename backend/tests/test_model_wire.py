@@ -17,7 +17,7 @@ def frame(text):
     return ('data: {"choices":[{"delta":{"content":' + json.dumps(text, ensure_ascii=False) + '}}]}\r\n\r\n').encode()
 
 
-def wire(monkeypatch, *parts, status=200, probe=False):
+def wire(monkeypatch, *parts, status=200, url=URL):
     requests, closed = [], []
 
     class Stream(httpx2.AsyncByteStream):
@@ -36,12 +36,12 @@ def wire(monkeypatch, *parts, status=200, probe=False):
         return httpx2.Response(status, headers=headers, stream=Stream())
 
     def local(**options):
-        assert not options["follow_redirects"] and not options["trust_env"]
+        assert not options["follow_redirects"]
+        assert options["trust_env"] == url.startswith("https://")
         return httpx2.AsyncClient(transport=httpx2.MockTransport(request), **options)
 
     monkeypatch.setattr(llm_client, "AsyncClient", local)
-    monkeypatch.setattr(llm_client, "_JSON_MODE", {"http://127.0.0.1:9317"})
-    return llm_client.OpenAILLMClient("offline", "demo", URL + "/", output_limit=64, probe=probe), requests, closed
+    return llm_client.OpenAILLMClient("offline", "demo", url + "/", output_limit=64), requests, closed
 
 
 async def test_split_codepoints_header_comments_reasoning_usage_and_eof(monkeypatch):
@@ -86,7 +86,8 @@ async def test_timeout_and_end_are_distinct(monkeypatch, parts, code):
 
 
 @pytest.mark.parametrize("task", ["NODE_BASIS_JSON", "PRACTICE_COACH_JSON", "INTENT_COMBINED_JSON",
-                                 "INTENT_CHAT_JSON", "INTENT_BRANCH_JSON", "INTENT_BRANCHES_JSON"])
+                                 "INTENT_CHAT_JSON", "INTENT_BRANCH_JSON", "INTENT_BRANCHES_JSON",
+                                 "INTENT_NAME_JSON", "INTENT_OPENING_JSON"])
 async def test_lightweight_tasks_only_send_once(monkeypatch, task):
     client, calls, _ = wire(monkeypatch, b"private", status=400)
     client.output_limit = None
@@ -95,17 +96,20 @@ async def test_lightweight_tasks_only_send_once(monkeypatch, task):
         _ = [x async for x in client.chat_stream(messages, json_output=True)]
     assert len(calls) == 1
     assert "max_tokens" not in json.loads(calls[0].content)
+    assert json.loads(calls[0].content)["response_format"] == {"type": "json_object"}
 
 
-@pytest.mark.parametrize("status, count, probe", [(307, 1, False), (400, 2, False), (400, 1, True), (429, 1, False)])
-async def test_only_explicit_format_fallback_can_repeat(monkeypatch, status, count, probe):
-    client, calls, _ = wire(monkeypatch, b"private", status=status, probe=probe)
+@pytest.mark.parametrize("url", ["https://api.deepseek.com", "https://api.openai.com/v1",
+                                 "https://custom.invalid/v1", "http://127.0.0.1:7864/v1"])
+@pytest.mark.parametrize("status", [307, 400, 413, 422, 429])
+async def test_json_request_is_never_downgraded_or_repeated(monkeypatch, url, status):
+    client, calls, _ = wire(monkeypatch, b"private", status=status, url=url)
     with pytest.raises(LLMError) as caught:
         _ = [x async for x in client.chat_stream(PROMPT, json_output=True)]
-    assert "private" not in str(caught.value) and len(calls) == count
+    assert "private" not in str(caught.value) and len(calls) == 1
     assert json.loads(calls[0].content)["response_format"] == {"type": "json_object"}
-    if count == 2:
-        assert "response_format" not in json.loads(calls[1].content)
+    if status in (400, 422):
+        assert caught.value.code == "llm_bad_request" and "JSON" in str(caught.value)
 
 
 def test_long_hidden_text_holds_only_the_possible_closing_tag():

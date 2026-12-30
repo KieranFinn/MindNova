@@ -21,7 +21,7 @@
 
 [Android 使用手册和 3 段实录](docs/features/android.md)　·　[Mac 图解和讲解的新入口](docs/features/figures.md)
 
-Android 1.25.1 本地版统一了区域栏与对话页的星球标志。点输入框上方的用量条可分层查看节点、推理用时、输入与权限。详见[手机操作](docs/features/android.md#在手机上操作)。本次没有公开发布，页首仍保留原下载链接。
+Android 1.25.2 本地版为图解、练习和预测等任务自动请求结构化输出。旧模板可直接使用，详见[连接模型](docs/features/android.md#连接模型)和[手机操作](docs/features/android.md#在手机上操作)。本次没有公开发布，页首仍保留原下载链接。
 
 基础手册收录 80 段视频，合计 13 分 30 秒。每项功能都配有案例、独立短片、操作步骤和结果核对。下载仓库后，打开 `docs/guide/index.html` 即可离线检索和播放。
 

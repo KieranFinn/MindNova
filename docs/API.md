@@ -551,7 +551,8 @@ Mac 1.20 升级时清除旧快照中的图示内容和状态，保留初始与�
 ```
 
 - `fake` 表示离线演示，保存时省略地址、型号和密钥。`openai` 使用兼容接口。可选的 `inputBudget` 为 128 至 2,000,000，`outputLimit` 为 1 至 2,000,000。远程密钥用 `apiKey` 写入，须使用 HTTPS。留空仅复用该模板在同一协议、主机、端口下自己的密钥，或该来源已配置的环境变量。响应只给出 `hasKey` 和 `ready`。
-- `capabilities` 是能力声明，`verified` 记录逐项通过实测的能力。可选 `chat`、`stream`、`structured`、`embedding`，流式与结构化需要对话能力。向量仅支持本机回环地址。实测只发送固定测试内容，返回 `ok`、`message`、`latencyMs`，失败可带 `code`，通过时带本次对应的 `version`。若版本与当前配置不同，不能把历史结果视作新连接的检测结果。
+- `capabilities` 是能力声明。Android 1.25.2 的所有 `chat` 模板自动包含 `structured`，兼容未声明该项的旧模板。`stream` 需要 `chat`，`embedding` 仅支持本机回环地址，可独立使用。结构化任务对所有兼容地址发送 `response_format: {"type":"json_object"}`。接口拒绝时不降级重发，普通对话和早期对话摘要不带此字段。
+- `verified` 只记录逐项通过实测的能力。旧连接未验证 JSON 参数时不继承结构化测试标记。实测只发送固定测试内容，返回 `ok`、`message`、`latencyMs`，失败可带 `code`，通过时带本次对应的 `version`。若版本与当前配置不同，不能把历史结果视作新连接的检测结果。
 - `intentSource` 同时可从 `GET /settings/model?includeVersion=true` 读取。值为 `local` 时补全、虚节点与新思路只用本机，请求携带当前 `localRevision`，无可用权重时暂停。值为 `api` 时使用 `tasks.intent` 或跟随对话，须省略 `localRevision`。不符合来源的生成请求拒绝执行。更新省略此字段会保留已存选择。旧配置没有该字段时沿用本机偏好，若有本机修订号仍须带上。节点整理和练习分析独立选用模型，不随该字段切换。
 - `tasks` 的值为模板编号。`chat` 未分配时使用默认模板。`summary`、`intent`、`illustration`、`practice`、`abstract`、`followUps`、`report`、`merge`、`relation`、`diagram` 未分配时跟随当前对话。`diagram` 只管静态图，`illustration` 用于交互图和讲解，`practice` 用于出题与补题。`embedding` 未分配时关闭。`nodeContext` 和 `coach` 未分配时只用获准的本机模型。分配 API 需要 `structured` 能力和对应功能的调用授权。明确分配的任务相互独立。通过快捷设置保存离线演示时清除单独分配。
 - 配置写入后使用响应中的新版本。版本冲突返回 409 和 `profiles_changed`，应重新读取并由人核对。环境变量锁定时只展示启动配置。旧单模型配置在首次保存时升级，无法读取的配置保留原文件并暂停联网。

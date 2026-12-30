@@ -9,7 +9,6 @@ import pytest
 from domain.evidence import Evidence
 from domain.relation_judge import KINDS, Selection, findings, materials
 from domain.semantic import SYMMETRIC
-from infra import llm_client
 from tests.legacy_graph import legacy_graph_client as client
 from tests.http_helpers import ask, new_region
 from tests.test_model_profiles import KEY, put, route
@@ -209,10 +208,9 @@ async def test_non_json_keeps_the_original_for_manual_review_and_replay_does_not
         assert len(provider.calls) == 1
 
 
-async def test_rejected_structured_mode_cannot_exceed_the_confirmed_single_call(client, monkeypatch):
+async def test_rejected_structured_mode_cannot_exceed_the_confirmed_single_call(client):
     async with Provider() as provider:
         path, _, body = await prepare(client, provider)
-        monkeypatch.setattr(llm_client, "_JSON_MODE", {provider.url[:-3]})
         provider.status = 400
         result = await client.post(path + "/analyze", json=body)
         assert result.status_code == 502 and KEY not in result.text

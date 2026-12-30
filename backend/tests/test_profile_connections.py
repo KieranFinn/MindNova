@@ -10,9 +10,13 @@ from app.deps import (
     get_diagram_client, get_embedding_client, get_llm_client, get_relation_client, get_settings_store,
 )
 from app.main import app
+from domain.model_profiles import ModelProfile
 from domain.model_settings import ModelSettings
 from domain.ports import LLMError
+from infra.llm_client import OpenAILLMClient
 from infra.model_probe import LocalEmbeddingClient
+from services.answer_context import AnswerModel
+from services.errors import AnalysisValidationError
 from tests.http_helpers import LoopbackProvider
 from tests.test_model_profiles import FULL, KEY, PROFILES, ROOT, put, route, state
 
@@ -74,17 +78,33 @@ class Provider(LoopbackProvider):
     "RELATION_JUDGE_JSON", "GROUP_JSON", "DIAGRAM_JSON", "MERGE_POINTS_JSON", "MERGE_JSON",
     "ABSTRACTION_JSON", "FOLLOW_UPS_JSON", "BIGBANG_JSON",
 ])
-async def test_one_call_promises_do_not_resend_if_the_provider_rejects_structured_output(task, monkeypatch):
-    from infra import llm_client
-
+async def test_one_call_promises_do_not_resend_if_the_provider_rejects_structured_output(task):
     async with Provider() as provider:
-        monkeypatch.setattr(llm_client, "_JSON_MODE", {provider.url[:-3]})
         provider.status = 400
-        client = llm_client.OpenAILLMClient(KEY, "single", provider.url)
+        client = OpenAILLMClient(KEY, "single", provider.url)
         messages = [{"role": "system", "content": task + "\n只返回 JSON"}, {"role": "user", "content": "合成测试"}]
         with pytest.raises(LLMError):
             _ = [part async for part in client.chat_stream(messages, json_output=True)]
         assert len(provider.calls) == 1 and "response_format" in provider.calls[0][2]
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_illustration_always_asks_for_json_and_rejects_non_json_without_retry(stream):
+    async with Provider() as provider:
+        settings = ModelSettings("openai", "test", provider.url, KEY)
+        caps = ("chat", "stream") if stream else ("chat",)
+        profile = ModelProfile("old", "旧模板", settings, capabilities=caps)
+        wire = OpenAILLMClient(KEY, "test", provider.url, use_stream=profile.connection().use_stream)
+        model = AnswerModel(profile, wire, lambda: None, lambda _: None)
+        prompt = [{"role": "user", "content": "JSON"}]
+        provider.structured = '{"diagram":{"title":"示意"}}'
+        assert await model.ask(prompt) == {"diagram": {"title": "示意"}}
+        provider.structured = "普通文字"
+        with pytest.raises(AnalysisValidationError, match="JSON"):
+            await model.ask(prompt)
+        assert len(provider.calls) == 2
+        for _, _, body in provider.calls:
+            assert body["stream"] is stream and body["response_format"] == {"type": "json_object"}
 
 
 async def check(client, capability, version=1, request_id=None):
@@ -169,6 +189,7 @@ async def test_structured_check_is_tied_to_its_transport_and_account(client):
         assert switched.json()["profiles"][1]["verified"] == ["chat"]
         assert (await check(client, "structured", 4)).json()["ok"]
         assert [body["stream"] for _, _, body in provider.calls] == [False, True, False]
+        assert [b.get("response_format") for _, _, b in provider.calls] == [None, {"type": "json_object"}, {"type": "json_object"}]
         changed = await put(client, "second", version=5, apiKey="synthetic-next", **data)
         assert changed.json()["profiles"][1]["verified"] == []
         assert (await check(client, "chat", 6)).json()["ok"]
@@ -267,14 +288,19 @@ async def test_individual_tasks_respect_model_selection_and_inheritance(client):
         assert len(provider.calls) == 1 and provider.calls[0][2]["max_tokens"] == 600
 
 
-async def test_missing_structured_capability_does_not_silently_fall_back(client):
+async def test_legacy_chat_profile_sends_json_without_extra_calls_or_fallback(client):
     del app.dependency_overrides[get_llm_client]
     async with Provider() as provider:
-        await put(client, "second", baseUrl=provider.url, capabilities=["chat"])
-        assert (await route(client, 1, chat="second")).status_code == 200
+        saved = await put(client, "second", baseUrl=provider.url, capabilities=["chat"])
+        profile = saved.json()["profiles"][1]
+        assert profile["capabilities"] == ["chat", "structured"] and not profile["verified"]
+        assert (await route(client, 1, chat="second", illustration="second", intent="second", practice="second")).status_code == 200
+        assert not provider.calls
+        provider.status = 400
         region = (await client.post("/api/v1/regions", json={"name": "测试"})).json()
         response = await client.post(f"/api/v1/regions/{region['id']}/abstract")
-        assert response.status_code == 502 and "结构化" in response.text and not provider.calls
+        assert response.status_code == 502 and "结构化" in response.text
+        assert len(provider.calls) == 1 and provider.calls[0][2]["response_format"] == {"type": "json_object"}
 
 
 async def test_legacy_connection_check_is_registered_and_does_not_echo_malformed_input(client):

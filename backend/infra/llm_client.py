@@ -10,21 +10,16 @@ from httpx2 import AsyncClient, EventSource, RequestError, Response, Timeout, Ti
 from app.config import settings
 from domain.abstraction import title_key
 from domain.message import OFFLINE_NOTE, LLMMessage
-from domain.model_settings import ModelSettings, origin_of
+from domain.model_settings import ModelSettings
 from domain.ports import LLMClient, LLMError, LLMOutputLimit
 from infra.thinking_filter import ThinkingFilter
 
 logger = logging.getLogger(__name__)
 _INTERRUPTED = "和模型的连接中途断了，回答不完整，请重试"
-# 官方文档写明支持“只输出 JSON”的服务，2026-12-22 核对；别家不确定，不传这个参数
-_JSON_MODE = {"https://api.deepseek.com", "https://api.openai.com"}
 _INTENT_TASKS = ("INTENT_CHAT_JSON", "INTENT_BRANCH_JSON", "INTENT_BRANCHES_JSON",
                  "INTENT_COMBINED_JSON", "INTENT_NAME_JSON", "INTENT_OPENING_JSON")
 _JSON_TASKS = ("ABSTRACTION_JSON", "FOLLOW_UPS_JSON", "BIGBANG_JSON", "MERGE_POINTS_JSON", "MERGE_JSON",
                *_INTENT_TASKS)
-_SINGLE_CALL = tuple(task + "\n" for task in (*_JSON_TASKS, "RELATION_JUDGE_JSON", "GROUP_JSON", "DIAGRAM_JSON",
-                                              "NODE_BASIS_JSON", "PRACTICE_COACH_JSON",
-                                              "DIAGRAM_REVIEW_JSON", "DIAGRAM_CASE_JSON", "PRACTICE_JSON", "PRACTICE_PATHS_JSON"))
 
 
 class FakeLLMClient:
@@ -151,24 +146,22 @@ class OpenAILLMClient:
 
     def __init__(
         self, api_key: str, model: str, base_url: str,
-        output_limit: int | None = None, use_stream: bool = True, probe: bool = False,
+        output_limit: int | None = None, use_stream: bool = True,
     ):
         self.api_key = api_key
         self.model = model
         self.base_url = base_url
         self.output_limit = output_limit
         self.use_stream = use_stream
-        self.probe = probe
 
     async def chat_stream(self, messages: list[LLMMessage], json_output: bool = False) -> AsyncIterator[str]:
         payload = {"model": self.model, "messages": normalize_messages(messages), "stream": self.use_stream}
         # 推理模型还会从输出预算扣除思考词元。遵守用户的模板上限，未设置时交给服务商。
         if self.output_limit is not None:
             payload["max_tokens"] = self.output_limit
-        strict = json_output and origin_of(self.base_url) in _JSON_MODE
-        if strict:
+        # 格式由任务决定。模型测试、代理和直连使用同一份请求协议。
+        if json_output:
             payload["response_format"] = {"type": "json_object"}
-        one_call = self.probe or any(m["role"] == "system" and m["content"].startswith(_SINGLE_CALL) for m in messages)
         local = urlsplit(self.base_url).hostname in {"127.0.0.1", "localhost", "::1"}
         url = self.base_url.rstrip("/") + "/chat/completions"
         headers = {"Authorization": "Bearer " + self.api_key,
@@ -177,31 +170,26 @@ class OpenAILLMClient:
             # 不自动重试，不跟着重定向发送正文和密钥，本机模型不走代理。
             timeout = Timeout(settings.llm_read_timeout, connect=10.0)
             async with AsyncClient(follow_redirects=False, trust_env=not local, timeout=timeout) as client:
-                attempts = 2 if strict and not one_call else 1
-                for attempt in range(1, attempts + 1):
-                    async with client.stream("POST", url, headers=headers, json=payload) as response:
-                        # 仅当格式不受支持、且未承诺只发一次时，允许去掉格式再发一次。
-                        if response.status_code == 400 and attempt < attempts:
-                            del payload["response_format"]
-                            continue
-                        if not response.is_success:
-                            raise _readable(response.status_code, self.model)
-                        if self.use_stream:
-                            async for text in _read(response, whole=json_output):
-                                yield text
-                        else:
-                            await response.aread()
-                            data = response.json()
-                            choices = data.get("choices")
-                            if (not data.get("error") and choices and choices[0].get("finish_reason") == "length"
-                                    and messages and messages[0]["role"] == "system"
-                                    and messages[0]["content"].partition("\n")[0] in _INTENT_TASKS):
-                                content = (choices[0].get("message") or {}).get("content")
-                                if isinstance(content, str) and (text := ThinkingFilter().feed(content)):
-                                    yield text
-                                raise LLMOutputLimit("预测达到模型的输出上限。")
-                            yield _complete(data)
+                async with client.stream("POST", url, headers=headers, json=payload) as response:
+                    if json_output and response.status_code in (400, 422):
+                        raise LLMError("llm_bad_request", "接口拒绝了 JSON 请求。请检查模型是否支持结构化输出，以及输入是否过长。")
+                    if not response.is_success:
+                        raise _readable(response.status_code, self.model)
+                    if self.use_stream:
+                        async for text in _read(response, whole=json_output):
+                            yield text
                         return
+                    await response.aread()
+                    data = response.json()
+                    choices = data.get("choices")
+                    if (not data.get("error") and choices and choices[0].get("finish_reason") == "length"
+                            and messages and messages[0]["role"] == "system"
+                            and messages[0]["content"].partition("\n")[0] in _INTENT_TASKS):
+                        content = (choices[0].get("message") or {}).get("content")
+                        if isinstance(content, str) and (text := ThinkingFilter().feed(content)):
+                            yield text
+                        raise LLMOutputLimit("预测达到模型的输出上限。")
+                    yield _complete(data)
         except TimeoutException:
             raise LLMError("llm_timeout", "模型太久没有回应，请稍后重试") from None
         except RequestError as error:

@@ -128,10 +128,9 @@ class AnswerModel:
                   emit: Callable[[str], None] | None = None,
                   recover_limit: Callable[[str], dict] | None = None) -> dict:
         self.guard()
-        structured = "structured" in self.profile.capabilities
         chunks: list[str] = []
         size = 0
-        async with aclosing(self.client.chat_stream(messages, json_output=structured)) as stream:
+        async with aclosing(self.client.chat_stream(messages, json_output=True)) as stream:
             try:
                 async for chunk in stream:
                     first_chunk(chunk)
@@ -147,7 +146,7 @@ class AnswerModel:
                 raise
         result = read_object("".join(chunks))
         if not result:
-            raise AnalysisValidationError("模型返回的内容不完整，本次未修改已有内容。")
+            raise AnalysisValidationError("模型未返回可用的 JSON 对象，本次未修改已有内容。")
         return result
 
 

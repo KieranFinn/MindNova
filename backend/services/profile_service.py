@@ -75,7 +75,7 @@ class ProfileService:
         if old and (old.settings, old.output_limit, old.input_budget) == (settings, output_limit, input_budget):
             # 结构化检测与正式调用走同一条传输路径。切换流式后需要重新实测该路径。
             stream_changed = ("stream" in old.capabilities) != ("stream" in profile.capabilities)
-            verified = tuple(c for c in old.verified if c in capabilities and not (stream_changed and c == "structured"))
+            verified = tuple(c for c in old.verified if c in profile.capabilities and not (stream_changed and c == "structured"))
             profile = replace(profile, verified=verified)
         return self._save(state.with_profile(profile))
 
@@ -137,8 +137,6 @@ class ProfileClient:
     async def chat_stream(self, messages: list[LLMMessage], json_output: bool = False) -> AsyncIterator[str]:
         if "chat" not in self.profile.capabilities:
             raise LLMError("llm_unsupported", "这套模型未启用对话，请到「设置」里更换任务模型")
-        if json_output and "structured" not in self.profile.capabilities:
-            raise LLMError("llm_unsupported", "这套模型未启用结构化输出，请到「设置」里为这项任务选择支持结构化输出的模型")
         limit = self.profile.input_budget
         if limit is not None and CharTokenEstimator().estimate_messages(messages) > limit:
             raise LLMError("llm_budget", f"材料超过了这套模型的 {limit} token 输入预算，已停止发送")

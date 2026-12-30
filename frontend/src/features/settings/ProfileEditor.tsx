@@ -50,7 +50,7 @@ export function ProfileEditor({ version, value, previous, busy, onCancel, onSave
   function toggle(cap: Capability, active: boolean) {
     let next = active ? [...draft.capabilities, cap] : draft.capabilities.filter((c) => c !== cap);
     if (cap === 'chat' && !active) next = next.filter((c) => c === 'embedding');
-    if (active && (cap === 'stream' || cap === 'structured') && !next.includes('chat')) next.push('chat');
+    if (active && cap === 'stream' && !next.includes('chat')) next.push('chat');
     patch({ capabilities: next });
   }
 
@@ -97,8 +97,8 @@ export function ProfileEditor({ version, value, previous, busy, onCancel, onSave
       </fieldset>
       {real && <>
         <fieldset className="choice-group" disabled={busy}>
-          <legend>启用的能力</legend>
-          {(Object.keys(CAPABILITIES) as Capability[]).map((cap) => (
+          <legend>模型能力</legend>
+          {(['chat', 'stream', 'embedding'] as const).map((cap) => (
             <label key={cap} className="choice">
               <input type="checkbox" checked={draft.capabilities.includes(cap)} disabled={cap === 'embedding' && !local}
                 onChange={(event) => toggle(cap, event.target.checked)} />
@@ -106,7 +106,7 @@ export function ProfileEditor({ version, value, previous, busy, onCancel, onSave
             </label>
           ))}
         </fieldset>
-        <Hint id="settings.capabilities" className="panel-description">勾选表示准备使用，保存后可逐项测试。向量只支持本机服务。</Hint>
+        <Hint id="settings.capabilities" className="panel-description">对话模型按任务自动请求结构化输出。保存后可测试，向量仅限本机。</Hint>
         <p className="panel-description">
           仅保存不调用模型。使用时，材料将交给上面的地址，服务商可能收费。密钥只存本机，复制模板时不会带出。
         </p>

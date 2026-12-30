@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { androidChannel } from './androidChannel';
-import { composer, createRegion } from './helpers';
+import { artifact, composer, createRegion } from './helpers';
 
 test.use({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
 
@@ -64,4 +64,37 @@ test('安卓升级保留原节点和草稿，模型未连接时可去设置，�
   await expect(dialog.getByText('离线演示', {exact:true})).toHaveCount(0);
   await dialog.getByRole('button',{name:'关闭设置'}).click();
   await expect(input).toHaveValue('先保留这句');
+});
+
+test('安卓旧模板自动支持结构化任务，保存不探测，手动测试入口保留', async ({ page }) => {
+  await phone(page);
+  const tests: string[] = [];
+  page.on('request', req => { if (req.url().endsWith('/test')) tests.push(req.url()); });
+  await page.route('**/settings/model?includeVersion=true', r => r.fulfill({ json: {
+    version: 0, provider: 'openai', model: 'isolated', baseUrl: 'http://127.0.0.1:7864/v1',
+    keyOrigins: [], locked: false, chatReady: true,
+  }}));
+  await page.goto('/');
+  await page.getByRole('button', { name: '打开区域栏' }).tap();
+  await page.locator('.settings-button').tap();
+  const panel = page.getByRole('dialog');
+  const tap = (name: string) => panel.getByRole('button', { name, exact: true }).tap();
+  await tap('模型管理');
+  await tap('模型模板');
+  await tap('导入模板');
+  await panel.getByLabel('模板 JSON').fill(JSON.stringify({
+    version: 1, name: '旧对话模板', provider: 'openai', baseUrl: 'http://127.0.0.1:7864/v1',
+    model: 'offline-test', inputBudget: null, outputLimit: null, capabilities: ['chat'],
+  }));
+  await tap('检查并编辑');
+  await expect(panel.getByRole('checkbox', { name: '对话' })).toBeChecked();
+  await expect(panel.getByRole('checkbox', { name: /结构化/ })).toHaveCount(0);
+  await panel.locator('.choice-group').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: artifact('android-structured.png') });
+  await tap('保存模板');
+  const card = panel.getByRole('article', { name: '旧对话模板' });
+  await expect(card.getByText('结构化', { exact: true })).toBeVisible();
+  await card.getByRole('button', { name: '测试能力' }).tap();
+  await expect(panel.getByRole('button', { name: '测试结构化' })).toBeEnabled();
+  expect(tests).toEqual([]);
 });

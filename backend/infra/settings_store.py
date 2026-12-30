@@ -58,9 +58,11 @@ class FileModelSettingsStore:
         return replace(stored, api_key=self.environment_keys.get(stored.origin))
 
     def _profile(self, raw: dict) -> ModelProfile:
+        # 旧版的测试可能只靠提示词，不能证明服务接受 JSON 参数。
+        verified = tuple(c for c in raw.get("verified", ()) if c != "structured" or raw.get("json_object_tested") is True)
         return ModelProfile(
             raw["id"], raw["name"], self._settings(raw), raw.get("input_budget"), raw.get("output_limit"),
-            tuple(raw["capabilities"]), tuple(raw.get("verified", ())),
+            tuple(raw["capabilities"]), verified,
         )
 
     def load_profiles(self) -> ModelProfiles:
@@ -109,6 +111,7 @@ class FileModelSettingsStore:
             "api_key": None if from_environment else settings.api_key,
             "input_budget": profile.input_budget, "output_limit": profile.output_limit,
             "capabilities": profile.capabilities, "verified": profile.verified,
+            "json_object_tested": "structured" in profile.verified,
         }
 
     def save_profiles(self, profiles: ModelProfiles) -> ModelProfiles:

@@ -50,7 +50,7 @@ export function settingsFrom(state: ModelProfiles): ModelSettings {
 
 export function required(task: ModelTask): Capability {
   if (task === 'embedding') return 'embedding';
-  return task === 'chat' || task === 'summary' || task === 'intent' ? 'chat' : 'structured';
+  return task === 'chat' || task === 'summary' ? 'chat' : 'structured';
 }
 
 export function originOf(url: string): string {
@@ -69,13 +69,17 @@ export function localAddress(url: string): boolean {
   return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(originOf(url));
 }
 
+function forChat(caps: Capability[]): Capability[] {
+  return caps.includes('chat') && !caps.includes('structured') ? [...caps, 'structured'] : [...caps];
+}
+
 export function templateOf(profile: ProfileTemplate): ProfileTemplate {
   const { name, provider, baseUrl, model, inputBudget, outputLimit, capabilities } = profile;
   return {
     name, provider,
     baseUrl: provider === 'fake' ? '' : baseUrl,
     model: provider === 'fake' ? '' : model,
-    inputBudget, outputLimit, capabilities: [...capabilities],
+    inputBudget, outputLimit, capabilities: forChat(capabilities),
   };
 }
 
@@ -115,5 +119,5 @@ export function readTemplate(text: string): ProfileTemplate {
     const url = new URL(baseUrl);
     if (url.username || url.password || !['http:', 'https:'].includes(url.protocol)) throw invalid;
   }
-  return { name: name.trim(), provider, model: model.trim(), baseUrl, inputBudget, outputLimit, capabilities };
+  return { name: name.trim(), provider, model: model.trim(), baseUrl, inputBudget, outputLimit, capabilities: forChat(capabilities) };
 }

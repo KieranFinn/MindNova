@@ -72,7 +72,7 @@ async def probe_capability(connection: ModelSettings, capability: Capability) ->
     client = OpenAILLMClient(
         connection.api_key or "local", connection.model, connection.base_url,
         output_limit=min(256, connection.output_limit or 256),
-        use_stream=capability == "stream" or structured and connection.use_stream, probe=True,
+        use_stream=capability == "stream" or structured and connection.use_stream,
     )
     question = '只返回一个 JSON 对象 {"ok":true}' if structured else "只回复两个字：正常"
     chunks: list[str] = []

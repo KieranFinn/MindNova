@@ -77,6 +77,27 @@ async def route(client, version, default="default", **tasks):
     return await client.put(f"{ROOT}/model-tasks", json={"expectedVersion": version, "defaultId": default, "tasks": tasks})
 
 
+def test_old_templates_inherit_json_without_claiming_an_untested_transport(tmp_path):
+    path = tmp_path / "model.json"
+    common = dict(provider="openai", model="model", api_key=KEY, base_url="http://127.0.0.1:7864/v1")
+    original = json.dumps(dict(schema=2, version=9, default_id="old", tasks={"intent": "old"}, profiles=[
+        dict(**common, id="old", name="原对话", capabilities=["chat"], verified=["chat"]),
+        dict(**common, id="probe", name="旧测试", capabilities=FULL, verified=FULL),
+        dict(**common, id="vector", name="向量", capabilities=["embedding"], verified=["embedding"]),
+    ]))
+    path.write_text(original)
+    store = FileModelSettingsStore(path, FAKE)
+    profiles = store.load_profiles()
+    assert path.read_text() == original and profiles.version == 9
+    assert profiles.for_task("intent").capabilities == ("chat", "structured")
+    assert profiles.chat.verified == ("chat",) and profiles.find("probe").verified == ("chat", "stream")
+    assert profiles.find("vector").capabilities == profiles.find("vector").verified == ("embedding",)
+    store.save_profiles(profiles)
+    again = store.load_profiles()
+    assert again.version == 10 and again.tasks == profiles.tasks and again.profiles == profiles.profiles
+    assert again.chat.settings.api_key == KEY
+
+
 def test_legacy_settings_are_read_without_modification_then_upgraded_on_first_write(tmp_path):
     path = tmp_path / "model.json"
     original = json.dumps({"provider": "openai", "base_url": "https://first.example/v1", "model": "a", "api_key": KEY})

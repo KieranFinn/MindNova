@@ -24,6 +24,16 @@ test('复制模板只取纯数据，密钥、已验证能力和所属编号均�
   assert.equal(offline.model, '');
 });
 
+test('旧对话模板导入、复制和导出都补上结构化能力，纯向量保持独立', () => {
+  const old = { ...primary, capabilities: ['chat'] } satisfies ModelProfile;
+  const raw = { ...JSON.parse(exportTemplate(primary)), capabilities: ['chat'] };
+  assert.deepEqual(readTemplate(JSON.stringify(raw)).capabilities, ['chat', 'structured']);
+  assert.deepEqual(templateOf(old).capabilities, ['chat', 'structured']);
+  assert.deepEqual(JSON.parse(exportTemplate(old)).capabilities, ['chat', 'structured']);
+  const vector = { ...raw, capabilities: ['embedding'], baseUrl: 'http://127.0.0.1:7864/v1' };
+  assert.deepEqual(readTemplate(JSON.stringify(vector)).capabilities, ['embedding']);
+});
+
 test('导入模板拒绝未知字段、密钥、无效协议和外部向量服务', () => {
   const good = JSON.parse(exportTemplate(primary));
   for (const value of [
@@ -52,6 +62,7 @@ test('任务跟随当前对话，向量只取显式指定的本机连接', () =>
   assert.equal(profileFor(state, 'diagram')?.id, 'default');
   assert.equal(profileFor(state, 'embedding'), undefined);
   assert.equal(required('merge'), 'structured');
+  assert.equal(required('intent'), 'structured');
   assert.equal(required('summary'), 'chat');
   assert.equal(required('embedding'), 'embedding');
   const current = settingsFrom(state);

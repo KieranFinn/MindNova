@@ -55,15 +55,19 @@ function pinCase(head:HTMLElement,spec:FigureSpec) {
 function explainCase(spec: FigureSpec, d: Direction, narration: HTMLElement, options: HTMLElement,
                      getPlayer: ()=>Player|undefined, full=false) {
   const step = d.chapter.decision!;
-  const cue = add(narration,'div','walk-clue');
-  add(cue,'span','walk-key','依据');
-  add(cue,'strong','',step.clue);
+  // 精简讲解的依据就是上一步的结果，下面「前 → 后」已经写着，不重复。
+  if (step.clue && (spec.logic || !spec.walk?.brief)) {
+    const cue = add(narration,'div','walk-clue');
+    add(cue,'span','walk-key','依据');
+    add(cue,'strong','',step.clue);
+  }
   const reason = add(narration,'div','walk-reason');
   const group = step.decision!==undefined ? spec.walk?.decisions?.[step.decision] : undefined;
   if (group) add(reason,'div','walk-question',group.title);
   const label = step.choice ? '选「'+step.choice+'」' : !d.next ? '结论' : spec.nodes ? '选「'+d.next.title+'」' : '为什么';
   add(reason,'span','walk-choice',label);
   add(reason,'span','lesson-text',step.why);
+  reason.hidden=!step.why;
   const pair = d.chapter.example;
   if (spec.logic) {
     const row=add(narration,'div','walk-outcome');
@@ -78,7 +82,7 @@ function explainCase(spec: FigureSpec, d: Direction, narration: HTMLElement, opt
     result.append(step.result.slice(cursor));
   } else if (pair && pair[0]!==pair[1]) example(narration,pair,true);
   else add(narration,'div','walk-kept',step.result);
-  options.hidden=false;
+  options.hidden=!step.reject.length;
   for (const [i,alt] of step.reject.entries()) {
     const name = alt.to!==undefined ? spec.nodes![alt.to] : alt.label!;
     const row = add(options,'div','walk-reject');
@@ -217,7 +221,7 @@ function bindSteps(head: HTMLElement, notes: HTMLElement, spec: FigureSpec, getP
       narration.hidden=options.hidden=true;
       if(pin && beat.decision){
         pin.pin.hidden=false;
-        if(!spec.logic) highlightClue(pin.subject,pin.given,beat.decision.clue);
+        if(!spec.logic && !spec.walk?.brief) highlightClue(pin.subject,pin.given,beat.decision.clue);
       }
       syncOptions(tour.compare,disabled,row);
       return;
@@ -226,9 +230,9 @@ function bindSteps(head: HTMLElement, notes: HTMLElement, spec: FigureSpec, getP
       pin.pin.hidden=!guide;
       notes.hidden=!guide;
       narration.hidden=!guide;
-      options.hidden=!guide;
+      options.hidden=true;
       if (guide) {
-        if(!spec.logic) highlightClue(pin.subject,pin.given,beat.decision.clue);
+        if(!spec.logic && !spec.walk?.brief) highlightClue(pin.subject,pin.given,beat.decision.clue);
         explainCase(spec,selected===tour.index?d:direction(plan,{...tour,index:selected}),narration,options,getPlayer);
         syncOptions(tour.compare,disabled);
       }

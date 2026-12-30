@@ -1,7 +1,7 @@
 """从模型的回复里取出 JSON。纯函数。
 
 模型写的 JSON 常有小毛病：前面加句客套话、包一层代码块、字符串里直接换行、
-中文里夹着没转义的英文引号、末尾多个逗号。意思是完整的，就修好再用，不让人白等、白花钱；
+中文里夹着没转义的英文引号、末尾多个逗号、中间漏个括号、公式忘了加引号。意思是完整的，就修好再用，不让人白等、白花钱；
 写到一半断掉的不修，不拿半截内容充数。
 """
 
@@ -88,6 +88,7 @@ def _usable(value: object, depth: int = 0) -> bool:
 
 def _repair(text: str) -> str:
     result: list[str] = []
+    opened: list[str] = []
     in_string = False
     index = 0
     while index < len(text):
@@ -105,15 +106,52 @@ def _repair(text: str) -> str:
                 index += 1
                 continue
             in_string = not in_string
-        if not in_string and char == "," and _TRAILING.match(text, index + 1):
+        if in_string:
+            result.append(char)
             index += 1
+            continue
+        if char == "," and _TRAILING.match(text, index + 1):
+            index += 1
+            continue
+        if char in "{[":
+            opened.append(char)
+        elif char in "}]" and opened:
+            # 中间漏写了收尾括号，后面又接着写完了，就按已打开的层级补上。
+            while len(opened) > 1 and _PAIRS[opened[-1]] != char and _PAIRS[opened[-2]] == char:
+                result.append(_PAIRS[opened.pop()])
+            opened.pop()
+        elif char in ":,[" or char.isspace() or char == '"':
+            pass
+        elif bare := _bare(text, index):
+            # 公式忘了加引号。数字、true、false、null 原样保留。
+            result.append(bare if _SCALAR.fullmatch(bare) else json.dumps(bare, ensure_ascii=False))
+            index += len(bare)
             continue
         result.append(char)
         index += 1
+    if opened == ["{"] and not in_string and text.rstrip().endswith("}"):
+        result.append("}")  # 里面每一层都写完了，只差最外面的括号
     return "".join(result)
 
 
+def _bare(text: str, start: int) -> str:
+    """从一个没加引号的值读到它结束的地方，函数参数里的逗号不算结束。"""
+    depth = 0
+    for index in range(start, min(len(text), start + 240)):
+        char = text[index]
+        if char in '"{[:\n':
+            return ""
+        if not depth and char in ",}]":
+            return text[start:index].rstrip()
+        depth += (char == "(") - (char == ")")
+        if depth < 0:
+            return ""
+    return ""
+
+
 _TRAILING = re.compile(r"\s*[}\]]")
+_PAIRS = {"{": "}", "[": "]"}
+_SCALAR = re.compile(r"-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][-+]?\d+)?|true|false|null")
 _END = re.compile(r'\s*(?::|[}\]]|,\s*["{\[}\]\d\-tfn]|$)')
 
 

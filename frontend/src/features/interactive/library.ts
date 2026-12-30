@@ -102,7 +102,7 @@ export class FigureLibrary extends Changes {
     return true;
   }
   addIllustration(row: FigureRecord, messageId: string, slot: number) {
-    if (!row.spec.walk || !this.messages.has(messageId) || slot !== ANSWER_SLOT
+    if (!this.messages.has(messageId) || slot !== ANSWER_SLOT
         || !row.anchors.some(a => a.messageId === messageId && a.slot === slot && a.version === 1)) return false;
     const slots = new Map(this.index.slots);
     if (!this.include(row, slots, this.messages)) return false;

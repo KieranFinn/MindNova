@@ -22,8 +22,8 @@ function intercept(t: TestContext, reply: (path: string, init: RequestInit) => P
   return calls;
 }
 
-for (const phase of ['explaining', 'corrected', 'paths'] as const) {
-  test(phase + ' 只查看本次进度，丢了进度回执或收到无关阶段不重发，进入下阶段即停查', async t => {
+for (const [phase, state] of [['drawn', 'running'], ['drawn', 'committed'], ['paths', 'running']] as const) {
+  test(phase + '（回执 ' + state + '）只查看本次进度，丢了进度回执或收到无关阶段不重发，进入下阶段即停查', async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const answer = Promise.withResolvers<Response>();
     const phases: string[] = [];
@@ -31,15 +31,13 @@ for (const phase of ['explaining', 'corrected', 'paths'] as const) {
     const calls = intercept(t, async (_, init) => {
       if (init.method === 'POST') return answer.promise;
       if (++reads === 1) throw new Error('disconnected');
-      const unrelated = phase === 'paths' ? 'explaining' : 'paths';
-      return Response.json({ state: 'running', phase: reads === 2 ? unrelated : phase });
+      return Response.json(reads === 2 ? { state: 'running', phase: 'other' } : { state, phase });
     });
     const { signal } = new AbortController();
-    const note = (key: string) => phases.push(key);
-    const work = phase === 'paths' ? generatePractice('n', source, signal, () => note('paths'))
-      : phase === 'explaining' ? illustrateAnswer('n', source, signal, note)
-      : teachFigure(figure, 'r', 2, signal, note);
-    for (const ms of [1200, 1500, 1500, 5000]) {
+    const note = () => phases.push(phase);
+    const work = phase === 'paths' ? generatePractice('n', source, signal, note)
+      : illustrateAnswer('n', source, signal, note);
+    for (const ms of [1200, 600, 600, 5000]) {
       t.mock.timers.tick(ms);
       await next();
     }
@@ -52,6 +50,17 @@ for (const phase of ['explaining', 'corrected', 'paths'] as const) {
     assert.deepEqual(phases, [phase]);
   });
 }
+
+test('补写、重建、出题和关联各发一次，没有阶段可看就不查进度', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const calls = intercept(t, async () => Response.json({ ...figure, version: 4 }));
+  for (const part of ['story', 'rebuild', 'probes', 'paths'] as const) {
+    await teachFigure(figure, 'r', 2, new AbortController().signal, part);
+    t.mock.timers.tick(5000);
+    assert.equal(calls.pop()?.path, '/api/v1/nodes/n/figures/f/lesson?part=' + part);
+    assert.equal(calls.length, 0);
+  }
+});
 
 test('停止时只发一次取消，迟到的进度不能替换停止结果', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });

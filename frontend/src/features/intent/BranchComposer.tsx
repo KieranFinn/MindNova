@@ -75,8 +75,8 @@ export function BranchComposer({ pad, controls, note }: Props) {
   const waiting = pad.mapping || pad.thinking;
   const status = failureText(pad.failure) ?? (pad.failed && pad.mapFailed ? '预测未完成，可以直接提问'
     : pad.mapFailed ? '未能获取分支方向' : pad.failed && !pick ? '未能获取首问'
-    : typed ? '提问后创建新分支'
-    : pad.empty ? '暂无建议，可以直接提问或换个选区' : '');
+    : typed ? (onPhone ? '' : '提问后创建新分支')
+    : pad.empty ? (onPhone ? '暂无建议' : '暂无建议，可以直接提问或换个选区') : '');
   const toolbar = <div className="intent-tools">
     <div className="intent-head">
       <span>从 #{answer.seq} 分支</span>

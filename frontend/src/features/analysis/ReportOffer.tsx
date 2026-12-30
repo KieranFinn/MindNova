@@ -1,3 +1,4 @@
+import { onPhone } from '../../shared/shell';
 import { useId } from 'react';
 import type { Opportunity, Reading } from '../../shared/types';
 import { useTarget, type Target } from './AnalysisAccess';
@@ -18,6 +19,9 @@ export function ReportOffer({ item, onGenerate, onDismiss }: ReportOfferProps) {
     entries.some((entry) => entry.这次作答) && '题干、所选与题设答案及解析',
     entries.some((entry) => entry.这次实验) && '实验参数与记录的输出',
   ].filter(Boolean).join('、');
+  const disclosure = <div id={description} className="muted">
+        点击生成后，将对照线索、本区域的思路名称与问答节选{includes && '和' + includes}{target.note}
+      </div>;
   return (
     <section className="insight-offer" aria-label="本区域有一组值得核对的材料">
       <div className="insight-offer-head">
@@ -29,11 +33,10 @@ export function ReportOffer({ item, onGenerate, onDismiss }: ReportOfferProps) {
         <button className="icon-button" onClick={onDismiss} title="忽略这组对照" aria-label="忽略这组对照">×</button>
       </div>
       <p>{item.reason}</p>
-      <div id={description} className="muted">
-        点击生成后，将对照线索、本区域的思路名称与问答节选{includes && '和' + includes}{target.note}
-      </div>
+      {(!onPhone || includes) && disclosure}
       <details>
         <summary>查看发送内容</summary>
+        {onPhone && !includes && disclosure}
         {item.data.前因.map((row, i) => <Entry key={'lead-' + i} row={row} title="前因" />)}
         {item.data.先后两侧.map((row, i) => <Entry key={'side-' + i} row={row} title={i ? '第二处' : '第一处'} />)}
       </details>

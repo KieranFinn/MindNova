@@ -53,8 +53,7 @@ CASE = {
 
 class Plans:
     """只提供一次结构化回答。审图、案例验证、锚点和提交均使用正式入口。"""
-    def __init__(self, companion=False):
-        self.companion = companion
+    def __init__(self):
         self.calls = []
 
     async def chat_stream(self, messages, json_output=False):
@@ -63,19 +62,14 @@ class Plans:
         assert "每秒前进1米" in body["target"]["answer"]
         assert "figure" not in body and "mel" in messages[0]["content"]
         result = {**SCENE, "review": "已检查时间、速度和位移单位。", "mel": CASE}
-        if self.companion:
-            steps = []
-            for i, step in enumerate(CASE["steps"][::2]):
-                steps.append({"node": i, **{k: step[k] for k in ("clue", "why", "result", "reject")}})
-            result["companions"] = [{**FLOW, "review": "已核实初始位置和运动方向。", "mel": {**CASE, "steps": steps}}]
         yield json.dumps(result, ensure_ascii=False)
 
 
-async def source(client, node, region):
+async def source(client, node, region, *, first=True):
     with patch.dict(app.dependency_overrides):
         response("取1秒为时间步长，小车从原点出发，每秒前进1米。2秒后的位移为2米。")
         answer = await ask(client, node, "按 1 秒的时间步长取样，怎样算出匀速小车的位移？")
-    assert answer["status"] == "completed" and await figures(client, node) == []
+    assert answer["status"] == "completed" and (not first or await figures(client, node) == [])
     return {"requestId": key(), "regionId": region, "messageId": answer["id"], "revision": answer["revision"], "modelVersion": 0}
 
 
@@ -86,9 +80,21 @@ async def illustrate(client, node, body, plans):
         return await client.post(route(node) + "/illustrations", json=body)
 
 
-async def draw(client, node, region, companion=False):
-    body = await source(client, node, region)
-    plans = Plans(companion)
+async def lesson(client, base, figure, region, model, part="story", *, ok=True):
+    """用户点了才做的那几件事：补写讲解、预测题、关联练习、重建。"""
+    offline = ModelProfiles.single(ModelSettings("openai", "fixture", "http://127.0.0.1:1"))
+    body = {"requestId": key(), "regionId": region, "modelVersion": 0, "figureRevision": figure["revision"]}
+    with patch.dict(app.dependency_overrides, {get_llm_client: lambda: model, get_model_profiles: lambda: offline}):
+        reply = await client.post(f"{base}/{figure['id']}/lesson?part={part}", json=body)
+    if ok:
+        assert reply.status_code == 200, reply.text
+        return reply.json()
+    return reply
+
+
+async def draw(client, node, region, *, first=True):
+    body = await source(client, node, region, first=first)
+    plans = Plans()
     saved = await illustrate(client, node, body, plans)
     assert saved.status_code == 200, saved.text
     assert saved.json()["anchors"] == [{"messageId": body["messageId"], "slot": ANSWER_SLOT, "version": 1}]
@@ -101,31 +107,30 @@ async def counts():
     return [await count(name) for name in TABLES]
 
 
-async def test_rollback_primary_companion_and_activity_together(client, monkeypatch):
+async def test_rollback_figure_and_activity_together(client, monkeypatch):
     region = await new_region(client)
     node = region["rootNodeId"]
     body = await source(client, node, region["id"])
     before = (await client.get(route(node) + "/messages")).json()
     insert = FigureRepository.insert
-    plans = Plans(companion=True)
+    plans = Plans()
     written = []
 
     async def fail_after_both(*args, **kwargs):
         await insert(*args, **kwargs)
         written.append(args[1].kind)
-        if len(written) == 2:
-            raise RepositoryIntegrityError("原始语句与参数不应落到客户端")
+        raise RepositoryIntegrityError("原始语句与参数不应落到客户端")
 
     with monkeypatch.context() as failure:
         failure.setattr(FigureRepository, "insert", fail_after_both)
         bad = await illustrate(client, node, body, plans)
-    assert written == ["scene", "flow"] and bad.status_code == 409 and "原始语句" not in bad.text
+    assert written == ["scene"] and bad.status_code == 409 and "原始语句" not in bad.text
     assert (await client.get(route(node) + "/messages")).json() == before
     assert await counts() == [0, 0, 0] and await count("study_facts") == await count("generations") == 0
     retry = await illustrate(client, node, body, plans)
     assert retry.status_code == 200, retry.text
-    assert [r["anchors"][0]["slot"] for r in await figures(client, node)] == [ANSWER_SLOT, ANSWER_SLOT + 1]
-    assert await counts() == [2, 2, 0] and await count("study_facts") == 2
+    assert [r["anchors"][0]["slot"] for r in await figures(client, node)] == [ANSWER_SLOT]
+    assert await counts() == [1, 1, 0] and await count("study_facts") == 1
 
 
 async def test_rollback_patch_and_assistant_together(client, monkeypatch):
@@ -346,7 +351,8 @@ async def test_many_figures_use_a_constant_number_of_history_queries(client):
 async def test_damaged_backup_rows_never_cross_the_model_boundary(client, tmp_path, column, malformed):
     region = await new_region(client)
     node = region["rootNodeId"]
-    await draw(client, node, region["id"], companion=True)
+    await draw(client, node, region["id"])
+    await draw(client, node, region["id"], first=False)
     corrupt, healthy = await figures(client, node)
     with closing(sqlite3.connect(tmp_path / "api.db")) as db, db:
         db.execute(f"UPDATE inline_figures SET {column} = ? WHERE id = ?", (malformed, corrupt["id"]))

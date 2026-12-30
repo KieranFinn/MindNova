@@ -60,6 +60,9 @@ export interface CaseWalk {
   baseline?: Params;
   decisions?: {title:string; options:string[]; at?:number}[];
   steps: WalkStep[];
+  /** 精简讲解。每步只有理由和结果，skipped 是没写好而略去的步数。 */
+  brief?: boolean;
+  skipped?: number;
 }
 export interface Rule {
   presentation?:"motion"|"step";
@@ -80,7 +83,7 @@ export interface Logic {
 }
 interface Narration {
   predictions?:Record<string,Prediction>;
-  given: string; aim: string;
+  given: string; aim: string; brief?: boolean; skipped?: number;
   rules: Record<string,{title:string; clue:string; why:string; result:string; otherwise:string; focus?:string[]}>;
 }
 interface Common { controls?: Control[]; logic?: Logic; narration?: Narration; title?: string; params?: Params; goal?: string; guide?: string; lesson?: LessonBeat[]; walk?: CaseWalk }

@@ -35,8 +35,7 @@ from services.activity_service import ActivityService
 from services.abstraction_drafts import AbstractionDrafts
 from services.analysis_service import AnalysisService
 from services.answer_illustration import AnswerIllustrations
-from services.mel_repair import ReasonRepair
-from services.rule_repair import RuleRepair
+from services.figure_log import FigureLog
 from services.capsule_service import CapsuleService
 from services.context_estimate import ContextEstimator
 from services.context_manager import ContextWindowConfig
@@ -61,7 +60,6 @@ from services.update_service import UpdateService
 abstraction_drafts = AbstractionDrafts()
 merge_drafts = MergeDrafts()
 follow_up_results: Drafts[list[str]] = Drafts()
-rule_repairs: Drafts[RuleRepair | ReasonRepair] = Drafts()
 live_operations = LiveOperations()
 
 
@@ -264,9 +262,8 @@ def get_answer_illustrations(request: Request, db: AsyncSession = Depends(get_db
     return AnswerIllustrations(
         FigureRepository(db), NodeRepository(db), MessageRepository(db), GenerationRepository(db),
         illustrations_in_progress, learning_for(db), getattr(request.app.state, "graphics", None),
-        failure_path=(settings.model_settings_path.parent / "last-mgl-failure.json"
+        log=FigureLog(settings.model_settings_path.parent / "figure-log.jsonl"
                       if settings.update_platform == "mac" else None),
-        repairs=rule_repairs,
     )
 
 

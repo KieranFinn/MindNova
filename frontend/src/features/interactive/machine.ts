@@ -83,7 +83,7 @@ export function liveSpec(spec:FigureSpec,{params,series}:Input):FigureSpec {
     const row=story.rules[event.id];
     const indices=Object.keys(m.markers).map(k=>Math.max(0,Math.min(event.input.length-1,Math.trunc(event.before[k]))));
     return {ruleId:event.id, title:fill(row.title,event),clue:fill(row.clue,event),why:fill(row.why,event),...outcome(row.result,event,options),
-      reject:[{label:'其他路径',reason:fill(row.otherwise,event)}],
+      reject:row.otherwise?[{label:'其他路径',reason:fill(row.otherwise,event)}]:[],
       ...(spec.kind==='scene'?{focus:row.focus,at:spec.duration*i/events.length}:
         {focus:m.trace?(i+1<events.length?[i+1,i]:[i]):spec.nodes?[nodes[i]!]:indices.length?indices:[0]})};
   });
@@ -128,8 +128,8 @@ export function validMachine(spec:FigureSpec) {
         Object.keys(r.set).some(k=>!own(m.state,k)))return false;
       if(spec.kind==='flow'&&(!Number.isInteger(r.node)||!spec.nodes?.[r.node!]))return false;
       const row=story.rules[r.id];
-      if(![row.title,row.clue,row.why,row.result,row.otherwise].every(validText))return false;
-      if(spec.kind==='scene'&&(!row.focus?.length||row.focus.length>5||!row.focus.every(id=>spec.objects.some(o=>o.id===id))))return false;
+      if(!validText(row.title)||![row.clue,row.why,row.result,row.otherwise].every(x=>story.brief&&x===''||validText(x)))return false;
+      if(spec.kind==='scene'&&(!row.focus||!story.brief&&!row.focus.length||row.focus.length>5||!row.focus.every(id=>spec.objects.some(o=>o.id===id))))return false;
     }
     const probes=m.probes??[], questions=story.predictions??{};
     if(!Array.isArray(probes)||probes.length>4||Object.keys(questions).length!==probes.length||

@@ -50,22 +50,31 @@ class AnswerTask:
                   *, streamed: bool = False, **extra: str) -> T:
         async def work(settle: Settle) -> T:
             require_model_version(self.profiles.version, req.model_version)
-            started = False
+            started = kept = False
 
             def guard() -> None:
                 nonlocal started
                 require_model_version(self.settings.load_profiles().version, req.model_version, started=started)
                 started = True
 
+            async def keep(result_id: str) -> None:
+                nonlocal kept
+                guard()
+                await settle(result_id)
+                await self.operations.unit_of_work.commit()
+                kept = True
+                self.operations.show_phase(req.request_id, "drawn")
+
             profile = self.profiles.for_task(action)
             assert profile is not None
             client = _task_client(action, self.profiles, self.client)
             model = AnswerModel(profile, client, guard,
                                 lambda phase: self.operations.show_phase(req.request_id, phase),
-                                request_id=req.request_id, model_version=req.model_version)
+                                request_id=req.request_id, model_version=req.model_version, keep=keep)
             result = await create(model)
-            guard()
-            await settle(result.id)
+            if not kept:
+                guard()
+                await settle(result.id)
             return result
 
         # 保留历史请求指纹。只读找回已提交的结果不重新申请模型授权。

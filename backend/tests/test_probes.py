@@ -7,8 +7,8 @@ import pytest
 
 from domain.figure_specs import parse_body
 from domain.probes import measure, progress
-from services.answer_illustration import _assemble
-from tests.test_figure_storage import source, illustrate, new_region, route, key
+from tests.figure_build import Model, compiled
+from tests.test_figure_storage import lesson, source, illustrate, new_region, route, key
 from tests.test_mgl_machine import example
 
 
@@ -62,7 +62,7 @@ def chart():
 
 
 def compile_model(data):
-    return _assemble(data, "", None, False, {})[1].spec
+    return compiled(data)
 
 
 @pytest.mark.parametrize("factory",[pendulums,chart])
@@ -96,16 +96,20 @@ async def test_submit(client):
     region=await new_region(client)
     node=region["rootNodeId"]
     body=await source(client,node,region["id"])
-    class Plans:
-        async def chat_stream(self, messages, json_output=False):
-            assert "probes" in messages[0]["content"] and "predictions" in messages[0]["content"]
-            yield json.dumps(pendulums(),ensure_ascii=False)
-    response=await illustrate(client,node,body,Plans())
+    data=pendulums()
+    raw={"probes":data["logic"]["probes"],"predictions":data["mel"]["predictions"]}
+    model=Model(data,raw)
+    response=await illustrate(client,node,body,model)
     assert response.status_code==200,response.text
-    figure=response.json()
+    # 第一次只画图和讲解，预测题要用户点了才另外出。
+    first=response.json()
+    assert "probes" not in first["spec"]["logic"] and "predictions" not in model.prompts[0]
     base=route(node)+"/figures"
+    figure=await lesson(client,base,first,region["id"],model,"probes")
+    assert figure["version"]==2 and len(figure["spec"]["narration"]["predictions"])==2
+    assert figure["spec"]["narration"]["rules"]==first["spec"]["narration"]["rules"]
     url=base+"/"+figure["id"]+"/predictions"
-    request=dict(version=1,framework=figure["framework"],probeId="changeMass",choice="gt",requestId=key(),
+    request=dict(version=2,framework=figure["framework"],probeId="changeMass",choice="gt",requestId=key(),
                  params=dict(lenA=1,lenB=1,mass=4,swing=9))
     assert (await client.post(url,json={**request,"matched":True})).status_code==422
     assert (await client.post(url,json={**request,"params":{**request["params"],"lenB":.5}})).status_code==422
@@ -136,15 +140,3 @@ def test_disconnected_reading_and_opposite_labels():
     data["mel"]["rules"]["period"]["why"]="甲周期小于乙周期"
     with pytest.raises(ValueError,match="相反"):
         compile_model(data)
-
-
-def test_bad_scene_diagnostic_does_not_copy_reply():
-    from services.answer_illustration import _diagnosis, _invalid
-    data=pendulums()
-    data["objects"][0]["pos"][0]="private-marker()"
-    with pytest.raises(ValueError) as problem:
-        compile_model(data)
-    report=_diagnosis(problem.value).details
-    assert report["stage"] in ("objects","formula")
-    assert "objects[0]" in str(_invalid(problem.value))
-    assert "private-marker" not in json.dumps(report)

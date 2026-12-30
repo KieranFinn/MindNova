@@ -67,13 +67,13 @@ def _focus(spec: Spec, value: object, *, overview: bool) -> list:
     return value
 
 
-def _route(spec: Spec, steps: list) -> list[int]:
+def _route(spec: Spec, steps: list, brief: bool = False) -> list[int]:
     if "nodes" not in spec:
         return list(range(len(steps)))
     ids = [_id(row.get("node"), len(spec["nodes"])) for row in steps]
     if len(set(ids)) != len(ids):
         raise WalkError("本次案例的主线重复经过同一节点")
-    if spec["kind"] != "network":
+    if spec["kind"] != "network" and not brief:
         starts = set(range(len(spec["nodes"]))) - {b for _, b in spec["edges"]}
         if starts and ids[0] not in starts:
             raise WalkError("案例没有从流程入口开始")
@@ -188,7 +188,7 @@ def _reject(spec: Spec, ids: list[int], i: int, row: Spec) -> list[Spec]:
     return result
 
 
-def _step(spec: Spec, row: Spec, i: int, ids: list[int], given: str, before: str) -> Spec:
+def _step(spec: Spec, row: Spec, i: int, ids: list[int], given: str, before: str, brief: bool = False) -> Spec:
     # 讲解器只认一个不可变的案例和一份承接状态。额外声明也不得悄悄更换它们。
     for key, expected in (("given",given), ("before",before), ("input",before)):
         if key in row and (not isinstance(row[key], str) or _key(row[key]) != _key(expected)):
@@ -198,14 +198,14 @@ def _step(spec: Spec, row: Spec, i: int, ids: list[int], given: str, before: str
         clue = _explain(clue[1:-1], "案例依据", 1, 160)
     if not any(_key(clue) in _key(item) for item in (given, before)):
         raise WalkError("判断依据无法对应原案例或上一步结果")
-    why = reason_text(row.get("why"), "选择理由")
+    why = _explain(row.get("why"), "选择理由", 2) if brief else reason_text(row.get("why"), "选择理由")
     result = _explain(row.get("result"), "本步结果", 1, 160)
-    if _key(why) in {_key(clue), _key(result)}:
+    if not brief and _key(why) in {_key(clue), _key(result)}:
         raise WalkError("没有解释从依据到结论的关系")
-    step: Spec = {"clue": clue, "why": why, "result": result, "reject": _reject(spec, ids, i, row)}
+    step: Spec = {"clue": clue, "why": why, "result": result, "reject": [] if brief else _reject(spec, ids, i, row)}
     if "nodes" in spec:
         step["node"] = ids[i]
-        if _key(why) == _key(spec["nodes"][ids[i]]):
+        if not brief and _key(why) == _key(spec["nodes"][ids[i]]):
             raise WalkError("只复述了节点名称")
     else:
         scene = "objects" in spec
@@ -229,7 +229,7 @@ def _step(spec: Spec, row: Spec, i: int, ids: list[int], given: str, before: str
 
 
 def normalize_walk(spec: Spec, raw: object) -> Spec:
-    """生成与重新读档使用同一套严格检查。任何一步不成立，整条案例均不采纳。"""
+    """生成与重新读档使用同一套检查。brief 是只留下合格步骤的精简讲解，skipped 记着省略了几步。"""
     if not isinstance(raw, dict):
         raise WalkError("没有收到完整的案例")
     walk: Spec = {
@@ -237,6 +237,9 @@ def normalize_walk(spec: Spec, raw: object) -> Spec:
         "aim": _explain(raw.get("aim"), "案例目标", 2, 100),
         "review": _explain(raw.get("review"), "图解核对依据", 5, 240),
     }
+    brief = raw.get("brief") is True
+    if brief:
+        walk.update(brief=True, skipped=int(number(raw.get("skipped", 0), 0, 96, integer=True)))
     changes = raw.get("changes", [])
     if not isinstance(changes, list) or len(changes) > 24:
         raise WalkError("修订说明无效")
@@ -248,19 +251,19 @@ def normalize_walk(spec: Spec, raw: object) -> Spec:
             raise WalkError("缺少本案例的模拟初值")
         walk["baseline"] = {c["key"]: number(baseline[c["key"]], c["min"], c["max"]) for c in controls}
     rows = raw.get("steps")
-    minimum = 3 if "objects" in spec else 2
+    minimum = 1 if brief else 3 if "objects" in spec else 2
     if not isinstance(rows, list) or not minimum <= len(rows) <= 32 or not all(isinstance(v, dict) for v in rows):
         raise WalkError("案例缺少完整的起点、推进过程或结论")
-    ids = _route(spec, rows)
+    ids = _route(spec, rows, brief)
     before = walk["given"]
     steps: list[Spec] = []
     reasons = set()
     for i, row in enumerate(rows):
         try:
-            step = _step(spec, row, i, ids, walk["given"], before)
+            step = _step(spec, row, i, ids, walk["given"], before, brief)
             if "at" in step and steps and step["at"] <= steps[-1]["at"]:
                 raise WalkError("模拟时刻没有依次向前推进")
-            if _key(step["why"]) in reasons:
+            if not brief and _key(step["why"]) in reasons:
                 raise WalkError("多步重复了同一句选择理由")
         except WalkError as error:
             raise WalkError(f"第 {i+1} 步{error}") from error
@@ -269,7 +272,7 @@ def normalize_walk(spec: Spec, raw: object) -> Spec:
         steps.append(step)
         reasons.add(_key(step["why"]))
         before = step["result"]
-    if "objects" in spec and not any(s["focus"] for s in steps):
+    if not brief and "objects" in spec and not any(s["focus"] for s in steps):
         raise WalkError("场景讲解没有定位到具体部件")
     decisions = decisions_for(spec, raw.get("decisions", []))
     _bind_decisions(steps, decisions, spec)
@@ -278,15 +281,13 @@ def normalize_walk(spec: Spec, raw: object) -> Spec:
     walk["steps"] = steps
     return walk
 
-def check_scene_steps(spec: Spec, walk: Spec) -> None:
-    """按案例参数在各时段采样。只求值已经由场景编译器接受的算式，绝不运行模型代码。"""
-    if spec["kind"] != "scene":
-        return
+def scene_presence(spec: Spec, baseline: Spec):
+    """返回函数，查询某一时刻画面里看得见哪些部件。只求值已经由场景编译器接受的算式，绝不运行模型代码。"""
     compiler = Compiler(programs=spec["programs"])
     parents = {o["id"]: o.get("parent") for o in spec["objects"]}
 
     def visible(t: float) -> set[str]:
-        env = {**walk["baseline"], "t": t, "p": t/spec["duration"]}
+        env = {**baseline, "t": t, "p": t/spec["duration"]}
         for key, expr in spec["vars"].items():
             env[key] = compiler.calculate(expr, env)
         for reading in spec["readings"]:
@@ -315,7 +316,14 @@ def check_scene_steps(spec: Spec, walk: Spec) -> None:
             while (key := parents[key]) is not None:
                 active.add(key)
         return active
+    return visible
 
+
+def check_scene_steps(spec: Spec, walk: Spec) -> None:
+    """按案例参数在各时段采样，确认讲到的部件当时看得见。"""
+    if spec["kind"] != "scene":
+        return
+    visible = scene_presence(spec, walk["baseline"])
     steps = walk["steps"]
     for i, step in enumerate(steps):
         start = step["at"]

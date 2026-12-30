@@ -12,7 +12,7 @@ from domain.figure_review import initial
 from domain.figure_specs import limits_for, parse_body
 from domain.figures import Choice
 from services.figure_service import FigureService
-from services.scene_prompt import SCENE_PROMPT
+from services.draw_prompt import drawing
 from tests.graphics_examples import CASES, quantitative
 from tests.http_helpers import new_region
 from tests.merge_helpers import watch
@@ -32,8 +32,8 @@ def test_prompt_examples_match_schema_and_never_teach_range_arrays(name):
         plan = {"kind": name, "nodes": ["初始", "完成"], "edges": [[0, 1]], "review": "已核对两个节点的方向。"}
     result = initial(plan, "前值为1，后值为2。")
     kind = plan["kind"]
-    assert kind in SCENE_PROMPT and "只返回一个完整 JSON 对象" in SCENE_PROMPT
-    assert '"initial":非退化初值' in SCENE_PROMPT and "rate[" not in SCENE_PROMPT and "x0[" not in SCENE_PROMPT
+    prompt = drawing(need_logic=False, parts=True, count=None)
+    assert kind in prompt and "只输出一个 JSON 对象" in prompt and "rate[" not in prompt and "x0[" not in prompt
     assert result.spec["kind"] == kind and result.params == {k: r[2] for k, r in limits_for(result.spec).items()}
     assert all(type(value) in (float, int) for value in result.params.values())
     assert parse_body(json.dumps(result.spec)) == result.spec

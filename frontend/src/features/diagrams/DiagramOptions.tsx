@@ -1,3 +1,4 @@
+import { onPhone } from '../../shared/shell';
 import { completeMessages } from '../../shared/completeMessages';
 import { useState } from 'react';
 import { Thinking } from '../../shared/Thinking';
@@ -47,7 +48,7 @@ export function DiagramOptions({ candidate, initial, profile, busy, error, onCan
           </select>
         </label>
       </div>
-      {mode === 'model' ? (
+      {onPhone ? !profile.available && <p className="notice-banner">未配置图示模型</p> : mode === 'model' ? (
         <p className={profile.remote ? 'warning-banner' : 'notice-banner'}>
           仅向{profile.remote ? '远程' : '本机'}模型「{profile.name} · {profile.model}」发送以上原文，最多调用 {profile.maxCalls} 次。
           {profile.remote && '可能产生费用。'}

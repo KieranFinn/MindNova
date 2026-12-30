@@ -22,14 +22,15 @@ export function validWalk(spec: FigureSpec):boolean {
   const w = spec.walk;
   if (!w || spec.lesson !== undefined || !text(w.given,160) || !text(w.aim,100) || !text(w.review,240)
     || !Array.isArray(w.changes) || w.changes.length>24 || !w.changes.every(v=>text(v,100))) return false;
-  const steps = w.steps, scene = spec.kind==='scene';
-  if (!Array.isArray(steps) || steps.length<(scene?3:2) || steps.length>32 || !steps.every(s=>!!s && typeof s==='object')) return false;
+  const steps = w.steps, scene = spec.kind==='scene', brief = w.brief===true;
+  if (w.skipped!==undefined && !index(w.skipped,97)) return false;
+  if (!Array.isArray(steps) || steps.length<(brief?1:scene?3:2) || steps.length>32 || !steps.every(s=>!!s && typeof s==='object')) return false;
   if (scene && (!w.baseline || !spec.controls.every(c=>near(w.baseline?.[c.key],c.min,c.max))
-      || Object.keys(w.baseline).length !== spec.controls.length || !steps.some(s=>s.focus?.length))) return false;
+      || Object.keys(w.baseline).length !== spec.controls.length || !brief && !steps.some(s=>s.focus?.length))) return false;
   if (spec.nodes) {
     const path=new Set(steps.map(s=>s.node));
     if (path.size!==steps.length) return false;
-    if (spec.kind!=='network') {
+    if (spec.kind!=='network' && !brief) {
       const incoming=new Set(spec.edges!.map(([,to])=>to));
       if (incoming.size<spec.nodes.length && incoming.has(steps[0].node!)) return false;
       if (branches(spec,steps[steps.length-1].node!).some(id=>!path.has(id))) return false;
@@ -41,7 +42,7 @@ export function validWalk(spec: FigureSpec):boolean {
   const complete = steps.every((s,i)=>{
     if (!text(s.clue,160) || !text(s.why,180) || !text(s.result,160) ||
       ![w.given,steps[i-1]?.result].some(v=>v && compact(v).includes(compact(s.clue)))
-      || !Array.isArray(s.reject) || !s.reject.length || s.reject.length>32) return false;
+      || !Array.isArray(s.reject) || brief!==!s.reject.length || s.reject.length>32) return false;
     const others = new Set<number>();
     if (spec.nodes) {
       if (!index(s.node,spec.nodes.length)) return false;
@@ -66,6 +67,7 @@ export function validWalk(spec: FigureSpec):boolean {
         || s.camera!==undefined && (!Array.isArray(s.camera) || s.camera.length!==2 ||
           !near(s.camera[0],-360,360) || !near(s.camera[1],-89,89)))) return false;
     }
+    if (brief) return true;
     const fork = !!others.size;
     return s.reject.every((a:Alternative)=>!!a && text(a.reason,180) && (fork
       ? typeof a.to==='number' && others.delete(a.to)
@@ -99,7 +101,7 @@ export function applyWalk(spec:FigureSpec, chapters:Chapter[]) {
     chapter.comparisons = s.reject.map(r => r.to === undefined
       ? (r.focus ?? []).map(key => spec.kind==='scene' ? spec.objects.findIndex(o=>o.id===key) : Number(key))
       : [r.to]);
-    const words = s.clue + s.why + s.result + s.reject.map(r=>r.reason).join('');
+    const words = (spec.walk!.brief ? '' : s.clue) + s.why + s.result + s.reject.map(r=>r.reason).join('');
     const duration = Math.min(32,Math.max(5,1.3+Array.from(words).length/7.8));
     if (spec.logic) {
       if(spec.kind!=='scene')chapter.seconds=4;

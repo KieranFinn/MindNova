@@ -164,12 +164,12 @@ export const GraphCanvas = memo(function GraphCanvas({
           spaces={actions}
           meet={controls}
         />
-        {!preview && !Object.keys(drawn).length && <span className="map-empty">把思路拖回这里展开</span>}
+        {!preview && !Object.keys(drawn).length && <span className="map-empty">{onPhone ? '暂无节点' : '把思路拖回这里展开'}</span>}
         </div>
         <ShelfDivider slot={full ? 'full' : 'map'} />
         <FreeShelf actions={actions} drag={drag} active={activeNodeId} onSelect={select} />
       </div>
-      {!(onPhone && preview) && (drop || nodeCount > 0) && <div className="graph-help">
+      {(!onPhone || (!preview && forecasting)) && (drop || nodeCount > 0) && <div className="graph-help">
         {preview ? <span>点击虚节点预览首问，原图保持不变。</span> : forecasting ?
           <button className="text-button" onClick={() => showAll(false)}>查看预测分支</button> :
         drop ? <Hint id="graph.drop">拖进星图开启新思路，或放进自由区暂存。</Hint> : (

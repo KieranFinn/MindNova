@@ -77,11 +77,11 @@ export function Welcome({ loading, error, app, panes, onRetry }: WelcomeProps) {
         {!settings ? <ModelPending retry={app.retrySettings} /> : <div className="first-info">
           <Hint id="welcome.about" inline>{onPhone ? '提问后创建研究区域' : '回车提问，自动创建研究区域。'}</Hint>
           <button className="text-button" type="button" onClick={() => app.setSettingsOpen(realModelOnly ? 'model' : true)}>
-            {app.offline ? '离线演示 · 占位回答' : settings.model + (local ? ' · 本机服务' : realModelOnly ? '' : ' · 可能收费')}
+            {app.offline ? '离线演示 · 占位回答' : settings.model + (onPhone ? '' : local ? ' · 本机服务' : realModelOnly ? '' : ' · 可能收费')}
           </button>
-          {prediction && !prediction.local && <button type="button" className="text-button"
+          {!onPhone && prediction && !prediction.local && <button type="button" className="text-button"
             title={prediction.note} onClick={() => app.setSettingsOpen('intent')}>· 回答后最多预测一次</button>}
-          {realModelOnly && (!local || (prediction && !prediction.local)) && <span>· 可能收费</span>}
+          {!onPhone && realModelOnly && (!local || (prediction && !prediction.local)) && <span>· 可能收费</span>}
         </div>}
       </form>
     )}

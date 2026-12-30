@@ -238,3 +238,6 @@
   [data-shell="android"] .share-panel .share-range button { grid-column: 2; }
   [data-shell="android"] .share-panel .share-range button:first-of-type { grid-row: 1; }
 }
+[data-shell="android"] .figure-story-missing .text-button {
+  min-height: var(--touch); text-align: left; white-space: normal;
+}

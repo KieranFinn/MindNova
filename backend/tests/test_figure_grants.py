@@ -17,7 +17,7 @@ async def test_illustration_keeps_one_model_grant_through_review_lesson_and_comm
     region = await new_region(client)
     node = region["rootNodeId"]
     body = await source(client, node, region["id"])
-    plans = Plans(companion=True)
+    plans = Plans()
     store = app.dependency_overrides[get_settings_store]()
     original = store.load_profiles()
 

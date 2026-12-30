@@ -7,8 +7,9 @@ import pytest
 
 from app.main import app
 from domain.figure_specs import parse_body
+from domain.machine import execute
 from infra.graphics_library import GraphicsLibrary
-from services.answer_illustration import _assemble
+from tests.figure_build import built, compiled
 from tests.http_helpers import new_region
 from tests.test_figure_storage import CASE, SCENE, counts, illustrate, source
 from tests.test_mgl_machine import example, finish
@@ -32,11 +33,14 @@ async def test_all_parts_compile_without_persistent_dependencies(tmp_path):
         if part.get("adjustable"):
             item["pieces"] = 10
         plan = {**SCENE, "objects":[SCENE["objects"][0],item], "review":"核对了时刻、速度与位移", "mel":CASE}
-        spec = _assemble(plan, "", None, False, saved)[1].spec
+        told, fixes = built(plan, saved)
+        spec = told.spec
+        assert told.state == "complete" and not fixes
         assert all("part" not in o for o in spec["objects"])
         assert parse_body(json.dumps(spec)) == spec
-        with pytest.raises(ValueError, match="没有提供的部件"):
-            _assemble(plan, "", None, False, {})
+        # 没装这个部件时只少这一件，剩下的照样画。
+        told, fixes = built(plan)
+        assert len(told.spec["objects"]) == 1 and fixes["去掉部件"] == 1
 
 
 async def test_pack_api_integrity_and_removal(client, tmp_path):
@@ -85,11 +89,11 @@ async def test_combined_call_never_pays_a_second_time(client, tmp_path, damage):
     with patch.object(app.state, "graphics", library, create=True):
         reply = await illustrate(client, node, body, Synthetic())
     assert len(calls) == 1 and "gear" in calls[0]["parts"] and "cell" not in calls[0]["parts"]
-    if damage:
-        assert reply.status_code >= 400 and await counts() == [0,0,0]
-    else:
-        assert reply.status_code == 200, reply.text
-        assert len(reply.json()["spec"]["walk"]["steps"]) == 3
+    assert reply.status_code == 200, reply.text
+    assert await counts() == [1,1,0]
+    walk = reply.json()["spec"]["walk"]
+    # 漏讲一条规则时照常播放，只记下少了一步。
+    assert len(walk["steps"]) == 3 and walk["skipped"] == int(damage)
 
 
 def test_initial_path_is_not_enough():
@@ -97,8 +101,10 @@ def test_initial_path_is_not_enough():
     story = finish(data)["narration"]
     # 初值能结束。若只有当前分支有终点，另一侧会越界，必须在保存前发现。
     data["logic"]["rules"][0]["when"] = "idx>=length+1"
-    with pytest.raises(ValueError, match="变更输入"):
-        _assemble({**data,"mel":story},"",None,False,{})
+    told, fixes = built({**data,"mel":story})
+    assert fixes["收窄滑杆"] or fixes["补停止条件"]
+    for value in (told.spec["controls"][0]["min"], told.spec["controls"][0]["max"]):
+        assert execute(told.spec["logic"], {"limit": value})
 
 
 async def test_remote_transfer_is_pinned_and_bounded(tmp_path):

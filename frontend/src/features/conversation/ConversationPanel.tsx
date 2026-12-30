@@ -124,12 +124,12 @@ export function ConversationPanel(props: ConversationPanelProps) {
         )}
       </Linger>
 
-      {capsule && (
+      {capsule && (!onPhone || capsule.regionName) && (
         <div className="source-banner">
-          <span>
+          {!onPhone && <span>
             独立保存，不属于任何区域。
             <Hint id="capsule.keep" inline>收进区域后可以分支。</Hint>
-          </span>
+          </span>}
           {capsule.regionName && <button onClick={capsule.onAdopt}>放进「{capsule.regionName}」→</button>}
         </div>
       )}

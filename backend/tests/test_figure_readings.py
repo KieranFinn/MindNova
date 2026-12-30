@@ -1,17 +1,20 @@
 """当前图的读数由已校验的公式算出。只给用户本轮选中的图，不跨轮转发现场。"""
 import json
 import math
+import sqlite3
+from contextlib import closing
 
 import pytest
 
 from app.deps import get_llm_client
 from app.main import app
+from domain.casewalk import normalize_walk
 from domain.experiment import parameters, readings
 from domain.figure_review import initial
 from domain.figures import Figure
 from infra.llm_client import normalize_messages
 from services.figure_prompt import for_focus
-from tests.graphics_examples import quantitative
+from tests.graphics_examples import explanation, quantitative
 from tests.http_helpers import new_region
 from tests.test_inline_figures import VIEW, change, chat, fence, figures, illustrate, route
 
@@ -98,10 +101,15 @@ def test_missing_or_undefined_readings_are_not_invented():
     ("gradient", dict(rate=1.5, curvature=2, x0=4), "为什么现在出现了震荡？", "倍率是 −2，位置为 16，振荡发散。"),
     ("solar", dict(earthMass=10, velocity=1.1), "为什么这次质量改变对公转周期影响小？", "总质量仅增加约 0.00270%。"),
 ])
-async def test_prompt_current_measurements_and_saved_visible_answer(client, kind, params, question, reply):
+async def test_prompt_current_measurements_and_saved_visible_answer(client, tmp_path, kind, params, question, reply):
     region = await new_region(client)
     node = region["rootNodeId"]
     original = await illustrate(client, region, kind)
+    # 换成改造前保存的完整讲解，每步带着「为什么不选别的」，旧图要照样能对照和追问。
+    full = {**explanation(kind), "changes": [], "review": "已核对原点位置、两次采样和位移的单位。", "baseline": original["spec"]["walk"]["baseline"]}
+    spec = {**original["spec"], "walk": normalize_walk(original["spec"], full)}
+    with closing(sqlite3.connect(tmp_path / "api.db")) as db, db:
+        db.execute("UPDATE inline_figures SET spec = ? WHERE id = ?", (json.dumps(spec), original["id"]))
     target = {"id": original["id"], "revision": 2}
     tour = dict(mode="guide", path=[0, 1, 2], index=1, elapsed=.5, scripted=True, manual=False, compare=0)
     state = dict(params=params, step=60, time=2, view={**VIEW, "x": .34112459, "selected": 1.0}, tour=tour)

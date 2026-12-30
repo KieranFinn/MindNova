@@ -12,6 +12,12 @@ export function sameSpec(a: FigureSpec, b: FigureSpec): boolean {
   return JSON.stringify(a, canonical) === JSON.stringify(b, canonical);
 }
 
+/** 画面不变，只是补上或换了讲解。 */
+export function sameDrawing(a: FigureSpec, b: FigureSpec): boolean {
+  const bare = (spec: FigureSpec) => ({ ...spec, walk: undefined, narration: undefined, lesson: undefined }) as FigureSpec;
+  return a.kind === b.kind && sameSpec(bare(a), bare(b));
+}
+
 type Write = (record: FigureRecord, change: FigureChange, requestId: string) => Promise<FigureRecord>;
 type Attempt = { record: FigureRecord; request: FigureChange; requestId: string };
 type Listener = () => void;
@@ -43,9 +49,12 @@ export class FigureSession extends Changes {
   private enqueue: Write;
   private concurrent?: FigureRecord;
   private failed?: Attempt;
+  /** 画布只认画面。讲解后到时沿用同一块画布，不重新加载。 */
+  drawing: FigureSpec;
 
   constructor(record: FigureRecord, write: Write) {
     super();
+    this.drawing = record.spec;
     this.value = { record, state: startingState(record.spec, record.state), dirty: false, writing: false };
     this.enqueue = write;
   }
@@ -54,7 +63,7 @@ export class FigureSession extends Changes {
     // 参数和视角变动共用原场景，避免写入回执触发二次创建 WebGL 或 Worker。
     if (part.record && sameSpec(part.record.spec, this.value.record.spec)) {
       part.record = { ...part.record, spec: this.value.record.spec };
-    }
+    } else if (part.record && !sameDrawing(part.record.spec, this.drawing)) this.drawing = part.record.spec;
     this.value = { ...this.value, ...part };
     this.changed();
   }
@@ -67,10 +76,22 @@ export class FigureSession extends Changes {
       if ((this.concurrent?.revision ?? 0) < record.revision) this.concurrent = record;
       return;
     }
+    if (!discard && this.adopt(record)) return;
     if (!discard && current.dirty) return this.conflict();
     this.failed = this.concurrent = undefined;
     this.set({ record, state: startingState(record.spec, record.state), dirty: false, conflict: false,
       error: undefined, retryable: false });
+  }
+  /** 讲解比画面晚到。等待时调过的参数和视角接着用，稍后按新版本保存。 */
+  private adopt(record: FigureRecord) {
+    const { state, dirty, record: before } = this.value;
+    if (sameSpec(record.spec, before.spec) || !sameDrawing(record.spec, before.spec)) return false;
+    const { params, view, series } = state;
+    this.failed = this.concurrent = undefined;
+    this.set({ record, state: startingState(record.spec, { params, view, series }), writing: false,
+      conflict: false, error: undefined, retryable: false });
+    if (dirty) this.settle();
+    return true;
   }
   private conflict() {
     this.failed = undefined;
@@ -104,6 +125,7 @@ export class FigureSession extends Changes {
         throw new Error('未能核对这次保存，请重新读取。');
       }
       if (next.revision !== record.revision + 1 || (this.concurrent?.revision ?? 0) > next.revision) {
+        if (this.concurrent && this.adopt(this.concurrent)) return;
         this.conflict();
         throw new Error(this.value.error);
       }
@@ -115,6 +137,7 @@ export class FigureSession extends Changes {
       }
     } catch (e) {
       const failure = e as { status?: number; code?: string } | null;
+      if (failure?.status === 409 && this.concurrent && this.adopt(this.concurrent)) return;
       if (this.value.conflict || (failure?.status === 409 && failure.code !== 'figure_busy')) {
         this.conflict();
         this.set({ writing: false });

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { motion, studyEvents, example, path } from '../graphics.ts';
 import { FigureSession, sameSpec } from '../../src/features/interactive/session.ts';
-import { startingState, type FigureRecord } from '../../src/features/interactive/state.ts';
+import { definition, startingState, type FigureRecord } from '../../src/features/interactive/state.ts';
 import type { FigureChange } from '../../src/shared/api/figures.ts';
 
 const study = studyEvents();
@@ -160,4 +160,43 @@ test('回执身份错误或引擎忙时保留原值，重试能继续，冲突�
       assert.equal(visits, 2);
     }
   }
+});
+
+test('讲解晚到时画布不换，等待中调的参数接着用并按新版本保存', async () => {
+  const picture = { ...example, walk: undefined }, later = { ...example };
+  const revisions: number[] = [];
+  const session = new FigureSession(initial({ spec: picture }), async (r, a) => { revisions.push(r.revision); return ack(r, a); });
+  const canvas = session.drawing, spec = session.get().record.spec;
+  const control = definition(picture).controls[0];
+  const tuned = startingState(picture, { params: { [control.key]: control.max } });
+  session.change(tuned);
+  session.receive(initial({ spec: later, revision: 2, version: 2 }));
+  assert.equal(session.drawing, canvas);
+  assert.notEqual(session.get().record.spec, spec);
+  assert.ok(session.get().record.spec.walk);
+  assert.equal(session.get().conflict, false);
+  assert.equal(session.get().state.params[control.key], control.max);
+  await session.flush();
+  assert.deepEqual(revisions, [2]);
+  assert.equal(session.get().dirty, false);
+});
+
+test('保存滑杆和讲解写入撞在一起时自动按新版本重存', async () => {
+  const picture = { ...example, walk: undefined };
+  const latest = initial({ spec: example, revision: 2, version: 2 });
+  let tries = 0;
+  const session = new FigureSession(initial({ spec: picture }), async (r, a) => {
+    if (++tries === 1) {
+      session.receive(latest);
+      throw Object.assign(new Error('changed'), { status: 409 });
+    }
+    return ack(r, a);
+  });
+  const control = definition(picture).controls[0];
+  session.change(startingState(picture, { params: { [control.key]: control.max } }));
+  session.settle();
+  while (tries < 2 || session.get().dirty) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(session.get().conflict, false);
+  assert.equal(session.get().record.revision, 3);
+  assert.equal(session.get().state.params[control.key], control.max);
 });

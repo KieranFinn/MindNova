@@ -16,19 +16,14 @@ type Illustration = {
   regionId: string; messageId: string; revision: string; modelVersion: number;
 };
 
-export type DiagramPhase = 'review' | 'explaining' | 'corrected';
-type Progress = (phase:DiagramPhase)=>void;
+/** 用户点了才做的几件事。都只针对已有的图，不影响第一次出图。 */
+export type FigurePart = 'story' | 'rebuild' | 'probes' | 'paths';
 
-const notify = (progress?: Progress) => progress && ({
-  explaining: () => progress('explaining'),
-  corrected: () => progress('corrected'),
-});
-
-/** 断线只核对已有结果。确认提交后的找回用只读接口，不会再次生成。 */
-export function illustrateAnswer(nodeId: string, options: Illustration, signal: AbortSignal, progress?:Progress) {
+/** 画面先存好时调用 drawn，讲解随后补上。断线只核对已有结果。确认提交后的找回用只读接口，不会再次生成。 */
+export function illustrateAnswer(nodeId: string, options: Illustration, signal: AbortSignal, drawn?: () => void) {
   const url = '/nodes/' + encodeURIComponent(nodeId) + '/illustrations';
   return generate<FigureRecord>(url, options, signal, {
-    phases: notify(progress),
+    phases: drawn && { drawn },
     again: async id => {
       const rows = await figures(nodeId, undefined, options.regionId);
       const saved = rows.find(item => item.id === id && item.nodeId === nodeId && item.anchors.some(
@@ -49,15 +44,14 @@ export function editFigure(record: FigureRecord, change: FigureChange, requestId
 }
 
 /** 仅由明确点击触发。断线后凭回执找回新版本，不重复审图或生成案例。 */
-export function teachFigure(record: FigureRecord, regionId: string, modelVersion: number, signal: AbortSignal, progress?:Progress, rebuild=false) {
-  const url = path(record.nodeId) + '/' + encodeURIComponent(record.id) + '/lesson'+(rebuild?'?rebuild=true':'');
+export function teachFigure(record: FigureRecord, regionId: string, modelVersion: number, signal: AbortSignal, part: FigurePart = 'story') {
+  const url = path(record.nodeId) + '/' + encodeURIComponent(record.id) + '/lesson?part='+part;
   const payload = {regionId,modelVersion,figureRevision:record.revision};
   return generate<FigureRecord>(url, payload, signal, {
-    phases: notify(progress),
     again: async id=>{
       const data = await figures(record.nodeId,undefined,regionId);
-      const saved = data.find(item=>item.id===record.id && item.id===id && item.version>record.version && item.spec.walk?.steps.length);
-      if (!saved) throw new ApiError('讲解已生成，请重新打开这条回答。',409,'operation_committed');
+      const saved = data.find(item=>item.id===record.id && item.id===id && (part==='paths' || item.version>record.version));
+      if (!saved) throw new ApiError('已经完成，请重新打开这条回答。',409,'operation_committed');
       return saved;
     },
   });

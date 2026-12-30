@@ -1,3 +1,4 @@
+import { onPhone } from '../../shared/shell';
 import { useEffect, useMemo, useState } from 'react';
 import { errorText, searchCapsules } from '../../shared/api';
 import { RECENT_COUNT } from '../../shared/capsule';
@@ -55,7 +56,7 @@ export function EarlierCapsules({ capsules, onRecall, onDelete, onClose }: Props
   return (
     <Modal title="更早的灵感" busy={!!opening} onClose={onClose}>
       <div className="earlier-capsules">
-        <p className="panel-description">左栏显示最近 {RECENT_COUNT} 条。取回会打开原对话，其他灵感和草稿都会保留。</p>
+        {!onPhone && <p className="panel-description">左栏显示最近 {RECENT_COUNT} 条。取回会打开原对话，其他灵感和草稿都会保留。</p>}
         <input data-modal-focus type="search" aria-label="搜索更早的灵感" placeholder="搜索标题或对话内容"
           maxLength={120} disabled={!!opening} value={text}
           onChange={event => { setText(event.target.value); setPage(0); setFailure(''); }} />

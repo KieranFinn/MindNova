@@ -228,6 +228,10 @@ test.describe('同一规律上的预测与实测',()=>{
     await button(answers(page).last(),'图解').click();
     expect((await reply).status()).toBe(200);
     const figure=saved(page), choices=figure.locator('.probe-choices button');
+    // 第一次只画图。预测题要展开「更多」后主动点，图和进度不变。
+    await expect(choices).toHaveCount(0);
+    await more(figure);
+    await figure.getByRole('button',{name:/^出预测题/}).click();
     await expect(choices).toHaveCount(3);
     await expect(figure.locator('.lesson-notes')).toBeHidden();
     const drag=async()=>{

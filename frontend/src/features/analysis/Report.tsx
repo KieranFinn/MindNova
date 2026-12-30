@@ -1,3 +1,4 @@
+import { onPhone } from '../../shared/shell';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { NodeDensity, Region, ReportSource } from '../../shared/types';
 import { calm, timing } from '../../shared/motion';
@@ -67,7 +68,7 @@ export function Report({
       </div>
       {generating && (
         <>
-          <p className="panel-description">{state.target?.note}</p>
+          {!onPhone && <p className="panel-description">{state.target?.note}</p>}
           <button className="button secondary full-width" onClick={() => onCancel(region.id)}
             disabled={state.stopping}>{state.stopping ? '正在确认结果…' : '停止生成'}</button>
         </>

@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { preferences } from './preferences.ts';
 
-/** 说明文字什么时候出现。操作名称、状态、报错、费用和删除的后果不归它管，任何一档都一直显示。 */
+/** 安卓只在设置页显示操作指引。开关不影响状态、报错和重要确认。 */
 export type HintMode = 'never' | 'first' | 'always';
 
 /**
@@ -35,7 +35,6 @@ export const HINTS = {
   'settings.preset': 1,
   'settings.profiles': 1,
   'settings.limits': 1,
-  'settings.tasks': 1,
   'settings.capabilities': 1,
   'settings.import': 1,
   'settings.backup': 2,

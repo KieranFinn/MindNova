@@ -8,7 +8,7 @@ from domain.figure_review import initial
 from domain.figure_specs import parse_body
 from domain.figures import valid_state
 from domain.machine import execute, make_walk
-from services.answer_illustration import _attach, _assemble
+from tests.figure_build import attach, compiled
 from domain.figure_review import outline
 
 
@@ -38,7 +38,7 @@ def finish(data):
              result=r["id"]+"结果{after."+name+"}", otherwise="排除未满足的条件",
              focus=["ball"]) for r in data["logic"]["rules"]}
     story = dict(given="输入{limit}", aim="观察变化", rules=rules)
-    return _assemble({**data, "mel": story}, "", None, False, {})[1].spec
+    return compiled({**data, "mel": story})
 
 
 @pytest.mark.parametrize("space", [False, True])
@@ -63,7 +63,7 @@ def test_series_and_recompile():
     assert saved and len(execute(saved["logic"], {"limit":4}, [2,5])) == 2
     valid_state(saved, {"params":{"limit":4},"series":[1,2,4,8,9]})
     with pytest.raises(ValueError):
-        _attach(initial(example(), ""),dict(given="输入",aim="观看",rules={}))
+        attach(initial(example(), ""),dict(given="输入",aim="观看",rules={}))
 
 
 def test_parallel_update_and_bounds():
@@ -103,7 +103,7 @@ def test_routes_match_edges_and_live_question():
     story = dict(given="选择{mode}",aim="观察方向",
                  rules={row["id"]:dict(title=row["id"],clue="当前方向{mode}",why="按{mode}判断",
                          result="切换到{mode}",otherwise="另一路缺少必要条件") for row in data["logic"]["rules"]})
-    spec = _attach(checked, story)
+    spec = attach(checked, story)
     fresh = parse_body(json.dumps(spec))
     assert fresh == spec
     walk = make_walk(spec, spec["narration"], "核对连线", {"mode":1})
@@ -135,7 +135,7 @@ def readings_model():
 def test_series_template_geometry_and_mel():
     from domain.scene_math import Compiler
     raw = readings_model()
-    spec = _assemble(raw,"",None,False,{})[1].spec
+    spec = compiled(raw)
     assert parse_body(json.dumps(spec)) == spec
     model = spec["objects"][0]
     assert model["count"] == "length"
@@ -154,7 +154,7 @@ def test_collection_rejects_unlinked_geometry(pos):
     raw = readings_model()
     raw["objects"][0]["pos"] = pos
     with pytest.raises(ValueError,match="数列未驱动"):
-        _assemble(raw,"",None,False,{})
+        compiled(raw)
 
 
 def test_restore_unnamed_affine_copies_without_mutating_source():
@@ -209,11 +209,8 @@ def test_stop_snapshot_and_progress_by_series_or_time():
     assert len(frames) == 5 and frames[-1][2]["clock"] == 5
 
 
-def test_conflicts_cycles_and_hard_limit_remain_blocked(tmp_path):
+def test_conflicts_cycles_and_hard_limit_remain_blocked():
     from domain.machine import MachineBlocked, normalize_logic
-    from services.answer_illustration import _save_blocked
-
-    path = tmp_path / "last-mgl-failure.json"
     end = dict(id="end", when="pos==0", stop=True)
     stay = dict(id="stay", set={"pos":"pos"})
     for kind, rules in [
@@ -225,11 +222,9 @@ def test_conflicts_cycles_and_hard_limit_remain_blocked(tmp_path):
         with pytest.raises(MachineBlocked) as err:
             execute(logic, {})
         assert err.value.kind == kind
-        _save_blocked(path, err.value)
-        saved = json.loads(path.read_text())
+        saved = err.value.details
         assert saved["kind"] == kind and "code" not in saved["logic"]
         assert len(saved["steps"]) == dict(stall=0, cycle=2, limit=96)[kind]
-        assert list(tmp_path.iterdir()) == [path] and path.stat().st_mode & 0o077 == 0
 
 
 def test_compacted_move_and_existing_stored_limits():

@@ -165,7 +165,7 @@ export function usePractice(message:Message, drawing:boolean) {
   });
   const trigger = (!held || entry) && <>
     <button ref={anchor} className="text-button illustration-trigger" type="button"
-      aria-describedby={first && !access.running ? id : undefined}
+      aria-describedby={!onPhone && first && !access.running ? id : undefined}
       title={entry && !access.running ? '查看这条回答的练习' : index.error ? '重新读取本机练习' : undefined}
       disabled={access.running ? access.stopping : first && (!available || !index.ready)}
       onClick={()=>{
@@ -179,12 +179,12 @@ export function usePractice(message:Message, drawing:boolean) {
   </>;
   const feedback = access.waiting ? <div className="answer-scene-progress" role="status">{access.phase}</div> : access.running
     ? <div className="answer-scene-progress">
-        <span role="status" title={automatic ? supplement : undefined}>
+        <span role="status" title={!onPhone && automatic ? supplement : undefined}>
           {access.stopping ? '正在停止…' : automatic ?
             (access.phase===supplementPaths ? '正在关联图解…' : '正在准备下一批题…') : access.phase}
         </span>
         <TaskElapsed startedAt={access.startedAt} />
-        {!automatic && (adding ? <span className="practice-muted">{supplement}</span> : <Disclosure target={access.target} id={id} />)}
+        {!onPhone && !automatic && (adding ? <span className="practice-muted">{supplement}</span> : <Disclosure target={access.target} id={id} />)}
       </div>
     : (access.error || access.cancelled) && <div className="answer-scene-error" role={access.cancelled?'status':'alert'}>
         {access.error || '已停止生题。'}
@@ -212,7 +212,8 @@ export function usePractice(message:Message, drawing:boolean) {
     const index = order.slice(0,row.cursor).lastIndexOf(last);
     if (index>=0) cases.show(row,last,answers[index],index+1,'auto');
   });
-  const hint = first && !access.running && !held ? note : undefined;
-  const notice = onPhone && hint ? { id, hint, recipient: hint === access.target?.note ? access.target.recipient : undefined } : undefined;
-  return { trigger, hint, notice, running:access.running,status:entry ? null : feedback,content,linked,hasPractice:!!entry };
+  const links = useSyncExternalStore(cases.subscribe,()=>entry ? cases.get(entry) : undefined);
+  // 还没读完时先当作已关联，避免按钮闪一下又消失。
+  const hasLinks = !entry || !links?.key || !!links.loading || links.links.length>0;
+  return { trigger, running:access.running,status:entry ? null : feedback,content,linked,hasPractice:!!entry,hasLinks };
 }

@@ -33,16 +33,18 @@ def _scene(parent_opacity=1, child_opacity=1):
     }
 
 
-def test_invisible_motion_is_not_a_playable_scene():
+def test_scene_without_visible_motion_is_kept_as_a_still():
+    def still(raw):
+        scene = normalize_scene(raw)
+        # 看不出变化的滑杆不显示，数值留作常数，存档后仍能读回。
+        assert scene["controls"] == [] and scene["vars"]["lift"] == 1
+        assert normalize_scene(scene, stored=True) == scene
     for opacity in [0, .001, -1]:
-        with pytest.raises(ValueError, match="静态结构"):
-            normalize_scene(_scene(opacity))
-    with pytest.raises(ValueError, match="静态结构"):
-        normalize_scene(_scene(.02, .02))
+        still(_scene(opacity))
+    still(_scene(.02, .02))
     changing_parent = _scene(1, 0)
     changing_parent["objects"][0]["rot"] = ["lift*t", 0, 0]
-    with pytest.raises(ValueError, match="静态结构"):
-        normalize_scene(changing_parent)
+    still(changing_parent)
 
 
 @pytest.mark.parametrize("gate", ["step(0.8,p)", "step(0.95,p)", "step(1,p)"])
@@ -54,11 +56,10 @@ def test_control_can_change_only_the_last_step(gate):
     assert normalize_scene(scene, stored=True) == scene
 
 
-def test_playback_alone_does_not_make_a_noop_control_valid():
+def test_playback_alone_does_not_keep_a_noop_control():
     raw = _scene()
     raw["objects"][1]["pos"] = ["t", "lift * 0", 0]
-    with pytest.raises(ValueError, match="调节器没有改变"):
-        normalize_scene(raw)
+    assert normalize_scene(raw)["controls"] == []
 
 
 def test_child_and_parent_motion_share_visible_controls_and_recompile_for_restore():

@@ -31,6 +31,8 @@ test('移动端返回逐层关闭路径、图谱全屏和工具抽屉，草稿�
   await expect(page.locator('dialog:modal')).toHaveCount(0);
   await page.getByRole('button', { name: '打开探索工具' }).tap();
   const graph = page.locator('.graph-section');
+  await expect(graph.locator('.graph-help, .shelf-empty')).toHaveCount(0);
+  await expect(graph.getByText('自由区', { exact: true })).toBeVisible();
   await graph.getByRole('button', { name: '全屏', exact: true }).tap();
   await expect(graph).toHaveClass(/graph-full/);
   await back(page);

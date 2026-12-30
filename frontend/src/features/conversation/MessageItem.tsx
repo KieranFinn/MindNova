@@ -126,7 +126,7 @@ export const MessageItem = memo(function MessageItem({
                 className="text-button branch-button"
                 aria-expanded={trigger.active === message.id}
                 disabled={answering}
-                title={trigger.note}
+                title={onPhone ? undefined : trigger.note}
                 onClick={() => trigger.open(anchor)}
               >
                 从这里分支

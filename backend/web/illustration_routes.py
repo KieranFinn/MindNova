@@ -1,8 +1,11 @@
 """单条回答的图解操作。客户端只声明锚点。服务端沿该回答可见的对话路径收集材料。"""
+from typing import Literal
+
 from fastapi import APIRouter, Depends
 from pydantic import Field
 
 from app.deps import get_answer_illustrations
+from services.answer_context import AnswerModel
 from services.answer_illustration import AnswerIllustrations
 from web.answer_task import AnswerRequest, Generation, GenerationRequest
 from web.figure_routes import FigureResponse
@@ -25,10 +28,15 @@ class LessonRequest(GenerationRequest):
 
 @router.post("/nodes/{node_id}/figures/{figure_id}/lesson", response_model=FigureResponse)
 async def teach_illustration(
-    node_id: str, figure_id: str, req: LessonRequest, job: Generation, rebuild: bool = False,
+    node_id: str, figure_id: str, req: LessonRequest, job: Generation,
+    part: Literal["story", "rebuild", "probes", "paths"] = "story",
     service: AnswerIllustrations = Depends(get_answer_illustrations),
 ):
-    return await job.run(req, "illustration",
-                         lambda model: service.teach(node_id, req.region_id, figure_id, req.figure_revision, model, rebuild=rebuild),
-                         lambda key: service.existing(node_id, req.region_id, key or ""),
-                         purpose="rebuild" if rebuild else "lesson", figureId=figure_id)
+    target = (node_id, req.region_id, figure_id, req.figure_revision)
+
+    def work(model: AnswerModel):
+        return service.link(*target, model) if part == "paths" else service.teach(*target, model, part=part)
+
+    # 补写讲解沿用原来的请求指纹，升级前的回执仍能找回。
+    return await job.run(req, "illustration", work, lambda key: service.existing(node_id, req.region_id, key or ""),
+                         purpose="lesson" if part == "story" else part, figureId=figure_id)

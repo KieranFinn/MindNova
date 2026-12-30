@@ -27,7 +27,7 @@ const shape: Record<string, string> = {
   objects: 'id type parent name info color material opacity pos size rot pivot scale count path curve radius thickness closed smooth flow dots flowColor surface marker markerSize',
   readings: 'label value unit', cues: 'at text',
   lesson: 'title text focus at seconds camera zoom example choices next', choices: 'to label',
-  walk: 'given aim review changes baseline decisions steps',
+  walk: 'given aim review changes baseline decisions steps brief skipped',
   decisions: 'title options at',
   steps: 'node decision choice title focus at camera zoom clue why result reject',
   reject: 'to label reason focus',

@@ -43,7 +43,8 @@ export function keepPracticeInView(target:HTMLElement, focus:HTMLElement) {
     const room = Math.max(0, box.height - (end - top) - 8);
     const track = target.querySelector<HTMLElement>('.practice-track')?.getBoundingClientRect();
     const gap = track && top>track.top && top-track.top<=room ? top-track.top : Math.min(8, room);
-    scroll.scrollTop += top - box.top - gap;
+    // scrollTop 会取整。向下取整给并排的题干留出不足一像素的上沿。
+    scroll.scrollTop = Math.floor(scroll.scrollTop + top - box.top - gap);
     scroll.dispatchEvent(new Event('scroll'));
     return;
   }
@@ -235,13 +236,13 @@ export function PracticeCard(props:Props) {
       {status}
       {row && <div className="practice-actions">
         {further && <><button type="button" className="text-button illustration-trigger"
-          disabled={!next || !playable} aria-describedby={disclosure} onClick={()=>{
+          disabled={!next || !playable} aria-describedby={onPhone ? undefined : disclosure} onClick={()=>{
             supply.off();
             if (more) void refill(row);
             else void next?.();
           }}>{more?'再来几个例子':'继续练习'}</button>
-          <span role="tooltip" id={disclosure} className="illustration-cost">{more?supplement:note}</span>
-          {more && <span className="practice-muted">续题会向当前模型发送最多两个待复验考点，可能收费。</span>}</>}
+          {!onPhone && <span role="tooltip" id={disclosure} className="illustration-cost">{more?supplement:note}</span>}
+          {!onPhone && more && <span className="practice-muted">续题会向当前模型发送最多两个待复验考点，可能收费。</span>}</>}
         {busy && <button type="button" className="text-button" onClick={stop} disabled={!stop}>{adding?'停止补题':'停止生题'}</button>}
         {supply.control}
         {coverage && <Coverage key={row.id} entries={entries} active={row} framework={key} />}

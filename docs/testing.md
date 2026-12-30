@@ -26,6 +26,8 @@
 
 ## 其他检查命令
 
+用 `bash scripts/verify.sh --feature android-figures.spec.ts figure-story.spec.ts` 检查先出图和补写。用例用合成模型延迟或截断讲解，核对同一图号、重开后补写和请求次数。安卓页面通过测试桥接运行，安装包升级和原生 WebView 显示需另在模拟器或设备上验证。
+
 ```bash
 python3 scripts/test_system.py plan --suite full-offline    # 只看要跑什么、跑不了什么
 python3 scripts/test_system.py run --suite smoke            # 需要单独核对主流程时

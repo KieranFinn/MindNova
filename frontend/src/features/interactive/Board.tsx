@@ -163,8 +163,13 @@ function Experiment({ spec, framework, reuse, example, state, validAt, session, 
     };
   }, [structure, enabled, session, book, current, change, active, attempt, unlocked, validAt]);
 
+  // 播放途中讲解补到了，从头接着放，不停在半空。
+  const shownSpec = useRef(spec);
   useLayoutEffect(() => {
+    const resume = !!player && shownSpec.current !== spec && !example && !!sampled?.value.playing;
+    shownSpec.current = spec;
     player?.useCase(spec,state,!!reuse);
+    if (resume && !calm()) player.toggle();
   }, [player,state,spec,reuse]);
   useLayoutEffect(() => {
     if (player) {

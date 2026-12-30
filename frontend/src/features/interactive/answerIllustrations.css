@@ -19,19 +19,8 @@
 .illustration-trigger:hover + .illustration-cost,
 .illustration-trigger:focus-visible + .illustration-cost { visibility: visible; }
 @media (hover: none), (pointer: coarse) {
-  /* 触屏直接显示提示，两个操作有相同前置条件时只显示一次。 */
-  .illustration-cost[data-repeated="true"] { display: none; }
-  .illustration-cost {
-    position: static;
-    order: 1;
-    flex-basis: 100%;
-    padding: 0;
-    margin-inline-start: var(--s-8);
-    background: transparent;
-    color: var(--muted);
-    border: none;
-    visibility: visible;
-  }
+  /* 触屏点击后不残留悬浮提示。说明仍可通过按钮的无障碍描述和后台任务读取。 */
+  .illustration-trigger:not(:focus-visible) + .illustration-cost { visibility: hidden; }
 }
 .answer-scene-progress, .answer-scene-error {
   font-size: var(--f-13); color: var(--ink-soft); margin-block: var(--s-12); line-height: 1.6;
@@ -41,8 +30,8 @@
   .illustration-cost { opacity: 0; transition: opacity var(--t-quick) var(--ease); }
   .illustration-trigger:is(:hover,:focus-visible) + .illustration-cost { opacity: 1; }
 }
-@media (hover: none), (pointer: coarse) { .illustration-cost { opacity: 1; } }
 .illustration-time { color: var(--muted); padding-inline-start: var(--s-8); font-variant-numeric: tabular-nums; }
 .answer-scene-error[role="alert"] { color: var(--danger); }
+.figure-story-missing { margin-block: var(--s-8) var(--s-12); font-size: var(--f-13); line-height: 1.6; }
 .answer-illustrations .figure-heading { align-items: baseline; }
 .answer-illustrations .figure-heading strong { line-height: 1.55; overflow-wrap: anywhere; }

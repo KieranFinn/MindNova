@@ -117,10 +117,10 @@ export function RootDialog({ action, region, nodes, model, retrySettings, onRefr
       )}
       <Converge titles={titles} preview={preview} searching={busy && !preview} />
       {!blocked && !preview && !model && <ModelPending retry={retrySettings} />}
-      {!blocked && !preview && model && <p className="muted">{model.provider === 'fake'
+      {!onPhone && !blocked && !preview && model && <p className="muted">{model.provider === 'fake'
         ? (realModelOnly ? '请先在设置中连接模型。' : '离线演示使用预设示例。采用前图谱保持原样。')
         : `向${remote ? '远程' : '本机'}模型 ${model.model}（${originOf(model.baseUrl)}）发送以上 ${titles.length} 个起点的标题和首尾问答摘录。最多调用 1 次${remote ? '，可能收费' : ''}。可点「停止归纳」中止，采用前图谱保持原样。`}</p>}
-      {preview?.parent && <p className="muted">采用后，原有对话、分支和草稿会保留。各起点之间不共享对话。</p>}
+      {!onPhone && preview?.parent && <p className="muted">采用后，原有对话、分支和草稿会保留。各起点之间不共享对话。</p>}
       {error && <p role="alert" className="error-text">{error}</p>}
       <div className="modal-actions">
         <button className="button secondary" onClick={close}>{busy ? '停止归纳' : preview && !preview.parent ? '关闭' : '取消'}</button>

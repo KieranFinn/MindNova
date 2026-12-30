@@ -104,6 +104,6 @@ async def test_specific_tasks_use_the_right_recipient_once(client, monkeypatch):
     estimate = await client.post(f"/api/v1/nodes/{node}/context/estimate",json={"includePreview":True})
     rows = estimate.json()["preview"]["runs"]
     assert [(r["label"],r["model"]) for r in rows] == [
-        ("出题","practice"), ("练习分析","coach"), ("图解与讲解","illustration")]
+        ("出题","practice"), ("练习分析","coach"), ("图解","illustration")]
     assert all(0 <= r["firstMs"] <= r["elapsedMs"] and r["kind"] == "api" for r in rows)
     assert not main.calls

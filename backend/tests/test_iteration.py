@@ -8,14 +8,13 @@ import pytest
 from app.main import app
 from domain.figure_specs import parse_body
 from domain.machine import execute, make_walk
-from services.answer_illustration import _assemble
 from services.diagram_names import bind_names
-from services.trace_prompt import trace_steps
+from services.diagram_bundle import trace_steps
+from tests.figure_build import Model, built, compiled
 from tests.http_helpers import ask
 from tests.test_capsules import new_capsule
 from tests.test_figure_storage import illustrate
 from tests.test_inline_figures import key, response, figures
-from tests.test_rule_repair import Model
 
 
 def trajectory():
@@ -41,7 +40,7 @@ async def test_original_capsule_route_controls_recompute_and_load(client):
 
     class Compact(Model):
         async def chat_stream(self, messages, json_output=False):
-            assert "用户要求更新 6 次" in messages[0]["content"] and "objects" not in messages[0]["content"]
+            assert "做成 6 步" in messages[0]["content"] and "objects" not in messages[0]["content"]
             async for part in super().chat_stream(messages, json_output):
                 yield part
 
@@ -56,7 +55,7 @@ async def test_original_capsule_route_controls_recompute_and_load(client):
         assert len(frames) == 7 and frames[-1][1]["x"] == x
         walk = make_walk(spec,spec["narration"],spec["walk"]["review"],{"rate":rate})
         assert walk["steps"][-1]["focus"] == [6]
-        assert walk["steps"][-1]["result"] == "结果"+format(x,".7g")
+        assert walk["steps"][-1]["result"] == "结果"+format(x,".7g") and spec["walk"]["skipped"] == 0
     changed = deepcopy(spec)
     changed["values"][1] = 123
     assert parse_body(json.dumps(changed)) == spec
@@ -68,7 +67,7 @@ def test_reserved_identifiers_are_bound_but_calls_and_prose_keep_their_meaning()
                          derive={"step":"step(1,n)+tanh(rate)"}, update={"n":"n+step"})
     for rule in data["mel"]["rules"].values():
         rule.update(clue="第{tick}轮，n={n}", result="新值{after.n}，增量{step}")
-    spec = _assemble(data,"",None,False,{})[1].spec
+    spec = compiled(data)
     assert spec["logic"]["trace"] == "input_n"
     assert spec["logic"]["derive"]["input_step"] == "step(1,input_n)+tanh(rate)"
     assert spec["walk"]["steps"][0]["clue"] == "第0轮，n=2"
@@ -77,18 +76,19 @@ def test_reserved_identifiers_are_bound_but_calls_and_prose_keep_their_meaning()
     assert data["logic"]["state"] == {"n":2}
 
 
-def test_reject_ambiguous_or_invalid_names_and_bad_counts():
-    with pytest.raises(ValueError,match="同名"):
-        bind_names(dict(logic={"state":{"i":0}},objects=[{"count":4,"pos":["i",0,0]}]),{})
+def test_clashing_or_invalid_names_are_replaced_and_bad_counts_rejected():
+    # 重复实体里的 i 仍是序号，撞名的状态另取名字。
+    drawing, mel = bind_names(dict(logic={"state":{"i":0}},objects=[{"count":4,"pos":["i",0,0]}]),{"given":"{i}"})
+    assert drawing["logic"]["state"] == {"input_i":0} and drawing["objects"][0]["pos"] == ["i",0,0]
+    assert mel["given"] == "{input_i}"
     data = trajectory()
     data["logic"]["state"]["constructor"] = 0
-    with pytest.raises(ValueError):
-        _assemble(data,"",None,False,{})
+    assert "input_constructor" in compiled(data)["logic"]["state"]
     for count in [0, 32, 2.5, True]:
         data = trajectory()
         data["logic"]["steps"] = count
         with pytest.raises(ValueError):
-            _assemble(data,"",None,False,{})
+            compiled(data)
     assert trace_steps("初值 2，迭代 8 轮") == 8
     assert trace_steps("画三维空间模型，初值 2，迭代 8 轮") is None
     assert trace_steps("从初值迭代 6 次和 9 次") is None

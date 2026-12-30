@@ -135,7 +135,7 @@ export const NodeTree = memo(function NodeTree({
       </div>
       <div className="node-tree" ref={treeList} role="list" aria-label="思维脉络" data-space="tree" data-receive={over === 'tree' || undefined}>
         {render(treeRows, treeList)}
-        {!mapCount && <p className="tree-drop-note">拖到这里，加入图谱</p>}
+        {!onPhone && !mapCount && <p className="tree-drop-note">拖到这里，加入图谱</p>}
       </div>
       {!compact && <ShelfDivider slot="tree" />}
       <div className="tree-shelf" data-space="shelf" data-receive={over === 'shelf' || undefined}>
@@ -143,7 +143,7 @@ export const NodeTree = memo(function NodeTree({
           disabled={!parkedCount || !!activeShelf} onClick={() => fold(!folded)}>
           <span>{parkedCount ? compact ? '▸' : '▾' : '◇'}</span> 自由区
           {!!parkedCount && <span className="count-badge">{parkedCount}</span>}
-          {!parkedCount && <small>拖到这里暂存</small>}
+          {!onPhone && !parkedCount && <small>拖到这里暂存</small>}
         </button>
         {!compact && !!parkedCount && <div className="node-tree" ref={shelfList} role="list" aria-label="自由区">{render(freeRows, shelfList)}</div>}
       </div>

@@ -29,7 +29,14 @@ async def serve(home: Path, name: str, origin: str):
     if name == "practice":
         from tests.practice_browser import install
         practice = install(app)
-    _, control, _, follow, changed, *_ = CASES["gradient" if name in ("practice","probes") else name]
+    if name == "probes":
+        # 引入样例会带上测试专用的环境变量，取出数据后还原，后面还要按本机配置发第二次请求。
+        kept = dict(os.environ)
+        from tests.test_probes import pendulums
+        experiment = json.dumps(pendulums())
+        os.environ.clear()
+        os.environ.update(kept)
+    _, control, _, follow, changed, *_ = CASES["gradient" if name in ("practice","probes","story") else name]
 
     def synthetic(request: Request):
         if name == "practice" and request.url.path.endswith("/practices"):
@@ -43,14 +50,29 @@ async def serve(home: Path, name: str, origin: str):
                                      else {"completion": None, "capsule": None})
             return Intent()
 
-        if request.url.path.endswith("/illustrations"):
+        if name == "story" and request.url.path.endswith(("/illustrations", "/lesson")):
+            class Late:
+                """画面先到，讲解隔一会儿才来，而且第一次写坏了。"""
+                async def chat_stream(self, messages, json_output=False):
+                    if request.url.path.endswith("/lesson"):
+                        yield json.dumps({"mel": explanation("gradient")}, ensure_ascii=False)
+                        return
+                    yield json.dumps(description("gradient"), ensure_ascii=False)[:-1]
+                    yield ',"mel":{'
+                    yield '"given":"'
+                    await asyncio.sleep(4)
+                    yield '没写完'
+            return Late()
+
+        if request.url.path.endswith("/illustrations") or name == "probes" and request.url.path.endswith("/lesson"):
             class Plan:
                 async def chat_stream(self, messages, json_output=False):
                     data = json.loads(messages[-1]["content"])
                     assert data["target"]["question"] and data["target"]["answer"]
                     if name == "probes":
-                        from tests.test_probes import pendulums
-                        reply = pendulums()
+                        reply = json.loads(experiment)
+                        if "figure" in data:
+                            reply = {"probes": reply["logic"]["probes"], "predictions": reply["mel"]["predictions"]}
                     else:
                         reply = {**description(name), "mel":explanation(name)}
                     yield json.dumps(reply, ensure_ascii=False)

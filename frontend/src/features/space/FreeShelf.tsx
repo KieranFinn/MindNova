@@ -1,3 +1,4 @@
+import { onPhone } from '../../shared/shell';
 import { useLayoutEffect, useRef } from 'react';
 import type { SpaceActions } from '../../app/useSpaceActions';
 import { useRovingList } from '../../shared/useRovingList';
@@ -41,9 +42,9 @@ export function FreeShelf({ actions, drag, active, onSelect }: Props) {
       <div className="shelf-caption">
         <span>自由区</span>
         {owners.size > 0 && <span className="count-badge">{owners.size}</span>}
-        {over ? <small>松手暂存</small> : owners.size > 0 && <small>无子节点时可拖回上方</small>}
+        {over ? <small>松手暂存</small> : !onPhone && owners.size > 0 && <small>无子节点时可拖回上方</small>}
       </div>
-      {!heads.length ? <div className="shelf-empty">把节点或灵感胶囊拖到这里</div> :
+      {!heads.length ? !onPhone && <div className="shelf-empty">把节点或灵感胶囊拖到这里</div> :
         <div className="shelf-strip" ref={strip} onWheel={event => {
           const list = event.currentTarget;
           if (Math.abs(event.deltaY) > Math.abs(event.deltaX) && list.scrollWidth > list.clientWidth) {

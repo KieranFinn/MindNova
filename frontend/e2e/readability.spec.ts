@@ -230,7 +230,7 @@ test.describe('触屏图谱', () => {
     await expect.poll(() => drawer.locator('.graph-full').evaluate(el => el.getBoundingClientRect().left)).toBe(0);
     await inspect();
     await drawer.getByRole('button', { name: '退出全屏' }).tap();
-    await drawer.getByRole('button', { name: '知识', exact: true }).tap();
+    await drawer.getByRole('button', { name: '学习记录', exact: true }).tap();
     await drawer.getByRole('button', { name: '图谱', exact: true }).tap();
     await inspect();
     await drawer.getByRole('button', { name: '关闭探索工具' }).tap();

@@ -287,8 +287,8 @@ MGL 的[终止检查与 MEL 理由修复](languages/mgl.md#终止和恢复)沿�
 
 | 接口 | 作用 |
 |---|---|
-| `POST /nodes/{node_id}/illustrations` | 一次模型调用同时提供图形、审校依据与讲解，本机校验后一起保存。返回主图，附加视角通过图列表读取 |
-| `POST /nodes/{node_id}/figures/{figure_id}/lesson` | 为旧图审图、按需修正并加入案例。传 `{requestId,regionId,figureRevision,modelVersion}`，同一次操作最多一次模型调用 |
+| `POST /nodes/{node_id}/illustrations` | 传共同字段。一次模型调用先返回画面，再给讲解。可用的图和请求回执先保存，讲解通过校验后再更新同一图号。响应返回主图，附加视角通过图列表读取 |
+| `POST /nodes/{node_id}/figures/{figure_id}/lesson` | 传 `{requestId,regionId,figureRevision,modelVersion}`。查询参数 `part` 可选 `story` 补讲解（默认，兼容旧请求）、`rebuild` 重建、`probes` 出预测题和 `paths` 关联练习。每项最多一次模型调用，失败保留已有图 |
 | `GET /settings/graphic-packs` | Mac 专用。返回包源域名 source（空表示本机）和 items 列表，含 id、标题、说明、字节数、部件数及 available / installed / invalid 状态 |
 | `POST /settings/graphic-packs/{key}`、`DELETE /settings/graphic-packs/{key}` | 添加或移除单个已知包，返回更新的目录。不接受任意 URL、文件路径或执行代码。缺少包源或未知包返回 404，校验或下载失败返回 422，读写失败返回 503 |
 | `GET /nodes/{node_id}/practices` | 查询参数 `regionId`。返回标题、组号、来源回答与修订号等目录字段，不返回试题或作答 |
@@ -303,7 +303,7 @@ MGL 的[终止检查与 MEL 理由修复](languages/mgl.md#终止和恢复)沿�
 
 - 图示记录增加 `framework`。主图与补充视角各有唯一图号，依次占回答的槽 16 至 20。旧槽位 0 至 15 继续读取。重建与补讲解更新主表，定位信息只保留初次出现和追问。三维对象的 `color` 与 `flowColor` 支持 `auto`、`accent`、`secondary`、`warm`、`muted`、`ink` 或明确的十六进制色。
 - `items` 中题目与选项均有固定的 `id` 和 `version`。首批目标五题，材料不足可少于五题，兼容原六题。客户端只消费已确认的出题顺序和补题条件。题号 `question` 使用原题数组从零起算的下标，`questionId` 是实际题目编号，二者都不随出题顺序改变。`targets` 按选项编号映射到讲解步骤下标，旧数据在读取时按历史位置转换。`fromCase` 只能引用同题先前已验证视角的结论。状态变更重传同一修订和结果时只确认已成功写入的那次操作。读取与保存不用模型。
-- 付费回执动作分别为 `illustration` 和 `practice`。生题进入第二阶段时可见 `phase=paths`。续题可另附最多两个考点名称及方向，不发具体选择、分数、用时和个人操作历史。[连续练习](features/practice.md#补题和费用)只在当前组可见、未暂停且有效作答已保存后按需触发，不累计每日批次。每批独立核验模型、来源、题库和请求回执。
+- 付费回执动作分别为 `illustration` 和 `practice`。当图解回执带有 `phase=drawn` 时，图已提交，可按原消息读取并操作。此时讲解可能仍在生成，断线或停止后保留图。生题进入第二阶段时可见 `phase=paths`。续题可另附最多两个考点名称及方向，不发具体选择、分数、用时和个人操作历史。[连续练习](features/practice.md#补题和费用)只在当前组可见、未暂停且有效作答已保存后按需触发，不累计每日批次。每批独立核验模型、来源、题库和请求回执。
 - `refill.count` 为原题库长度，`refill.revision` 是作答修订号。连续模式要求最新组首轮的有效新作答，剩余数量不超过 `lead`（1–8），计划题量 `batch` 为 2–5，`coached` 表示是否允许引用本机选出的考点和方向。服务端重新检查当前进度，避免同一进度重复追加。单组空间不足两题时返回新组，旧题保留。单次模式仍至多两题。
 - 练习分析只可调整未展示题的顺序，沿用当前作答修订号。进度中仅另存建议位置、题号、方向及最近补题时的游标。不会把分析原文、用时或草稿写进学习记录。等候补题期间的作答优先，合并前重读最新题序，冲突时保留已有进度。
 - 静态图 `GET /diagrams/{diagram_id}/export` 在 Mac 上可带本机配色参数 `palette`。首字符为 `l` 或 `d`，后接 9 组各 6 位的十六进制颜色。缺省仍支持原有浅色文件。此接口只生成无脚本 HTML。
@@ -401,7 +401,7 @@ Mac 1.20 升级时清除旧快照中的图示内容和状态，保留初始与�
 
 | 接口 | 作用 |
 |---|---|
-| `GET /operations/{request_id}` | 这一次做到了哪一步。`{"requestId", "regionId", "action", "state", "resultId", "errorCode", "createdAt"}` |
+| `GET /operations/{request_id}` | 这一次做到了哪一步。`{"requestId", "regionId", "action", "state", "resultId", "errorCode", "createdAt", "phase"}` |
 | `POST /operations/{request_id}/cancel` | 请求停止并核对真实结果。可带 `{"preventStart":true}` 阻止尚未登记的原任务启动。已经提交的结果仍为 `committed` |
 
 | `state` | 含义 | 同一个编号再来一次 |

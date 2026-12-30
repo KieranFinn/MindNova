@@ -1,6 +1,6 @@
 """分析、图解和练习的问答范围。客户端只给锚点，模型看不到数据库编号、学习记录或后面的对话。"""
 import json
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import aclosing, contextmanager
 from dataclasses import dataclass
 
@@ -124,19 +124,27 @@ class AnswerModel:
     request_id: str | None = None
     model_version: int | None = None
 
+    # 先提交能用的部分。之后断线、停止或讲解不合格，都不会撤回它。
+    keep: Callable[[str], Awaitable[None]] | None = None
+
+    async def chunks(self, messages: list[LLMMessage], purpose: str = "图解") -> AsyncGenerator[str, None]:
+        self.guard()
+        size = 0
+        async with aclosing(self.client.chat_stream(messages, json_output=True)) as stream:
+            async for chunk in stream:
+                first_chunk(chunk)
+                size += len(chunk.encode("utf-8"))
+                if size > _MAX_OUTPUT:
+                    raise AnalysisValidationError(f"模型返回的{purpose}过大，已停止接收。原回答不受影响。")
+                yield chunk
+
     async def ask(self, messages: list[LLMMessage], purpose: str = "图解", *,
                   emit: Callable[[str], None] | None = None,
                   recover_limit: Callable[[str], dict] | None = None) -> dict:
-        self.guard()
         chunks: list[str] = []
-        size = 0
-        async with aclosing(self.client.chat_stream(messages, json_output=True)) as stream:
+        async with aclosing(self.chunks(messages, purpose)) as stream:
             try:
                 async for chunk in stream:
-                    first_chunk(chunk)
-                    size += len(chunk.encode("utf-8"))
-                    if size > _MAX_OUTPUT:
-                        raise AnalysisValidationError(f"模型返回的{purpose}过大，已停止接收。原回答不受影响。")
                     chunks.append(chunk)
                     if emit:
                         emit(chunk)

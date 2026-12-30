@@ -15,7 +15,7 @@ const bodyKeys = new Set(['id','parent','name','info','type','color','opacity','
 function valid(m: Model) {
   if (!Object.keys(m).every(k=>sceneKeys.has(k)) || !label(m.title,80) || !label(m.goal,160) || !label(m.guide,200) || !within(m.duration,1,180)
     || !Array.isArray(m.camera) || m.camera.length !== 2 || !m.camera.every(n => within(n,-360,360))) return false;
-  if (!Array.isArray(m.controls) || (!m.controls.length && !m.logic?.series) || m.controls.length > 6 || m.controls.some(c =>
+  if (!Array.isArray(m.controls) || m.controls.length > 6 || m.controls.some(c =>
     c.options && (!Array.isArray(c.options)||c.options.length>16||c.options.some(x=>!label(x,32))) || !label(c.key,28) || !label(c.label,32) || !within(c.min) || !within(c.max) || !within(c.step,1e-10,c.max-c.min)
     || !within(c.initial,c.min,c.max) || (c.unit != null && !label(c.unit,20)))) return false;
   if (!object(m.vars) || !object(m.programs) || Object.keys(m.programs).length > 360

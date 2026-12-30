@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { draw, more, test } from './graphics';
+import { draw, more, test, olderStory } from './graphics';
 import { answers, artifact, composer, createRegion, send } from './helpers';
 
 const button=(p:Page|Locator,name:string)=>p.getByRole('button',{name,exact:true});
@@ -74,6 +74,7 @@ test.describe('图文同步',()=>{
       await page.goto('/');
       await createRegion(page,'讲解与定位');
       await draw(page,'怎样比较两次位置的变化？');
+      await olderStory(page,kind==='network');
       const chart=panel(page);
       const controls=chart.locator('.figure-body').first();
       const canvas=controls.locator('canvas[role=img]');

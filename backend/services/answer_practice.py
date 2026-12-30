@@ -16,7 +16,7 @@ from domain.practice_coach import arrange, request_for, targets
 from domain.practice_queue import Move, apply, can_extend, can_supply, extend
 from domain.study import StudyStore
 from services.answer_context import AnswerModel, Material, Source, generating, material_for, model_input, shorten
-from services.answer_illustration import companion_input, companion_specs
+from services.companion_views import companion_input, companion_specs
 from services.embedded_intent import EmbeddedIntent
 from services.errors import AnalysisValidationError, ConflictError, InvalidReferenceError, NotFoundError, assert_unlocked
 from services.inference_timing import measure

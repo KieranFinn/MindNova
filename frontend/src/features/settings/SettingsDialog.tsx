@@ -168,7 +168,7 @@ function Preferences() {
     }} />
     {!noMenuBar && <FontPreferences />}
     <TextSizePreferences />
-    <Choices name="hints" title="说明文字" choices={HINT_MODES} current={mode} onPick={setMode}>
+    <Choices name="hints" title={onPhone ? '设置页说明文字' : '说明文字'} choices={HINT_MODES} current={mode} onPick={setMode}>
       <button type="button" className="text-button branch-button" disabled={mode !== 'first' || !Object.keys(seen).length} onClick={forget}>
         重新显示初次说明
       </button>

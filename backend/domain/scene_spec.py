@@ -171,7 +171,7 @@ def _motion_fields(item: Spec):
 
 def _check_motion(items: list[Spec], controls: list[Spec], formulas: dict[str, Scalar], c: Compiler, duration: Number,
                   *, stored: bool, logic=None):
-    """确认默认值下存在随时间变化的几何量，并且滑杆能改变模型。拒绝仅相机、字幕、空组或恒定 t*0。"""
+    """逐个时刻试算，返回真正改变画面的滑杆。静态图也能显示，算不出或过重的图仍然拒绝。"""
     keys = {control["key"] for control in controls}
     defaults = {control["key"]: control["initial"] for control in controls}
     deps = {k: {k} for k in keys | _TIME}
@@ -183,7 +183,6 @@ def _check_motion(items: list[Spec], controls: list[Spec], formulas: dict[str, S
         deps[name] = set().union(*(deps[k] for k in c.references([value])))
     used = set()
     geometry = []
-    named = False
     parents = {it.get("parent") for it in items if it["type"] != "group"}
     for it in reversed(items):
         if it["id"] in parents:
@@ -193,7 +192,6 @@ def _check_motion(items: list[Spec], controls: list[Spec], formulas: dict[str, S
     for it in items:
         if it["type"] == "group" and it["id"] not in parents:
             continue
-        named |= bool(it.get("name"))
         if it["type"] != "group":
             shapes += 1
         for field, values in [*_motion_fields(it), ("opacity", [it["opacity"]])]:
@@ -212,21 +210,15 @@ def _check_motion(items: list[Spec], controls: list[Spec], formulas: dict[str, S
                 used.update(keys & linked)
                 if linked & (_TIME | keys) or logic and linked & live:
                     geometry.append((field, values, it))
-    if not named or shapes < 1:
-        raise ValueError("场景缺少可点选的实体或标注")
+    if shapes < 1:
+        raise ValueError("场景里没有可以显示的实体")
     if operations > 100000:
         raise ValueError("单帧计算超出预算")
-    if logic:
+    if logic and logic.get("probes") and not stored:
+        # 由真实几何的依赖反查，不能拿一对和画面无关的量判分。
+        from domain.probes import check_geometry
         visual = c.references([v for _, values, _ in geometry for v in values])
-        connected = set().union(*(deps.get(k, set()) for k in visual))
-        if logic.get("probes") and not stored:
-            # 由真实几何的依赖反查，不能拿一对和画面无关的量判分。
-            from domain.probes import check_geometry
-            check_geometry(logic, connected)
-        if not any(deps.get(k, set()) & live for k in visual):
-            raise ValueError("模型没有把运行状态绑定到画面")
-    elif not keys & used or not geometry:
-        raise ValueError("模型没有把调节器连到三维结构或运动")
+        check_geometry(logic, set().union(*(deps.get(k, set()) for k in visual)))
 
     def environment(t: float, params: dict):
         env = {**params, "t": t, "p": t/duration}
@@ -304,8 +296,6 @@ def _check_motion(items: list[Spec], controls: list[Spec], formulas: dict[str, S
             return keys
         times = [p * duration for p in (0., .031, .113, .271, .453, .692, .898, .98, 1.)]
         samples = [sample(t, defaults) for t in times]
-        if not any(s and s != samples[0] for s in samples[1:]):
-            raise ValueError("模型返回了静态结构，无法播放运动")
         active = set()
         for control in controls:
             key = control["key"]
@@ -322,8 +312,6 @@ def _check_motion(items: list[Spec], controls: list[Spec], formulas: dict[str, S
                         break
                 if key in active:
                     break
-        if not active:
-            raise ValueError("调节器没有改变可见运动或结构")
         return active
     except (ArithmeticError, KeyError) as error:
         raise ValueError("图解在工作范围内无法计算") from error
@@ -336,9 +324,8 @@ def normalize_scene(raw: Spec, *, stored: bool = False, logic=None) -> Spec:
     _fields(raw, _TOP)
     duration = number(raw.get("duration", 12), 1, 180)
     camera = [number(angle, -360, 360) for angle in _items(raw.get("camera", [-16, 12]), 2, 2)]
-    minimum = 0 if logic and logic.get("series") else 1
-    controls = [_control(obj) for obj in _items(raw.get("controls", []), 6, minimum)]
-    if minimum and any("range" in c for c in controls):
+    controls = [_control(obj) for obj in _items(raw.get("controls", []), 6)]
+    if not (logic and logic.get("series")) and any("range" in c for c in controls):
         raise ValueError("动态范围需要可编辑数列")
     keys = {control["key"] for control in controls}
     if len(keys) != len(controls):

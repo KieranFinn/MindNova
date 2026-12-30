@@ -44,8 +44,11 @@ const Slot = memo(function Slot({ part, messageId, complete, streaming }: Omit<P
   </div>;
 });
 
-export function Connected({ session, messageId, slot, validAt, virtual, views, rebuild }: {
-  session: FigureSession; messageId: string; slot: number; validAt?: number; virtual: boolean; views?:Views; rebuild?:{run:()=>void; hint:string};
+/** 用户点了才做的附加内容，说明里写清会调用哪个模型。 */
+export type Extra = { label: string; hint: string; run: () => void };
+
+export function Connected({ session, messageId, slot, validAt, virtual, views, extras }: {
+  session: FigureSession; messageId: string; slot: number; validAt?: number; virtual: boolean; views?:Views; extras?: Extra[];
 }) {
   const [first] = useState(() => ({session,validAt}));
   const start = first.session===session ? first.validAt : undefined;
@@ -88,7 +91,7 @@ export function Connected({ session, messageId, slot, validAt, virtual, views, r
         style={panel.height ? { height: panel.height } : undefined} onClick={panel.touch}>
         {record.spec.title ?? definition(record.spec).title}
       </button>
-    </div> : <Board placement={placement} framework={record.spec} spec={path?.spec ?? record.spec} state={position?.state ?? state}
+    </div> : <Board placement={placement} framework={session.drawing} spec={path?.spec ?? record.spec} state={position?.state ?? state}
       example={choice} reuse={reuse} session={session} validAt={start} prepaint={panel.prepaint} onChange={path?.change ?? session.change}
       frozen={frozen}
       badge={<span>{choice ? '第 '+choice.order+' 题' : status}</span>}
@@ -107,9 +110,8 @@ export function Connected({ session, messageId, slot, validAt, virtual, views, r
             pause();
             ask(session);
           }}>问这张图</button>}
-          {!path && !frozen && rebuild && !record.spec.logic && record.spec.walk &&
-            <button type="button" title={rebuild.hint} aria-label={'重建动态图解。'+rebuild.hint}
-              disabled={conflict||retryable} onClick={rebuild.run}>重建动态图解</button>}
+          {!path && !frozen && extras?.map(({ label, hint, run }) => <button key={label} type="button" title={hint || undefined}
+            aria-label={hint ? label + '。' + hint : undefined} disabled={conflict || retryable} onClick={run}>{label}</button>)}
           <button type="button" disabled={exporting} onClick={download}>{exporting ? '生成中…' : '导出交互图'}</button>
         </div>
         {value.error && <div className="error-text" role="alert">{value.error}

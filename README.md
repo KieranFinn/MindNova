@@ -5,12 +5,12 @@
 <p align="center">
   <a href="docs/features/windows.md#安装与更新"><img src="docs/images/button-windows.png" height="40" alt="Windows 版安装方法"></a>
   <a href="#安装"><img src="docs/images/button-mac.png" height="40" alt="Mac 版安装方法"></a>
-  <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.24.2/MindNova-1.24.2-arm64.apk"><img src="docs/images/button-android.png" height="40" alt="下载安卓版 1.24.2 · ARM64 APK"></a>
+  <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2/MindNova-1.25.2-arm64.apk"><img src="docs/images/button-android.png" height="40" alt="下载安卓版 1.25.2 · ARM64 APK"></a>
 </p>
 
 <p align="center">
-  Android 8.0+ · <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.24.2/MindNova-1.24.2-arm64.apk">手机版 1.24.2（36.5 MB）</a> · <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.24.2/MindNova-1.24.2-universal.apk">通用包（55.3 MB）</a> · <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.24.2/SHA256SUMS.txt">SHA-256</a><br>
-  下载后打开 APK，按手机提示确认安装。首次打开可直接连接模型。<a href="https://github.com/KieranFinn/MindNova/tree/android-1.24.2-src">安卓源码</a>
+  Android 8.0+ · <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2/MindNova-1.25.2-arm64.apk">下载 1.25.2（ARM64 · 36.4 MB）</a> · <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2/SHA256SUMS.txt">SHA-256</a> · <a href="https://github.com/KieranFinn/MindNova/tree/android-1.25.2-src">安卓源码</a><br>
+  下载后打开 APK，按手机提示确认安装。更新请直接覆盖安装，保留原有资料。
 </p>
 
 和 AI 对话的学习工具。对话可以从任意一句回答分叉，走过的路会画成图；走得够远之后，还能回头分析自己是怎么一步步想明白的。
@@ -21,7 +21,7 @@
 
 [Android 使用手册和 3 段实录](docs/features/android.md)　·　[Mac 图解和讲解的新入口](docs/features/figures.md)
 
-Android 1.25.2 本地版为图解、练习和预测等任务自动请求结构化输出。旧模板可直接使用，详见[连接模型](docs/features/android.md#连接模型)和[手机操作](docs/features/android.md#在手机上操作)。本次没有公开发布，页首仍保留原下载链接。
+Android 1.25.2 为图解、练习和预测等任务自动请求结构化输出，已有模板无需重新配置。详见[连接模型](docs/features/android.md#连接模型)和[手机操作](docs/features/android.md#在手机上操作)。
 
 基础手册收录 80 段视频，合计 13 分 30 秒。每项功能都配有案例、独立短片、操作步骤和结果核对。下载仓库后，打开 `docs/guide/index.html` 即可离线检索和播放。
 
@@ -64,7 +64,7 @@ Mac 本地版生成期间可以切换会话。点左栏「设置」上方的[后
 
 **Windows 10 / 11 x64** 请看 [Windows 安装与源码构建](docs/features/windows.md)。Windows 版请使用主分支提供的版本。[正式发布页](https://github.com/KieranFinn/MindNova/releases/latest)可能仍是早期版本，下载时请核对版本号。
 
-**Android 8.0 及以上**　大多数手机点[下载安卓版](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.24.2/MindNova-1.24.2-arm64.apk)即可。x86_64 模拟器请用[通用包](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.24.2/MindNova-1.24.2-universal.apk)，两个包选一个。更新前请先备份，遇到签名冲突请保留旧应用。详见[安卓安装与更新](docs/features/android.md#安装与更新)。
+**Android 8.0 及以上**　64 位 ARM 手机和模拟器可[下载安卓版 1.25.2](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2/MindNova-1.25.2-arm64.apk)。更新前请先备份，遇到签名冲突请保留旧应用。详见[安卓安装与更新](docs/features/android.md#安装与更新)。
 
 手机上长按回答可引用原句或直接开始分支。宽表、公式和代码可以单独横向滑动。横屏可以并排看图和讲解、对照上题解析和新题。图谱分组与分区字号见[手机操作](docs/features/android.md#在手机上操作)。
 

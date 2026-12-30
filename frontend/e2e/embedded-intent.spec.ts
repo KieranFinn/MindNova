@@ -267,7 +267,7 @@ test('资源设置真正影响请求，窄窗能返回目录，关闭当前补�
 test('从意图页定位到唯一的任务分配，切换 API 保留本机模型、其他任务和草稿，不触发问答',async({page})=>{
   const {intents,commands}=await open(page,true);
   const snapshot=await (await page.request.get('/api/v1/settings/model?includeVersion=true')).json();
-  const profile={name:'原有设置',id:'base',provider:'fake',model:'演示',baseUrl:'',ready:true,verified:[],capabilities:['chat']};
+  const profile={name:'原有设置',id:'base',provider:'fake',model:'演示',baseUrl:'',ready:true,verified:[],capabilities:['chat','structured']};
   const data={version:snapshot.version,defaultId:'base',tasks:{chat:'base',summary:'base'},locked:false,
     intentSource:undefined as 'api'|'local'|undefined,
     profiles:[profile,{...profile,id:'second',name:'只供补全',model:'sample',provider:'openai',baseUrl:'http://127.0.0.1:1/v1'}]};

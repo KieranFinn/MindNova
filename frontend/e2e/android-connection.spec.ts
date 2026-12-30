@@ -74,6 +74,19 @@ test('安卓旧模板自动支持结构化任务，保存不探测，手动测�
     version: 0, provider: 'openai', model: 'isolated', baseUrl: 'http://127.0.0.1:7864/v1',
     keyOrigins: [], locked: false, chatReady: true,
   }}));
+  // 只检查提交给引擎的模板，不改变同时运行的其他页面的连接版本。
+  await page.route('**/settings/model-profiles/*', async route => {
+    const req = route.request();
+    expect(req.method()).toBe('PUT');
+    const { apiKey, expectedVersion, ...saved } = req.postDataJSON();
+    expect(apiKey).toBeNull();
+    expect(saved.capabilities).toEqual(['chat', 'structured']);
+    const id = new URL(req.url()).pathname.split('/').at(-1);
+    await route.fulfill({ json: {
+      version: expectedVersion + 1, defaultId: id, tasks: {}, locked: false,
+      profiles: [{ ...saved, id, ready: true, verified: [] }],
+    }});
+  });
   await page.goto('/');
   await page.getByRole('button', { name: '打开区域栏' }).tap();
   await page.locator('.settings-button').tap();

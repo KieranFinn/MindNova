@@ -126,9 +126,14 @@ async def test_wrong_order_extra_requests_and_missing_response_never_leave_trans
     assert deck.misses == 5 and not deck.summary()["complete"]
 
 
-async def test_strict_json_rejection_matches_physical_fallback_separately(monkeypatch):
+async def test_strict_json_rejection_never_consumes_the_plain_chat_recording(monkeypatch):
     deck = Playback([sample(PAYLOAD | STRICT, status=400), sample(text='{"ok":true}')])
-    assert await response(adapter(monkeypatch, deck), strict=True) == '{"ok":true}'
+    api = adapter(monkeypatch, deck)
+    with pytest.raises(LLMError) as refused:
+        await response(api, strict=True)
+    assert refused.value.code == "llm_bad_request" and "JSON" in str(refused.value)
+    assert deck.consumed == 1 and deck.summary()["unused"] == 1 and deck.misses == 0
+    assert await response(api) == '{"ok":true}'
     assert deck.summary()["complete"] and deck.consumed == 2
     one = [{"role": "system", "content": "GROUP_JSON\n取名"}, *MESSAGES]
     exactly = Playback([sample(PAYLOAD | STRICT | {"messages": one}, status=400)])

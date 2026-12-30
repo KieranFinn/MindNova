@@ -1,4 +1,4 @@
-# 在 Android 上使用 MindNova
+# 在 Android 上使用 MindNova 1.25.2
 
 Android 版把界面、数据引擎和图解播放器装在同一个应用里。桌面图标采用绿底，应用内的区域栏和主界面共用随主题变化的星球标志。滑动或拖动时，应用会在当前分辨率下申请更高的刷新率，操作结束后释放请求。实际刷新率由设备和系统决定，省电模式下不会主动请求高刷。
 
@@ -7,7 +7,7 @@ Android 版把界面、数据引擎和图解播放器装在同一个应用里。
 - **初次使用**　打开时自动检查当前分配给对话的模型。没有可用配置时，直接进入「连接模型」。选择 OpenAI、DeepSeek 或自定义，填写相应的密钥。自定义服务还需确认接口地址和模型名称。点「保存并继续」后即可提问。已有数据库备份也可以先点「从备份恢复」。
 - **已有对话**　覆盖更新保留资料和已配置的连接。新版移除了离线演示。旧版的演示对话仍可查看。当前没有可用配置时，点输入框下方的「连接模型后继续提问」即可前往设置，未发送的草稿会保留。
 - **核对连接**　启动检查只读取本机配置，检查地址、模型名和所需密钥，不向模型发送测试消息。指向手机自身的回环服务可不填密钥。要确认密钥有效性和服务是否在线，可在「区域 → 设置 → 模型管理」点「测试连接」。测试和生成内容可能产生费用。
-- **结构化输出**　从本地版 1.25.2 起，新建、已有和导入的对话模板都按任务自动请求 JSON。图解、出题、补全、节点整理等不再需要勾选。普通聊天和早期对话摘要仍用正文。服务可能拒绝或忽略格式要求，应用会校验结果，不会去掉要求重发。
+- **结构化输出**　从 1.25.2 起，新建、已有和导入的对话模板都按任务自动请求 JSON。图解、出题、补全、节点整理等不再需要勾选。普通聊天和早期对话摘要仍用正文。服务可能拒绝或忽略格式要求，应用会校验结果，不会去掉要求重发。
 - **核对结构化输出**　旧版的「结构化」测试标记会重置。要查看当前服务能否返回有效 JSON，在「设置 → 模型管理 → 模型模板」里选「测试能力 → 测试结构化」。只有主动测试才会发送固定测试内容，保存模板不会测试。
 - **启动恢复**　覆盖更新后连续打开应用，旧窗口退出不会再打断新窗口加载。启动时打开区域栏，恢复上次对话后仍可直接新建区域。
 
@@ -25,7 +25,7 @@ Android 版把界面、数据引擎和图解播放器装在同一个应用里。
 
 ## 在手机上操作
 
-本地版 1.25.2 保留已有模型、区域和历史。对话区的字号仍可调整。模型提示、图解和练习的接收方说明可以展开核对，查看说明不会发出推理请求。
+覆盖安装 1.25.2 会保留已有模型、区域和历史。对话区的字号仍可调整。模型提示、图解和练习的接收方说明可以展开核对，查看说明不会发出推理请求。
 
 | 想做什么 | 操作与结果 |
 | --- | --- |
@@ -74,18 +74,20 @@ Android 支持本机资料管理，不开放 Mac 上的外部工具配对和会�
 
 ## 安装与更新
 
-普通手机点[下载 1.24.2 手机版](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.24.2/MindNova-1.24.2-arm64.apk)，x86_64 模拟器点[下载通用包](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.24.2/MindNova-1.24.2-universal.apk)。下载完成后，从通知栏或「下载」文件夹打开 APK，按系统提示确认安装。首次安装时，部分手机会询问是否允许当前浏览器或文件管理器安装应用。请先核对下载来源，安装后可以关闭这项权限。
+[下载 MindNova 1.25.2（ARM64，36.4 MB）](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2/MindNova-1.25.2-arm64.apk) · [SHA-256 校验文件](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2/SHA256SUMS.txt) · [对应源码](https://github.com/KieranFinn/MindNova/tree/android-1.25.2-src)
+
+下载完成后，从通知栏或「下载」文件夹打开 APK，按系统提示确认安装。首次安装时，部分手机会询问是否允许当前浏览器或文件管理器安装应用。请先核对下载来源，安装后可以关闭这项权限。
 
 - 最低 Android 8.0，需支持 Web 消息通道的 Android System WebView。首次启动会准备本机引擎，慢设备可能需要多等几秒。如提示系统网页组件过旧，请更新 WebView 后再打开。
-- 两个包功能相同，选一个即可。64 位 ARM 手机和 ARM 模拟器选较小的 arm64 包。x86_64 模拟器选通用包，它多带一套 x86_64 运行库。应用标识均为 `io.github.kieranfinn.deepmindquery`，暂不提供 32 位包。
+- 本版提供一个签名安装包，适用于 64 位 ARM 手机和 ARM64 模拟器。应用标识为 `io.github.kieranfinn.deepmindquery`。x86_64 模拟器可按下文自行构建通用包。
 - 只有标识、签名证书与版本号满足 Android 更新条件时才能覆盖已有应用。同一版本自己构建的调试包和发行包通常签名不同。遇到签名冲突先保留旧应用和资料，核对原来的签名密钥。
-- 两个安装包均已签名，可用 [SHA-256 校验文件](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.24.2/SHA256SUMS.txt)核对下载内容。安卓包单独保存在 [android-1.24.2 标签](https://github.com/KieranFinn/MindNova/tree/android-1.24.2)。桌面发布页不提供安卓包。
+- 安装包独立保存在 [Android 1.25.2 标签](https://github.com/KieranFinn/MindNova/tree/android-1.25.2)，桌面发布页不提供安卓包。
 
-更新时保留原应用，直接打开新版安装包。需要核对旧包时可查看[上一版下载页](https://github.com/KieranFinn/MindNova/tree/android-1.24.1)。
+建议先备份，再覆盖安装。上一版的 ARM64 和 x86_64 兼容安装包保留在 [Android 1.24.2 下载页](https://github.com/KieranFinn/MindNova/tree/android-1.24.2)。
 
 ## 从源码打包
 
-构建当前版本时直接使用当前工作目录。要复现上方的公开安装包，请在单独目录检出 [Android 1.24.2 源码](https://github.com/KieranFinn/MindNova/tree/android-1.24.2-src)。1.25.0 的安卓构建跳过旧版图谱的编辑和发现服务，保留回放所需的数据读取代码。
+请先检出 [Android 1.25.2 源码](https://github.com/KieranFinn/MindNova/tree/android-1.25.2-src)，再在项目根目录按下面的步骤构建。安卓构建跳过旧版图谱的编辑和发现服务，保留回放所需的数据读取代码。
 
 在 macOS 或 Linux 的项目根目录运行。需要 Node.js 24、JDK 17、Gradle 8.14.3、Python 3.14、Rust 稳定工具链、curl 和 Android SDK。此版本使用 SDK Platform 36、Build Tools 35.0.0 和 36.0.0、NDK 28.2.13676358。设置 `ANDROID_HOME`、`ANDROID_NDK_HOME` 和 `JAVA_HOME`，使 `python3.14`、`python3`、`rustup`、`cargo`、`gradle` 能在终端运行。
 
@@ -94,10 +96,10 @@ rustup target add aarch64-linux-android x86_64-linux-android
 bash android/wheels.sh
 (cd frontend && npm ci && npm run build -- --mode android)
 python3.14 scripts/package_common.py build/android --android
-(cd android && gradle --no-daemon assembleDebug assembleRelease lintDebug lintRelease)
+(cd android && gradle --no-daemon -Parm64Only=true assembleDebug assembleRelease lintDebug lintRelease)
 ```
 
-首次构建会下载依赖，在临时环境里为两种 ABI 编译 Python 原生扩展。可复用 `build/android/wheels`。重打包时，先将上次生成的 `build/android/assets`、`backend` 和 `requirements.txt` 移到临时目录，避免新旧文件混合。只需手机安装包时在 Gradle 命令加 `-Parm64Only=true`。
+首次构建会下载依赖，在临时环境里为两种 ABI 编译 Python 原生扩展。可复用 `build/android/wheels`。重打包时，先将上次生成的 `build/android/assets`、`backend` 和 `requirements.txt` 移到临时目录，避免新旧文件混合。要同时支持 ARM64 和 x86_64，可去掉 Gradle 命令中的 `-Parm64Only=true`。
 
 调试包在 `android/app/build/outputs/apk/debug/app-debug.apk`。发行包默认未签名。可使用 Android Studio 的签名功能，或用自己的密钥按下列步骤签名。密钥长期保存在仓库外，口令在命令提示时输入。
 
@@ -121,4 +123,4 @@ ANDROID_SERIAL=emulator-5554 node frontend/apps/check.mjs android \
 
 此流程使用 ADB 和调试版 WebView，合成服务只在回环地址监听。它验证问答流、分支、返回、转屏、本机模型连接、Big Bang、隔离网页、三维案例、练习联动、主题和数据库恢复。签名发行包装机核验需单独进行，发行包关闭了调试通道。
 
-签名包另用空白模拟器检查。全新安装时核对「连接模型」、备份恢复入口和图标。再用 1.24.1 的合成对话直接覆盖升级，核对连续启动、旧消息、配置入口和存储管理。用支持多档刷新率的设备对照触摸期间及静止后的系统显示状态。
+签名包另用空白模拟器检查。全新安装时核对「连接模型」、备份恢复入口和图标。再用 1.25.1 的合成对话直接覆盖升级，核对连续启动、旧消息、配置入口和存储管理。用支持多档刷新率的设备对照触摸期间及静止后的系统显示状态。

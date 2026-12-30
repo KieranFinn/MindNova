@@ -6,20 +6,20 @@
 
 ## 1.25.2
 
-Android 本地版，尚未公开发布。
+Android · [下载 1.25.2](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2/MindNova-1.25.2-arm64.apk) · [核对安装包](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2/SHA256SUMS.txt)
 
 - 移除模型模板的「结构化」复选框。图解、出题、预测等任务统一请求 JSON，自定义地址与本机代理同样生效。服务拒绝时不会去掉格式要求重发。详见[连接模型](features/android.md#连接模型)。
 
 ## 1.25.1
 
-Android 本地版，尚未公开发布。
+以下 Android 变更已并入 1.25.2。
 
 - 区域栏与主界面共用星球标志。已经唤醒的宠物在重开应用和打开区域栏时会从标志中醒来，沿用选好的卫星材质。
 - 有可发送的文字且停笔 5 秒时，已唤醒的宠物会到发送键上。点一下请它让开，再点一下才发送。详见[手机操作](features/android.md#在手机上操作)。
 
 ## 1.25.0
 
-Android 本地版，尚未公开发布。
+以下 Android 变更已并入 1.25.2。
 
 - 对话顶栏、气泡、分支工具和输入框更紧凑。「依据」与回答署名放在一行，点开可核对当时送出的内容。
 - 输入框上方用细线显示用量。点开[节点目录](features/context.md)可看节点概览、推理用时、本次输入与来源权限。问答默认各占一行。

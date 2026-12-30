@@ -12,6 +12,7 @@ val (major, minor, patch) = productVersion.split(".").map { it.toInt() }
 android {
     namespace = "local.deepmind.query"
     compileSdk = 36
+    buildFeatures { buildConfig = true }
     defaultConfig {
         applicationId = "io.github.kieranfinn.deepmindquery"
         minSdk = 26

@@ -107,3 +107,11 @@
   border: 1px solid var(--line-strong); border-radius: var(--r-10); font-size: var(--f-15);
 }
 [data-shell="android"] .view-choices button:active { background: var(--accent-soft); }
+
+/* 方向名和圆点共用触摸目标。星点本身仍按星图大小绘制。 */
+[data-shell="android"] .stellar.intent-map .star-spot:has([data-predicted]) {
+  min-width: var(--touch); min-height: var(--touch);
+}
+[data-shell="android"] .stellar.intent-map .star-spot:has([data-predicted]) .star-caption {
+  pointer-events: auto; touch-action: none;
+}

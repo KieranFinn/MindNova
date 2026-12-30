@@ -6,7 +6,7 @@ import { useHints, type HintMode } from '../../shared/hints';
 import { Modal } from '../../shared/Modal';
 import { modelChanged } from '../../shared/modelRevision';
 import { localAddress, originOf, TASKS, usesLocalIntent } from '../../shared/profileTemplate';
-import { noMenuBar, onPhone, realModelOnly } from '../../shared/shell';
+import { androidVersion, noMenuBar, onPhone, realModelOnly } from '../../shared/shell';
 import { APPEARANCES, applyTheme, readAppearance } from '../../shared/theme';
 import type { ModelSettings, ModelSettingsInput, ModelTask } from '../../shared/types';
 import { configure, finishes, float, useCompanion } from '../companion/signals';
@@ -53,6 +53,7 @@ export function SettingsDialog({ settings, retrySettings, onSaved, onClose, onCl
   const [loaded, setLoaded] = useState(false);
   const [connection, resetConnection] = useState(0);
   const page = selected ?? 'model';
+  const version = page === 'storage' && androidVersion();
   const view = page === 'tasks' ? 'tasks' : page === 'model' && jump === 'templates' ? 'templates' : undefined;
   const panel = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLElement>(null);
@@ -127,6 +128,7 @@ export function SettingsDialog({ settings, retrySettings, onSaved, onClose, onCl
           {page === 'intent' && <IntentPreferences settings={settings} onAutomation={() => go('automation')} onTasks={() => go('tasks', 'intent')} />}
           {page === 'graphics' && <GraphicPacks />}
           {page === 'appearance' && <Preferences />}
+          {version && <div className="android-version"><strong>当前版本</strong><span>{version}</span></div>}
           {page === 'storage' && <><StorageManager onClean={onClean} />{children}</>}
         </div>
       </div>

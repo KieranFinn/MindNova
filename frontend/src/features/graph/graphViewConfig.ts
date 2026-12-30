@@ -56,7 +56,7 @@ export interface GraphViewProps {
   cameraId?: string;
   overview?: Overview;
   dock?: HTMLElement | null;
-  star?: {map:Constellation; prefs:StarPrefs; tidy:number; full:boolean; manual:boolean; preview?:string; jump?:{id:string}; shortcut?:string};
+  star?: {map:Constellation; prefs:StarPrefs; tidy:number; full:boolean; manual:boolean; preview?:string; jump?:{id:string}; shortcut?:string; panel?:string; branch?:{key:string; ready:()=>void}};
 }
 
 export const panelOf = (box: HTMLElement | null, local?: 'rows' | 'wide') => {

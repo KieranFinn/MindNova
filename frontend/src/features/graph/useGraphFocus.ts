@@ -33,6 +33,7 @@ export function useGraphFocus({
   activeNodeId, followSelection, moved, glide, covered, viewportKey, localTree, cameraId, overview, map, frame, slots, star,
 }: Focus) {
   const stars = star?.map;
+  const branch = star?.branch;
   const { move, current: currentView } = camera;
   const lastJump=useRef(star?.jump);
   const reselection = useAppStore(state => followSelection ? state.nodeReselection : undefined);
@@ -41,18 +42,18 @@ export function useGraphFocus({
 
   // 只在同一排布、尺寸、节点坐标完全匹配时恢复镜头。候选从不参与持久化。
   const snapshot=useMemo(()=>{
-    if(!stars||!width||!height||!viewportKey||covered||star?.manual||Object.values(nodes).some(n=>n.predicted))return;
+    if(branch||!stars||!width||!height||!viewportKey||covered||star?.manual||Object.values(nodes).some(n=>n.predicted))return;
     const frame=[stars.plane,width,height,!!star?.full].join('/');
     const pins=new Map(positions.map(p=>[p.nodeId,p]));
     return {frame,places:stars.places,pins};
-  },[stars,width,height,viewportKey,covered,nodes,star?.full,star?.manual,positions]);
+  },[branch,stars,width,height,viewportKey,covered,nodes,star?.full,star?.manual,positions]);
   useEffect(()=>{
     if(!stars)return;
     window.addEventListener('pagehide',autoSpots.flush);
     return ()=>window.removeEventListener('pagehide',autoSpots.flush);
   },[!!stars]);
   const remember = (position?: Viewport) => {
-    if (!viewportKey || !width || !height || covered || (regionOf(viewportKey) && !frame && !localTree)) return;
+    if (branch || !viewportKey || !width || !height || covered || (regionOf(viewportKey) && !frame && !localTree)) return;
     saveView(viewportKey, { [panelOf(box.current, localTree)]: position && { view: viewed.current.view, position } });
     if(snapshot)autoSpots.remember(scene,snapshot,position);
   };
@@ -71,7 +72,14 @@ export function useGraphFocus({
     const plane = map ? layout + ':' + map.frame : `${layout}:${slots?.length ?? nodeCount}:${inside.size}:${width}:${overview?.layoutKey ?? localTree ?? ''}`;
     const view = map ? plane : `${plane}:${height}:${overview ? covered ?? '' : ''}`;
     if (stars) {
-      const key=[viewportKey,width,height,star?.manual].join('/');
+      // 分支取景由下方单独处理，不写入原图视口。
+      if (branch) {
+        const key='branch:'+branch.key;
+        viewed.current={cast,view:key,plane,height,moved,key:viewportKey,tidy:star?.tidy,focusId:activeNodeId,reselection};
+        return;
+      }
+      // 手机底部操作条在分支前后高度不同。手调倍率按同一面板恢复，自动取景仍按可用高度重算。
+      const key=[viewportKey,width,star?.panel||height,star?.manual].join('/');
       const tidy=last.tidy!==undefined&&last.tidy!==star?.tidy;
       const stored=readView(viewportKey)?.[star?.full?'full':'side'];
       let manual=!tidy && stored?.view===key ? stored.position : undefined;
@@ -86,7 +94,7 @@ export function useGraphFocus({
       if(snapshot)autoSpots.remember(scene,snapshot,manual);
       const target=star?.jump!==lastJump.current && star?.jump ? placed.get(star.jump.id) : undefined;
       lastJump.current=star?.jump;
-      const changed=last.view!==key || last.plane!==plane || tidy || last.cast!==cast;
+      const changed=last.view!==key || last.plane!==plane || last.height!==height || tidy || last.cast!==cast;
       // 比较清单临时占用可见区域。关闭后若仍在出发节点，恢复原取景和手调倍率。
       if (covered) before.current ??= { from: last, nodeId: activeNodeId, viewport: currentView() };
       const back = !covered && !tidy && before.current?.nodeId === activeNodeId ? before.current : null;
@@ -154,7 +162,35 @@ export function useGraphFocus({
       if (card?.dataset.spaceNode === activeNodeId) play(card, [{ scale: 1.04 }, { scale: 1 }], { id: 'arrive', duration: timing.quick });
     });
     return () => cancelAnimationFrame(pulse);
-  }, [move, currentView, flow, scene, cast, nodeCount, width, height, open, activeNodeId, reselection, active, placed, inside, moved, glide, covered, viewportKey, localTree, cameraId, overview, map, frame?.tidy, frame?.full,slots,stars,star?.tidy,star?.full,star?.jump,snapshot]);
+  }, [move, currentView, flow, scene, cast, nodeCount, width, height, open, activeNodeId, reselection, active, placed, inside, moved, glide, covered, viewportKey, localTree, cameraId, overview, map, frame?.tidy, frame?.full,slots,stars,star?.tidy,star?.full,star?.jump,snapshot,branch,star?.panel]);
+
+  // 只在进入分支或画布变化时取景。触摸会打断相机动画，此时不能一直等动画的结束事件。
+  const home=stars?.home;
+  useLayoutEffect(() => {
+    if (!branch || !home || !width || !height || !nodeCount) return;
+    const target={x:home.x,y:home.y,zoom:home.zoom};
+    let end=0;
+    const start=flow.getViewport();
+    let frame=0;
+    const check=()=>{
+      const at=flow.getViewport();
+      const arrived=Math.hypot(at.x-target.x,at.y-target.y)<.5 && Math.abs(at.zoom-target.zoom)<.001;
+      if (!arrived && performance.now()<end) {
+        frame=requestAnimationFrame(check);
+        return;
+      }
+      // 被画布初始化打断时补齐取景，用户已开始平移或缩放则保留手势位置。
+      if(!arrived && (currentView()===target || (at.x===start.x && at.y===start.y && at.zoom===start.zoom))) move(target,0);
+      frame=requestAnimationFrame(branch.ready);
+    };
+    // 等 WebView 完成抽屉的第一帧，避免初始化视口中止本次移动。
+    frame=requestAnimationFrame(()=>{
+      end=performance.now()+glide+64;
+      move(target,glide);
+      frame=requestAnimationFrame(check);
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[branch,move,flow,currentView,glide,home?.x,home?.y,home?.zoom,width,height,!!nodeCount]);
 
   return remember;
 }

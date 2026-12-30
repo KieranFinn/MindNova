@@ -110,3 +110,18 @@ test('清理前同一份资料发生变化会拦截，重新备份后才可清�
   await expect(manager.locator('.storage-region')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('deep_mind_hybrid_drafts'))).not.toContain('保留到确认之后再清理');
 });
+
+test('安卓数据与版本在窄屏显示安装包提供的版本号和构建号', async ({page})=>{
+  await page.setViewportSize({width:320,height:640});
+  await androidChannel(page);
+  await page.goto('/');
+  await createRegion(page,'检查版本');
+  await page.evaluate(()=>{document.documentElement.dataset.androidVersion='2.3.4 (12345678)'});
+  await openRegions(page);
+  await page.locator('.settings-button').click();
+  await page.locator('button[data-page="storage"]').click();
+  const row=page.locator('.android-version');
+  await expect(row).toBeInViewport({ratio:1});
+  await expect(row).toContainText('当前版本');
+  await expect(row).toContainText('2.3.4 (12345678)');
+});

@@ -16,7 +16,6 @@ import { forgetMap } from './viewMemory';
 import { ExploreMap } from './ExploreMap';
 import { StarMap } from './StarMap';
 import { onPhone } from '../../shared/shell';
-import { IntentMap } from './IntentMap';
 import type { BranchPad } from '../intent/useIntentEngine';
 import { ancestorPath } from './layout';
 import { choose as settleOn } from '../companion/roam';
@@ -62,11 +61,11 @@ export const GraphCanvas = memo(function GraphCanvas({
   const nodeCount = Object.keys(nodes).length;
   const [choice, setChoice] = useState<{ region: string; cards: boolean }>();
   const cards = onPhone && (choice?.region === regionId ? choice.cards : nodeCount > CROWDED);
-  const LiveMap = cards ? ExploreMap : StarMap;
   const here = activeNodeId && nodes[activeNodeId] ? activeNodeId : null;
   const forecasting = prediction && prediction.anchor.nodeId === here && (prediction.rows.length || prediction.mapping)
     && !drop && !actions.drag.held ? prediction : undefined;
   const preview = !overview && forecasting;
+  const LiveMap = cards && !preview ? ExploreMap : StarMap;
   const steps = useMemo(() => ancestorPath(nodes, activeNodeId).length, [nodes, activeNodeId]);
   const tip = useTip();
 
@@ -148,11 +147,9 @@ export const GraphCanvas = memo(function GraphCanvas({
       {error && <div className="inline-error" role="alert"><span>{error}</span></div>}
       <div className="graph-place">
         <div className="star-map" data-space="graph">
-        {onPhone && preview && here ? <IntentMap key={preview.key} parent={nodes[here]} pad={preview} full={full}
-          leaveFull={() => setFull(false)} showAll={() => showAll(true)} /> :
         <LiveMap key={regionId} full={full} showResearch followSelection={!preview} transferring={drop || actions.drag.held?.origin === 'list'}
           leaveFull={()=>setFull(false)}
-          {...(!onPhone && preview && here ? { pad:preview, parent:nodes[here], hidePredictions:()=>showAll(true) } : {})}
+          {...(preview && here ? { pad:preview, parent:nodes[here], hidePredictions:()=>showAll(true) } : {})}
           scene={regionId} viewportKey={mapKey} tidy={tidy}
           nodes={drawn}
           positions={positions}
@@ -166,13 +163,13 @@ export const GraphCanvas = memo(function GraphCanvas({
           onMove={move}
           spaces={actions}
           meet={controls}
-        />}
+        />
         {!preview && !Object.keys(drawn).length && <span className="map-empty">把思路拖回这里展开</span>}
         </div>
         <ShelfDivider slot={full ? 'full' : 'map'} />
         <FreeShelf actions={actions} drag={drag} active={activeNodeId} onSelect={select} />
       </div>
-      {(drop || nodeCount > 0) && <div className="graph-help">
+      {!(onPhone && preview) && (drop || nodeCount > 0) && <div className="graph-help">
         {preview ? <span>点击虚节点预览首问，原图保持不变。</span> : forecasting ?
           <button className="text-button" onClick={() => showAll(false)}>查看预测分支</button> :
         drop ? <Hint id="graph.drop">拖进星图开启新思路，或放进自由区暂存。</Hint> : (

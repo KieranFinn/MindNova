@@ -4,6 +4,10 @@
 
 版本号怎么加：改样式、修毛病加最后一段（1.1.001 → 1.1.002）；加了新功能才加中间一段（1.1.002 → 1.2）；大改才加第一段。
 
+## 1.26.1
+
+Android 本地版。从回答分支时，窄屏先聚焦来源，再沿原星图展开预测方向。可切换树状和环形布局，原有节点、连线及手动位置保留。「设置 → 数据与版本」顶部显示已安装 APK 的版本号和构建号。
+
 ## 1.26.0
 
 Android · [下载 1.26.0](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.26.0/MindNova-1.26.0-arm64.apk) · [核对安装包](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.26.0/SHA256SUMS.txt)

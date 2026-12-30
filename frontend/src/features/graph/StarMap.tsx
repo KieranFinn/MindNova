@@ -6,9 +6,13 @@ import type { BranchPad } from '../intent/useIntentEngine';
 import { FindNode } from '../views/ViewLinks';
 import { GraphView } from './GraphView';
 import type { Topic } from './layout';
-import { starLayout, treePlane, type StarPlane, type StarPrefs } from './starLayout';
+import { treePlane, type StarPlane, type StarPrefs } from './starLayout';
 import { useMapBox, useScopeMotion } from './useMapBox';
 import { chooseBranch, greet } from '../companion/roam';
+import { useBranchView } from './useBranchView';
+import { useDirectionSwipe } from './useDirectionSwipe';
+import { MapPages } from './MapPages';
+import { onPhone } from '../../shared/shell';
 import './stars.css';
 
 type Props = ComponentProps<typeof GraphView> & {
@@ -112,7 +116,7 @@ function useStarPins(points:LayoutPosition[],layout:StarPlane,ready:boolean){
 }
 
 export function StarMap({full,tidy,transferring,pad,parent,leaveFull,hidePredictions,...props}:Props) {
-  const {box,size,dock,setDock}=useMapBox(true,full,true);
+  const {box,size,frame,visible,dock,setDock}=useMapBox(true,full,true);
   const [prefs,setPrefs]=useState(initialPrefs);
   const tree=treePlane(size,full?'full':'side');
   const plane=prefs.layout==='orbit'?'orbit':tree;
@@ -133,27 +137,23 @@ export function StarMap({full,tidy,transferring,pad,parent,leaveFull,hidePredict
   const [jump,locate]=useState<{id:string}>();
   const preview=useListPreview();
   useScopeMotion(box,plane);
-  // 流式首问、输入框草稿和光效变化不应触发重新排布。
-  const rows=JSON.stringify(pad?.rows.map(row=>[row.id,row.title])??[]);
-  const answer=pad?.answer.id;
-  const nodes=useMemo(()=>{
-    if(!parent||!answer)return props.nodes;
-    const all={...props.nodes,[parent.id]:parent};
-    const suggestions:[string,string][]=JSON.parse(rows);
-    suggestions.forEach(([key,title],index)=>{
-      const id='intent-'+key;
-      all[id]={id,title,parentId:parent.id,virtual:true,predicted:true,rounds:0,placement:'main',
-        sources:[{sourceId:parent.id,kind:'branch',through:answer}],createdAt:'z'+String(index).padStart(4,'0'),lockedBy:null};
-    });
-    return all;
-  },[props.nodes,parent,answer,rows]);
-  const count=pad?.rows.length??0;
-  const remaining=count?Math.max(0,Math.min(12,pad?.limit??4)-count):0;
-  const map=useMemo(()=>starLayout(nodes,positions,size,plane,
-    parent&&remaining?{parent:parent.id,remaining}:undefined),[nodes,positions,size,plane,parent,remaining]);
+  const {nodes,map,branch,phase,rows,page,pages,paginate}=useBranchView({
+    real:props.nodes,positions,size,plane,full,visible,parent,pad,
+  });
   const pick=pad?.pick&&'intent-'+pad.pick.id;
   const active=pick&&nodes[pick]?pick:props.activeNodeId;
   const direction=(id:string)=>pad?.rows.find(r=>'intent-'+r.id===id);
+  const scope=onPhone && visible && pad?.readyForShortcut && !menu && phase!=='focusing'
+    ?JSON.stringify([pad.key,rows,page,full,plane,frame]):undefined;
+  const swipe=useDirectionSwipe(scope,(id,action)=>{
+    const item=direction(id);
+    if(!scope||!pad||!item||!nodes[id]?.predicted)return;
+    if(action==='accept'){
+      leaveFull?.();
+      chooseBranch('node:'+id);
+    }
+    pad.applyDirection(item,action);
+  });
   const choose=(id:string,click?:React.MouseEvent)=>{
     if(pad && (id===parent?.id||nodes[id]?.predicted)){
       const row=direction(id);
@@ -179,19 +179,24 @@ export function StarMap({full,tidy,transferring,pad,parent,leaveFull,hidePredict
         props.onSelect(id);
         greet('wink');
       }}/>}
-    <div className={'scope-canvas stellar '+prefs.layout+(pad?' intent-map':'')} ref={box}>
+    <div className={'scope-canvas stellar '+prefs.layout+(pad?' intent-map':'')} ref={box}
+      data-focus-phase={phase} onTouchStartCapture={onPhone?swipe.start:undefined}>
       {dock&&<GraphView {...props} positions={positions} viewportKey={props.scene+':stars:'+plane}
-        star={{map,prefs,tidy,full,manual,preview:transferring?undefined:preview,jump,shortcut:pad?.shortcut}}
-        nodes={nodes} activeNodeId={active} layoutSize={size} miniMap={false} dock={dock}
+        star={{map,prefs,branch,panel:onPhone?frame:undefined,tidy,full,manual,preview:transferring?undefined:preview,jump,shortcut:pad?.shortcut}}
+        onMove={pad&&onPhone?undefined:props.onMove} nodes={nodes} activeNodeId={active} layoutSize={size} miniMap={false} dock={dock}
         onSelect={choose} onMenu={showMenu}/>}
+      {swipe.cue && <div className="intent-swipe" style={{top:swipe.cue.top}} data-action={swipe.cue.action}>
+        <span>← 接受</span><span>拒绝 →</span>
+      </div>}
     </div>
-    <div className="map-scope star-tools" role="group" aria-label={pad?'预测分支':'星图显示范围'}>
+    <div className="map-scope star-tools" data-paged={pages>1||undefined} role="group" aria-label={pad?'预测分支':'星图显示范围'}>
       <span>{pad?'#'+pad.answer.seq+' · '+pad.rows.length+' 个方向':'全部 '+map.places.size+' 项'}</span>
       {!pad&&(manual||props.positions.some(p=>props.nodes[p.nodeId]&&!pins.includes(p)))&&
         <button type="button" aria-pressed={manual} title="查看所有已保存的手动位置，再点恢复自动排布"
           onClick={()=>setRestore(!manual)}>手动位置</button>}
       <div className="map-zoom" ref={setDock}/>
-      {!!map.places.size&&<button type="button" onClick={()=>find(true)}>定位</button>}
+      <MapPages page={page} pages={pages} onPick={paginate} predicted/>
+      {!(onPhone&&pad)&&!!map.places.size&&<button type="button" onClick={()=>find(true)}>定位</button>}
       {pad&&<button type="button" onClick={hidePredictions}>看全图</button>}
     </div>
     {menu&&pad&&nodes[menu]&&<Modal title={nodes[menu].title} onClose={()=>present(undefined)}>

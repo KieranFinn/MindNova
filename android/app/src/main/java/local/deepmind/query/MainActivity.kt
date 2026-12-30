@@ -333,7 +333,7 @@ class MainActivity : ComponentActivity() {
                     ?: return denied()
             val type = TYPES[path.substringAfterLast('.')] ?: return denied()
             return try {
-                WebResourceResponse(type, "utf-8", 200, "OK", HEADERS, assets.open("frontend/$path"))
+                WebResourceResponse(type, "utf-8", 200, "OK", HEADERS, assets.openFrontend(path))
             } catch (_: IOException) {
                 denied()
             }

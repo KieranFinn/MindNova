@@ -18,7 +18,9 @@ export function useDirectionSwipe(scope:string | undefined, commit:(id:string,ac
 
   const start = (event:React.TouchEvent<HTMLDivElement>) => {
     if (!scope || event.touches.length !== 1) return;
-    const card = (event.target as Element).closest<HTMLElement>('[data-predicted]');
+    const target = event.target as Element;
+    const spot = target.closest('.star-spot');
+    const card = spot?.querySelector<HTMLElement>('[data-predicted]') ?? target.closest<HTMLElement>('[data-predicted]');
     const id = card?.dataset.predicted;
     if (!card || !id) return;
     cancel.current?.();
@@ -51,7 +53,7 @@ export function useDirectionSwipe(scope:string | undefined, commit:(id:string,ac
     window.addEventListener('touchcancel',clear,options);
     // WebView 的长按菜单可能先于一秒出现。只屏蔽这次触摸的菜单。
     window.addEventListener('contextmenu',e=>{
-      if (!card.contains(e.target as Node)) return;
+      if (!(spot ?? card).contains(e.target as Node)) return;
       e.preventDefault();
       e.stopPropagation();
     },options);

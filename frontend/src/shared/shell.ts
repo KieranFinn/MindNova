@@ -31,6 +31,7 @@ export type ShellCommand = 'settings' | 'check-update' | 'new-region' | 'export'
 /** 没有菜单栏的系统，备份和恢复放在设置里。 */
 export const noMenuBar = Boolean(tellNative);
 export const onPhone = nativeShell === 'android';
+export const androidVersion = () => onPhone ? document.documentElement.dataset.androidVersion : undefined;
 export const canBackup = () => window === window.top && (noMenuBar || window.location.protocol === 'dmq:');
 
 /** 只有原生端确实将整库副本写入所选位置才返回 true。网页看不到备份正文或目标路径。 */

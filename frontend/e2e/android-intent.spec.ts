@@ -1,8 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { androidChannel } from './androidChannel';
 import { open } from './embeddedIntent';
-import { composer, currentTitle, send } from './helpers';
-import { branch, buttons, nodes } from './intentModel';
+import { composer, currentTitle, selectTreeNode, send } from './helpers';
+import { branch, buttons, ideas, nodes } from './intentModel';
 
 test.use({ viewport:{width:390,height:844}, isMobile:true, hasTouch:true, reducedMotion:'reduce' });
 
@@ -11,14 +11,22 @@ const directions = [
   {title:'光源高度',question:'改变高度会怎样影响影长？'},
 ];
 
-async function preview(page: Page) {
+async function openPhone(page: Page) {
   await androidChannel(page);
   await page.addInitScript(() => localStorage.setItem('mindnova.intent.mode','branch'));
   await open(page,true);
+}
+
+async function preview(page: Page) {
+  await openPhone(page);
+  return showPreview(page,directions);
+}
+
+async function showPreview(page: Page, branches: typeof directions) {
   const calls = { children:0, messages:0, predictions:0 };
   await page.route('**/nodes/*/intent',route => {
     calls.predictions++;
-    return route.fulfill({json:{completion:'还能调哪些变量？',capsule:null,branches:directions}});
+    return route.fulfill({json:{completion:'还能调哪些变量？',capsule:null,branches}});
   });
   await send(page,'观察光和影子');
   page.on('request',request => {
@@ -27,9 +35,9 @@ async function preview(page: Page) {
     if (/\/messages(\?|$)/.test(request.url())) calls.messages++;
   });
   await branch(page).tap();
-  await expect(page.getByRole('group',{name:'预测方向'})).toContainText(directions[1].title);
+  await expect(page.getByRole('group',{name:'预测方向'})).toContainText(branches[1].title);
   await buttons(page,'打开探索工具').tap();
-  const node = (i:number) => nodes(page).filter({hasText:directions[i].title});
+  const node = (i:number) => nodes(page).filter({hasText:branches[i].title});
   await expect(node(1)).toBeInViewport();
   return { calls, node, hint:page.locator('.intent-swipe') };
 }
@@ -142,5 +150,72 @@ test('安卓右滑拒绝已编辑方向后，草稿能独立找回，其他方�
   await buttons(page,'草稿 1').tap();
   await expect(input).toHaveValue('用手电筒和一支铅笔怎么做这个实验？');
   await expect(page.getByLabel('分支标题')).toHaveValue('我的手电筒实验');
+  expect(calls).toEqual({children:0,messages:0,predictions:1});
+});
+
+test('安卓窄屏先聚焦来源，再沿原星图长出四个方向，两种布局都保留父级和同级', async ({page}) => {
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await openPhone(page);
+  const region = await page.evaluate(() => localStorage.getItem('deep_mind_hybrid_last_region'));
+  const url = '/api/v1/regions/'+region+'/nodes';
+  const [parent] = await (await page.request.get(url)).json();
+  for (const title of ['镜头','灯光']) {
+    await expect(await page.request.post('/api/v1/nodes/'+parent.id+'/children',{data:{title}})).toBeOK();
+  }
+  await page.reload();
+  await selectTreeNode(page,'灯光');
+  // 抽屉可能刚挂载就开始聚焦，不能等点击返回后才观察这个短暂阶段。
+  const phases = await page.evaluateHandle(() => {
+    const history:string[] = [];
+    const observer = new MutationObserver(() => {
+      const phase = document.querySelector('[data-focus-phase]')?.getAttribute('data-focus-phase');
+      if (phase !== 'focusing' && phase !== 'expanded') return;
+      if (phase === 'focusing' && document.querySelector('.intent-map [data-predicted]')) history.push('提前展开');
+      if (phase !== history[history.length-1]) history.push(phase);
+    });
+    observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-focus-phase']});
+    return () => { observer.disconnect(); return history; };
+  });
+  const {calls,node} = await showPreview(page,ideas);
+  await expect(page.locator('[data-focus-phase="expanded"]')).toBeVisible();
+  expect(await phases.evaluate(read => read())).toEqual(['focusing','expanded']);
+  const graph = page.locator('.stellar.intent-map');
+  const real = graph.locator('.star-spot [data-space-node]');
+  for (const [label,layout] of [['树状脉络','tree'],['环形星轨','orbit']]) {
+    await buttons(page,label).tap();
+    await expect(graph).toHaveClass(new RegExp(layout));
+    await expect(real).toHaveCount(3);
+    for (const title of ['本机控制','镜头','灯光']) await expect(real.filter({hasText:title})).toHaveCount(1);
+    const source = real.filter({hasText:'灯光'});
+    await expect(source).toHaveAttribute('aria-selected','true');
+    await expect(source).toBeInViewport({ratio:1});
+    await expect(graph.locator('.star-spot [data-predicted]')).toHaveCount(4);
+    for (let i=0;i<ideas.length;i++) await expect(node(i)).toBeInViewport({ratio:1});
+  }
+  await buttons(page,'看全图').tap();
+  await expect(page.locator('.stellar .star-spot')).toHaveCount(3);
+  await expect(page.locator('.graph-section [data-predicted]')).toHaveCount(0);
+  expect(await (await page.request.get(url)).json()).toHaveLength(3);
+  expect(calls).toEqual({children:0,messages:0,predictions:1});
+});
+
+test('点方向名能预览首问，回到原图时恢复原先缩放', async ({page})=>{
+  await openPhone(page);
+  await buttons(page,'打开探索工具').tap();
+  const zoom=page.locator('.stellar .react-flow__viewport');
+  const scale=()=>zoom.evaluate(el=>new DOMMatrix(getComputedStyle(el).transform).a);
+  await buttons(page,'放大').tap();
+  await expect.poll(scale).toBeGreaterThan(1);
+  const before=await scale();
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('shell',{detail:'back'})));
+  const {calls}=await showPreview(page,ideas);
+  await expect.poll(scale).toBe(1);
+  await buttons(page,'看全图').tap();
+  await expect.poll(scale).toBe(before);
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('shell',{detail:'back'})));
+  await buttons(page,ideas[2].title).tap();
+  await buttons(page,'打开探索工具').tap();
+  await page.locator('.star-caption').filter({hasText:ideas[0].title}).tap();
+  await expect(composer(page)).toHaveAttribute('placeholder',ideas[0].question);
   expect(calls).toEqual({children:0,messages:0,predictions:1});
 });

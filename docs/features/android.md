@@ -1,4 +1,4 @@
-# 在 Android 上使用 MindNova 1.25.2
+# 在 Android 上使用 MindNova 1.26.0
 
 Android 版把界面、数据引擎和图解播放器装在同一个应用里。桌面图标采用绿底，应用内的区域栏和主界面共用随主题变化的星球标志。滑动或拖动时，应用会在当前分辨率下申请更高的刷新率，操作结束后释放请求。实际刷新率由设备和系统决定，省电模式下不会主动请求高刷。
 
@@ -25,14 +25,15 @@ Android 版把界面、数据引擎和图解播放器装在同一个应用里。
 
 ## 在手机上操作
 
-覆盖安装 1.25.2 会保留已有模型、区域和历史。对话区的字号仍可调整。模型提示、图解和练习的接收方说明可以展开核对，查看说明不会发出推理请求。
+覆盖安装 1.26.0 会保留已有模型、区域和历史。对话区的字号仍可调整。模型提示、图解和练习的接收方说明可以展开核对，查看说明不会发出推理请求。
 
 | 想做什么 | 操作与结果 |
 | --- | --- |
 | 提问 | 直接在起始页提问，或点「区域 → ＋ 新建」，填名称后点「创建区域」。主对话按回车换行，点「发送」才提交。单行的灵感胶囊有自己的发送键。 |
 | 已唤醒的宠物 | 重开应用或打开区域栏时，宠物从标志中醒来。对话或分支里有可发送的文字，停笔 5 秒后它会到发送键上。点一下让它回去，草稿保留，再点才发送。改字重新计时，清空取消。输入法组词、灰字补全、停止操作不触发。 |
-| 查看上下文 | 点输入框上方的细线和用量数字，依次展开[节点目录](https://github.com/KieranFinn/MindNova/blob/android-1.25.2-src/docs/features/context.md)。问、答默认各占一行，点开能查看实际选入的文字。点回答署名旁的「依据」看该次的历史回执。 |
-| 控制自动补全 | 在「设置 → 自动化」选择[专注、辅助、探索](https://github.com/KieranFinn/MindNova/blob/android-1.25.2-src/docs/features/automation.md)。独立开关和已有授权保留。手机构建使用已配置的模型连接，不内置 Mac 的 Metal 推理进程。 |
+| 查看上下文 | 点输入框上方的细线和用量数字，依次展开[节点目录](https://github.com/KieranFinn/MindNova/blob/android-1.26.0-src/docs/features/context.md)。问、答默认各占一行，点开能查看实际选入的文字。点回答署名旁的「依据」看该次的历史回执。 |
+| 处理预测虚节点 | 轻点图中虚节点预览首问。等方向生成完毕，按住节点 **1 秒**，看到箭头后左滑接受、右滑拒绝，松手生效。滑回原位再松手可取消。方向标签仍可横向滚动。接受时只创建分支，首问留待发送。详见[草稿保留规则](https://github.com/KieranFinn/MindNova/blob/android-1.26.0-src/docs/features/models.md#划词与草稿)。 |
+| 控制自动补全 | 在「设置 → 自动化」选择[专注、辅助、探索](https://github.com/KieranFinn/MindNova/blob/android-1.26.0-src/docs/features/automation.md)。独立开关和已有授权保留。手机构建使用已配置的模型连接，不内置 Mac 的 Metal 推理进程。 |
 | 用选中的一段追问 | 在回答中长按并移动选区手柄，点输入区上方的「引用」或「就这句分支」。点击分支后仍可编辑，确认前不会发送。 |
 | 找回原话 | 点顶部放大镜，在「当前对话」和「全部对话」之间选择范围。点一条结果定位原文。横屏输入时，如果键盘上方的空间很小，翻页键会移到结果右边。清空搜索词不会清掉正在写的问题。 |
 | 继续一个方向 | 点「从这里分支」后，在输入框上方左右滑动切换方向。每个方向会保留自己的草稿。点「补全」只填入预设问题，可以先修改。开启新思路名称补全后，也可以点「补全」填入名称，确认后开始独立对话。 |
@@ -74,20 +75,20 @@ Android 支持本机资料管理，不开放 Mac 上的外部工具配对和会�
 
 ## 安装与更新
 
-[下载 MindNova 1.25.2（ARM64，36.4 MB）](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2/MindNova-1.25.2-arm64.apk) · [SHA-256 校验文件](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2/SHA256SUMS.txt) · [对应源码](https://github.com/KieranFinn/MindNova/tree/android-1.25.2-src)
+[下载 MindNova 1.26.0（ARM64，36.4 MB）](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.26.0/MindNova-1.26.0-arm64.apk) · [SHA-256 校验文件](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.26.0/SHA256SUMS.txt) · [对应源码](https://github.com/KieranFinn/MindNova/tree/android-1.26.0-src)
 
 下载完成后，从通知栏或「下载」文件夹打开 APK，按系统提示确认安装。首次安装时，部分手机会询问是否允许当前浏览器或文件管理器安装应用。请先核对下载来源，安装后可以关闭这项权限。
 
 - 最低 Android 8.0，需支持 Web 消息通道的 Android System WebView。首次启动会准备本机引擎，慢设备可能需要多等几秒。如提示系统网页组件过旧，请更新 WebView 后再打开。
 - 本版提供一个签名安装包，适用于 64 位 ARM 手机和 ARM64 模拟器。应用标识为 `io.github.kieranfinn.deepmindquery`。x86_64 模拟器可按下文自行构建通用包。
 - 只有标识、签名证书与版本号满足 Android 更新条件时才能覆盖已有应用。同一版本自己构建的调试包和发行包通常签名不同。遇到签名冲突先保留旧应用和资料，核对原来的签名密钥。
-- 安装包独立保存在 [Android 1.25.2 标签](https://github.com/KieranFinn/MindNova/tree/android-1.25.2)，桌面发布页不提供安卓包。
+- 安装包独立保存在 [Android 1.26.0 标签](https://github.com/KieranFinn/MindNova/tree/android-1.26.0)，桌面发布页不提供安卓包。
 
-建议先备份，再覆盖安装。上一版的 ARM64 和 x86_64 兼容安装包保留在 [Android 1.24.2 下载页](https://github.com/KieranFinn/MindNova/tree/android-1.24.2)。
+建议先备份，再覆盖安装。如需旧版本，可下载 [1.25.2 ARM64 安装包](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2/MindNova-1.25.2-arm64.apk)。兼容 x86_64 的旧包见 [Android 1.24.2 下载页](https://github.com/KieranFinn/MindNova/tree/android-1.24.2)。
 
 ## 从源码打包
 
-请先检出 [Android 1.25.2 源码](https://github.com/KieranFinn/MindNova/tree/android-1.25.2-src)，再在项目根目录按下面的步骤构建。安卓构建跳过旧版图谱的编辑和发现服务，保留回放所需的数据读取代码。
+请先检出 [Android 1.26.0 源码](https://github.com/KieranFinn/MindNova/tree/android-1.26.0-src)，再在项目根目录按下面的步骤构建。安卓构建跳过旧版图谱的编辑和发现服务，保留回放所需的数据读取代码。
 
 在 macOS 或 Linux 的项目根目录运行。需要 Node.js 24、JDK 17、Gradle 8.14.3、Python 3.14、Rust 稳定工具链、curl 和 Android SDK。此版本使用 SDK Platform 36、Build Tools 35.0.0 和 36.0.0、NDK 28.2.13676358。设置 `ANDROID_HOME`、`ANDROID_NDK_HOME` 和 `JAVA_HOME`，使 `python3.14`、`python3`、`rustup`、`cargo`、`gradle` 能在终端运行。
 

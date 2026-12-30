@@ -5,12 +5,12 @@
 <p align="center">
   <a href="docs/features/windows.md#安装与更新"><img src="docs/images/button-windows.png" height="40" alt="Windows 版安装方法"></a>
   <a href="#安装"><img src="docs/images/button-mac.png" height="40" alt="Mac 版安装方法"></a>
-  <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.23.3/MindNova-1.23.3-arm64.apk"><img src="docs/images/button-android.png" height="40" alt="下载安卓版 1.23.3 · ARM64 APK"></a>
+  <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.24.2/MindNova-1.24.2-arm64.apk"><img src="docs/images/button-android.png" height="40" alt="下载安卓版 1.24.2 · ARM64 APK"></a>
 </p>
 
 <p align="center">
-  Android 8.0+ · <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.23.3/MindNova-1.23.3-arm64.apk">手机版 1.23.3（36.5 MB）</a> · <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.23.3/MindNova-1.23.3-universal.apk">通用包（55.3 MB）</a> · <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.23.3/SHA256SUMS.txt">SHA-256</a><br>
-  下载后打开 APK，按手机提示确认安装。
+  Android 8.0+ · <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.24.2/MindNova-1.24.2-arm64.apk">手机版 1.24.2（36.5 MB）</a> · <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.24.2/MindNova-1.24.2-universal.apk">通用包（55.3 MB）</a> · <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.24.2/SHA256SUMS.txt">SHA-256</a><br>
+  下载后打开 APK，按手机提示确认安装。首次打开可直接连接模型。<a href="https://github.com/KieranFinn/MindNova/tree/android-1.24.2-src">安卓源码</a>
 </p>
 
 和 AI 对话的学习工具。对话可以从任意一句回答分叉，走过的路会画成图；走得够远之后，还能回头分析自己是怎么一步步想明白的。
@@ -62,7 +62,7 @@ Mac 本地版生成期间可以切换会话。点左栏「设置」上方的[后
 
 **Windows 10 / 11 x64** 请看 [Windows 安装与源码构建](docs/features/windows.md)。仓库中的版本为 1.23.3。[正式发布页](https://github.com/KieranFinn/MindNova/releases/latest)可能仍是早期版本，下载时请核对版本号。
 
-**Android 8.0 及以上**　大多数手机点[下载安卓版](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.23.3/MindNova-1.23.3-arm64.apk)即可。x86_64 模拟器请用[通用包](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.23.3/MindNova-1.23.3-universal.apk)，两个包选一个。更新前请先备份，遇到签名冲突请保留旧应用。详见[安卓安装与更新](docs/features/android.md#安装与更新)。
+**Android 8.0 及以上**　大多数手机点[下载安卓版](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.24.2/MindNova-1.24.2-arm64.apk)即可。x86_64 模拟器请用[通用包](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.24.2/MindNova-1.24.2-universal.apk)，两个包选一个。更新前请先备份，遇到签名冲突请保留旧应用。详见[安卓安装与更新](docs/features/android.md#安装与更新)。
 
 手机上长按回答可引用原句或直接开始分支。宽表、公式和代码可以单独横向滑动。横屏可以并排看图和讲解、对照上题解析和新题。图谱分组与分区字号见[手机操作](docs/features/android.md#在手机上操作)。
 
@@ -113,6 +113,8 @@ bash desktop/build.sh
 
 ## 第一次用
 
+**Android**　打开时自动检查当前对话模型。首次使用请在「连接模型」里选 OpenAI、DeepSeek 或自定义，填好连接后点「保存并继续」。也可以先从备份恢复。升级后如果还没有可用的配置，点输入框下方的「连接模型后继续提问」。[查看手机操作说明](docs/features/android.md#连接模型)
+
 Mac 用户可在「设置 → 外观与提示」更换或添加[全局字体](docs/features/spaces.md#全局字体)，也能按阅读习惯调整[分区字号](docs/features/spaces.md#分区字号)。
 
 1. Mac 本地开发版首次打开空工作区时，先[连接模型](docs/features/models.md#我想直接开始用)，点击「保存并继续」。已有配置可直接在「想弄明白什么？」下输入首问，按回车。首问将自动创建并命名研究区域，随后展开列表和图谱。
@@ -120,7 +122,7 @@ Mac 用户可在「设置 → 外观与提示」更换或添加[全局字体](do
 3. 点图谱里的节点，回到前面，再从另一句回答分出一条路。两条路互不干扰。
 4. 想回顾过程时，在图谱里点「回放」。当同一区域有两处值得对照的证据时，可能出现 Big Bang 提示。展开查看材料，自行决定是否生成。
 
-Mac 本地开发版已移除主应用的离线试用入口。升级保留已配置的模型和旧对话。外观默认跟随系统，选择后立即生效。其他平台的首次使用流程不变。
+Mac 本地开发版已移除主应用的离线试用入口。升级保留已配置的模型和旧对话。外观默认跟随系统，选择后立即生效。
 
 Mac 本地版可以拖动分隔线调整栏宽和区块高度。鼠标移到侧栏边缘，点浮现的短条就能收起或展开这一侧。按 ⌘L 回到输入框，⌘F 在当前对话中查找，⌘K 搜索全部对话。更多操作见[工作区和快捷键](docs/features/spaces.md)。
 
@@ -215,6 +217,8 @@ Mac 版可用滚轮平移，按住 ⌘ 或 Ctrl 滚动缩放。按 Tab 进入画
 - 正式版在终端里设过 `DEEPSEEK_API_KEY` 时，选 DeepSeek 可留空。独立预览版忽略外部配置，第一次启动为离线演示。
 
 ## 数据和备份
+
+Android 1.24.2 可在「设置 → 数据与版本 → [存储管理](docs/features/android.md#存储管理)」查看各研究区域占用，导出完整备份后可逐区手动清理。
 
 桌面正式版默认把对话保存在 `~/.deepmind-query/deep_mind.db`。Android 数据在手机的应用私有目录里。卸载应用或清除数据会删除本机内容，操作前请先备份。
 

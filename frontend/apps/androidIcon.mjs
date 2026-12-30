@@ -1,4 +1,5 @@
-// 系统启动图沿用桌面图标的前景。只有系统自适应图标绘制绿底。
+import assert from 'node:assert/strict';
+import { parseFragment } from 'parse5';
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const resources = '../../android/app/src/main/res/';
@@ -51,6 +52,51 @@ ${note}
     android:width="108dp" android:height="108dp" android:viewportWidth="180" android:viewportHeight="180">
   <group android:translateX="40" android:translateY="40">
 ${vectors.join('\n')}
+  </group>
+</vector>
+`);
+
+// 复用 Mac 的 SVG，启动页继续用上面的透明星球。108dp 自适应图层中央的 72dp 对应 36 个单位。
+const source = readFileSync(new URL('../src/app/MindNova.svg', import.meta.url), 'utf8');
+const svg = parseFragment(source).childNodes.find(node => node.tagName === 'svg');
+const attr = (node, name) => node.attrs.find(a => a.name === name)?.value;
+const shapesOf = node => node.childNodes.filter(s => s.tagName && s.tagName !== 'title');
+const [plate, group] = shapesOf(svg);
+assert.equal(attr(svg, 'viewBox'), '0 0 36 36');
+assert.deepEqual(shapesOf(svg).map(s => s.tagName), ['rect', 'g']);
+assert.deepEqual(shapesOf(group).map(s => s.tagName), ['ellipse', 'circle', 'circle']);
+const [, angle] = attr(group, 'transform').match(/^rotate\(([-\d.]+) 18 18\)$/);
+const color = (node, key) => {
+  const value = attr(node, key);
+  assert.match(value, /^#[\da-f]{6}$/i);
+  return value;
+};
+const paths = shapesOf(group).map(node => {
+  const x = Number(attr(node, 'cx')), y = Number(attr(node, 'cy'));
+  const r = Number(attr(node, 'r'));
+  const rx = r || Number(attr(node, 'rx')), ry = r || Number(attr(node, 'ry'));
+  const stroke = Number(attr(node, 'stroke-width') ?? 0);
+  assert.ok(rx > 0 && ry > 0 && (r > 0 || stroke > 0));
+  // 最外点应在直径 66dp 的安全区内，换圆形桌面也不会裁到橙色小星。
+  assert.ok((Math.hypot(x-18, y-18) + Math.max(rx, ry) + stroke/2) * 2 <= 33);
+  const d = `M${x-rx},${y}A${rx},${ry} 0 1,0 ${x+rx},${y}A${rx},${ry} 0 1,0 ${x-rx},${y}Z`;
+  const paint = stroke ? `strokeColor="${color(node,'stroke')}" android:strokeWidth="${stroke}"`
+    : `fillColor="${color(node,'fill')}"`;
+  return `    <path android:pathData="${d}" android:${paint} />`;
+});
+put(resources+'values/launcher.xml', `<?xml version="1.0" encoding="utf-8"?>
+${note}
+<resources>
+    <color name="icon_background">${color(plate,'fill')}</color>
+</resources>
+`);
+put(resources+'drawable/launcher_orbit.xml', `<?xml version="1.0" encoding="utf-8"?>
+${note}
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="54" android:viewportHeight="54">
+  <group android:translateX="9" android:translateY="9"
+      android:pivotX="18" android:pivotY="18" android:rotation="${angle}">
+${paths.join('\n')}
   </group>
 </vector>
 `);

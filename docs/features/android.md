@@ -1,6 +1,6 @@
-# 在 Android 上使用 MindNova 1.26.1（本地版）
+# 在 Android 上使用 MindNova 1.26.2（本地版）
 
-Android 版把界面、数据引擎和图解播放器装在同一个应用里。桌面图标采用绿底，应用内的区域栏和主界面共用随主题变化的星球标志。滑动或拖动时，应用会在当前分辨率下申请更高的刷新率，操作结束后释放请求。实际刷新率由设备和系统决定，省电模式下不会主动请求高刷。
+Android 版把界面、数据引擎和图解播放器装在同一个应用里。桌面图标和 Mac 共用深绿底星轨图案，外形由安卓桌面裁剪。开启系统主题图标时，配色由系统决定。启动页和应用内保留立体星球。滑动或拖动时，应用会在当前分辨率下申请更高的刷新率，操作结束后释放请求。实际刷新率由设备和系统决定，省电模式下不会主动请求高刷。
 
 ## 连接模型
 
@@ -25,7 +25,7 @@ Android 版把界面、数据引擎和图解播放器装在同一个应用里。
 
 ## 在手机上操作
 
-覆盖安装 1.26.1 会保留已有模型、区域和历史。对话区的字号仍可调整。模型提示、图解和练习的接收方说明可以展开核对，查看说明不会发出推理请求。
+覆盖安装 1.26.2 会保留已有模型、区域和历史。对话区的字号仍可调整。模型提示、图解和练习的接收方说明可以展开核对，查看说明不会发出推理请求。
 
 | 想做什么 | 操作与结果 |
 | --- | --- |
@@ -78,7 +78,7 @@ Android 支持本机资料管理，不开放 Mac 上的外部工具配对和会�
 
 ## 安装与更新
 
-1.26.1 为本地签名包。下方链接仍为公开版 1.26.0。
+1.26.2 为本地签名包。下方链接仍为公开版 1.26.0。
 
 [下载 MindNova 1.26.0（ARM64，36.4 MB）](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.26.0/MindNova-1.26.0-arm64.apk) · [SHA-256 校验文件](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.26.0/SHA256SUMS.txt) · [对应源码](https://github.com/KieranFinn/MindNova/tree/android-1.26.0-src)
 
@@ -93,7 +93,7 @@ Android 支持本机资料管理，不开放 Mac 上的外部工具配对和会�
 
 ## 从源码打包
 
-本地 1.26.1 使用分支 `android/focus-1.26.1`。如需复现公开版，请检出 [Android 1.26.0 源码](https://github.com/KieranFinn/MindNova/tree/android-1.26.0-src)，再在项目根目录按下面的步骤构建。安卓构建跳过旧版图谱的编辑和发现服务，保留回放所需的数据读取代码。
+本地 1.26.2 使用分支 `android/launcher-1.26.2`。如需复现公开版，请检出 [Android 1.26.0 源码](https://github.com/KieranFinn/MindNova/tree/android-1.26.0-src)，再在项目根目录按下面的步骤构建。安卓构建跳过旧版图谱的编辑和发现服务，保留回放所需的数据读取代码。
 
 在 macOS 或 Linux 的项目根目录运行。需要 Node.js 24、JDK 17、Gradle 8.14.3、Python 3.14、Rust 稳定工具链、curl 和 Android SDK。此版本使用 SDK Platform 36、Build Tools 35.0.0 和 36.0.0、NDK 28.2.13676358。设置 `ANDROID_HOME`、`ANDROID_NDK_HOME` 和 `JAVA_HOME`，使 `python3.14`、`python3`、`rustup`、`cargo`、`gradle` 能在终端运行。
 

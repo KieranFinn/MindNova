@@ -156,10 +156,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun detachPage() {
+        engine.disconnect(generation)
         generation++
         frame.removeCallbacks(checkPage)
         documents.discardPending()
-        engine.disconnect()
         page = null
         research = null
         preparing.values.toList().forEach { it.cancel() }
@@ -189,7 +189,7 @@ class MainActivity : ComponentActivity() {
         decoder.execute {
             val message = try { JSONObject(text) } catch (_: JSONException) { return@execute }
             runOnUiThread {
-                if (active && current == generation) fromPage(message)
+                if (active && !isFinishing && current == generation && engine.owns(current)) fromPage(message)
             }
         }
     }
@@ -215,6 +215,12 @@ class MainActivity : ComponentActivity() {
                 }
                 preparing[id] = job
                 job.start()
+            }
+            path == Documents.BACKUP && method == "POST" -> {
+                val current = generation
+                documents.backup { status ->
+                    if (generation == current) respond(id, status, if (status == 200) "saved" else "")
+                }
             }
             path == Documents.RESEARCH && method == "POST" && research == null -> {
                 val current = generation
@@ -288,10 +294,10 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-            if (!active) return
+            if (!active || isFinishing) return
             detachPage()
             if (url == HOME) {
-                engine.connect({ page?.invoke(it) }, { tell(it) })
+                generation = engine.connect({ page?.invoke(it) }, { tell(it) })
                 // 主题是主脚本启动时的第一条消息。脚本无法执行时给出可操作的提示。
                 frame.postDelayed(checkPage, 20_000)
             }

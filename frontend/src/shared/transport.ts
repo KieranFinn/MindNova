@@ -118,7 +118,8 @@ export const tellNative = channel && ((message: unknown) => channel.post(JSON.st
 /** 仅主文档可向本机引擎和内存页面仓库发请求。令牌不写入 DOM、磁盘或回答内容。 */
 export const send: typeof fetch = channel ? channelFetch(channel) : (input, init) => {
   if (typeof window !== 'undefined' && window.location.protocol === 'dmq:' && window === window.top
-    && typeof input === 'string' && (input.startsWith('/api/') || input === '/_inline/page' || input === '/_inline/font-families')) {
+    && typeof input === 'string' && (input.startsWith('/api/') || input === '/_inline/page' || input === '/_inline/font-families'
+      || input === '/_inline/backup')) {
     const token = (window as Window & { __mindnovaClient?: string }).__mindnovaClient;
     if (!token) return Promise.reject(new Error('主窗口还未准备好。'));
     const headers = new Headers(init?.headers);

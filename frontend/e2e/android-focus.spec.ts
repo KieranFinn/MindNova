@@ -291,3 +291,32 @@ test.describe('手机图谱', () => {
     await expect(list.locator('button[tabindex="0"]')).toHaveCount(1);
   });
 });
+
+test('Android · 启动时先打开区域栏，迟到的节点清单不会收起它', async ({ page }) => {
+  await androidChannel(page);
+  await page.goto('/');
+  const title = '恢复期间打开区域栏';
+  await createRegion(page, title);
+  const id = await regionId(page, title);
+  const loading = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  await page.route('**/regions/' + id + '/nodes', async route => {
+    loading.resolve();
+    await resume.promise;
+    await route.continue();
+  });
+  await page.setViewportSize({ width: 360, height: 720 });
+  const drawer = page.locator('.left-sidebar');
+  try {
+    await page.reload();
+    await loading.promise;
+    await page.getByRole('button', { name: '打开区域栏' }).click();
+    await expect(drawer).toHaveClass(/drawer-open/);
+  } finally {
+    resume.resolve();
+  }
+  await expect(currentTitle(page)).toHaveText(title);
+  await expect(drawer).toHaveClass(/drawer-open/);
+  await page.getByRole('button', { name: '＋ 新建' }).click();
+  await expect(page.getByRole('textbox', { name: '区域名称' })).toBeVisible();
+});

@@ -6,6 +6,7 @@ from pydantic import ConfigDict, Field
 
 from domain.model_profiles import ID, Capability, IntentSource, Task
 from domain.local_intent import Command, Variant
+from domain.storage import StorageUsage
 from domain.update import UpdateStage
 from web.schemas.base import ApiModel, PaidRequest
 
@@ -161,6 +162,7 @@ class StorageResponse(ApiModel):
     """对话存在哪个文件里，方便用户自己备份。"""
 
     database: str
+    usage: StorageUsage | None = None
 
 
 class ConnectionCheckResponse(ApiModel):

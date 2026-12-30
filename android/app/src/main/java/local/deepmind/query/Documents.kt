@@ -20,6 +20,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.file.Files
+import java.security.MessageDigest
 import java.time.LocalDate
 
 /** 只由主窗口显式请求一次文件授权。未向子框架开放 WebChromeClient 的通用文件选择器。 */
@@ -30,6 +31,7 @@ internal class Documents(
 ) {
     companion object {
         const val RESEARCH = "/_inline/research-file"
+        const val BACKUP = "/_inline/backup"
         private const val MAX_JSON = 512 * 1024
     }
 
@@ -58,10 +60,16 @@ internal class Documents(
         }
     }
 
-    fun backup() = pick("*/*", "MindNova 备份 ${LocalDate.now()}.db") { snapshot(it, backup = true) }
+    fun backup(reply: ((Int) -> Unit)? = null) {
+        val title = "MindNova 备份 ${LocalDate.now()}.db"
+        if (reply == null) return pick("*/*", title) { snapshot(it, backup = true) }
+        pick("*/*", title, onStop = reply) { uri ->
+            reply(if (snapshot(uri, backup = true)) 200 else 422)
+        }
+    }
     fun restore() = pick("*/*") { snapshot(it, backup = false) }
 
-    private suspend fun snapshot(uri: Uri, backup: Boolean) {
+    private suspend fun snapshot(uri: Uri, backup: Boolean): Boolean {
         val engine = (activity.application as App).engine
         val folder = withContext(Dispatchers.IO) { Files.createTempDirectory(activity.cacheDir.toPath(), "snapshot-").toFile() }
         val draft = File(folder, "copy.db")
@@ -70,16 +78,36 @@ internal class Documents(
                 input(uri).use { source -> draft.outputStream().use { source.copyTo(it) } }
             }
             val error = engine.run(if (backup) "backup" else "restore", draft.path)
-            if (error != null) return tell(error)
+            if (error != null) {
+                tell(error)
+                return false
+            }
             if (backup) {
                 withContext(Dispatchers.IO) {
-                    draft.inputStream().use { source -> output(uri).use { source.copyTo(it) } }
+                    // 文件提供者可能截断写入。关闭后再按块回读，只把核对通过的副本报给页面。
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    java.security.DigestInputStream(draft.inputStream(), digest).use { source ->
+                        output(uri).use { source.copyTo(it) }
+                    }
+                    val expected = digest.digest()
+                    val block = ByteArray(65536)
+                    input(uri).use { file ->
+                        var remaining = draft.length()
+                        while (remaining > 0) {
+                            val n = file.read(block)
+                            if (n <= 0 || n > remaining) throw IOException()
+                            digest.update(block, 0, n)
+                            remaining -= n
+                        }
+                        if (file.read() != -1 || !expected.contentEquals(digest.digest())) throw IOException()
+                    }
                 }
                 notice("已备份")
             } else {
                 restored()
                 notice("已恢复")
             }
+            return true
         } finally {
             // 连同 SQLite 可能产生的 WAL 一起清理，取消操作也不保留中间副本。
             withContext(NonCancellable + Dispatchers.IO) { folder.deleteRecursively() }

@@ -1,6 +1,6 @@
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from app.deps import (
     abstraction_drafts, get_analysis_service, get_export_service,
@@ -76,9 +76,14 @@ async def update_region(
 
 
 @router.delete("/regions/{region_id}")
-async def delete_region(region_id: str, service: RegionService = Depends(get_region_service)):
-    with api_errors(legacy=True):
-        await service.delete_region(region_id)
+async def delete_region(
+    region_id: str, service: RegionService = Depends(get_region_service),
+    expected: str | None = Query(None, alias="expectedRevision", pattern="^[0-9a-f]{32}$"),
+):
+    with api_errors(legacy=expected is None):
+        deleted = await service.delete_region(region_id, expected_revision=expected)
+        if expected is not None:
+            return {"status": "ok", "nodeIds": deleted}
         return {"status": "ok"}
 
 

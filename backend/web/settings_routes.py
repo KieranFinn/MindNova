@@ -9,13 +9,14 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Res
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 
-from app.deps import get_database_path, get_operations, get_profile_service, get_settings_service
+from app.deps import get_database_path, get_operations, get_profile_service, get_region_service, get_settings_service
 from app.deps_study import get_embedded_intent
 from domain.model_profiles import ID, ModelProfiles
 from services.drafts import Drafts
 from services.embedded_intent import EmbeddedIntent
 from services.operations import Operations, Settle
 from services.profile_service import ProfileService
+from services.region_service import RegionService
 from services.settings_service import ConnectionCheck, SettingsService
 from web.errors import api_errors, http_error
 from web.run_task import run_task
@@ -76,9 +77,16 @@ async def get_model_settings(
     return _response(service, include_version, local)
 
 
-@router.get("/storage", response_model=StorageResponse)
-async def get_storage(database: str = Depends(get_database_path)):
-    return StorageResponse(database=database)
+@router.get("/storage", response_model=StorageResponse, response_model_exclude_none=True)
+async def get_storage(
+    response: Response, database: str = Depends(get_database_path), usage: bool = False,
+    service: RegionService = Depends(get_region_service),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        return StorageResponse(database=database, usage=await service.storage_usage() if usage else None)
+    except OSError:
+        raise HTTPException(503, "暂时无法读取本机占用，请刷新重试。") from None
 
 
 @router.put("/model", response_model=ModelSettingsResponse, response_model_exclude_none=True)

@@ -11,6 +11,7 @@ from domain.node import Node, Placement
 from domain.node_summary import NodeSummary
 from domain.operation import Operation, State
 from domain.region import Region
+from domain.storage import RegionUsage, StorageUsage
 from domain.graph_view import GraphView
 from domain.semantic import Dismissal, SemanticRelation
 from domain.update import Release
@@ -78,6 +79,12 @@ class ModelSettingsStore(Protocol):
 
 
 class RegionRepository(Protocol):
+    async def storage_usage(self) -> StorageUsage: ...
+
+    async def region_usage(self, region_id: str) -> RegionUsage | None: ...
+
+    async def reclaim_space(self) -> None: ...
+
     async def save(self, region: Region) -> None: ...
 
     async def get_by_id(self, region_id: str, *, for_update: bool = False) -> Region | None: ...

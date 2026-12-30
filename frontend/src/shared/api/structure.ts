@@ -16,6 +16,10 @@ export const updateRegion = (regionId: string, name: string) =>
   request<Region>(`/regions/${regionId}`, 'PATCH', { name });
 export const deleteRegion = (regionId: string) =>
   track(request<Status>(`/regions/${regionId}`, 'DELETE'), [regionId]);
+export const clearBackedUpRegion = (id: string, revision: string) =>
+  track(request<Status & { nodeIds: string[] }>(
+    `/regions/${encodeURIComponent(id)}?expectedRevision=${encodeURIComponent(revision)}`, 'DELETE',
+  ), [id]);
 export const exportRegion = (regionId: string) => exportAttachment(`/regions/${regionId}/export`, 'md');
 
 export const getNodes = (regionId: string, signal?: AbortSignal) =>

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction, type ReactNode } from 'react';
-import { ApiError, errorText, getModelSettings, getStorage, saveModelSettings, testModelSettings } from '../../shared/api';
-import { CopyButton } from '../../shared/CopyButton';
+import { ApiError, errorText, getModelSettings, saveModelSettings, testModelSettings } from '../../shared/api';
+import { StorageManager } from './StorageManager';
 import { Hint } from '../../shared/Hint';
 import { useHints, type HintMode } from '../../shared/hints';
 import { Modal } from '../../shared/Modal';
 import { modelChanged } from '../../shared/modelRevision';
 import { localAddress, originOf, TASKS, usesLocalIntent } from '../../shared/profileTemplate';
-import { noMenuBar, onPhone, realModelOnly, tellShell } from '../../shared/shell';
+import { noMenuBar, onPhone, realModelOnly } from '../../shared/shell';
 import { APPEARANCES, applyTheme, readAppearance } from '../../shared/theme';
 import type { ModelSettings, ModelSettingsInput, ModelTask } from '../../shared/types';
 import { localResources } from '../intent/preferences';
@@ -24,6 +24,7 @@ import './settingsMenu.css';
 interface SettingsDialogProps {
   focus?: 'secret' | 'model' | 'intent' | 'storage';
   retrySettings?: () => void;
+  onClean: (id: string, revision: string) => Promise<void>;
   settings: ModelSettings | null;
   onSaved: Dispatch<SetStateAction<ModelSettings | null>>;
   onClose: () => void;
@@ -40,7 +41,7 @@ const pages = [
 ] as const;
 type Section = typeof pages[number][0];
 
-export function SettingsDialog({ settings, retrySettings, onSaved, onClose, children, focus }: SettingsDialogProps) {
+export function SettingsDialog({ settings, retrySettings, onSaved, onClose, onClean, children, focus }: SettingsDialogProps) {
   const [selected, select] = useState<Section | undefined>(focus === 'secret' ? 'model' : focus);
   const [jump, point] = useState<'intent' | 'local' | 'templates'>();
   const [loaded, setLoaded] = useState(false);
@@ -118,34 +119,10 @@ export function SettingsDialog({ settings, retrySettings, onSaved, onClose, chil
           {page === 'intent' && <IntentPreferences settings={settings} onTasks={() => go('tasks', 'intent')} />}
           {page === 'graphics' && <GraphicPacks />}
           {page === 'appearance' && <Preferences />}
-          {page === 'storage' && <><StorageNote />{children}</>}
+          {page === 'storage' && <><StorageManager onClean={onClean} />{children}</>}
         </div>
       </div>
     </Modal>
-  );
-}
-
-/** 让人知道自己的对话在哪个文件里，想备份或换电脑时找得到。 */
-function StorageNote() {
-  const [database, setDatabase] = useState('');
-  useEffect(() => {
-    getStorage().then((storage) => setDatabase(storage.database)).catch(() => undefined);
-  }, []);
-  if (!database) return null;
-  return (
-    <section className="storage-note">
-      <h3>数据</h3>
-      <p className="panel-description">{onPhone
-        ? '对话和研究资料保存在本机，卸载应用会一起删掉。换机前请备份并妥善保管。备份含私有资料，不含外部研究连接授权。'
-        : <>对话只存在这台电脑的这个文件里，删掉应用也不会丢。{!noMenuBar && <Hint id="settings.backup" inline>想留底，用菜单「文件」里的「备份对话」。</Hint>}</>}</p>
-      {noMenuBar && (
-        <div className="preset-row">
-          <button type="button" className="button secondary" onClick={() => tellShell({ kind: 'backup' })}>备份对话…</button>
-          <button type="button" className="button secondary" onClick={() => tellShell({ kind: 'restore' })}>从备份恢复…</button>
-        </div>
-      )}
-      {!onPhone && <p className="storage-path"><code>{database}</code><CopyButton text={() => database} label="复制路径" /></p>}
-    </section>
   );
 }
 

@@ -14,7 +14,8 @@ const activeAt = (region: Region) => region.lastActiveAt ?? region.createdAt;
 export const byActivity = (regions: Region[]) => [...regions].sort((a, b) => activeAt(b).localeCompare(activeAt(a)));
 
 /** 区域、节点和坐标：从后端读，以及“界面先变、后台再存、没存成就退回去”共用的那几步。怎么改在 useRegions、useNodeChanges、usePlaces 里。 */
-export function useRegionMap(openNode: (nodeId: string, messageId?:string, quote?:string) => void, onError: (message: string) => void) {
+export function useRegionMap(openNode: (nodeId: string, messageId?:string, quote?:string) => void,
+  restoreNode: (nodeId: string, regionId: string) => void, onError: (message: string) => void) {
   const selectRegion = useAppStore((state) => state.selectRegion);
   const [regions, setRegions] = useState<Region[]>([]);
   const [nodes, setNodes] = useState<NodeMap>({});
@@ -41,7 +42,7 @@ export function useRegionMap(openNode: (nodeId: string, messageId?:string, quote
     return () => window.removeEventListener('pagehide', leave, true);
   }, []);
 
-  const openRegion = useEvent(async (region: Region, preferredId?: string) => {
+  const openRegion = useEvent(async (region: Region, preferredId?: string, restoring = false) => {
     const current = ++opened.current;
     selectRegion(region.id);
     setNodes({});
@@ -60,7 +61,10 @@ export function useRegionMap(openNode: (nodeId: string, messageId?:string, quote
       setPositions(layout);
       const target = [preferredId, rememberedNode(region.id), region.rootNodeId, list[0]?.id].find((id) => id && next[id]);
       // 等区域载入期间用户可能先打开了临时胶囊，不能自动把它切走。
-      if (target && !useAppStore.getState().activeNodeId) openNode(target);
+      if (target && !useAppStore.getState().activeNodeId) {
+        if (restoring) restoreNode(target, region.id);
+        else openNode(target);
+      }
     } catch (error) {
       if (current === opened.current) setNodeError(errorText(error, '区域加载失败'));
     } finally {
@@ -123,7 +127,7 @@ export function useRegionMap(openNode: (nodeId: string, messageId?:string, quote
       setRegions(list);
       const { activeRegionId: stored, activeNodeId, selectCapsule } = useAppStore.getState();
       const target = list.find((region) => region.id === stored) ?? list[0];
-      if (target) void openRegion(target);
+      if (target) void openRegion(target, undefined, true);
       else closeRegion();
       if (activeNodeId && activeNodeId !== before.active) selectCapsule(activeNodeId);
     } catch (error) {

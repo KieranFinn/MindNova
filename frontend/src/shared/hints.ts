@@ -47,7 +47,7 @@ export const HINTS = {
   'settings.limits': 1,
   'settings.capabilities': 1,
   'settings.import': 1,
-  'settings.backup': 1,
+  'settings.backup': 2,
 } as const;
 export type HintId = keyof typeof HINTS;
 

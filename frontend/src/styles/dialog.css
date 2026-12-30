@@ -35,8 +35,6 @@ fieldset:disabled .choice { cursor: not-allowed; opacity: .6; }
 .field-group label { display: grid; gap: var(--s-4); color: var(--ink-soft); }
 .preset-row { display: flex; flex-wrap: wrap; gap: var(--s-8); }
 .preset { padding: var(--s-4) var(--s-12); border: 1px solid var(--line-strong); border-radius: var(--r-full); font-size: var(--f-13); }
-.storage-note { margin-top: var(--s-24); padding-top: var(--s-16); border-top: 1px solid var(--line); }
-.storage-note h3 { margin: 0 0 var(--s-4); color: var(--ink-soft); font-size: var(--f-13); font-weight: 650; }
 .update-notes { white-space: pre-line; }
 .update-automatic { display: flex; align-items: flex-start; gap: var(--s-8); margin-top: var(--s-8); color: var(--ink-soft); font-size: var(--f-12); line-height: 1.6; }
 .update-automatic input { margin-top: var(--s-4); accent-color: var(--accent); }

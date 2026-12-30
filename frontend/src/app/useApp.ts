@@ -46,12 +46,20 @@ export function useApp() {
   const update = useUpdate();
   const reporting = useReports();
 
+  const loadConversation = useEvent((nodeId: string, regionId?: string, messages?: Message[]) => {
+    void chat.loadMessages(nodeId, undefined, regionId, messages);
+  });
   const { highlight, openNode, openCapsule, locate, visit, setOut, comeBack } = useNavigation((nodeId, regionId, messages) => {
     setDrawer(null);
-    void chat.loadMessages(nodeId,undefined,regionId,messages);
+    loadConversation(nodeId, regionId, messages);
+  });
+  // 自动恢复不应收起用户在启动期间刚打开的侧栏。
+  const restoreNode = useEvent((nodeId: string, regionId: string) => {
+    selectNode(nodeId);
+    loadConversation(nodeId, regionId);
   });
   const { capsules, ...capsuleBox } = useCapsules(setNotice);
-  const workspace = useWorkspace(openNode, setNotice, useEvent((id: string) => {
+  const workspace = useWorkspace(openNode, restoreNode, setNotice, useEvent((id: string) => {
     if (!capsules.some(item => item.id === id)) return false;
     openCapsule(id);
     return true;

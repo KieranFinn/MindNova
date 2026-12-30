@@ -4,7 +4,8 @@ import { subtreeIds } from '../features/graph/layout';
 import { pendingDrafts } from '../features/interactive/pendingDrafts';
 import { isMerging } from '../features/merge/eligible';
 import type { useMessageStream } from '../features/conversation/useMessageStream';
-import { useAppStore } from '../shared/store';
+import { forgetRegion, useAppStore } from '../shared/store';
+import { clearBackedUpRegion } from '../shared/api';
 import type { ConversationNode } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
 import type { Deletion } from './Deletion';
@@ -59,5 +60,15 @@ export function useDeletion({ workspace, capsuleBox, chat, dropDrafts, leaveCaps
     }
   }
 
-  return { deletion, setDeletion, askNode, confirm };
+  // 存储管理可以清理未打开过的区域。先核对备份版本，成功后只清除实际删除的节点草稿。
+  const clean = useEvent(async (id: string, revision: string) => {
+    const { nodeIds } = await clearBackedUpRegion(id, revision);
+    chat.forget(nodeIds);
+    workspace.hideRegion(id);
+    forgetRegion(id);
+    forgetMap(id);
+    pendingDrafts.remove(nodeIds, id);
+    dropDrafts(nodeIds);
+  });
+  return { deletion, setDeletion, askNode, confirm, clean };
 }

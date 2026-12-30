@@ -11,7 +11,8 @@ from domain.analysis import LayoutPosition
 from domain.link import Link
 from domain.node import Node, Placement
 from domain.region import Region
-from infra.db import DBLayout, DBLink, DBMerge, DBMergeMember, DBNode, DBOperation, DBPlacement, DBRegion
+from domain.storage import RegionUsage, StorageUsage
+from infra.db import DBEdge, DBKnowledgePoint, DBLayout, DBLink, DBMerge, DBMergeMember, DBNode, DBOperation, DBPlacement, DBRegion
 from infra.repositories.base import SQLiteRepository
 from infra.schema import DBPractice, DBPracticeCase
 from infra.repositories.relations import delete_relations
@@ -19,9 +20,19 @@ from infra.repositories.figures import delete_figures
 from infra.repositories.node_basis import delete_basis
 from infra.db import DBCapsuleAdoption, DBDiagram
 from infra.repositories.graph_views import delete_views, remove_view_members
+from infra.repositories.storage import reclaim_space, region_usage, storage_usage
 
 
 class RegionRepository(SQLiteRepository):
+    async def storage_usage(self) -> StorageUsage:
+        return await storage_usage(self.db)
+
+    async def region_usage(self, region_id: str) -> RegionUsage | None:
+        return next(iter(await region_usage(self.db, region_id)), None)
+
+    async def reclaim_space(self) -> None:
+        await reclaim_space(self.db)
+
     async def save(self, region: Region) -> None:
         self.db.add(DBRegion(**region.__dict__))
         await self._flush()
@@ -60,6 +71,9 @@ class RegionRepository(SQLiteRepository):
         await self._flush()
 
     async def delete(self, region_id: str) -> None:
+        # V1 迁入的关系、知识点可能只有区域归属，不能只靠节点级联清除。
+        for table in (DBEdge, DBKnowledgePoint):
+            await self.db.execute(delete(table).where(table.region_id == region_id))
         await self.db.execute(delete(DBCapsuleAdoption).where(DBCapsuleAdoption.region_id == region_id))
         await self.db.execute(delete(DBOperation).where(DBOperation.region_id == region_id))
         await delete_views(self.db, region_id)

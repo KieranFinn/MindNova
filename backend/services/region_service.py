@@ -18,6 +18,7 @@ from domain.ports import (
     UnitOfWork,
 )
 from domain.region import Region, checked_name
+from domain.storage import StorageUsage
 from services.drafts import discard_region
 from services.vector_cache import embeddings
 from services.errors import ConflictError
@@ -105,9 +106,18 @@ class RegionService:
         await self.unit_of_work.commit()
         return region
 
-    async def delete_region(self, region_id: str) -> None:
+    async def storage_usage(self) -> StorageUsage:
+        return await self.region_repo.storage_usage()
+
+    async def delete_region(self, region_id: str, *, expected_revision: str | None = None) -> list[str]:
         if await self.region_repo.get_by_id(region_id, for_update=True) is None:
             raise ValueError("区域不存在，可能已被删除")
+        if expected_revision is not None:
+            usage = await self.region_repo.region_usage(region_id)
+            if not usage or usage.revision != expected_revision:
+                raise ConflictError("区域在备份后有变化，未清理。请重新导出备份。")
+            if usage.busy:
+                raise ConflictError("这个区域还有任务在进行，请完成后再备份。")
         nodes = await self.node_repo.get_by_region(region_id)
         node_ids = [node.id for node in nodes]
         await self.knowledge_repo.delete_by_region(region_id)
@@ -122,3 +132,6 @@ class RegionService:
         await self.unit_of_work.commit()
         discard_region(region_id)
         embeddings.discard(region_id)
+        if expected_revision is not None:
+            await self.region_repo.reclaim_space()
+        return node_ids

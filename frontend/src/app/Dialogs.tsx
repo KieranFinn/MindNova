@@ -50,7 +50,7 @@ export function Dialogs({ app }: { app: AppModel }) {
       </Linger>
       <Linger>
         {app.settingsOpen && (
-          <SettingsDialog settings={app.settings} retrySettings={app.retrySettings} onSaved={app.setSettings}
+          <SettingsDialog settings={app.settings} retrySettings={app.retrySettings} onSaved={app.setSettings} onClean={removal.clean}
             focus={typeof app.settingsOpen === 'string' ? app.settingsOpen : undefined} onClose={() => app.setSettingsOpen(false)}>
             <VersionNote update={app.update} />
           </SettingsDialog>

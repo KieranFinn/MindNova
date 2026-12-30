@@ -18,7 +18,7 @@ Mac 主窗口专用的 `GET /_inline/font-families` 由原生外壳直接处理�
 | `POST /regions` | 新建区域，同时建好起点节点。`{"name", "description"}` |
 | `GET /regions/{region_id}` | 一个区域 |
 | `PATCH /regions/{region_id}` | 改名或改描述 |
-| `DELETE /regions/{region_id}` | 删除区域和它的全部内容 |
+| `DELETE /regions/{region_id}` | 普通删除仍返回 `{"status":"ok"}`。存储管理传 `?expectedRevision=…`，持有写锁复核该区内容版本与运行任务。变化或忙碌返回 409，版本格式错误返回 422。成功额外返回删除范围 `nodeIds` 供界面清理草稿 |
 | `GET /regions/{region_id}/export` | 导出成 Markdown 文件：路径树、对话、旧版卡片存档、最近的报告 |
 | `GET /regions/{region_id}/timeline` | 演化记录，按先后排好。每步 `{"seq", "kind", "at", "nodeId", "data", "inferred", "texts"}`，字段见下 |
 | `POST /regions/{region_id}/relations/preview` | 查找候选或手动比对两端原话，默认按共同词项在本机查找。见下文“寻找联系” |
@@ -483,9 +483,17 @@ Mac 1.20 升级时清除旧快照中的图示内容和状态，保留初始与�
 | `POST /settings/local-intent` | 管理权重和推理进程，不改变聊天连接或任务分配 |
 | `PUT /settings/model` | 保存。`{"provider", "model", "base_url", "api_key"}`，`provider` 是 `fake` 或 `openai` |
 | `POST /settings/model/test` | 用所填配置发出测试请求，不保存修改。返回 `ok`、`message`、`latencyMs`，失败可带 `code`。修改模型后仍需显式保存 |
-| `GET /settings/storage` | 对话存在哪个文件 |
+| `GET /settings/storage` | 仍返回数据库路径 `database`。本机管理端可传 `?usage=true` 附带占用统计。响应禁止缓存，暂时无法读取文件时返回 503 |
 
 另有 `GET /health`，不带前缀，用来确认程序在运行。
+
+### 存储统计与原生备份
+
+`GET /settings/storage?usage=true` 的 `usage` 包含按大小降序的 `regions`，每项只含 `id`、`name`、`nodes`、`messages`、`bytes`、`revision`、`busy`、`linked`。`revision` 是区域内容的 32 位十六进制版本指纹，`linked` 表示外部研究来源仍独立存放。统计不返回对话正文。
+
+各区域记录按 UTF-8 文本与原始二进制字节计入 `regionBytes`。主库和附属文件长度分别为 `databaseBytes`、`journalBytes`，可用时 `allocatedBytes` 为它们合计占用的磁盘块字节数。`reusableBytes` 为库中空页，`modelBytes`、`backupBytes` 只查应用自管目录。无法测量的可选值可省略。
+
+原生主窗口的 `POST /_inline/backup` 打开系统保存对话框。写入成功返回 200 与纯文本 `saved`，取消返回 204。其余状态或回执不匹配均不解锁清理。此通道不接收路径、不传递备份内容，不提供普通浏览器接口。单区域 Markdown 导出不产生备份回执。
 
 ### 读取模型目录
 

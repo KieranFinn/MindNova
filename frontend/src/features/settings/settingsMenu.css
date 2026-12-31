@@ -97,16 +97,3 @@
 @media (prefers-reduced-motion: reduce) {
   .settings-panel > :not([hidden], button) { animation: none; }
 }
-
-.graphic-pack {
-  border-top: 1px solid var(--line);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-block: var(--s-16);
-  gap: var(--s-12);
-  font-size: var(--f-14);
-}
-.graphic-pack small { margin-inline-start: var(--s-8); color: var(--ink-soft); white-space: nowrap; }
-.graphic-pack p { margin: var(--s-4) 0 0; font-size: var(--f-13); color: var(--ink-soft); }
-.graphic-pack .button { flex: none; min-width: 72px; }

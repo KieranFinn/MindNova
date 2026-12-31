@@ -4,7 +4,6 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from domain.context_policy import Restrictions, ordinal, task_kind
-from domain.figures import Instruction
 from domain.study import StudyChoice
 from services.context_manager import ContextWindowConfig
 from services.study_context import Material
@@ -51,25 +50,18 @@ async def test_mandatory_materials_and_study_share_one_budget(db, root, make, mo
     prompt = "继续求解"
     opening = "已确认的融合摘要"
     monkeypatch.setattr(ctx, "_openings", AsyncMock(return_value={root: (opening, "merge")}))
-    figure = Instruction("只解释图示", "示意", readings="当前读数")
-    mandatory = sum(ctx.cost_text(role, text) for role, text in (
-        ("user", prompt), ("system", opening), ("system", figure.text),
-        ("user", figure.readings)))
-    kwargs = dict(instruction=figure, study=StudyChoice())
+    mandatory = ctx.cost_text("user", prompt) + ctx.cost_text("system", opening)
+    kwargs = dict(study=StudyChoice())
     ctx.config = ContextWindowConfig(10, mandatory - 1)
     short = await ctx.plan(root, prompt, **kwargs)
     assert short.missing == 1 and not short.study.text and not any(short.recent)
     study.select.assert_not_awaited()
     ctx.config = ContextWindowConfig(10, 900)
-    count = Mock(wraps=ctx.instruction_cost)
-    monkeypatch.setattr(ctx, "instruction_cost", count)
     plan = await ctx.plan(root, prompt, **kwargs)
     study.select.assert_awaited_once()
     assert study.select.await_args.args[-1] == 150
     assert plan.study.text and plan.spare == 900 - mandatory - ctx.cost_text("system", plan.study.text) - sum(
         ctx.cost(m) for m in plan.recent[0])
-    print(make.__name__, "单次计划的图示成本核算", count.call_count)
-    assert count.call_count == 1
 
 
 async def test_native_cached_positions_stay_with_task_and_source(db, root):

@@ -44,13 +44,3 @@ export const testModelSettings = (input: ModelSettingsInput, signal?: AbortSigna
 export const getUpdate = () => request<UpdateStatus>('/update');
 export const checkUpdate = () => request<UpdateStatus>('/update/check', 'POST');
 export const downloadUpdate = () => request<UpdateStatus>('/update/download', 'POST');
-
-export interface GraphicCatalog {
-  source: string;
-  items: Array<{ id: string; title: string; description: string; count: number; bytes: number;
-    status: 'installed' | 'available' | 'invalid' }>;
-}
-export const getGraphicPacks = (signal: AbortSignal) =>
-  request<GraphicCatalog>('/settings/graphic-packs', 'GET', undefined, signal);
-export const changeGraphicPack = (key: string, install: boolean) =>
-  request<GraphicCatalog>('/settings/graphic-packs/' + encodeURIComponent(key), install ? 'POST' : 'DELETE');

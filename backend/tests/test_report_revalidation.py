@@ -29,8 +29,8 @@ async def test_dispute_applies_to_one_question_without_rewriting_earlier_history
     shown = await mark("practice.revealed")
     other = await mark("practice.answered", question="2")
     deck = await mark("practice.answered", deck="b")
-    figure = await mark("figure.experiment")
-    for seq in (first, other, deck, figure):
+    prediction = await mark("studio.prediction")
+    for seq in (first, other, deck, prediction):
         await reports.save(BigBangReport(str(seq), region.id, {
             "overview": "合成对照", "source_ids": [answer.id], "checks": [seq],
             "scope": {answer.id: [answer.node_id, None, rev]},
@@ -39,12 +39,12 @@ async def test_dispute_applies_to_one_question_without_rewriting_earlier_history
     assert (await study.by_seq(region.id, first)).source_revision == rev
     assert await study.by_seq("other", first) is None
     cutoff = await mark("practice.disputed")
-    assert {f.seq for f in await study.recent(region.id, before=cutoff)} == {first, hint, shown, other, deck, figure}
-    assert {f.seq for f in await study.recent(region.id)} == {other, deck, figure, cutoff}
+    assert {f.seq for f in await study.recent(region.id, before=cutoff)} == {first, hint, shown, other, deck, prediction}
+    assert {f.seq for f in await study.recent(region.id)} == {other, deck, prediction, cutoff}
     current = await reports.list_by_region(region.id)
-    assert {item.id for item in current} == {str(seq) for seq in (first, other, deck, figure)}
+    assert {item.id for item in current} == {str(seq) for seq in (first, other, deck, prediction)}
     for report in current:
-        live = report.id != str(first)
+        live = report.id not in (str(first), str(prediction))
         assert await reports.report_check_live(region.id, int(report.id)) is live
         assert bool(report.content.get("unavailable")) is not live
     await db.execute(update(DBMessage).where(DBMessage.id == answer.id).values(content="回答已改写"))

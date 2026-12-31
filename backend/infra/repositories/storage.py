@@ -18,9 +18,7 @@ from infra.schema import Base
 # 先按区域直接归属，再按所属节点。仅这些从表要经图、题、卡片或关系定位。
 # 独立胶囊、外部研究流、配对授权和全局缓存均不属于可清理的区域。
 _PARENTS = {
-    "inline_figure_versions": ("inline_figures", "figure_id"),
-    "inline_figure_edits": ("inline_figures", "figure_id"),
-    "mel_sources": ("practice_cases", "case_id"),
+    "studio_notes": ("illustration_runs", "run_id"),
     "card_editions": ("knowledge_cards", "card_id"),
     "mkl_sources": ("knowledge_cards", "card_id"),
     "relation_evidence": ("semantic_relations", "relation_id"),

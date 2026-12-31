@@ -11,21 +11,16 @@ from domain.evidence import content_revision
 from domain.node import Node
 from domain.ports import GenerationRepository, LLMError, MessageRepository, NodeRepository, RepositoryIntegrityError, UnitOfWork
 from domain.practice import INITIAL, MAX_ITEMS, Entry, Practice, PracticeStore, build_deck
-from domain.practice_case import Case, Task, coverage
 from domain.practice_coach import arrange, request_for, targets
 from domain.practice_queue import Move, apply, can_extend, can_supply, extend
 from domain.study import StudyStore
 from services.answer_context import AnswerModel, Material, Source, generating, material_for, model_input, shorten
-from services.companion_views import companion_input, companion_specs
 from services.embedded_intent import EmbeddedIntent
 from services.errors import AnalysisValidationError, ConflictError, InvalidReferenceError, NotFoundError, assert_unlocked
 from services.inference_timing import measure
-from services.learning import Learning, Prepared, lesson_input, related, view_info
-from services.learning_prompt import DECK_WITH_VIEWS, PATHS_ONLY, REFILL_WITH_VIEWS
-from services.practice_activity import fact, record_move, record_view
+from services.practice_activity import fact, record_move
 from services.practice_prompt import practice_prompt
 from services.tokens import CharTokenEstimator
-from services.scene_prompt import CASE_PROMPT
 
 _CHANGED = ("原回答或练习已更新，请重新读取。", "practice_changed")
 
@@ -52,8 +47,8 @@ class Refill:
 class AnswerPractice:
     def __init__(self, store: PracticeStore, nodes: NodeRepository, messages: MessageRepository,
                  generations: GenerationRepository, uow: UnitOfWork, creating: set[tuple[str, str]],
-                 learning: Learning, study: StudyStore):
-        self.learning, self.study = learning, study
+                 study: StudyStore):
+        self.study = study
         self.store, self.nodes, self.messages = store, nodes, messages
         self.generations, self.uow, self.creating = generations, uow, creating
 
@@ -149,7 +144,6 @@ class AnswerPractice:
         base = latest if refill and not rollover else None
         batch = min(refill.batch, MAX_ITEMS-len(base.items)) if continuous and base else INITIAL if rollover else None
         avoid = tuple(item["prompt"] for row in recent for item in row.items)
-        views = await self.learning.views(source.node_id, source.message_id)
         extra = {"avoid": [shorten(text, 108) for text in avoid]}
         # 同一回答的历史判据，不携带选项、作答顺序、成绩或题目编号。
         topics = list(dict.fromkeys(item["topic"] for row in recent
@@ -159,9 +153,6 @@ class AnswerPractice:
         prompt = practice_prompt(bool(refill), batch)
         if refill:
             extra["focus"] = targets(latest, refill.coached)
-        if views:
-            extra["views"] = view_info(views)
-            prompt += REFILL_WITH_VIEWS if refill else DECK_WITH_VIEWS
         while True:
             try:
                 messages = model_input(material, model.profile, prompt, extra, purpose="生题")
@@ -189,15 +180,6 @@ class AnswerPractice:
         else:
             practice = Practice(practice_id, source.node_id, source.message_id, source.revision,
                                 latest.number+1 if latest else 1, title, 1, items, [[]], 0, [list(range(len(items)))])
-        tasks = [Task(practice, n) for n in range(offset, len(practice.items))]
-        plan = Prepared([], [])
-        if views:
-            if material != await material_for(source, self.nodes, self.messages, self.generations, _CHANGED):
-                raise ConflictError(*_CHANGED)
-            await self.learning.unchanged(source, views)
-            model.progress("paths")
-            plan = await self._plan(source, material, model, tasks, views,
-                                    None if refill else raw.get("companions"))
         current = await material_for(source, self.nodes, self.messages, self.generations, _CHANGED,
                                      write=True, check_busy=bool(refill))
         if material != current:
@@ -205,7 +187,6 @@ class AnswerPractice:
         active = await self.store.recent(source.node_id, source.message_id, source.revision, limit=1)
         if (active[0].id if active else None) != previous:
             raise ConflictError(*_CHANGED)
-        await self.learning.unchanged(source, views)
         if refill:
             # 远程等待时可以继续答题。重读题库后仅追加，不能用请求发起时的旧游标覆盖。
             now = active[0]
@@ -220,64 +201,10 @@ class AnswerPractice:
                 raise ConflictError(*_CHANGED)
         else:
             await self.store.insert(practice)
-        await self.learning.store(plan)
-        summary = {"title": practice.title, "count": len(items), "added": bool(base),
-                   "linked": len({item.question for item in plan.links})}
+        summary = {"title": practice.title, "count": len(items), "added": bool(base)}
         await fact(self.study, source.region_id, practice, "practice.created", summary,
                    f"{practice.id}:items:{offset}", actor="model")
         return practice
-
-    async def _plan(self, source: Source, material: Material, model: AnswerModel, tasks: list[Task],
-                    views: dict, companions: object) -> Prepared:
-        routes, additions = [], {}
-        try:
-            others = await to_thread.run_sync(related, companions, material.answer, views,
-                                              len(views), min(2, 5-len(views)))
-            data = {"views": view_info(views)}
-            script = PATHS_ONLY
-            if others:
-                more, data["companions"] = companion_input(others)
-                script += "\n补充视角需要在 otherWalks 中给出完整独立案例，遵循以下步骤规范。\n" + CASE_PROMPT + more
-            script_input = lesson_input(material, model.profile, script, data, tasks)
-            with measure(source.node_id, source.message_id, "案例路径", profile=model.profile):
-                result = await model.ask(script_input, "案例路径")
-            additions = await to_thread.run_sync(companion_specs, others, result.get("otherWalks"))
-            routes = result.get("routes", [])
-        except (AnalysisValidationError, InvalidReferenceError, LLMError):
-            # 第二阶段无权改题。个别案例缺失时保留已验证的文字对照，不自动重发。
-            pass
-        return await self.learning.prepare(source, views, additions, tasks, routes)
-
-    async def paths(self, node_id: str, region_id: str, key: str) -> list[Case]:
-        row = await self.read(node_id, region_id, key)
-        links = await self.learning.available(row)
-        await self._node(node_id, region_id)
-        return links
-
-    async def coverage(self, node_id: str, region_id: str, key: str) -> list[dict]:
-        # 用户展开后，每页只读取三组，复用同一次框架快照和正式路径校验。
-        source = await self.read(node_id, region_id, key)
-        batches = await self.store.recent(node_id, source.message_id, source.source_revision, limit=3, at=source.number)
-        frames = {v.id:v for v in (await self.learning.views(node_id, source.message_id)).values()}
-        pages = [coverage(batch, await self.learning.available(batch, frames)) for batch in batches]
-        await self._node(node_id, region_id)
-        return pages
-
-    async def position(self, node_id: str, region_id: str, practice_id: str, case_id: str,
-                       revision: int, state: dict) -> int:
-        row = await self.read(node_id, region_id, practice_id, write=True)
-        result = await self.learning.save(row, case_id, revision, state)
-        await self.uow.commit()
-        return result
-
-    async def viewed(self, node_id: str, region_id: str, practice_id: str, case_id: str, attempt: int,
-                     number: int, step: int, request_id: str) -> None:
-        row = await self.read(node_id, region_id, practice_id, write=True)
-        try:
-            await record_view(self.study, region_id, row, self.learning, case_id, attempt, number, step, request_id)
-            await self.uow.commit()
-        except RepositoryIntegrityError as error:
-            raise ConflictError(*_CHANGED) from error
 
     async def save(self, node_id: str, region_id: str, key: str, action: Move) -> Practice:
         row = await self.read(node_id, region_id, key, write=True)
@@ -289,7 +216,7 @@ class AnswerPractice:
             next_row = apply(row, action)
             if not await self.store.advance(row, next_row):
                 raise ConflictError(*_CHANGED)
-            await record_move(self.study, region_id, row, next_row, action, self.learning)
+            await record_move(self.study, region_id, row, next_row, action)
             await self.uow.commit()
             return next_row
         except RepositoryIntegrityError as error:

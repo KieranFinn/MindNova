@@ -22,7 +22,6 @@ export function ShareJourney({ regionId, frames, index, onClose }: Props) {
   const [except,exclude] = useState(new Set<number>());
   const [preview,show] = useState<Material[]>();
   const [removed,remove] = useState(new Set<number>());
-  const [noFigure,omitFigure] = useState(new Set<number>());
   const [noAnswer,omitAnswer] = useState(new Set<number>());
   const [error,alert] = useState('');
   const [status,update] = useState('');
@@ -47,7 +46,7 @@ export function ShareJourney({ regionId, frames, index, onClose }: Props) {
   },[frames,from,to,personal]);
   const selected = selectable.filter(i => !except.has(i));
   const kept = useMemo(() => preview?.filter(row => !removed.has(row.index)) ?? [],[preview,removed]);
-  const chapters = useMemo(() => publish(kept,noFigure,noAnswer),[kept,noFigure,noAnswer]);
+  const chapters = useMemo(() => publish(kept,noAnswer),[kept,noAnswer]);
   function close() {
     request.current?.abort();
     onClose();
@@ -55,7 +54,6 @@ export function ShareJourney({ regionId, frames, index, onClose }: Props) {
   function back() {
     show(undefined);
     remove(new Set());
-    omitFigure(new Set());
     omitAnswer(new Set());
     alert('');
     update('');
@@ -68,8 +66,7 @@ export function ShareJourney({ regionId, frames, index, onClose }: Props) {
     request.current = controller;
     setBusy(true);
     try {
-      const runtime = preview ? (chapters.some(c => c.figure) ? await import('virtual:mindnova-file-journey')
-        : await import('virtual:mindnova-file-journey-text')) : null;
+      const runtime = preview ? await import('virtual:mindnova-file-journey-text') : null;
       if (controller.signal.aborted) return;
       const rows = await materials(regionId,frames,preview ? kept.map(m => m.index) : selected,personal,controller.signal);
       if (controller.signal.aborted) return;
@@ -78,7 +75,7 @@ export function ShareJourney({ regionId, frames, index, onClose }: Props) {
         update('');
         return;
       }
-      const checked = publish(rows,noFigure,noAnswer);
+      const checked = publish(rows,noAnswer);
       if (JSON.stringify(checked) !== JSON.stringify(chapters)) {
         back();
         alert('有材料已变化或被撤回，请重新预览。');
@@ -143,8 +140,6 @@ export function ShareJourney({ regionId, frames, index, onClose }: Props) {
             const key = kept[i].index;
             return <SharePreview chapter={c} number={i+1} key={key} busy={busy}
               drop={() => remove(toggle(removed,key))}
-              hasFigure={!!kept[i].chapter.figure}
-              showFigure={!noFigure.has(key)} toggleFigure={() => omitFigure(toggle(noFigure,key))}
               hasAnswer={!!kept[i].chapter.result && c.kind === 'question'}
               showAnswer={!noAnswer.has(key)} toggleAnswer={() => omitAnswer(toggle(noAnswer,key))} />;
           })}

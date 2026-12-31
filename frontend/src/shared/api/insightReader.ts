@@ -5,13 +5,7 @@ import type { Scope } from './inspiration';
 export interface Reference {
   practiceId: string; questionId: string; questionVersion: number; messageId: string;
   number?: number; round?: number; group?: number; example?: string;
-  caseId?: string; caseVersion?: number; caseStep?: number;
-  figureId?: string; figureVersion?: number; targets?: string[];
-  reason?: string; status: 'available' | 'text' | 'archived' | 'missing';
-  association?: string; evidenceSeq?: number; answerSeq?: number;
-  clue?: string; why?: string; result?: string;
-  baseline?: Record<string, number>; params?: Record<string, number>;
-  outputs?: { label: string; value: number; unit?: string }[];
+  reason?: string; status: 'text'; answerSeq: number;
 }
 
 export interface Unit {
@@ -20,7 +14,6 @@ export interface Unit {
   sources: { nodeId: string; messageId: string; sourceRevision: string;
     quote?: string }[];
   links: Reference[]; evidenceSeqs: number[];
-  law?: {figureId:string; framework:string; ruleId:string};
 }
 
 export interface Anchor { seq: number; label: string }

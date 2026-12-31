@@ -15,9 +15,9 @@ from domain.region import Region
 from domain.storage import RegionUsage, StorageUsage
 from infra.db import DBEdge, DBKnowledgePoint, DBLayout, DBLink, DBMerge, DBMergeMember, DBNode, DBOperation, DBPlacement, DBRegion
 from infra.repositories.base import SQLiteRepository
-from infra.schema import DBPractice, DBPracticeCase
+from infra.schema import DBPractice
 from infra.repositories.relations import delete_relations
-from infra.repositories.figures import delete_figures
+from infra.db import DBIllustrationRun
 from infra.repositories.node_basis import delete_basis
 from infra.db import DBCapsuleAdoption, DBDiagram, DBStep
 from infra.repositories.graph_views import delete_views, remove_view_members
@@ -233,8 +233,7 @@ class NodeRepository(SQLiteRepository):
         if node_ids:
             await delete_relations(self.db, node_ids)
             await delete_basis(self.db, node_ids)
-            await delete_figures(self.db, node_ids)
-            await self.db.execute(delete(DBPracticeCase).where(DBPracticeCase.node_id.in_(node_ids)))
+            await self.db.execute(delete(DBIllustrationRun).where(DBIllustrationRun.node_id.in_(node_ids)))
             await self.db.execute(delete(DBPractice).where(DBPractice.node_id.in_(node_ids)))
             await self.db.execute(delete(DBDiagram).where(DBDiagram.node_id.in_(node_ids)))
             await self.db.execute(delete(DBCapsuleAdoption).where(DBCapsuleAdoption.node_id.in_(node_ids)))

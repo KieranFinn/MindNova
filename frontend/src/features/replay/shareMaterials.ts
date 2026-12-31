@@ -4,7 +4,7 @@ import type { Message, TimelineStep } from '../../shared/types';
 import type { Frame } from './frames';
 import { relationLabels } from '../relations/kinds';
 import type { JourneyChapter } from './sharePacket';
-import { outputs, params, publicFigure, publicText } from './sharePrivacy';
+import { publicText } from './shareText';
 
 /** 本地核对用。不要把这一层写进文件。 */
 export interface Material {
@@ -19,8 +19,7 @@ export interface Material {
 const activity = {
   unavailable: '资料已撤回', 'practice.answered': '练习', 'practice.revealed': '练习', 'practice.hint': '题目提示',
   'practice.disputed': '存疑题目', 'practice.created': '建立练习', 'practice.case': '案例讲解',
-  'figure.experiment': '参数实验', 'figure.created': '交互图解', 'figure.revision': '图解修订',
-  'figure.case': '图解案例', 'figure.checkpoint': '图解现场',
+  'studio.review':'练习复看', 'studio.prediction':'验证预测', 'studio.checkpoint':'图解步骤',
   'card.accepted': '知识卡', 'card.revised': '修订知识卡', 'card.restored': '恢复知识卡',
 } as Record<string, string>;
 const labels: Partial<Record<TimelineStep['kind'], string>> = {
@@ -46,7 +45,7 @@ function note(c: JourneyChapter, value: string) {
 function study(c: JourneyChapter, row: StudyRecord, personal: boolean) {
   const e = row.evidence;
   const practice = row.kind.startsWith('practice.');
-  c.version = validVersion(practice ? e.questionVersion : e.figureVersion ?? row.version);
+  c.version = validVersion(practice ? e.questionVersion : row.version);
   c.text = publicText(practice ? e.prompt ?? e.title : e.content ?? e.title);
   if (practice && row.kind === 'practice.created') note(c, '这一步仅保留题组信息。题面随所选作答独立收录。');
   if (row.kind === 'practice.disputed') note(c, '这道题存在疑点，不用来判断对错。');
@@ -66,25 +65,10 @@ function study(c: JourneyChapter, row: StudyRecord, personal: boolean) {
       };
     } else note(c, '历史选项缺失或清理后无法区分，仅提供题干。');
   }
-  if (row.kind.startsWith('figure.')) {
-    c.kind = row.kind === 'figure.experiment' ? 'experiment' : 'figure';
-    c.params = params(e.params);
-    c.baseline = params(e.baseline);
-    c.readings = outputs(e.outputs);
-    c.baselineReadings = outputs(e.baselineOutputs);
-    const time = (e.state as {time?: unknown} | undefined)?.time;
-    if (typeof time === 'number' && Number.isFinite(time)) c.time = time;
-    if (c.kind === 'experiment' && !c.baseline) note(c, '没有保留起始参数，不能重现最初的对照。');
-  }
-  if (row.kind === 'practice.case' && personal) c.result = [e.caseClue, e.caseWhy, e.caseResult]
-    .map(v => publicText(v)).filter(Boolean).join('\n');
-  if (!personal && (practice || e.caseId)) {
-    if (row.kind === 'practice.case' || e.caseId && !practice) note(c, '未附带作者个人的案例路径。');
-    return;
-  }
-  if (row.figure || row.figure === null || row.kind.startsWith('figure.')) {
-    c.figure = publicFigure(row);
-    if (!c.figure) note(c, '图解版本缺失或不能安全装载，保留可读记录。');
+  if (row.kind.startsWith('studio.')) {
+    c.text=publicText(e.look);
+    c.result=publicText(e.why);
+    if (personal && row.kind==='studio.prediction') note(c,publicText(e.chosen));
   }
 }
 
@@ -107,14 +91,13 @@ function conversation(m: Material, step: Extract<TimelineStep, { kind: 'ask' | '
   }
   const trace = answer.context;
   if (trace?.referenceIds?.length || trace?.studySeqs?.length || trace?.mergeIds?.length ||
-    trace?.summarizedNodes?.length || trace?.inheritedMessages || trace?.knowledgeIds?.length || trace?.figureId) {
+    trace?.summarizedNodes?.length || trace?.inheritedMessages || trace?.knowledgeIds?.length) {
     note(c, '原回答另有引用，未附带引用原文，请核对可见正文。');
   }
   // 需明确选中依赖的学习资料。跨区引用不在本文件的授权范围。
   if (trace) {
     m.requires.push(...(trace.studySeqs ?? []).map(seq => 's' + seq));
     m.requires.push(...(trace.knowledgeIds ?? []).map(id => 'c' + id));
-    if (trace.figureId) m.requires.push('f' + trace.figureId);
     if (trace.referenceIds?.length) m.requires.push('outside');
     if (trace.mergeIds?.length || trace.inheritedMessages) m.requires.push('n' + step.nodeId);
     m.restricted = true;
@@ -218,7 +201,6 @@ export async function materials(regionId: string, frames: Frame[], positions: nu
         if (entry.seq !== step.seq || entry.kind !== step.data.activity) throw Error('活动版本已经变化，请重新选择。');
         study(c, entry, personal);
         m.provides.push('s' + step.seq);
-        if (c.figure && typeof entry.evidence.figureId === 'string') m.provides.push('f' + entry.evidence.figureId);
         if (entry.messageId) m.requires.push('m' + entry.messageId);
       } else if (step.kind === 'report' && !personal) {
         note(c, '概览可能包含个人作答，仅在允许展示个人记录时收录。');
@@ -238,17 +220,12 @@ export async function materials(regionId: string, frames: Frame[], positions: nu
 }
 
 /** 删除任一章节后都重新建立仅指向先前公开章节的引用，消除间接的未授权内容。 */
-export function publish(rows: Material[], omitFigure: Set<number>, omitResult: Set<number>) {
+export function publish(rows: Material[], omitResult: Set<number>) {
   const visible = new Map<string, number>();
   return rows.map((m,i) => {
     const c = { ...m.chapter };
-    if (c.figure && omitFigure.has(m.index)) {
-      c.figure = undefined;
-      note(c, '此处仅保留文字与数据。');
-    }
     if (omitResult.has(m.index)) {
       c.result = undefined;
-      c.figure = undefined;
       note(c, '未附带原回答。');
     }
     const references = m.requires.map(key => visible.get(key)).filter((n):n is number => !!n);
@@ -268,7 +245,6 @@ export function publish(rows: Material[], omitFigure: Set<number>, omitResult: S
       note(c, '相关的前置材料不在此片段中。');
     }
     if (!omitResult.has(m.index)) m.provides.forEach(key => {
-      if (key.startsWith('f') && !c.figure) return;
       if (key.startsWith('n') && references.length !== m.requires.length) return;
       visible.set(key,i+1);
     });

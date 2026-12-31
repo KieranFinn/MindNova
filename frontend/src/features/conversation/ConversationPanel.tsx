@@ -9,7 +9,7 @@ import { quote } from '../../shared/text';
 import { useAppStore } from '../../shared/store';
 import { FigureContext, useFigures } from '../interactive/conversation';
 import { DiagramDialog } from '../panels';
-import type { ConversationNode, DiagramSelection, FigureIntent, Message } from '../../shared/types';
+import type { ConversationNode, DiagramSelection, Message } from '../../shared/types';
 import { Thinking } from '../../shared/Thinking';
 import { ancestorPath } from '../graph/layout';
 import { HeldBar, MergeCard, type MergeSide } from '../merge/MergeCard';
@@ -34,7 +34,7 @@ interface ConversationPanelProps extends ThreadProps, ComposerControls {
   panes: Panes;
   onConfirmVirtual: (node: ConversationNode) => void;
   onDraft: (value: string) => void;
-  onSend: (intent: FigureIntent) => boolean;
+  onSend: () => boolean;
   /** 打开的是灵感胶囊；regionName 是现在打开的区域，可以直接放进去。 */
   capsule?: { regionName?: string; onAdopt: () => void };
   returnAction?: ReactNode;
@@ -50,7 +50,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
   const figures = useFigures({
     nodeId: node.id, regionId: node.regionId, messages: props.messages, held, draft: props.draft, onSend: props.onSend,
     generating: stream?.status === 'generating', parked: props.parked,
-    locked: stream?.status === 'generating' ? stream.figureIntent?.figure?.id : undefined,
+    onDraft: props.onDraft,
   });
   const [diagram, setDiagram] = useState<{ id: string; selection?: DiagramSelection }>();
   const [showingPath, setShowingPath] = useState(false);
@@ -76,7 +76,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
   const research = usePrivateNode(node, !capsule && !node.virtual && !props.parked && !merge, requested);
   const showReading = requested && (research.pending || !!research.page);
   const branch = !showReading && !answering && !held && merge?.kind !== 'writing' ? engine?.pad : undefined;
-  const suggestNext = !node.virtual && !showReading && !answering && !figures.attached && !props.loading
+  const suggestNext = !node.virtual && !showReading && !answering && !props.loading
     && !props.loadError && !stream?.error && !props.inspiration;
   const opening = engine?.opening && props.draft.startsWith(engine.opening.prefix) ? engine.opening : undefined;
   const prefix = opening?.prefix ?? '';
@@ -203,7 +203,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
           nodeId={node.id} question={props.draft} messages={props.messages} loading={props.loading}
           demo={onPhone && props.offline && !props.modelWait ? () => props.onOpenSettings('model') : undefined}
           studyRegion={capsule || props.modelWait || props.parked || props.loadError ? undefined : node.regionId}
-          intent={figures.intent} onNavigate={onNavigate} />
+          onNavigate={onNavigate} />
       )}
       {!branch && !held && merge?.kind !== 'writing' && props.drift?.banner}
       {!branch && !held && merge?.kind !== 'writing' && <Composer
@@ -212,11 +212,9 @@ export function ConversationPanel(props: ConversationPanelProps) {
         intent={suggestNext && (!engine?.opening || opening) ? engine?.inline : undefined}
         source={opening && <Original text={opening.original} selected={!!prefix} />}
         disclosure={suggestNext ? engine?.disclosure : undefined}
-        references={figures.attached && figures.choice}
-        mode={!figures.attached && !suggest && figures.choice}
         value={props.draft.slice(prefix.length)}
         suggestedQuestion={suggest ? node.suggestedQuestion : null}
-        inspiration={!capsule && !node.virtual && !figures.attached ? props.inspiration : undefined}
+        inspiration={!capsule && !node.virtual ? props.inspiration : undefined}
         waitingForHistory={!!props.drift?.pending || (node.virtual === true && !exploring)}
         generating={stream?.status === 'generating'}
         error={stream?.returned ? stream.error : undefined}
@@ -250,17 +248,16 @@ function ConfirmLink({ parentTitle, onConfirm }: { parentTitle: string; onConfir
 }
 
 /** 单独一块：算好了只重画这一行，不连累整段对话。 */
-function Load({ nodeId, question, messages, loading, onNavigate, intent, studyRegion, demo }: {
+function Load({ nodeId, question, messages, loading, onNavigate, studyRegion, demo }: {
   demo?: () => void;
   loading: boolean;
   studyRegion?: string;
-  intent: FigureIntent;
   nodeId: string; question: string; messages: Message[]; onNavigate: (nodeId: string, messageId?: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const last = messages[messages.length - 1];
   const version = loading ? undefined : `${messages.length}:${last?.id}:${last?.revision}:${last?.status}`;
-  const estimate = useEstimate(nodeId, question.trim(), version, intent, open);
+  const estimate = useEstimate(nodeId, question.trim(), version, open);
   const access = demo && <button type="button" className="demo-mode" aria-label="离线演示，回答为占位内容，接入真正的模型"
     onClick={demo}>离线演示</button>;
   if (!estimate) return (access || estimate === undefined) ? <div className="context-bar">{access}</div> : null;

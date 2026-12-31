@@ -1,3 +1,5 @@
+import plot from '../studio/plot.js?raw';
+import quickSort from '../studio/quickSort.js?raw';
 import parserUrl from 'virtual:mindnova-page-parser';
 import type { Built } from './prepare.worker';
 import { packagedDocument, readBundledAsset, send } from '../../../shared/transport';
@@ -21,9 +23,9 @@ function release() {
 }
 
 /** 页面共用一个按需加载的解析器。只解析文本，用户脚本不会进入工作线程。 */
-async function prepare(source: string, signal: AbortSignal, theme: ThemeId): Promise<Built> {
+async function prepare(source: string, signal: AbortSignal, theme: ThemeId, themed: boolean, library: string): Promise<Built> {
   if (!workerUnavailable) {
-    try { return await prepareInWorker(source, signal, theme); }
+    try { return await prepareInWorker(source, signal, theme, themed, library); }
     catch (cause) {
       if (!(cause instanceof WorkerUnavailable) || signal.aborted) throw cause;
       workerUnavailable = true;
@@ -35,12 +37,12 @@ async function prepare(source: string, signal: AbortSignal, theme: ThemeId): Pro
   if (source.length > 49152) throw new Error('后台解析器不可用，已保留较大页面的源码。');
   const { preparePage }: typeof import('./prepare.worker') = await import(/* @vite-ignore */ parserUrl);
   signal.throwIfAborted();
-  const result = preparePage(source, theme);
+  const result = preparePage(source, theme, themed, library);
   if ('error' in result) throw new Error(result.error);
   return result;
 }
 
-async function prepareInWorker(source: string, signal: AbortSignal, theme: ThemeId): Promise<Built> {
+async function prepareInWorker(source: string, signal: AbortSignal, theme: ThemeId, themed: boolean, library: string): Promise<Built> {
   signal.throwIfAborted();
   if (source.length > 460800) throw new Error('页面过大，已保留源码。');
   clearTimeout(idle);
@@ -85,16 +87,25 @@ async function prepareInWorker(source: string, signal: AbortSignal, theme: Theme
       else finish(e.data);
     };
     worker.onerror = e => { e.preventDefault(); finish(null, ready ? '整理页面失败，已保留源码。' : undefined); };
-    try { worker.postMessage({ source, theme }); }
+    try { worker.postMessage({ source, theme, themed, library }); }
     catch { finish(null, '整理页面失败，已保留源码。'); }
   });
 }
 
-export async function openPage(source: string, signal: AbortSignal, theme: ThemeId): Promise<Page> {
+export async function openPage(source: string, signal: AbortSignal, theme: ThemeId, themed = false, studio = false): Promise<Page> {
   if (window !== window.top || (!packagedDocument && window.location.protocol !== 'dmq:')) {
     throw new Error('请在 MindNova 应用中预览此页面。');
   }
-  const next = queued.then(() => prepare(source, signal, theme));
+  // 仅打包时确定的库可进入受信脚本。普通网页与二维时间轴无需读入三维引擎。
+  let library = '';
+  if (studio && themed) {
+    library = plot;
+    if (/\bStudio\s*\.\s*quickSort\s*\(|分区不变量/.test(source)) library += '\n' + quickSort;
+    if (/\bStudio\s*(?:\.\s*(?:scene|shield)\b|\[)/.test(source))
+      library += '\n' + (await import('virtual:mindnova-studio')).default;
+  }
+  signal.throwIfAborted();
+  const next = queued.then(() => prepare(source, signal, theme, themed, library));
   queued = next.then(() => undefined, () => undefined);
   const result = await next;
   signal.throwIfAborted();

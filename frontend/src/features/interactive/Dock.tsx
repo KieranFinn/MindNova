@@ -8,7 +8,7 @@ import { useEvent } from '../../shared/useEvent';
 import { singlePress } from '../../shared/keyboard';
 import type { Drawer } from '../../shared/types';
 
-type Item = { id: string; label: string; kind: 'html' | 'figure' | 'practice'; nodeId: string; regionId: string | null };
+type Item = { id: string; label: string; kind: 'html' | 'practice'; nodeId: string; regionId: string | null };
 type State = { item: Item; selected: boolean };
 
 /** 右栏只记录哪一个实例在展示，不保留 HTML、模型输入、表单内容或场景副本。 */

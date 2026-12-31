@@ -11,7 +11,7 @@ from domain.report_content import SECTIONS
 from domain.evidence import content_revision
 from domain.message import Message, OFFLINE_NOTE
 from infra.db import (
-    DBCapsuleAdoption, DBFigure, DBMessage, DBNode, DBSemanticRelation as Edge, DBStep,
+    DBCapsuleAdoption, DBMessage, DBNode, DBSemanticRelation as Edge, DBStep,
 )
 from infra.repositories.base import SQLiteRepository
 from infra.repositories.study import practice_disputed
@@ -20,22 +20,6 @@ from infra.schema import DBStudy
 _MAX_MESSAGES = 480
 _MAX_ASKS = 1200
 _PREVIEW = 1100
-
-
-def _explanations(spec: str) -> list[str]:
-    # 页面代码、几何、参数状态不当成讲解。旧图或截断的备份跳过这一项即可。
-    try:
-        obj = json.loads(spec)
-    except (TypeError, ValueError, RecursionError):
-        return []
-    walk = obj.get("walk") if isinstance(obj, dict) else None
-    if not isinstance(walk, dict) or not isinstance(walk.get("steps"), list):
-        return []
-    lines = []
-    for entry in walk["steps"][:20]:
-        if isinstance(entry, dict):
-            lines.append(" ".join(v[:240] for v in entry.values() if isinstance(v, str))[:600])
-    return lines
 
 
 def unpack(raw: str) -> dict:
@@ -118,7 +102,7 @@ async def readable(db, reports: list[BigBangReport]) -> list[BigBangReport]:
                 .join(DBStep, DBStep.seq == DBStudy.seq).where(
                     DBStep.region_id == region_id, DBStep.kind == "study", DBStudy.region_id == region_id,
                     DBStudy.actor == "user", DBStudy.schema_version == 1, DBStudy.seq.in_(order[start:start+400]),
-                    (DBStudy.kind == "figure.experiment") | ((DBStudy.kind == "practice.answered") & ~disputed)))
+                    ((DBStudy.kind == "practice.answered") & ~disputed)))
             for seq, mid, node, adoption, revision in facts:
                 if message_scopes.get(mid) == [node, adoption or None, revision]:
                     live[seq] = mid
@@ -204,19 +188,12 @@ class BigBangInputs(SQLiteRepository):
                 .where(Edge.region_id == region_id, Edge.status == "active")):
             links.add(frozenset((left, right)))
             snippets.append(reason + " " + mechanism)
-        # 对照只在本地去重。仅从可见的当前图里读取案例讲解。
-        figures = await self.db.scalars(
-            select(DBFigure.spec).join(DBNode, DBFigure.node_id == DBNode.id)
-            .where(DBNode.region_id == region_id, DBNode.virtual.is_(False), func.length(DBFigure.spec) <= 65536)
-            .order_by(DBNode.last_active_at.desc(), DBFigure.id).limit(24))
-        for spec in figures:
-            snippets.extend(_explanations(spec))
         return snippets, links
 
     async def report_check_live(self, region_id: str, seq: int) -> bool:
         return bool(await self.db.scalar(select(DBStudy.seq).where(
             DBStudy.region_id == region_id, DBStudy.seq == seq,
-            (DBStudy.kind != "practice.answered") | ~practice_disputed(region_id))))
+            (DBStudy.kind == "practice.answered") & ~practice_disputed(region_id))))
 
     async def report_totals(self, region_id: str) -> tuple[int, int]:
         rows = await self.db.execute(

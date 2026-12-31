@@ -12,7 +12,7 @@ import type { SearchTarget } from '../features/conversation/searchTarget';
 import { RECENT_COUNT } from '../shared/capsule';
 import { onPhone, realModelOnly, tellShell, useWindowDrag } from '../shared/shell';
 import { rememberedNode, useAppStore } from '../shared/store';
-import type { ConversationNode, FigureIntent, Message, PanelSelection } from '../shared/types';
+import type { ConversationNode, Message, PanelSelection } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
 import { questionTitle } from '../shared/words';
 import { useDrawer } from './useDrawer';
@@ -97,7 +97,7 @@ export function useApp() {
   const generating = useMemo(() => (writingId ? new Set([...talking, writingId]) : talking), [talking, writingId]);
   // 侧栏首问和从回答展开的追问沿用配图偏好，不带主对话中暂选的图。
   const sendFirst = useEvent((nodeId: string, text: string, requestId?: string) =>
-    chat.send(nodeId, text, requestId, { figures: 'off' as const }));
+    chat.send(nodeId, text, requestId));
   const [starting, setStarting] = useState<string>();
   const startStudy = useEvent((text: string) => {
     if (!settings || needsModel || starting || !text.trim() || useAppStore.getState().activeNodeId) return;
@@ -234,16 +234,16 @@ export function useApp() {
     if (intentEngine.trigger.active !== answer.id) intentEngine.trigger.open({ nodeId:branchAt, messageId:answer.id });
     else composer.focus();
   }, [branchAt, activeNodeId, activeNode, page, intentEngine.trigger, composer.focus]);
-  const sendDraft = useEvent((intent?: FigureIntent) => {
+  const sendDraft = useEvent(() => {
     const content = activeNodeId ? composer.getDraft(activeNodeId) : '';
     if (!activeNodeId || starting === activeNodeId || !content?.trim() || generating.has(activeNodeId)) return;
     if (useAppStore.getState().activeNodeId !== activeNodeId) return;
     const token = inspiration.take(activeNodeId, content);
-    const source = token && activeNode && !capsule && !intent?.figure ? {
+    const source = token && activeNode && !capsule ? {
       token, regionId: activeNode.regionId, adoptionVersion: activeNode.adoptionVersion ?? null,
     } : undefined;
     composer.setDraft(activeNodeId, '', content);
-    void chat.send(activeNodeId, content, undefined, intent, source);
+    void chat.send(activeNodeId, content, undefined, source);
   });
   const reloadMessages = useEvent(() => { if (activeNodeId) void chat.loadMessages(activeNodeId); });
 

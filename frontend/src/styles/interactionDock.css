@@ -32,31 +32,12 @@
 .dock-html .html-bar { padding-bottom: var(--s-12); }
 .dock-html .html-page-title { font-size: var(--f-15); }
 .dock-html .html-loading { background: var(--card); }
-.dock-figure .figure-body:not(.expanded,.comparing) > .figure-stage {
-  height: clamp(265px, min(83cqi, calc(100dvh - var(--dock-top) - 242px)), 80dvh);
-  background-color: var(--bg);
-}
-.dock-figure .figure-body[data-kind="scene"]:not(.expanded,.comparing) > .figure-stage {
-  height: clamp(280px, min(96cqi, calc(100dvh - var(--dock-top) - 282px)), 80dvh);
-}
-.dock-figure .figure-body:not(.expanded,.comparing) > .figure-heading {
-  position: sticky;
-  top: calc(-1 * var(--s-16));
-  z-index: var(--z-popover);
-  background: var(--side);
-  padding-block: var(--s-12) var(--s-8);
-  margin-block: calc(-1 * var(--s-12)) var(--s-4);
-}
-.dock-figure .figure-body:not(.expanded) .figure-option input[type="number"],
-.dock-figure .figure-body:not(.expanded) .figure-option select { background: var(--card); }
-.figure-heading-tools, .dock-toggle, .interaction-marker {
+.dock-toggle, .interaction-marker {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s-4);
 }
-.figure-heading .figure-heading-tools { margin-inline-start: auto; gap: var(--s-8); max-width: 100%; justify-content: flex-end; }
-.figure-heading .figure-heading-tools > span { max-width: 100%; }
 button.dock-toggle { flex: none; color: var(--accent); font-weight: 550; white-space: nowrap; }
 button.dock-toggle:hover { background: var(--accent-soft); }
 .dock-toggle svg, .interaction-marker > svg { flex: none; }
@@ -123,9 +104,6 @@ button.dock-toggle:hover { background: var(--accent-soft); }
   .app-shell[data-dock] .right-sidebar { width: var(--dock-width); transition: none; }
   .app-shell[data-dock] .interaction-sheet { z-index: var(--z-full); padding: var(--s-12); }
   .app-shell[data-dock] .interaction-divider { display: none; }
-  .app-shell[data-dock] .dock-figure .figure-body:not(.expanded,.comparing) > .figure-heading {
-    top: calc(-1 * var(--s-12));
-  }
 }
 /* 保持原来的画布与网页实例，转场只作用于停靠层。 */
 @media (prefers-reduced-motion: no-preference) {

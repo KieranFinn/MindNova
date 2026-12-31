@@ -1,0 +1,171 @@
+/* Studio 隔离页使用应用的主题颜色。 */
+/* 首尾子元素的外边距参与正文测高，避免折叠到 body 外引出内层滚动条。保留页面声明的 flex/grid。 */
+:where(body) { display: flow-root; }
+/* 让 CSS 尺寸独立于脚本按像素密度更新的画布缓冲区，避免一帧一帧撑高。 */
+:where(.mn-stage > canvas:only-child) { display: block; width: 100%; height: 360px; }
+:root[data-mn-theme]:not([data-mn-expanded],[data-mn-long]) { overflow: clip !important; }
+:root[data-mn-theme], :root[data-mn-theme] body {
+  margin: 0 !important; padding: 0 !important; min-height: 0 !important;
+  background: var(--mn-bg) !important; color: var(--mn-ink) !important;
+  font: var(--mn-f-15)/1.55 var(--mn-font-ui) !important;
+  accent-color: var(--mn-accent) !important;
+}
+:root[data-mn-theme] :is(body > main, body > header, body > footer) {
+  background: transparent !important; border: 0 !important; box-shadow: none !important;
+  color: var(--mn-ink) !important; margin: 0 !important; padding: 0 !important;
+}
+:root[data-mn-theme] :where(main, section, div, form, button, input, textarea, select) {
+  box-sizing: border-box; max-width: 100%;
+}
+:root[data-mn-theme] :is(h1,h2,h3) {
+  font: 600 var(--mn-f-15)/1.5 var(--mn-font-ui) !important;
+  color: var(--mn-ink) !important; margin-block: var(--mn-s-8) !important;
+}
+:root[data-mn-theme] :is(.mn-stage,.mn-note,.mn-tools,.mn-tag,.mn-playbar) {
+  font-family: var(--mn-font-ui) !important; color: var(--mn-ink);
+  box-shadow: none !important; overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+}
+:root[data-mn-theme] .mn-stage {
+  position: relative; background: transparent !important; border: 0 !important;
+  padding: 0 !important; border-radius: 0 !important;
+}
+:root[data-mn-theme] [data-mn-drag] {
+  overflow: clip !important; user-select: none; -webkit-user-select: none;
+  touch-action: none; outline-offset: -2px;
+}
+:root[data-mn-theme] [data-mn-drag]:is([data-mn-drag=pan],[data-mn-drag=rotate]),
+:root[data-mn-theme] [data-mn-drag]:is([data-mn-drag=pan],[data-mn-drag=rotate]) > :is(canvas,svg) {
+  cursor: grab !important;
+}
+:root[data-mn-theme] [data-mn-drag][data-mn-dragging],
+:root[data-mn-theme] [data-mn-drag][data-mn-dragging] > :is(canvas,svg) { cursor: grabbing !important; }
+:root[data-mn-theme] .mn-camera {
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--mn-s-4);
+  color: var(--mn-ink-soft); font: var(--mn-f-12)/1.4 var(--mn-font-ui); padding-block: var(--mn-s-4);
+  container-type: inline-size; justify-content: flex-end;
+}
+:root[data-mn-theme] .mn-camera > span:first-child { color: var(--mn-muted); margin-right: auto; }
+:root[data-mn-theme] .mn-camera .mn-zoom { min-width: 4ch; text-align: center; font-variant-numeric: tabular-nums; }
+:root[data-mn-theme] .mn-camera button:not([data-mn-graphic]):not(:hover,[aria-pressed=true]) {
+  background: transparent !important; color: inherit !important; border-color: transparent !important;
+}
+:root[data-mn-theme] .mn-camera button { min-width: var(--mn-s-32); }
+@container (max-width: 410px) {
+  :root[data-mn-theme] .mn-camera > span:first-child { display: none; }
+}
+:root[data-mn-theme] .mn-tools {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--mn-s-8);
+  padding-block: var(--mn-s-8); font-size: var(--mn-f-13);
+}
+:root[data-mn-theme] .mn-tools > :where(div,label) { min-width: 0; }
+:root[data-mn-theme] .mn-inputs label {
+  display: flex; align-items: center; gap: calc(var(--mn-s-2) * 3); white-space: nowrap;
+}
+:root[data-mn-theme] .mn-inputs label.mn-values { flex: 1 1 240px; }
+:root[data-mn-theme] .mn-inputs label input { width: 100%; min-width: 0; margin: 0; }
+:root[data-mn-theme] .mn-inputs :is(button,select) { margin: 0; }
+:root[data-mn-theme] .mn-inputs [role=alert] { flex: 1 0 100%; color: var(--mn-danger); }
+:root[data-mn-theme] .mn-inputs [role=alert]:empty { display:none; }
+:root[data-mn-theme] .mn-tools > div:has(input[type=range]) { flex: 1 1 320px; }
+:root[data-mn-theme] .mn-tag {
+  display: inline-flex; align-items: center; border-radius: var(--mn-r-6);
+  background: var(--mn-accent-soft) !important; color: var(--mn-accent) !important;
+  font-size: var(--mn-f-12); font-weight: 600; padding: var(--mn-s-2) var(--mn-s-8);
+}
+:root[data-mn-theme] .mn-note {
+  font-size: var(--mn-f-15); text-align: center; padding: var(--mn-s-8);
+  line-height: 1.5; text-wrap: pretty;
+}
+:root[data-mn-theme] .mn-guide {
+  position: relative; padding: var(--mn-s-4) calc(var(--mn-s-2) * 3) var(--mn-s-8); text-align: left; text-wrap: pretty;
+  font: 500 max(17px, 1.12 * var(--mn-f-15))/1.5 var(--mn-font-ui) !important;
+  color: var(--mn-ink) !important; background: transparent !important; border: 0 !important;
+}
+:root[data-mn-theme] .mn-guide:not([hidden]) {
+  display: grid; align-content: center; row-gap: calc(var(--mn-s-2) * 1.5); min-height: 4.15em;
+}
+@media (max-width: 620px) {
+  :root[data-mn-theme] .mn-guide:not([hidden]) { min-height: 5.65em; }
+}
+:root[data-mn-theme] .mn-guide strong {
+  color: var(--mn-accent); font-size: 1.13em; font-weight: 650; line-height: 1.36;
+}
+:root[data-mn-theme] .mn-guide-pin {
+  position: absolute; z-index: var(--mn-z-popover); top: -10px; left: -10px; width: 20px; height: 20px;
+  box-sizing: border-box; border: 2px solid var(--mn-accent); border-radius: 50%; pointer-events: none;
+  box-shadow: 0 0 0 2px var(--mn-bg), inset 0 0 0 1px var(--mn-bg);
+}
+:root[data-mn-theme] .mn-guide-pin.mn-guide-label {
+  top: 3px; left: -11px; width: 22px; height: 3px; background: var(--mn-accent);
+  border: 0; border-radius: var(--mn-s-2); box-shadow: 0 0 0 1px var(--mn-bg);
+}
+:root[data-mn-theme] .mn-guide-details { font-size: var(--mn-f-15); overflow-wrap: anywhere; }
+:root[data-mn-theme] .mn-guide-details summary { cursor: pointer; color: var(--mn-ink-soft); }
+:root[data-mn-theme] :is(.mn-guide,.mn-guide *,.mn-guide-details)[hidden] { display: none !important; }
+:root[data-mn-theme] :is(button, input, textarea, select) {
+  font: 500 var(--mn-f-13)/1.5 var(--mn-font-ui) !important;
+  box-shadow: none !important; accent-color: var(--mn-accent) !important;
+}
+:root[data-mn-theme] :is(button, select, textarea, input:not([type=range],[type=checkbox],[type=radio],[type=color],[type=hidden])):not([data-mn-graphic]) {
+  padding: var(--mn-s-4) var(--mn-s-8); min-height: var(--mn-s-32);
+  border: 1px solid var(--mn-line) !important; border-radius: var(--mn-r-6) !important;
+  background: var(--mn-card) !important; color: var(--mn-ink) !important;
+}
+:root[data-mn-theme] button:not([data-mn-graphic]):is(:hover:not(:disabled),[aria-pressed=true],[aria-selected=true],.active,.selected) {
+  color: var(--mn-accent) !important; background: var(--mn-accent-soft) !important;
+  border-color: var(--mn-accent) !important;
+}
+:root[data-mn-theme] button.mn-primary:not([data-mn-graphic]) {
+  background: var(--mn-accent) !important; color: var(--mn-on-accent) !important;
+  border-color: transparent !important;
+}
+:root[data-mn-theme] button.mn-primary:hover:not(:disabled) { background: var(--mn-accent-hover) !important; }
+:root[data-mn-theme] button:disabled { opacity: .5; cursor: default; }
+:root[data-mn-theme] :focus-visible { outline: 2px solid var(--mn-accent); outline-offset: 2px; }
+:root[data-mn-theme] input[type=range] {
+  appearance: none; height: var(--mn-s-24); cursor: pointer;
+  padding: 0; margin-inline: 0; border: 0; background: transparent !important; min-width: 0;
+}
+:root[data-mn-theme] input[type=range]::-webkit-slider-runnable-track { height: 3px; background: var(--mn-line-strong); border-radius: calc(var(--mn-s-2) * 1.5); }
+:root[data-mn-theme] input[type=range]::-webkit-slider-thumb {
+  appearance: none; width: 13px; height: 13px; margin-top: calc(var(--mn-s-2) * -2.5); border-radius: 50%; background: var(--mn-accent);
+}
+:root[data-mn-theme] .mn-transport {
+  display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--mn-s-12);
+  width: 100%; margin: 0 !important; padding: 0 !important; background: transparent !important;
+}
+:root[data-mn-theme] .mn-transport .mn-camera {
+  container-type: normal; flex: 0 0 auto; margin-left: auto; padding-block: 0; white-space: nowrap;
+}
+:root[data-mn-theme] .mn-transport .mn-camera > span:first-child { display: none; }
+:root[data-mn-theme] .mn-playbar {
+  display: flex; flex: 1 1 390px; min-width: 0; align-items: center; gap: var(--mn-s-4); padding: var(--mn-s-4) 0;
+  font-size: var(--mn-f-12); color: var(--mn-ink-soft);
+}
+:root[data-mn-theme] .mn-playbar input[type=range] { flex: 1; width: 0; margin-inline: var(--mn-s-8); }
+:root[data-mn-theme] .mn-playbar output { white-space: nowrap; font: inherit; color: inherit; }
+:root[data-mn-theme] .mn-playbar select:is(.mn-repeat,.mn-speed):not([data-mn-graphic]) {
+  flex: none; width: auto; padding-inline: var(--mn-s-4); margin: 0;
+  font: inherit !important; color: inherit !important;
+  background: transparent !important; border-color: transparent !important; cursor: pointer;
+}
+:root[data-mn-theme] .mn-playbar button:not([data-mn-graphic]) {
+  display: inline-grid; place-items: center; padding: 0; flex: 0 0 var(--mn-s-32);
+  background: transparent !important; color: inherit !important; border: 0 !important;
+}
+:root[data-mn-theme] .mn-playbar button.mn-go:not([data-mn-graphic]) {
+  color: var(--mn-accent) !important; background: var(--mn-accent-soft) !important; border-radius: 50% !important;
+}
+:root[data-mn-theme] .mn-playbar button:hover:not(:disabled) { color: var(--mn-accent) !important; background: var(--mn-soft) !important; }
+:root[data-mn-theme] .mn-playbar button svg { display: block; width: 16px; height: 16px; }
+:root[data-mn-theme] .mn-playbar button.mn-rhythm:not([data-mn-graphic]) {
+  flex-basis: auto; min-width: 34px; padding-inline: 3px; font: inherit !important;
+}
+:root[data-mn-theme] .mn-playbar button.mn-rhythm[aria-pressed=true]:not([data-mn-graphic]) {
+  color: var(--mn-accent) !important; background: var(--mn-accent-soft) !important;
+}
+@media (max-width: 410px) {
+  .mn-playbar { flex-wrap: wrap; }
+  :root[data-mn-theme] .mn-playbar input[type=range] { flex: 1 1 100%; order: -1; margin: 0; }
+  .mn-playbar output { margin-inline-start: auto; }
+}

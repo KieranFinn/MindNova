@@ -32,6 +32,12 @@
 }
 .illustration-time { color: var(--muted); padding-inline-start: var(--s-8); font-variant-numeric: tabular-nums; }
 .answer-scene-error[role="alert"] { color: var(--danger); }
-.figure-story-missing { margin-block: var(--s-8) var(--s-12); font-size: var(--f-13); line-height: 1.6; }
-.answer-illustrations .figure-heading { align-items: baseline; }
-.answer-illustrations .figure-heading strong { line-height: 1.55; overflow-wrap: anywhere; }
+.studio-page { margin-block:var(--s-12); min-height:110px; scroll-margin-block:var(--s-16); }
+.studio-stats { font-size:var(--f-12);color:var(--muted); }
+.studio-stats summary { cursor:pointer; width:fit-content; }
+
+.studio-lesson { flex: none; display: flex; gap: var(--s-8); flex-wrap: wrap; align-items: baseline; line-height: 1.6; overflow-wrap: anywhere; }
+.studio-lesson summary { cursor: pointer; color: var(--ink-soft); }
+.studio-lesson details[open] { width: 100%; }
+.studio-lesson button { white-space: normal; text-align: start; }
+.html-page:modal .studio-lesson, .interaction-sheet .studio-lesson { max-height: 32vh; overflow: auto; }

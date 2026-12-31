@@ -14,7 +14,6 @@ import { canFloat } from '../companion/window';
 import { localResources } from '../intent/preferences';
 import type { PredictionActivity } from '../intent/jobs';
 import { LocalIntentPanel } from './LocalIntentPanel';
-import { GraphicPacks } from './GraphicPacks';
 import { ModelPending } from './ModelPending';
 import { ProfileManager } from './ProfileManager';
 import { ConnectionFields } from './ConnectionFields';
@@ -41,7 +40,6 @@ const pages = [
   ['tasks', '任务分配', 'M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M10 4a2 2 0 1 1 0 4 2 2 0 0 1 0-4ZM16 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4ZM8 16a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z'],
   ['automation', '自动化', 'M12 2 4 14h7l-1 8 10-13h-8l1-7Z'],
   ['intent', '意图识别', 'M3 10v4M7.5 6v12M12 3v18M16.5 7v10M21 10v4'],
-  ['graphics', '图形库', 'M12 2 2 7l10 5 10-5L12 2ZM2 12l10 5 10-5M2 17l10 5 10-5'],
   ['appearance', '外观与提示', 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18ZM12 3v18M16 6v12'],
   ['storage', '数据与版本', 'M3 6c0-4 18-4 18 0S3 10 3 6ZM3 6v12c0 4 18 4 18 0V6M3 12c0 4 18 4 18 0'],
 ] as const;
@@ -97,7 +95,7 @@ export function SettingsDialog({ settings, retrySettings, onSaved, onClose, onCl
     } : undefined}>
       <div className="settings-menu" data-index={!selected || undefined}>
         <nav ref={menu} aria-label="设置分类">
-          {pages.filter(([id]) => id !== 'graphics' || window.location.protocol === 'dmq:').map(([id, label, path]) => <button key={id} type="button" data-page={id}
+          {pages.map(([id, label, path]) => <button key={id} type="button" data-page={id}
             aria-current={id === page ? 'page' : undefined} onClick={() => go(id)}>
             <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none"
               stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>
@@ -126,7 +124,6 @@ export function SettingsDialog({ settings, retrySettings, onSaved, onClose, onCl
           {page === 'automation' && <AutomationPreferences settings={settings} predictions={activePredictions()}
             onIntent={() => go('intent')} onTasks={() => go('tasks')} />}
           {page === 'intent' && <IntentPreferences settings={settings} onAutomation={() => go('automation')} onTasks={() => go('tasks', 'intent')} />}
-          {page === 'graphics' && <GraphicPacks />}
           {page === 'appearance' && <Preferences />}
           {version && <div className="android-version"><strong>当前版本</strong><span>{version}</span></div>}
           {page === 'storage' && <><StorageManager onClean={onClean} />{children}</>}

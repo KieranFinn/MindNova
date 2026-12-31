@@ -1,7 +1,6 @@
 """同一回答内可比较的尝试。只产生本次阅读所需的解释，不能更改资料或决定下一条消息。"""
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from math import isfinite
 import re
 from unicodedata import normalize
 
@@ -12,7 +11,7 @@ from domain.study import StudyFact
 from domain.practice_evidence import canonical, distinct, fresh, group
 
 STRATEGY = 1
-KINDS = ("practice.answered", "practice.hint", "practice.revealed", "practice.disputed", "figure.experiment")
+KINDS = ("practice.answered", "practice.hint", "practice.revealed", "practice.disputed")
 WINDOW = timedelta(days=3)
 # 只识别用户明确表达的研究意图，命中不会提高建议权重。
 _DEEP = re.compile(r"反例|证伪|推翻|验证|刻意|特例|反过来|反向|假设|假如|例外|如果|我猜|"
@@ -63,7 +62,7 @@ def _correct(f: StudyFact) -> bool:
 
 
 def _why(f: StudyFact) -> str:
-    return " ".join(excerpt(f.evidence.get(k), 240) for k in ("explanation", "caseWhy", "answerWhy"))
+    return " ".join(excerpt(f.evidence.get(k), 240) for k in ("explanation", "answerWhy"))
 
 
 _NO_CLUE = frozenset("正确 答案 选项 错误 应该 符合 描述 忽略 无法 题意 题干 本题 观察 注意 选择 排除 知识"
@@ -76,7 +75,7 @@ _FILLER = re.compile("|".join(re.escape(word) if not word.isascii() else rf"\b{w
 
 
 def common_clue(a: StudyFact, b: StudyFact) -> str | None:
-    # 同名知识点并不足够。还需要在两道题的判据或实际走错的分支上相遇。
+    # 同名知识点并不足够。还需要核对两道题的判据。
     x, y = a.evidence, b.evidence
     # 旧分组指纹会略掉运算符。保留已有反馈的归属，但必须再核对实际判据和方向。
     if "".join(normalize("NFKC", x["concept"]).split()) != "".join(normalize("NFKC", y["concept"]).split()):
@@ -88,10 +87,6 @@ def common_clue(a: StudyFact, b: StudyFact) -> str | None:
     overlap = shared & topic
     if overlap:
         return min(overlap, key=lambda s: (-len(s), x["concept"].find(s), s))
-    if (x.get("figureId") and x["figureId"] == y.get("figureId")
-            and x.get("framework") and x["framework"] == y.get("framework") and x.get("caseTargets")
-            and x["caseTargets"] == y.get("caseTargets")):
-        return excerpt(x.get("concept"), 18)
     if len(shared) >= 2 or any(len(w) >= 4 for w in shared):
         phrases = [w for w in shared if len(w) > 2 and (w.isascii() or w in re.split(r"\W+", one))]
         if phrases:
@@ -122,44 +117,9 @@ def _setting(fact: StudyFact) -> str:
 
 
 def anchor(fact: StudyFact) -> dict:
-    if fact.kind == "figure.experiment":
-        return {"seq": fact.seq, "label": "实验 · " + excerpt(fact.evidence.get("title"), 18)}
     detail = [f"第 {n} {unit}" for key, unit in (("group", "组"), ("round", "轮"), ("number", "题"))
               if type(n := fact.evidence.get(key)) is int and (key == "number" or n > 1)]
     return {"seq": fact.seq, "label": " · ".join([*detail, _setting(fact)])}
-
-
-def _number(value) -> bool:
-    return type(value) in (int, float) and -1e100 < value < 1e100 and isfinite(value)
-
-
-def measured(e: dict) -> bool:
-    before, after = e.get("baseline"), e.get("params")
-    return (isinstance(before, dict) and isinstance(after, dict) and isinstance(e.get("changes"), list)
-            and any(isinstance(k, str) and _number(before.get(k)) and _number(after.get(k)) and before[k] != after[k]
-                    for k in e["changes"]) and isinstance(e.get("outputs"), list)
-            and any(isinstance(r, dict) and excerpt(r.get("label"), 48) and _number(r.get("value"))
-                    for r in e["outputs"]))
-
-
-def _after_experiment(facts: list[StudyFact], first: StudyFact, last: StudyFact) -> tuple[StudyFact, str] | None:
-    # 不能仅凭时间接近认定实验相关，更不能把“先后”说成“促成”。
-    for f in reversed(facts):
-        e = f.evidence
-        if not (f.message_id == last.message_id and f.source_revision == last.source_revision and f.seq < first.seq
-                and e.get("figureId") and measured(e)):
-            continue
-        labels = [excerpt(r.get("label"), 22) for r in e["outputs"] if isinstance(r, dict) and _number(r.get("value"))]
-        topics = [terms(_why(item) + " " + _example(item)) for item in (first, last)]
-        match = next((label for label in labels if all(terms(label) & t for t in topics)), "")
-        related = [q.evidence for q in (first, last) if q.evidence.get("figureId")]
-        if any(i["figureId"] != e["figureId"] or i.get("framework") != e.get("framework") for i in related):
-            continue
-        if len(related) == 2 and e.get("framework"):
-            return f, match or (labels[0] if len(labels) == 1 else "")
-        if match and all(t & terms(excerpt(e.get("title"), 64)) for t in topics):
-            return f, match
-    return None
 
 
 def _intent(turns: list[TurnHint], last: StudyFact, topic: str) -> str:
@@ -183,7 +143,7 @@ def _intent(turns: list[TurnHint], last: StudyFact, topic: str) -> str:
     return ""
 
 
-def assess(attempts: list[StudyFact], experiments: list[StudyFact], turns: list[TurnHint]) -> Assessment | None:
+def assess(attempts: list[StudyFact], turns: list[TurnHint]) -> Assessment | None:
     """输入仅含同一出处同一概念，按真实提交时间升序，时间上界由读者截定。"""
     if not attempts:
         return None
@@ -248,19 +208,11 @@ def assess(attempts: list[StudyFact], experiments: list[StudyFact], turns: list[
         variation = current.evidence.get("mode") in ("变式", "迁移", "探索", "辨析", "复验")
         independent = len(terms(left) ^ terms(right)) >= 3
         if variation and independent:
-            experiment = _after_experiment(experiments, last, current)
             negatives.extend([a for a in prior[:-1] if not _correct(a)][-1:])
             support = [last, current]
             reason = "已在两个情境中独立应用。是否能说清适用边界，还需要一个对照。"
             title = f"「{short}」换个条件还成立吗？"
             prompt = f"以「{right}」为起点，给我一个只改变「{topic}」适用条件的近似情境。先让我预测，再用反例核对。"
-            if experiment:
-                event, label = experiment
-                support.insert(0, event)
-                reason = "在相关实验之后出现了两次独立应用。还不能确定是否与实验有关。"
-                if label:
-                    title = f"换一组条件，{label}会怎么变？"
-                    prompt = f"围绕「{topic}」，沿用「{right}」的条件，只换一个量。先让我预测{label}的变化，再说明怎么用实验核对。"
             return outcome("transfer", "两次首次独立答对，后一次换了情境。", reason,
                            "换个前提，先预测，再核对。", support, title, prompt)
     if last and _correct(last) != _correct(current):

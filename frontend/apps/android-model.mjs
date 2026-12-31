@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { setTimeout as pause } from 'node:timers/promises';
 import { htmlAnswer, htmlQuestion } from './android-html.mjs';
-import { figureQuestion, figureReply } from './android-figure.mjs';
+import { figureQuestion, figureReply, sortQuestion } from './android-figure.mjs';
 
 export const streamProbe = 'android-stream-probe';
 export const modelName = 'android-loopback';
@@ -41,7 +41,7 @@ function output(body, n) {
   if (n === 3 && body.messages[0].role === 'system'
     && body.messages[0].content.startsWith('BIGBANG_JSON\n')) return report(last.content);
   if (n === 4 && last.content === htmlQuestion) return htmlAnswer;
-  if (n >= 5 && n < 9) return figureReply(body, n - 5);
+  if (n >= 5 && n < 10) return figureReply(body, n - 5);
   throw Error('不在本次合成材料中');
 }
 
@@ -56,7 +56,7 @@ export async function startModel(probeInputs = []) {
   // 独立计数，已完成的问答各允许一次本机补全。
   const predictions = new Set();
   const probed = new Set();
-  const sources = new Map([[2, questions[0][0]], [3, questions[1][0]], [5, htmlQuestion], [6, figureQuestion]]);
+  const sources = new Map([[2, questions[0][0]], [3, questions[1][0]], [5, htmlQuestion], [6, figureQuestion], [9, sortQuestion]]);
   const server = createServer(async (req, res) => {
     try {
       if (req.method !== 'POST' || req.url !== '/v1/chat/completions') throw Error();
@@ -94,7 +94,7 @@ export async function startModel(probeInputs = []) {
           || !body.messages.at(-1).content.includes(input)) throw Error('补全没有对应的本轮问题');
         predictions.add(input);
       }
-      const text = predict ? JSON.stringify({ completion: '', branches: branches ? [] : undefined })
+      const text = predict ? JSON.stringify({ completion: null, capsule: null, branches: branches ? [] : undefined })
         : probe ? '流式校验：' + question : output(body, counts.accepted);
       if (typeof text !== 'string' || !text) throw Error('合成回答不能为空');
       if (!predict && !probe) counts.accepted++;

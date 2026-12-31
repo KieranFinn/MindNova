@@ -107,7 +107,7 @@ def test_legacy_without_connection_table_and_same_file_guard(tmp_path):
             assert copy.execute("SELECT content FROM research_batches").fetchone() == ("live-batch",)
 
 
-async def test_actual_schema_preserves_figure_versions_and_import_receipt_on_reopen(tmp_path):
+async def test_actual_schema_preserves_studio_notes_and_import_receipt_on_reopen(tmp_path):
     from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
     from infra.db import init_db
@@ -141,10 +141,9 @@ async def test_actual_schema_preserves_figure_versions_and_import_receipt_on_reo
               INSERT INTO nodes(id,region_id,title,depth,created_at,legacy_unanchored) VALUES('n','r','花盆',0,CURRENT_TIMESTAMP,0);
               INSERT INTO messages(id,node_id,seq,role,content,status,created_at)
               VALUES('m','n',1,'assistant','光照','completed',CURRENT_TIMESTAMP);
-              INSERT INTO inline_figures(id,node_id,revision,version,spec,state) VALUES('f','n',2,2,'{}','{"step":2}');
-              INSERT INTO inline_figure_versions(figure_id,version,source,state,message_id,slot)
-              VALUES('f',1,'model','{"step":1}','m',0),('f',2,'save','{"step":2}',NULL,NULL);
-              INSERT INTO inline_figure_edits(figure_id,request_id,fingerprint) VALUES('f','edit','sample');
+              INSERT INTO illustration_runs(id,node_id,message_id,revision,variant,model,total_ms,output_bytes,html)
+              VALUES('f','n','m','v','studio','fixture',32,1,'<html></html>');
+              INSERT INTO studio_notes(request_id,run_id,payload) VALUES ('edit','f','{"position":2}');
             """)
             saved = backup.back_up(source)
             assert db.execute("SELECT count(*) FROM research_connections").fetchone() == (1,)
@@ -162,10 +161,7 @@ async def test_actual_schema_preserves_figure_versions_and_import_receipt_on_reo
             assert reading["document"] == document
             assert reading["receipts"][0]["receipt"] == result["receipt"]
         with closing(sqlite3.connect(restored)) as db:
-            assert db.execute("SELECT revision,state FROM inline_figures").fetchone() == (2, '{"step":2}')
-            assert db.execute("SELECT version,state FROM inline_figure_versions ORDER BY version").fetchall() == [
-                (1, '{}'),
-            ]
-            assert db.execute("SELECT request_id FROM inline_figure_edits").fetchone() == ("edit",)
+            assert db.execute("SELECT variant,html FROM illustration_runs").fetchone() == ("studio","<html></html>")
+            assert db.execute("SELECT request_id,run_id,payload FROM studio_notes").fetchone() == ('edit','f','{"position":2}')
     finally:
         await engine.dispose()

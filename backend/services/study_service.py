@@ -1,21 +1,16 @@
 """按需读取当时材料。旧记录不要求重新生成，缺少图时仍可核对题面。"""
 
 from domain.capsule import CAPSULES
-from domain.casewalk import normalize_walk
-from domain.figures import FigureStore
 from domain.ports import NodeRepository, UnitOfWork
-from domain.practice import PracticeStore
-from domain.practice_case import CaseStore
-from domain.study import StudyFact, caption
+from domain.study import caption
 from services.errors import ConflictError, NotFoundError
 from services.study_context import StudyContext
 
 
 class StudyService:
-    def __init__(self, study: StudyContext, nodes: NodeRepository, figures: FigureStore,
-                 practices: PracticeStore, cases: CaseStore, uow: UnitOfWork):
+    def __init__(self, study: StudyContext, nodes: NodeRepository, uow: UnitOfWork):
         self.context = study
-        self.nodes, self.figures, self.practices, self.cases = nodes, figures, practices, cases
+        self.nodes = nodes
         self.store, self.uow = study.store, uow
 
     async def policy(self, node_id: str, *, change: bool = False, region_id: str = "",
@@ -37,35 +32,4 @@ class StudyService:
             raise NotFoundError("当时的材料已撤回、删除或无法核对版本。")
         result = {"seq": fact.seq, "kind": fact.kind, "title": caption(fact.kind, fact.evidence),
                   "messageId": fact.message_id, "version": fact.version, "actor": fact.actor, "evidence": fact.evidence}
-        if fact.evidence.get("figureId"):
-            try:
-                result["figure"] = await self._figure(fact)
-            except (TypeError, ValueError, AttributeError, KeyError, IndexError, RecursionError, ArithmeticError):
-                result["figure"] = None
-            if not await self.store.by_seq(region_id, seq):
-                raise NotFoundError("这份材料已经移走。")
         return result
-
-    async def _figure(self, fact: StudyFact) -> dict | None:
-        e = fact.evidence
-        key, version = e.get("figureId"), e.get("figureVersion")
-        if not isinstance(key, str) or type(version) is not int:
-            return None
-        base = await self.figures.get(fact.node_id, key)
-        if not base or not any(a.message_id == fact.message_id and a.version <= version for a in base.anchors):
-            return None
-        if version != base.version or (e.get("framework") and base.framework != e["framework"]):
-            return None
-        spec = base.spec
-        if case_id := e.get("caseId"):
-            practice = await self.practices.get(fact.node_id, e.get("practiceId") or fact.subject_id)
-            if not practice or practice.message_id != fact.message_id:
-                return None
-            rows = await self.cases.cases(practice, case_id)
-            if len(rows) != 1 or rows[0].framework != base.framework or rows[0].figure_id != key:
-                return None
-            spec = {**spec, "walk": normalize_walk(spec, rows[0].walk)}
-        state = e.get("state")
-        if not isinstance(state, dict):
-            state = base.state if not e.get("caseId") else {"params": spec.get("walk", {}).get("baseline", {})}
-        return {"version": version, "spec": spec, "state": state, "focus": e.get("caseStep")}

@@ -1,0 +1,56 @@
+<main id="studio">
+  <div class="sub">
+    <div class="switch" role="group" aria-label="保持表压不变，对比工况">
+      <button id="even" aria-pressed="false">均匀支护</button
+      ><button id="loss" aria-pressed="true">局部失土</button>
+    </div>
+  </div>
+  <div class="exhibit">
+    <div id="viewport">
+      <canvas id="world" aria-label="盾构机和含水砂层剖面，拖动旋转，按 Shift 拖动平移，按 Option 加滚轮缩放"></canvas
+      ><canvas id="overlay" aria-hidden="true"></canvas>
+      <div id="oops" hidden></div>
+    </div>
+    <aside>
+      <section class="meter">
+        <div class="kicker key" style="--dot: var(--accent)">隔板测点</div>
+        <div class="big">180<small>kPa</small></div>
+        <div class="small">两种工况读数相同</div>
+      </section>
+      <section class="field">
+        <div class="kicker">开挖面支护分布</div>
+        <canvas id="map" width="348" height="348" aria-label="开挖面相对支护强度示意图"></canvas>
+        <div class="legend">弱<span></span>强</div>
+      </section>
+    </aside>
+  </div>
+  <div id="mn-player"></div>
+  <div class="toolbar">
+    <button id="follow" aria-pressed="true" title="跟随讲解自动取景">
+      <svg viewBox="0 0 24 24">
+        <path d="M8 4H4v4m12-4h4v4M4 16v4h4m12 0v4h-4" />
+        <circle cx="12" cy="12" r="4" /></svg
+      >跟随
+    </button>
+    <button id="pan" aria-pressed="false" title="开启后直接拖动画面">
+      <svg viewBox="0 0 24 24">
+        <path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3" /></svg
+      >平移
+    </button>
+    <button id="minus" aria-label="缩小">
+      <svg viewBox="0 0 24 24"><path d="M5 12h14" /></svg></button
+    ><button id="plus" aria-label="放大">
+      <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" /></svg>
+    </button>
+    <button id="reset" title="复位到全景">复位</button>
+  </div>
+  <nav aria-label="选择讲解片段"></nav>
+  <footer>
+    <label class="flex" for="flow"
+      >渗流强度<input type="range" min="0" max="100" value="72" id="flow" /><output for="flow" id="flowVal"
+        >72%</output
+      ></label
+    >
+    <span class="hint">原理示意 · 读数为假设值，颜色表示相对强弱，不作工程判据</span>
+  </footer>
+</main>

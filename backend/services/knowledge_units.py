@@ -1,7 +1,7 @@
 """只读学习记录。按节点可见范围回看练习与实验，不触发模型或写入记录。"""
 from domain.capsule import CAPSULES
 from domain.mkl_material import add_material
-from domain.probes import personal_units
+from domain.evidence import content_revision
 from services.errors import ConflictError, NotFoundError
 from services.visibility import visible_segments
 
@@ -33,7 +33,7 @@ class KnowledgeUnits:
         messages = {m.id: m for _, part in path for m in part if m.status == "completed" and m.role == "assistant"}
         events = await self.events.recent(
             region_id, node_id=node_id, limit=_EVENT_LIMIT + 1,
-            kinds=("practice.answered", "practice.case", "figure.experiment", "figure.predicted"),
+            kinds=("practice.answered", "studio.prediction"),
         )
         clipped = len(events) > _EVENT_LIMIT
         events = events[:_EVENT_LIMIT]
@@ -46,6 +46,18 @@ class KnowledgeUnits:
             except _BAD:
                 # 损坏的旧练习不能妨碍其余实验记录回看。
                 clipped = True
-            values.extend(personal_units(events, messages))
+            for fact in events:
+                if fact.kind != "studio.prediction" or fact.actor != "user":
+                    continue
+                source = messages.get(fact.message_id)
+                if not source or source.node_id != fact.node_id or content_revision(source.content) != fact.source_revision:
+                    continue
+                data = fact.evidence
+                if not all(isinstance(data.get(k), str) for k in ("question","chosen","expected","reason")):
+                    continue
+                values.append(dict(id=fact.operation_id, version=1, nodeId=fact.node_id, kind="实验记录",
+                    claim=data["question"], examples=[f'当时选择「{data["chosen"]}」，图中答案「{data["expected"]}」。{data["reason"]}'],
+                    origin="个人预测", sources=[dict(nodeId=fact.node_id, messageId=fact.message_id,
+                    sourceRevision=fact.source_revision)], links=[], evidenceSeqs=[fact.seq]))
             values.sort(key=lambda item: max(item["evidenceSeqs"], default=0), reverse=True)
         return {"schemaVersion": 1, "units": values[:_UNIT_LIMIT], "truncated": clipped or len(values) > _UNIT_LIMIT}

@@ -89,7 +89,7 @@ async def test_one_call_promises_do_not_resend_if_the_provider_rejects_structure
 
 
 @pytest.mark.parametrize("stream", [False, True])
-async def test_illustration_always_asks_for_json_and_rejects_non_json_without_retry(stream):
+async def test_practice_requests_json_and_studio_requests_html_without_retry(stream):
     async with Provider() as provider:
         settings = ModelSettings("openai", "test", provider.url, KEY)
         caps = ("chat", "stream") if stream else ("chat",)
@@ -105,6 +105,11 @@ async def test_illustration_always_asks_for_json_and_rejects_non_json_without_re
         assert len(provider.calls) == 2
         for _, _, body in provider.calls:
             assert body["stream"] is stream and body["response_format"] == {"type": "json_object"}
+        provider.reply = "<html><body><script>Studio.quickSort({values:[3,1]})</script></body></html>"
+        chunks = model.chunks([{"role":"user", "content":"Studio"}], html=True)
+        assert "".join([value async for value in chunks]) == provider.reply
+        assert len(provider.calls) == 3
+        assert provider.calls[-1][2]["stream"] is stream and "response_format" not in provider.calls[-1][2]
 
 
 async def check(client, capability, version=1, request_id=None):

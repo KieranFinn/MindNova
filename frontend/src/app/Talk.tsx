@@ -113,7 +113,7 @@ function ActiveTalk({ app, parked = false, drift }: { app: AppModel; parked?: bo
       onNavigate={capsule ? app.openCapsule : app.openNode}
       onConfirmVirtual={workspace.confirmVirtual}
       onDraft={(value) => composer.setDraft(node.id, value)}
-      onSend={intent => { app.sendDraft(intent); return true; }}
+      onSend={() => { app.sendDraft(); return true; }}
       onCancel={() => chat.cancel(node.id)}
       onRetryLoad={app.reloadMessages}
       onQuote={app.quoteText}

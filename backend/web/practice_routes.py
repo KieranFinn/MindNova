@@ -94,8 +94,6 @@ class Progress(ApiModel):
     kind: Literal["pick", "hint", "reveal", "retry", "dispute"]
     question_id: KnownId | None = None
     option_id: KnownId | None = None
-    case_id: KnownId | None = None
-    case_step: int | None = Field(default=None,ge=0,le=31,strict=True)
 
 
 @router.get("", response_model=list[Header])
@@ -131,7 +129,7 @@ async def generate_practice(
 @router.put("/{practice_id}", response_model=Sheet)
 async def save_progress(node_id: str, practice_id: str, req: Progress, service: AnswerPractice = Depends(get_practices)):
     with api_errors():
-        move = Move(req.kind, req.revision, req.request_id, req.question_id, req.option_id, req.case_id, req.case_step)
+        move = Move(req.kind, req.revision, req.request_id, req.question_id, req.option_id)
         return _sheet(await service.save(node_id, req.region_id, practice_id, move))
 
 
@@ -153,62 +151,3 @@ async def coach_practice(node_id: str, practice_id: str, req: Coach, request: Re
         pending = service.coach(node_id, req.region_id, practice_id, req.revision, local,
                                 req.local_revision, req.memory_gb, req.idle_seconds)
         return {"applied": await run_task(request, pending)}
-
-
-class CaseResponse(ApiModel):
-    id: str
-    practice_id: str
-    question: int
-    question_id: str
-    figure_id: str
-    framework: str
-    walk: dict
-    targets: dict[str, int]
-    state: dict
-    revision: int
-    from_case: str | None = None
-
-
-class Position(ApiModel):
-    model_config = ConfigDict(extra="forbid")
-    revision: Revision
-    region_id: KnownId
-    state: dict
-
-
-class ViewCase(ApiModel):
-    model_config = ConfigDict(extra="forbid")
-    region_id: KnownId
-    request_id: str = Field(pattern=UUID_TEXT)
-    attempt: int = Field(ge=1, le=MAX_ROUNDS, strict=True)
-    number: Number
-    step: int = Field(ge=0, le=31, strict=True)
-
-
-@router.get("/{practice_id}/coverage")
-async def coverage_page(node_id: str, practice_id: str, region_id: Region, service: AnswerPractice = Depends(get_practices)):
-    with api_errors():
-        return await service.coverage(node_id, region_id, practice_id)
-
-
-@router.get("/{practice_id}/cases", response_model=list[CaseResponse])
-async def practice_cases(node_id: str, practice_id: str, region_id: Region, service: AnswerPractice = Depends(get_practices)):
-    with api_errors():
-        return await service.paths(node_id, region_id, practice_id)
-
-
-@router.put("/{practice_id}/cases/{case_id}")
-async def save_case(node_id: str, practice_id: str, case_id: str, req: Position,
-                    service: AnswerPractice = Depends(get_practices)):
-    with api_errors():
-        version = await service.position(node_id, region_id=req.region_id, practice_id=practice_id,
-                                         case_id=case_id, revision=req.revision, state=req.state)
-        return {"revision": version}
-
-
-@router.post("/{practice_id}/cases/{case_id}/open")
-async def open_case(node_id: str, practice_id: str, case_id: str, req: ViewCase,
-                    service: AnswerPractice = Depends(get_practices)):
-    with api_errors():
-        await service.viewed(node_id, req.region_id, practice_id, case_id, req.attempt, req.number, req.step, req.request_id)
-        return {"ok": True}

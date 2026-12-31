@@ -2,7 +2,7 @@ import { useRead } from '../../shared/useRead';
 import { useEffect, useLayoutEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { PerchScope } from '../companion/Companion';
 import { leave, visit } from '../companion/roam';
-import { ArchiveBoard, useActivity } from './StudyDetail';
+import { useActivity } from './StudyDetail';
 import { ReplayFinder } from './ReplayFinder';
 import { ShareJourney } from './ShareJourney';
 import { getTimeline } from '../../shared/api';
@@ -70,13 +70,11 @@ function Player({ regionId, frames, target, picked: initialPick, present, onOpen
   const start = useMemo(() => target ? frames.findIndex(f => f.step.seq === target) : undefined, [frames, target]);
   const player = usePlayer(frames.length, start);
   const [sharing, share] = useState(false);
-  const [showMap, mapAt] = useState<number>();
   const { index, seek, glide } = player;
   const [picked, setPicked] = useState<{ nodeId: string; index: number } | null>(() =>
     initialPick && start === index && frames[index].nodes[initialPick] ? { nodeId: initialPick, index } : null);
   const frame = frames[index];
   const activity = useActivity(regionId, frame.step);
-  const archived = activity?.entry?.figure;
   const drawing = useMemo(() => {
     const kind = frame.step.kind;
     if (kind === 'view_tree' || kind === 'group' || kind === 'view_move' || kind === 'view_tidy') {
@@ -117,10 +115,6 @@ function Player({ regionId, frames, target, picked: initialPick, present, onOpen
     <>
       <ReplayHeader title={frame.regionName} note={period} onClose={onClose}>
         <ReplayFinder frames={frames} seek={seek} index={index} />
-        {archived && <button className="text-button" onClick={() => {
-          seek(index);
-          mapAt(showMap === index ? undefined : index);
-        }}>{showMap === index ? '看现场' : '看星图'}</button>}
         <button className="text-button" onClick={() => { seek(index); share(true); }}>导出跟学</button>
       </ReplayHeader>
       {sharing && <ShareJourney frames={frames} index={index} regionId={regionId} onClose={() => share(false)} />}
@@ -137,8 +131,6 @@ function Player({ regionId, frames, target, picked: initialPick, present, onOpen
         }}
       >
         <StepList frames={frames} index={index} onSeek={seek} />
-        {archived && showMap !== index && !pickedId ?
-          <ArchiveBoard key={frame.step.seq} figure={archived} pause={() => seek(index)} /> :
           <div className="replay-map" onPointerDownCapture={() => seek(index)} onFocusCapture={() => seek(index)}>
             <PerchScope.Provider value="replay:"><ExploreMap
               scene={drawing || changed ? 'layout-' + frame.step.seq : 'history'}
@@ -152,7 +144,7 @@ function Player({ regionId, frames, target, picked: initialPick, present, onOpen
               glide={glide}
               onSelect={id => { if (frame.nodes[id]) pick(id); }}
             /></PerchScope.Provider>
-          </div>}
+          </div>
         <StepDetail
           key={regionId}
           playing={player.playing}

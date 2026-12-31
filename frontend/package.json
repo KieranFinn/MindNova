@@ -12,7 +12,10 @@
   },
   "dependencies": {
     "@babel/parser": "^7.29.7",
+    "@d3fc/d3fc-label-layout": "7.0.4",
     "@xyflow/react": "^12.10.0",
+    "camera-controls": "3.1.0",
+    "d3-contour": "4.0.3",
     "dequal": "^2.0.3",
     "katex": "^0.16.45",
     "parse5": "^7.3.0",
@@ -24,6 +27,7 @@
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
     "remark-parse": "^11.0.0",
+    "three": "0.180.0",
     "unified": "^11.0.5",
     "zustand": "^4.5.7"
   },

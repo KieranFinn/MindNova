@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import VERSION, settings
 from app.drift import DriftActions
 from app.deps_diagrams import DiagramService, diagrams_for
-from app.deps_practice import creating as illustrations_in_progress, get_practices as get_practices, learning_for
+from app.deps_practice import creating as illustrations_in_progress, get_practices as get_practices
 from domain.model_profiles import ModelProfiles, Task
 from domain.model_settings import ModelSettings
 from domain.ports import EmbeddingClient, EventBus, LLMClient, ModelSettingsStore, UnitOfWork
@@ -34,8 +34,7 @@ from infra.update_source import source_for
 from services.activity_service import ActivityService
 from services.abstraction_drafts import AbstractionDrafts
 from services.analysis_service import AnalysisService
-from services.answer_illustration import AnswerIllustrations
-from services.figure_log import FigureLog
+from services.web_illustration import WebIllustrations
 from services.capsule_service import CapsuleService
 from services.context_estimate import ContextEstimator
 from services.context_manager import ContextWindowConfig
@@ -44,7 +43,6 @@ from services.conversation_service import ConversationService
 from services.drafts import Drafts
 from services.export_service import ExportService
 from services.history_service import HistoryService
-from services.figure_service import FigureService
 from services.layout_service import LayoutService
 from services.merge_drafts import MergeDrafts, MergeRecipient
 from services.merge_service import MergeService
@@ -258,20 +256,10 @@ async def get_merge_service(
     )
 
 
-def get_answer_illustrations(request: Request, db: AsyncSession = Depends(get_db)) -> AnswerIllustrations:
-    return AnswerIllustrations(
-        FigureRepository(db), NodeRepository(db), MessageRepository(db), GenerationRepository(db),
-        illustrations_in_progress, learning_for(db), getattr(request.app.state, "graphics", None),
-        log=FigureLog(settings.model_settings_path.parent / "figure-log.jsonl"
-                      if settings.update_platform == "mac" else None),
-    )
+def get_answer_illustrations(db: AsyncSession = Depends(get_db)) -> WebIllustrations:
+    return WebIllustrations(FigureRepository(db), NodeRepository(db), MessageRepository(db),
+                            GenerationRepository(db), illustrations_in_progress)
 
-
-def get_figure_service(db: AsyncSession = Depends(get_db)) -> FigureService:
-    return FigureService(
-        FigureRepository(db), NodeRepository(db), GenerationRepository(db), MessageRepository(db), SQLAlchemyUnitOfWork(db),
-        StudyRepository(db),
-    )
 
 async def get_conversation_service(
     db: AsyncSession = Depends(get_db),
@@ -282,7 +270,7 @@ async def get_conversation_service(
 ) -> ConversationService:
     unit_of_work = SQLAlchemyUnitOfWork(db)
     return ConversationService(
-        figures=get_figure_service(db), inspiration=InspirationRepository(db), profile_valid=lambda: store.load_profiles() == profiles,
+        inspiration=InspirationRepository(db), profile_valid=lambda: store.load_profiles() == profiles,
         model_version=profiles.version,
         message_repo=MessageRepository(db),
         llm_client=llm_client,

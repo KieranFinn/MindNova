@@ -11,10 +11,11 @@ from pathlib import Path
 import httpx
 
 from testing.live.guard import Budget, MAX_CALLS
+from testing.recording.bundle import SCENARIOS as TOURS, load, require_scenario
 from testing.runner.pages import build
 from testing.runner.sandbox import KEPT, PYTHON, ROOT, Sandbox, check_root, free_port
 
-SCENARIOS = ["roots", "analysis", "discovery", "quality", "figures", "figure-extras", "figure-focus", "figure-grounded"]
+SCENARIOS = (*TOURS, "quality")
 
 
 def main() -> int:
@@ -39,10 +40,10 @@ def main() -> int:
 
 def tour(folder: Path, scenario: str, *, budget: Budget | None = None, credential: str = "",
          recording: Path | None = None, rate: float = 0) -> int:
+    require_scenario(scenario)
     if recording:
         if budget or credential:
             raise ValueError("回放不能带真实账户或预算")
-        from testing.recording.bundle import load
         from testing.live.guard import MODEL, ORIGIN
         checksum, tapes = load(recording, scenario, MODEL, ORIGIN)
         mode = "replay"
@@ -81,12 +82,8 @@ def tour(folder: Path, scenario: str, *, budget: Budget | None = None, credentia
                 raise RuntimeError("测试引擎未能就绪")
         print(f"{mode.upper()} · {scenario} · 已隔离的测试引擎 · 仅合成样本 · {note}", flush=True)
         environment = {k: os.environ[k] for k in (*KEPT, "HOME", "PLAYWRIGHT_BROWSERS_PATH") if k in os.environ}
-        script = {
-            "figures": "figures.mjs", "figure-extras": "figures.mjs",
-            "figure-focus": "figure_focus.mjs", "figure-grounded": "figure_grounded.mjs",
-        }.get(scenario, "tour.mjs")
         result = subprocess.run(
-            ["node", str(ROOT / "testing/live" / script), scenario], cwd=ROOT, timeout=900,
+            ["node", str(ROOT / "testing/live/tour.mjs"), scenario], cwd=ROOT, timeout=900,
             env=environment | {"LIVE_HEADER": secret, "LIVE_URL": base, "LIVE_RECORD": str(folder), "MINDNOVA_TOUR_MODE": mode},
         )
     finally:

@@ -1,13 +1,11 @@
 import { offlineDocument, type Runtime } from '../src/features/interactive/offlineDocument';
 import { add, button as control } from '../src/features/interactive/elements';
 import { singlePress } from '../src/shared/keyboard';
-import type { bootScene } from './standalone';
 import { start } from './standalone-start';
 import { choiceText, forkJourney, outcome, packet, values, type Journey, type JourneyChapter,
-  type JourneyFigure, type JourneyEntry } from '../src/features/replay/sharePacket';
+  type JourneyEntry } from '../src/features/replay/sharePacket';
 import { publicText } from '../src/features/replay/shareText';
 
-type Renderer = (main: HTMLElement, data: JourneyFigure) => ReturnType<typeof bootScene>;
 
 function button(parent: HTMLElement, text: string, action: () => void, css = '') {
   return control(parent, text, action, 'action ' + css);
@@ -43,7 +41,7 @@ function download(copy: Journey, name: string, bundle: Runtime) {
   }
 }
 
-function reader(main: HTMLElement, data: Journey, renderer?: Renderer) {
+function reader(main: HTMLElement, data: Journey) {
   const bundle = runtime();
   let { chapters } = data;
   if (data.format !== 'mindnova-journey' || data.version !== 1 || !Array.isArray(chapters) || !chapters.length) {
@@ -57,8 +55,6 @@ function reader(main: HTMLElement, data: Journey, renderer?: Renderer) {
   if (!Number.isInteger(index) || !chapters[index]) index = 0;
   const watched = new Set<number>();
   let watch = false;
-  let dispose = () => {};
-  let retain = () => {};
 
   // 草稿只保留在当前文件的内存里，另存和分支始终只读已提交的 entries。
   type Draft = Partial<Record<'prediction' | 'note' | 'idea', string>>;
@@ -81,8 +77,6 @@ function reader(main: HTMLElement, data: Journey, renderer?: Renderer) {
 
   function go(to: number, viewing = watch, target?: string) {
     if (!chapters[to]) return;
-    dispose();
-    dispose = retain = () => {};
     index = to;
     watch = viewing;
     if (watch) watched.add(index);
@@ -159,58 +153,10 @@ function reader(main: HTMLElement, data: Journey, renderer?: Renderer) {
           + choiceText(c,g.choice) + (match ? '　与参考答案一致' : '　与参考答案不同'));
       });
     }
-    let swap: HTMLButtonElement | undefined;
-    if (c.figure && (!quiz || shown)) {
-      const host = add(main, 'section', 'figure-body');
-      const figure = c.figure;
-      const initial = c.baseline ? { ...figure.state, params:c.baseline } : figure.state;
-      let original = watch;
-      const state = () => original ? figure.state : entry.simulation ?? initial;
-      try {
-        if (!renderer) throw Error();
-        const player = renderer(host, { ...figure, state: state() });
-        retain = () => { if (!original) entry.simulation = player.current(); };
-        dispose = () => { retain(); player.dispose(); };
-        if (!watch && !quiz) {
-          const tools = add(main, 'div', 'row');
-          const toggle = button(tools,'查看记录现场',()=>{
-            retain();
-            original = !original;
-            player.restore(state());
-            toggle.textContent = original ? '回到我的试调' : '查看记录现场';
-            record.hidden = original;
-          });
-          swap = toggle;
-          swap.hidden = !shown;
-          const record = button(tools,'记下这次试调', () => {
-            player.pause();
-            const { params, time } = player.current();
-            const reading = publicText(host.querySelector('.figure-reading')?.textContent, 240);
-            const row = {params:{...params},time,seen:seen(),reading};
-            (entry.observations ??= []).push(row);
-            observe(row);
-            changed();
-          });
-          record.onkeydown = singlePress;
-        }
-      } catch {
-        host.textContent = '当前环境无法还原画面，可查看文字与记录数据。';
-      }
-      if (!quiz) add(main, 'p', 'subtle', '试调由本地播放器重新计算。对照时请以原记录读数为准。');
-    }
-    const log = add(main,'div');
-    log.setAttribute('aria-live','polite');
-    function observe(o:NonNullable<JourneyEntry['observations']>[number]) {
-      add(log, 'p', 'metric', [
-        o.seen ? '对照后的观察' : '我的试调', values(o.params), o.time + ' 秒', o.reading,
-      ].filter(Boolean).join('　'));
-    }
-    if (!watch) entry.observations?.forEach(observe);
     const comparison = add(main,'div');
     function reveal() {
       entry.revealed = true;
       if (quiz) { go(index,watch,'article'); return; }
-      if (swap) swap.hidden = false;
       comparison.replaceChildren();
       const answer = describe(comparison, true);
       if (answer) focus(answer);
@@ -241,13 +187,6 @@ function reader(main: HTMLElement, data: Journey, renderer?: Renderer) {
         const evidence = add(parent,'details');
         add(evidence, 'summary', '', '材料与依据');
         c.publication.basis.forEach(item => add(evidence, 'p', 'subtle', item));
-      }
-      if (c.figure && (visible || !quiz && c.kind !== 'experiment')) {
-        const details = add(parent,'details');
-        add(details, 'summary', '', '图解数据与版本');
-        details.ontoggle = () => {
-          if (details.open && !details.querySelector('pre')) add(details, 'pre', '', JSON.stringify(c.figure,null,2));
-        };
       }
       return answer;
     }
@@ -291,7 +230,6 @@ function reader(main: HTMLElement, data: Journey, renderer?: Renderer) {
     }
     function save(topic?: string) {
       try {
-        retain();
         const mine = entries.map((e,i) => watched.has(i) ? {...e, consulted:true} : e);
         const copy = topic ? forkJourney(chapters,mine,index,topic,identity())
           : packet(chapters,{index,entries:mine,copyId:ownId ??= identity()});
@@ -318,7 +256,7 @@ function reader(main: HTMLElement, data: Journey, renderer?: Renderer) {
   go(index);
 }
 
-export function bootJourney(renderer?: Renderer) {
-  start<Journey>((main, data) => reader(main, data, renderer),
+export function bootJourney() {
+  start<Journey>((main, data) => reader(main, data),
     '此版本无法交互。可在禁用脚本的环境中打开原文件，展开文字与数据。');
 }

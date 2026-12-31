@@ -1,70 +1,40 @@
-import type { History, Measurement } from '../../features/interactive/prediction';
-import type { Probe, Relation } from '../../features/interactive/contract';
-
-import { ANSWER_SLOT } from '../../features/interactive/slots.ts';
-import type { FigureRecord, FigureState } from '../../features/interactive/state';
-import { ApiError, generate, request, saveRevision } from './core.ts';
-
-const path = (nodeId: string) => '/nodes/' + encodeURIComponent(nodeId) + '/figures';
-
-export function figures(nodeId: string, signal?: AbortSignal, regionId?: string) {
-  const scope = regionId ? '?regionId=' + encodeURIComponent(regionId) : '';
-  return request<FigureRecord[]>(path(nodeId) + scope, 'GET', undefined, signal);
-}
+import { ApiError, generate, request } from './core.ts';
 
 type Illustration = {
   regionId: string; messageId: string; revision: string; modelVersion: number;
 };
 
-/** 用户点了才做的几件事。都只针对已有的图，不影响第一次出图。 */
-export type FigurePart = 'story' | 'rebuild' | 'probes' | 'paths';
+export interface IllustrationRun {
+  id: string; nodeId: string; messageId: string; revision: string; variant: 'studio';
+  model: string; firstMs: number | null; totalMs: number; outputBytes: number; tokens: number | null;
+}
+export type WebDiagram = IllustrationRun & { html: string };
+const runs = (node: string) => '/nodes/' + encodeURIComponent(node) + '/illustration-runs';
+const scope = (region: string) => '?regionId=' + encodeURIComponent(region);
+export const illustrationRuns = (node: string, region: string, signal: AbortSignal) =>
+  request<IllustrationRun[]>(runs(node) + scope(region), 'GET', undefined, signal);
+export const readWebDiagram = (node: string, region: string, id: string, signal?: AbortSignal) =>
+  request<WebDiagram>(runs(node) + '/' + encodeURIComponent(id) + scope(region), 'GET', undefined, signal);
 
-/** 画面先存好时调用 drawn，讲解随后补上。断线只核对已有结果。确认提交后的找回用只读接口，不会再次生成。 */
-export function illustrateAnswer(nodeId: string, options: Illustration, signal: AbortSignal, drawn?: () => void) {
-  const url = '/nodes/' + encodeURIComponent(nodeId) + '/illustrations';
-  return generate<FigureRecord>(url, options, signal, {
-    phases: drawn && { drawn },
+export function drawWebDiagram(node: string, options: Illustration, signal: AbortSignal) {
+  return generate<WebDiagram>('/nodes/' + encodeURIComponent(node) + '/illustrations/studio', options, signal, {
     again: async id => {
-      const rows = await figures(nodeId, undefined, options.regionId);
-      const saved = rows.find(item => item.id === id && item.nodeId === nodeId && item.anchors.some(
-        anchor => anchor.messageId === options.messageId && anchor.slot === ANSWER_SLOT && anchor.version === 1,
-      ));
-      if (!saved) throw new ApiError('图解已生成，请重新读取这条回答。', 409, 'operation_committed');
+      if (!id) throw new ApiError('请重新读取网页图解。', 409, 'operation_committed');
+      const saved = await readWebDiagram(node, options.regionId, id);
+      if (saved.messageId !== options.messageId || saved.revision !== options.revision || saved.variant !== 'studio')
+        throw new ApiError('请重新读取网页图解。', 409, 'operation_committed');
       return saved;
     },
   });
 }
 
-export type FigureChange = { action: 'draft'; state: FigureState };
-
-/** 本地修改不发给模型。写入回执丢失时只用同一请求编号核对，避免重复写入。 */
-export function editFigure(record: FigureRecord, change: FigureChange, requestId: string) {
-  const body = { ...change, revision: record.revision, requestId };
-  return saveRevision<FigureRecord>(path(record.nodeId) + '/' + encodeURIComponent(record.id), body);
-}
-
-/** 仅由明确点击触发。断线后凭回执找回新版本，不重复审图或生成案例。 */
-export function teachFigure(record: FigureRecord, regionId: string, modelVersion: number, signal: AbortSignal, part: FigurePart = 'story') {
-  const url = path(record.nodeId) + '/' + encodeURIComponent(record.id) + '/lesson?part='+part;
-  const payload = {regionId,modelVersion,figureRevision:record.revision};
-  return generate<FigureRecord>(url, payload, signal, {
-    again: async id=>{
-      const data = await figures(record.nodeId,undefined,regionId);
-      const saved = data.find(item=>item.id===record.id && item.id===id && (part==='paths' || item.version>record.version));
-      if (!saved) throw new ApiError('已经完成，请重新打开这条回答。',409,'operation_committed');
-      return saved;
-    },
-  });
-}
-
-export function predictionStore(record: FigureRecord) {
-  const endpoint=path(record.nodeId)+'/'+encodeURIComponent(record.id)+'/predictions';
-  return {
-    load:()=>request<History>(endpoint),
-    record:(p:Probe, choice:Relation, state:FigureState, requestId:string)=>
-      request<{seq:number;observed:Measurement}>(endpoint,'POST',{
-        framework:record.framework,version:record.version,probeId:p.id,choice,
-        params:state.params,series:state.series,requestId,
-      },undefined,{keepalive:true}),
-  };
-}
+export type Point = {position:number; fields:string[]; look:string; why:string};
+export type StudioNote = Point & {
+  requestId:string; kind:'review'|'prediction'|'checkpoint';
+  practiceId?:string; questionId?:string; question?:string; chosen?:string; expected?:string; reason?:string;
+};
+const notes = (run:IllustrationRun,region:string) => runs(run.nodeId)+'/'+encodeURIComponent(run.id)+'/notes'+scope(region);
+export const readNotes=(run:IllustrationRun,region:string,signal:AbortSignal)=>
+  request<StudioNote[]>(notes(run,region),'GET',undefined,signal);
+export const saveNote=(run:IllustrationRun,region:string,note:StudioNote)=>
+  request<StudioNote>(notes(run,region),'POST',note);

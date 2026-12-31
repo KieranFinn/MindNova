@@ -1,7 +1,12 @@
 import { defaultTreeAdapter as dom, html, parse, serializeOuter, type DefaultTreeAdapterTypes as T } from 'parse5';
 import { instrument } from './instrument';
 import runtime from './pageRuntime.js?raw';
-import { initialTheme, pageStyle } from './pageStyle';
+import { diagramSpacing, initialTheme, pageStyle } from './pageStyle';
+import diagramSkin from './diagramSkin.css?raw';
+import diagramTempo from './diagramTempo.js?raw';
+import diagramGuide from './diagramGuide.js?raw';
+import diagramKit from './diagramKit.js?raw';
+import diagramCamera from './diagramCamera.js?raw';
 import themeRuntime from './themeRuntime.js?raw';
 import type { ThemeId } from '../../../shared/theme';
 
@@ -16,7 +21,7 @@ const attr = (el: T.Element, name: string) => el.attrs.find(a => a.name.toLowerC
 const content = (el: T.Element) => el.childNodes.map(node => 'value' in node ? node.value : '').join('');
 const scriptMode = (el: T.Element) => (attr(el, 'type') || '').trim().toLowerCase().split(';')[0].trim();
 
-export function build(source: string, theme: ThemeId = 'light') {
+export function build(source: string, theme: ThemeId = 'light', themed = false, library = '') {
   if (source.length > 460800) throw new RangeError('size');
   const doc = parse(source);
   const root = doc.childNodes.find(isElement);
@@ -24,13 +29,14 @@ export function build(source: string, theme: ThemeId = 'light') {
   const head = root.childNodes.find(node => isElement(node) && node.tagName === 'head') as T.Element | undefined;
   if (!head) throw new Error('head');
   const guard = '__mn' + Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16)).join('');
-  const trusted = (runtime.replace('__MN_GUARD__', guard) + '\n' + themeRuntime).replace(/\r\n?/g, '\n');
+  const trusted = (runtime.replace('__MN_GUARD__', guard).replace('__MN_THEMED__', String(themed)) + '\n' + themeRuntime
+    + (themed ? "\n(() => {\n'use strict';\n" + diagramCamera + '\n' + diagramTempo + '\n' + diagramGuide + '\n' + diagramKit + '\n})();\n' + library : '')).replace(/\r\n?/g, '\n');
   const scripts: string[] = [trusted];
   const handlers = new Set<string>();
   let limited = false, invalid = false, nodes = 0;
   const checkpoint = (value: string, kind: 'handler' | 'module' | 'script') => {
     try {
-      return instrument(value, guard, kind);
+      return instrument(value, guard, kind, themed);
     } catch (error) {
       if (error instanceof RangeError) throw error;
       invalid = true;
@@ -101,7 +107,7 @@ export function build(source: string, theme: ThemeId = 'light') {
   root.attrs = root.attrs.filter(item => item.name !== 'data-mn-theme');
   root.attrs.push({ name:'data-mn-theme', value: initialTheme(theme) });
   const base = dom.createElement('style', html.NS.HTML, [{ name:'data-mn-base', value:'' }]);
-  dom.insertText(base, pageStyle);
+  dom.insertText(base, pageStyle + (themed ? diagramSpacing + diagramSkin : ''));
   const charset = dom.createElement('meta', html.NS.HTML, [{ name: 'charset', value: 'utf-8' }]);
   for (const el of [install, base, charset]) {
     el.parentNode = head;

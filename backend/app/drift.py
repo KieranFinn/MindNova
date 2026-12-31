@@ -10,11 +10,11 @@ from domain.context_policy import pairs
 from domain.node import Node, checked_title
 from domain.node_basis import Basis, Snapshot, scope_of, stamp
 from domain.operation import fingerprint_of
-from infra.db import (DBDiagram, DBFigure, DBFigureAnchor, DBKnowledgeCard, DBLayout, DBLink, DBMessage,
+from infra.db import (DBDiagram, DBIllustrationRun, DBKnowledgeCard, DBLayout, DBLink, DBMessage,
                       DBNode, DBNodeSummary, DBRelationEvidence, DBSemanticRelation, DBStep)
 from infra.node_basis_schema import DBBasis, DBBasisPoint, DBBranchNote, DBReview
 from infra.repositories.node_basis import BasisRepository
-from infra.schema import DBPractice, DBPracticeCase, DBStudy
+from infra.schema import DBPractice, DBStudy
 from services.errors import ConflictError
 from services.node_service import NodeService
 
@@ -74,15 +74,7 @@ async def _move(db, src, dst, rows, order):
             or await db.scalar(select(DBRelationEvidence.relation_id).where(DBRelationEvidence.message_id.in_(ids)).limit(1))):
         raise ConflictError("这两轮已被分支或知识联系引用，原对话已保留。")
 
-    # 共享同一幅图的多轮追问不能被拆到不同节点。练习引用的另一幅图也需要核对。
-    anchor = DBFigureAnchor
-    figures = set(await db.scalars(select(anchor.figure_id).where(anchor.message_id.in_(answers))))
-    cases = await db.execute(select(DBPracticeCase.figure_id, DBPracticeCase.message_id).where(
-        DBPracticeCase.node_id == src.id))
-    if (any((f in figures) != (m in answers) for f, m in cases)
-            or await db.scalar(select(anchor.figure_id).where(anchor.figure_id.in_(figures),
-                                                             anchor.message_id.not_in(answers)).limit(1))):
-        raise ConflictError("这两轮与其他回答共用图解，暂时不能拆开。")
+    # 独立图示不可跨节点拆开。Studio 和练习分别跟随所绑定的回答。
     for diagram in await db.scalars(select(DBDiagram).where(DBDiagram.node_id == src.id)):
         refs = json.loads(diagram.source_refs)
         selected = [r for r in refs if r["message_id"] in ids]
@@ -91,11 +83,7 @@ async def _move(db, src, dst, rows, order):
                 raise ConflictError("这张图示同时引用了其他问答，暂时不能拆开。")
             diagram.node_id = dst.id
             diagram.source_refs = json.dumps([{**r, "node_id":dst.id} for r in refs])
-    changed = await db.execute(update(DBFigure).where(DBFigure.id.in_(figures), DBFigure.node_id == src.id)
-                               .values(node_id=dst.id))
-    if changed.rowcount != len(figures):
-        raise ConflictError(STALE)
-    for table in (DBPractice, DBPracticeCase):
+    for table in (DBPractice, DBIllustrationRun):
         await db.execute(update(table).where(table.node_id == src.id, table.message_id.in_(answers)).values(node_id=dst.id))
     await db.execute(update(DBStudy).where(DBStudy.node_id == src.id, DBStudy.region_id == src.region_id,
                      DBStudy.adoption == (src.adoption_version or 0), DBStudy.message_id.in_(answers))

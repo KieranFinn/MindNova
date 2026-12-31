@@ -54,6 +54,7 @@
   border: 1px solid var(--line);
 }
 .html-page:modal .html-surface { flex: 1; max-height: none; }
+.html-surface[data-themed]:not([data-source]) { max-height: none; border: 0; border-radius: 0; }
 .html-loading { display: grid; place-items: center; height: 100%; background: var(--soft); }
 .html-surface iframe, .html-surface pre {
   display: block;

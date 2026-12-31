@@ -78,26 +78,18 @@ test.describe('外接键盘和鼠标', () => {
   });
 });
 
-test('停靠图解可单步、展开、旋转和追问，保留同一画布与未发送的文字', async ({ page }) => {
+test('Studio 在手机停靠、展开和旋转时保留页面和未发草稿', async ({ page }) => {
   await android(page);
   await draw(page, '观察两次标记的移动距离');
-  const figure = page.locator('figure[data-figure-id]').first();
-  const canvas = figure.locator('canvas[role=img]');
-  const first = await canvas.elementHandle();
-  const progress = figure.getByLabel('演示进度');
-  const button = (name: string) => figure.getByRole('button', { name, exact: true });
+  const dialog = page.locator('.html-page').first();
+  const first = await dialog.elementHandle();
+  const button = (name: string) => dialog.getByRole('button', { name, exact: true });
+  await expect(dialog.locator('pre')).toContainText('Studio.plot');
   await composer(page).fill('这一步为什么变化？');
   await button('边看边聊').tap();
   const sheet = page.locator('.interaction-sheet');
   await expect(sheet).toBeVisible();
-  await expect(button('全屏查看')).toBeVisible();
-  await button('更多').tap();
-  const controls = sheet.locator('.figure-timeline :is(button,select,input)');
-  expect(await controls.count()).toBeGreaterThan(8);
-  expect(await controls.evaluateAll(items => items.every(item => item.clientWidth >= 44 && item.clientHeight >= 44))).toBe(true);
-  await button('下一步').tap();
-  await expect(progress).toHaveValue('1000');
-  await button('全屏查看').tap();
+  await button('全屏').tap();
   await expect(page.locator('dialog:modal')).toHaveCount(1);
   await back(page);
   await expect(page.locator('dialog:modal')).toHaveCount(0);
@@ -115,50 +107,12 @@ test('停靠图解可单步、展开、旋转和追问，保留同一画布与�
   await finger.detach();
   await page.setViewportSize({ width: 320, height: 720 });
   await expect(sheet).toBeVisible();
-  await expect(progress).toHaveValue('1000');
-  expect(await canvas.evaluate((current, original) => current === original, first)).toBe(true);
-  await button('问这张图').tap();
+  expect(await dialog.evaluate((current, original) => current === original, first)).toBe(true);
+  await button('移回对话').tap();
   await expect(sheet).toBeHidden();
-  await expect(composer(page)).toBeFocused();
+  await expect(dialog.locator('pre')).toContainText('Studio.plot');
   await expect(composer(page)).toHaveValue('这一步为什么变化？');
   await expect(page.locator('.message.user')).toHaveCount(1);
-  // 原生 WebView 按键盘之上的可用区域重新测量。附图与输入行必须同时可操作。
-  await page.setViewportSize({ width: 320, height: 285 });
-  await expect(page.locator('.send-button')).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole('button', { name: '取消附带图示' })).toBeInViewport({ ratio: 1 });
-  await expect(composer(page)).toBeInViewport({ ratio: 1 });
-  await page.getByRole('button', { name: '取消附带图示' }).tap();
-  await expect(composer(page)).toHaveValue('这一步为什么变化？');
-});
-
-test.describe('手机阅读图解', () => {
-  test.use({ example: 'solar', viewport: { width: 740, height: 348 } });
-  test('横屏画布和播放键同时可见，完整讲解跳转后旋转仍对应原步骤', async ({ page }) => {
-    await android(page);
-    await send(page, '怎样比较两次位置的变化？');
-    await page.getByRole('button', { name: '图解', exact: true }).tap();
-    const board = page.locator('.figure-body').first();
-    await expect(board).toHaveAttribute('data-ready', 'true');
-    const stage = board.locator('.figure-stage');
-    const play = board.locator('.figure-go');
-    await expect(stage).toBeInViewport({ ratio: .98 });
-    await expect(play).toBeInViewport({ ratio: 1 });
-    await board.getByRole('button', { name: '全屏查看' }).tap();
-    await board.getByRole('button', { name: '完整讲解' }).tap();
-    const last = board.locator('.lesson-jump').last();
-    await last.tap();
-    await expect(last).toHaveAttribute('aria-current', 'step');
-    await expect(board.getByLabel('演示进度')).toHaveValue('2000');
-    await expect(stage).toBeInViewport({ ratio: .98 });
-    await expect(play).toBeInViewport({ ratio: 1 });
-    await page.setViewportSize({ width: 365, height: 715 });
-    await expect(last).toBeInViewport({ ratio: 1 });
-    await expect(last).toHaveAttribute('aria-current', 'step');
-    await expect(play).toBeInViewport({ ratio: 1 });
-    await back(page);
-    await expect(page.locator('dialog:modal')).toHaveCount(0);
-    await expect(board.getByLabel('演示进度')).toHaveValue('2000');
-  });
 });
 
 test.describe('手机做题', () => {

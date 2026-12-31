@@ -93,10 +93,10 @@ export async function appReport({ probe, device, step, drawer, press, picture, s
       await androidHtml({ phone, device, drawer, press, picture, send, soon });
       expect(model.counts).toEqual({ denied: 1, accepted: 5, unexpected: 0 });
     });
-    await step('三维图解、分步讲解和练习题', async () => {
+    await step('Studio 三维讲解、练习关联和快排预测复看', async () => {
       await androidFigure({ device, drawer, press, picture, send, soon });
-      expect(model.predictions.size).toBe(4);
-      expect(model.counts).toEqual({ denied: 1, accepted: 9, unexpected: 0 });
+      await soon.poll(() => model.predictions.size).toBe(5);
+      expect(model.counts).toEqual({ denied: 1, accepted: 10, unexpected: 0 });
     });
     await step('核对模型模式、主题和备份入口', async () => {
       await openSettings();

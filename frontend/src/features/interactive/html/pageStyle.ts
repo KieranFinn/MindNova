@@ -9,6 +9,7 @@ const palette = new Set([
   'danger', 'danger-soft', 'on-danger', 'warn', 'warn-soft', 'mark', 'shadow', 'scrim',
 ]);
 const typography = new Set(['font-ui', 'font-mono', 'f-12', 'f-13', 'f-15', 'f-18', 'r-6', 'r-10', 'r-16']);
+const spacing = new Set(['s-2','z-under','z-popover','s-4','s-8','s-12','s-16','s-24','s-32']);
 function extract(text:string, allowed: Set<string>) {
   let css = '';
   for (const [, name, value] of text.matchAll(/--([\w-]+)\s*:\s*([^;{}]+);/g)) {
@@ -17,6 +18,8 @@ function extract(text:string, allowed: Set<string>) {
   return css;
 }
 const input = tokens.replace(/\/\*[\s\S]*?\*\//g,'');
+for (const name of ['studio-shadow','studio-glow','studio-depth','studio-scale']) spacing.add(name);
+export const diagramSpacing = ':root[data-mn-theme]{' + extract(input, spacing) + '}';
 let styles = ':root[data-mn-theme]{' + extract(input, typography) + '}';
 const names = new Set<string>();
 for (const [, name, body] of input.matchAll(/\[data-theme="([\w-]+)"\]\s*\{([^}]+)\}/g)) {

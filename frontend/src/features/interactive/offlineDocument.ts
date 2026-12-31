@@ -2,13 +2,13 @@ import { staticJourney, type Journey } from '../replay/sharePacket.ts';
 
 export type Runtime = { js:string; css:string; jsHash:string; cssHash:string; playerHash?:string };
 /** 独立文件只执行构建时签入的渲染器，模型内容作为不可执行的数据写入。 */
-export type OfflineKind = 'figure' | 'practice' | 'journey';
+export type OfflineKind = 'practice' | 'journey';
 export function offlineDocument(theme:string, kind:OfflineKind, data:unknown, bundle:Runtime) {
   if (!/^[a-z]{1,24}$/.test(theme)) theme = 'light';
   const {css, js, jsHash, cssHash, playerHash} = bundle;
   const scripts = [jsHash,playerHash].filter(Boolean).map(hash=>"'sha256-"+hash+"'").join(' ');
-  const main = kind==='figure' ? 'figure-body' : kind === 'practice' ? 'practice-card' : 'journey';
-  const subtitle = kind==='figure' ? '交互图示' : kind === 'practice' ? '练习' : '离线跟学';
+  const main = kind === 'practice' ? 'practice-card' : 'journey';
+  const subtitle = kind === 'practice' ? '练习' : '离线跟学';
   const fallback = kind === 'journey' ? staticJourney(data as Journey) : '此文件需要启用 JavaScript。';
   const body = JSON.stringify(data)
     .replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026')

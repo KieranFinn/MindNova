@@ -93,8 +93,9 @@ const box = page.getByRole('textbox', { name: '输入消息' });
 // 系统键盘会异步改变 WebView 高度。真实点按前等落点稳定，切勿重试一次可能已发送的提问。
 async function press(name) {
   const button = page.getByRole('button', { name, exact: true });
-  if (phone && name === '发送') {
-    await box.blur();
+  if (phone && ['发送', '创建分支', '创建区域'].includes(name)) {
+    if (name === '发送') await box.blur();
+    else await page.locator('input:focus, textarea:focus').evaluateAll(inputs => inputs.forEach(el => el.blur()));
     await soon(button).toBeEnabled();
     await button.evaluate(element => new Promise((resolve, reject) => {
       let position = '', start = performance.now(), since = start;
@@ -217,7 +218,10 @@ try {
     await press('创建分支');
     await soon(page.locator('.breadcrumbs .current')).toHaveText('光反应');
     await send(branchText);
-    await soon(answers.last().locator('.receipt')).toContainText('来源路径 2 条消息');
+    const receipt = answers.last().locator('.receipt');
+    const folded = receipt.locator('> summary .receipt-toggle');
+    if (await folded.isVisible()) await folded.click();
+    await soon(receipt).toContainText('来源路径 2 条消息');
     await drawer('打开探索工具');
     await soon(page.locator('.react-flow__node')).toHaveCount(2);
     await picture('图谱');

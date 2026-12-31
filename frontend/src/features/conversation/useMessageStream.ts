@@ -3,7 +3,7 @@ import { createStore } from 'zustand';
 import { ApiError, errorText, getMessages, isLost, sendMessage } from '../../shared/api';
 import { modelVersion } from '../../shared/modelIntent';
 import { CreationFailed, isCreating } from '../../shared/pending';
-import type { ConversationNode, FigureIntent, Message, StreamState } from '../../shared/types';
+import type { ConversationNode, Message, StreamState } from '../../shared/types';
 import { useEvent } from '../../shared/useEvent';
 import { rememberPage, type ThreadPage, type ThreadPages } from './pages';
 import { retainRows, without } from '../../shared/retain';
@@ -138,7 +138,7 @@ export function useMessageStream({ onRounds, onSettled, onRejected, forAnswer, r
   }, [endRead, onRounds, setStream, update, owner]);
 
   const send = useEvent(async (nodeId: string, prompt: string, existingRequestId?: string,
-    intent?: FigureIntent, inspiration?: StreamState['inspiration']) => {
+    inspiration?: StreamState['inspiration']) => {
     const content = prompt.trim();
     if (!content || live.current[nodeId]?.status === 'generating') return;
     const requestId = existingRequestId ?? crypto.randomUUID();
@@ -148,7 +148,7 @@ export function useMessageStream({ onRounds, onSettled, onRejected, forAnswer, r
     controllers.current.set(nodeId, controller);
     const output = createStore(() => '');
     const stream: StreamState = {
-      nodeId, requestId, prompt: content, content: '', status: 'generating', retryable: true, figureIntent: intent, inspiration,
+      nodeId, requestId, prompt: content, content: '', status: 'generating', retryable: true, inspiration,
     };
     setStream(nodeId, { ...stream, output });
     update(nodeId, page => {
@@ -177,7 +177,7 @@ export function useMessageStream({ onRounds, onSettled, onRejected, forAnswer, r
           readAhead:onAnswer ? budget.readAhead : undefined };
         return sendMessage(nodeId, content, requestId, text => {
           output.setState(value => value + text);
-        }, controller.signal, version, intent, inspiration?.token, nodeReview);
+        }, controller.signal, version, inspiration?.token, nodeReview);
       }, controller.signal);
       if (live.current[nodeId]?.output !== output) return;
       restoreSelection(nodeId);
@@ -241,15 +241,12 @@ export function useMessageStream({ onRounds, onSettled, onRejected, forAnswer, r
     if (!prompt) return;
     const prior = question?.context;
     if (prior?.referenceIds?.length) return { restricted: true } as const;
-    const intent: FigureIntent = same?.figureIntent ?? (prior?.figureId && prior.figureRevision
-      ? { figures: 'auto', figure: { id: prior.figureId, revision: prior.figureRevision } }
-      : { figures: 'off' as const });
     const source = same?.inspiration;
     const inspiration = source && owner?.id === nodeId && owner.regionId === source.regionId
       && (owner.adoptionVersion ?? null) === source.adoptionVersion ? source : undefined;
     return {
       restricted: false as const,
-      onConfirm: () => { void send(nodeId, prompt, id, intent, inspiration); },
+      onConfirm: () => { void send(nodeId, prompt, id, inspiration); },
     };
   });
 

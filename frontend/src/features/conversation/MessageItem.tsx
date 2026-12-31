@@ -8,7 +8,6 @@ import type { Anchor, EvidenceSpan, Message, StreamState } from '../../shared/ty
 import { FollowUps } from '../analysis/FollowUps';
 import { useTarget } from '../analysis/AnalysisAccess';
 import { markRange, rangeOf } from './locate';
-import { InlineAnswer } from '../interactive/InlineAnswer';
 import { HtmlContent } from '../interactive/html/HtmlContent';
 import { ContextReceipt } from './ContextDetails';
 import { isPending } from './useMessageStream';
@@ -113,7 +112,7 @@ export const MessageItem = memo(function MessageItem({
       {highlightedAt && !stale && !exact && <span key={highlightedAt} className="highlight-flash" />}
       {!waiting && (inline ? receipt : meta)}
       {waiting ? <Thinking label="正在准备回答…" /> : message.role === 'assistant'
-        ? <InlineAnswer text={content} messageId={message.id} requestId={message.requestId} complete={complete} streaming={streaming} />
+        ? <HtmlContent text={content} complete={complete} streaming={streaming} />
         : <HtmlContent text={message.content} complete={message.status === 'completed'} authored={message.role === 'user'} />}
       {streaming && !waiting && <PendingFooter branch={canBranch && !!trigger} />}
       {!inline && receipt}

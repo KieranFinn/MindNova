@@ -6,7 +6,7 @@
   min-height: var(--touch);
 }
 [data-shell="android"] :is(.icon-button, .tool-tabs button, .html-tools button,
-  .figure-attachment button, .capsule-input button) { min-width: var(--touch); }
+  .capsule-input button) { min-width: var(--touch); }
 [data-shell="android"] .capsule-input { height: var(--s-48); }
 [data-shell="android"] .source-banner {
   padding-block: 0;
@@ -25,8 +25,6 @@
 [data-shell="android"] .context-line { min-height: var(--s-32); }
 [data-shell="android"] .context-bar + .composer { padding-top: var(--s-4); }
 [data-shell="android"] .composer textarea { resize: none; }
-[data-shell="android"] .figure-attachment > span { flex: 1 1 0; min-width: 0; }
-[data-shell="android"] .figure-attachment button { min-height: var(--touch); }
 [data-shell="android"] :is(.graph-section, .replay-map) .react-flow__controls button {
   min-width: var(--touch);
   min-height: var(--touch);
@@ -81,7 +79,4 @@
   [data-shell="android"] .dock-html .html-bar { padding-bottom: var(--s-4); }
   [data-shell="android"] :is(.html-page:modal, .dock-html .html-page) { overflow-y: auto; }
   [data-shell="android"] :is(.html-page:modal, .dock-html .html-page) .html-surface { flex: 1 0 96px; }
-  [data-shell="android"] .dock-figure .figure-body:not(.expanded,.comparing) > .figure-heading {
-    position: static;
-  }
 }

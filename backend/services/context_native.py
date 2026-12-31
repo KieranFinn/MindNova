@@ -5,7 +5,6 @@ from time import perf_counter
 from domain.context_excerpt import LocalIndex
 from domain.context_policy import Restrictions, STRATEGY, pairs, permitted, select_task, study_links, task_kind
 from domain.evidence import content_revision
-from domain.figures import Instruction
 from domain.message import ContextTrace
 from domain.operation import fingerprint_of
 from domain.study import StudyChoice
@@ -48,7 +47,7 @@ class NativeContext(ContextManager):
         return permitted(visible, restrictions, study, allowed, receiver)
 
     async def plan(self, node_id: str, question: str | None = None, before: int | None = None,
-                   instruction: Instruction | None = None, study: StudyChoice | None = None,
+                   study: StudyChoice | None = None,
                    restrictions: Restrictions = Restrictions()) -> LocalPlan:
         start = perf_counter()
         question = question or ""
@@ -58,28 +57,18 @@ class NativeContext(ContextManager):
         visible = pairs(segments)
         receiver = self.study.receiver if self.study else "local"
         permitted_turns, blocked = await self._permit(node, visible, restrictions, study)
-        focus = instruction.focus if instruction else None
-        if focus and any(anchor.message_id in blocked for anchor in focus.anchors):
-            raise ConflictError("所选图示与本次排除的来源冲突，请取消追问图示或恢复该来源。")
         if blocked and openings and self.merge_repo:
             merged = await self.merge_repo.by_results(list(openings))
             if any(q.message_id in blocked for item in merged.values() for quotes in item.quotes.values() for q in quotes):
                 raise ConflictError("本次排除涉及必要的融合开头，请改在其他起点提问或恢复来源。")
-        task = task_kind(question, bool(focus))
+        task = task_kind(question)
         turns, task, targeted = select_task(permitted_turns, question, task)
-        if focus:
-            anchor_ids = {anchor.message_id for anchor in focus.anchors}
-            targets = [t for t in permitted_turns if t.key in anchor_ids]
-            if targets:
-                turns = targets
-                targeted = {targets[-1].key}
         # 只允许本轮任务选中的本支原件参与个人证据匹配。
         choice = study if turns and task not in ("new", "missing", "literal", "code") else None
         current = []
         if self.study and choice:
             current = [m for t in turns if t.answer.node_id == node_id for m in (t.question, t.answer)]
-        protocol = self.instruction_cost(instruction)
-        available, material = await self._budget(question, openings, protocol, choice, (node, current))
+        available, material = await self._budget(question, openings, choice, (node, current))
         if available < 0:
             return LocalPlan(segments, [[] for _ in segments], openings, 0, -available)
         path = _signature(segments)
@@ -90,7 +79,7 @@ class NativeContext(ContextManager):
         selected, available = allocate(self, segments, turns, task, targeted, restrictions, question, available, index)
         if selected.missing:
             return LocalPlan(segments, [[] for _ in segments], openings, 0, selected.missing)
-        output = self.output_cost(question, instruction, available)
+        output = self.output_cost(question, available)
         items = selected.items
         origins = {t.key: t for t in turns}
         study_versions = {seq: content_revision(text) for seq, text in zip(material.seqs, material.details)}
@@ -98,11 +87,6 @@ class NativeContext(ContextManager):
             if key in origins:
                 items.append({**origins[key].origin("study"), "evidenceSeq": seq, "revision": revision,
                               "studyRevision": study_versions.get(seq)})
-        if focus:
-            for anchor in focus.anchors:
-                if anchor.message_id in origins:
-                    items.append({**origins[anchor.message_id].origin("figure"), "figureId": focus.id,
-                                  "figureVersion": anchor.version, "figureRevision": focus.revision})
         for owner, (text, merge_id) in openings.items():
             items.append({"kind": "opening", "nodeId": owner, "mergeId": merge_id, "revision": content_revision(text)})
         linked = study_links(visible)
@@ -117,7 +101,7 @@ class NativeContext(ContextManager):
             "scope": fingerprint_of({"path": path}),
             "summaryCalls": 0, "localHits": index.hits, "localMisses": index.misses,
             "omittedSources": len(restrictions.sources), "omittedItems": len(restrictions.items),
-            "filteredTurns": len(visible) - len(turns), "protocolTokens": output + protocol,
+            "filteredTurns": len(visible) - len(turns), "protocolTokens": output,
             "prepareMs": round((perf_counter() - start) * 1000, 2),
         }
         return LocalPlan(segments, selected.recent, openings, available - output,

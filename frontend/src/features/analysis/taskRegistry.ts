@@ -3,7 +3,7 @@ import { UnconfirmedReceipt } from '../../shared/once';
 import { preferences } from '../../shared/preferences';
 import type { Target } from './AnalysisAccess';
 
-export const labels = { diagram: '图解', lesson: '图解', practice: '生题' };
+export const labels = { practice: '生题', studioDiagram: '图解' };
 export type Kind = keyof typeof labels;
 export type Source = { nodeId: string; regionId?: string; messageId: string; revision?: string };
 export type Result = { status: 'success' | 'failed' | 'cancelled'; message: string };
@@ -15,7 +15,7 @@ export type Job = Origin & {
 
 export function taskKey(kind: Kind, source: Source) {
   // 讲解和新图共用入口。
-  return JSON.stringify([kind === 'lesson' ? 'diagram' : kind, source.nodeId, source.messageId, source.revision]);
+  return JSON.stringify([kind, source.nodeId, source.messageId, source.revision]);
 }
 
 const pendingKey = 'mindnova.pending-analysis.v1';
@@ -68,7 +68,6 @@ function create(origin: Origin, owner: symbol, target: Target | null, phase: str
 export function startTask(kind: Kind, source: Source, target: Target | null, owner: symbol, phase: string) {
   if (!target) return;
   const job = create({ ...source, kind, startedAt: Date.now() }, owner, target, phase);
-  // 同回答的题与图相互引用。同步抢占，防止双击或两个视图重复发出请求。
   if (jobs.some(item => !item.result && item.nodeId === source.nodeId &&
     item.messageId === source.messageId && item.revision === source.revision)) return;
   const { signal } = job.controller;

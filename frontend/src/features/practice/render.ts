@@ -20,10 +20,9 @@ function historyGroup(parent:HTMLElement, name:string, title:string, fill:(panel
 }
 
 type Locate = (question:number, choice:number, order:number, attempt:number) => (()=>void) | undefined;
-type Inspect = (question:number, choice:number, order:number, attempt:number) => void;
 type Options = {
-  locate?:Locate; inspect?:Inspect; allowDispute?:boolean; pending?:number;
-  gaps?:Set<number>; scope?:string; failed?:boolean; supplying?:boolean; previous?:Practice;
+  locate?:Locate; allowDispute?:boolean; pending?:number;
+  scope?:string; failed?:boolean; supplying?:boolean; previous?:Practice;
 };
 
 function review(parent:HTMLElement, item:Question, picked:number, showQuestion:boolean,
@@ -111,7 +110,7 @@ function prompt(block:HTMLElement,item:Question,level:string,send:Send,aid?:stri
   }
 }
 
-/** 题卡在应用和独立文件中共用。按练习和轮次隔离，补到的路径只更新关联入口。 */
+/** 题卡在应用和独立文件中共用。按练习和轮次隔离，图解就绪后只更新关联入口。 */
 const controls = new WeakMap<HTMLElement, Options>();
 const bind = new WeakMap<HTMLElement, (options: Options) => void>();
 
@@ -122,15 +121,12 @@ function attach(box: HTMLElement, q: number, choice: number, index: number, roun
     lead.prepend(number);
   }
   const other = box.querySelector('details')!;
-  let locate: HTMLButtonElement | undefined, flag: HTMLButtonElement | undefined, gap: HTMLElement | undefined;
+  let locate: HTMLButtonElement | undefined, flag: HTMLButtonElement | undefined;
   let jump: (() => void) | undefined;
   bind.set(box, options => {
     jump = options.locate?.(q, choice, index+1, round+1);
     if (jump && !locate) locate = button(lead,'practice-locate','看这题的图解',()=>jump?.());
     if (!jump && locate) { locate.remove(); locate=undefined; }
-    if (options.gaps?.has(q) && !jump) {
-      gap ??= el(box,'div','practice-muted','这题还没有匹配的图解路径。');
-    } else if (gap) { gap.remove(); gap=undefined; }
     if (options.allowDispute && !flag) {
       flag = button(other,'practice-help practice-flag','这道题存疑，排除学习判断',()=>send({type:'dispute',question:q}));
       flag.title = '保留原题和作答，后续学习判断不再使用本题';
@@ -186,7 +182,6 @@ export function renderPractice(root:HTMLElement, deck:Deck, progress:Progress, s
       draw(feedback,last,i,manual || i!==cursor-1).toggleAttribute('data-arrive',manual || animate);
     }
     feedback.dataset.shown=String(i);
-    if (manual) latest().inspect?.(order[i],answers[i],i+1,last+1);
   };
   const trackKey = [cursor,done,retry,disputed].join('/');
   if (track.dataset.key!==trackKey) {

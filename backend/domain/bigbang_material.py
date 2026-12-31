@@ -1,6 +1,5 @@
-"""从真实问答、独立作答和手动实验提取小份对照材料。只在本次判断里持有原文。"""
+"""从真实问答和独立作答提取小份对照材料。只在本次判断里持有原文。"""
 import json
-import math
 import re
 from collections import defaultdict
 from dataclasses import dataclass
@@ -108,46 +107,6 @@ def _practice(turn: Turn, item: StudyFact) -> Moment | None:
                   payload, item.subject_id, ("matched" if choice == correct else "different",))
 
 
-def _numbers(raw: object) -> dict[str, int | float]:
-    if not isinstance(raw, dict):
-        return {}
-    return {name: value for name, value in list(raw.items())[:20]
-            if isinstance(name, str) and 0 < len(name) <= 64 and type(value) in (int, float)
-            and -1e100 < value < 1e100 and math.isfinite(value)}
-
-
-def _readings(raw: object) -> dict[str, int | float]:
-    if not isinstance(raw, list):
-        return _numbers(raw)
-    records = {}
-    for row in raw[:10]:
-        if isinstance(row, dict) and (label := excerpt(row.get("label"), 36)):
-            unit = excerpt(row.get("unit"), 20)
-            records[f"{label} ({unit})" if unit else label] = row.get("value")
-    return _numbers(records)
-
-
-def _experiment(turn: Turn, item: StudyFact) -> Moment | None:
-    info = item.evidence
-    start, end = _numbers(info.get("baseline")), _numbers(info.get("params"))
-    controls = tuple(sorted(k for k, val in end.items() if k in start and start[k] != val))
-    if not controls:
-        return None
-    title = excerpt(info.get("title"), 80)
-    payload: dict = {"实验": title, "初值": start, "调整后": end, "变化量名称": list(controls)}
-    if before := _readings(info.get("baselineOutputs")):
-        payload["同一模拟时刻的初值读数"] = before
-    if output := _readings(info.get("outputs")):
-        payload["记录的输出"] = output
-    if (clock := _numbers(info.get("state")).get("time")) is not None:
-        payload["模拟时刻"] = clock
-    key = fingerprint_of({"实验": title, "对照": end})
-    # 内容结构相同而修订号变化，仍可比较同一组参数。
-    frame = f"{item.subject_id}:{info.get('framework') or info.get('figureVersion', item.version)}"
-    return Moment(turn, item.seq, naive_utc(item.at), "experiment",
-                  terms(title + " " + turn.question.content[:220]), _tags(title), key, payload, frame, controls)
-
-
 def materials(nodes: list[Node], messages: list[Message], events: list[StudyFact], steps: dict[str, int]
               ) -> tuple[list[Moment], list[str]]:
     active = {n.id: n for n in nodes if not n.virtual}
@@ -176,14 +135,12 @@ def materials(nodes: list[Node], messages: list[Message], events: list[StudyFact
         if item.kind == "practice.answered":
             known.extend(excerpt(item.evidence.get(k), 280) for k in ("explanation", "answerWhy"))
             row = _practice(turn, item)
-        elif item.kind == "figure.experiment":
-            row = _experiment(turn, item)
         else:
             continue
         if row:
             stream.append(row)
     stream.sort(key=lambda x: (x.at, x.seq, x.turn.id))
-    # 一次动作的多份投影、复制的问题或滑回相同的实验输入只作一份证据。
+    # 一次动作的多份投影、复制的问题只作一份证据。
     distinct = {}
     for row in stream:
         distinct.setdefault(row.signature, row)
@@ -198,7 +155,7 @@ def reading(moment: Moment, aliases: dict[str, str], node: Node) -> dict:
         "问题编号": aliases[turn.question.id], "回答编号": aliases[turn.answer.id],
     }
     if moment.payload:
-        data["这次作答" if moment.action == "practice" else "这次实验"] = moment.payload
+        data["这次作答"] = moment.payload
     return data
 
 

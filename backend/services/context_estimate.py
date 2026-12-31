@@ -9,7 +9,6 @@ from domain.node_basis import BasisStore
 from services.context_native import LocalPlan
 from services.node_preview import node_preview
 from domain.study import StudyChoice
-from domain.figures import Instruction
 from services import prompts
 from services.context_manager import MIN_BLOCK_TOKENS, ContextManager, ContextPlan
 from services.errors import NotFoundError
@@ -17,7 +16,7 @@ from services.visibility import require_node
 
 # question 这个问题；opening 融合摘要；own 本节点原文；source 来源路径原文；
 # summary 较早内容的摘要；left_out 放不下、也没有摘要的
-PartKind = Literal["question", "opening", "own", "source", "summary", "left_out", "figure", "study"]
+PartKind = Literal["question", "opening", "own", "source", "summary", "left_out", "study"]
 # 还没写的摘要只能猜它多长。提示词里要求不超过 300 字
 UNWRITTEN = 300
 
@@ -57,7 +56,7 @@ class ContextEstimator:
 
     async def estimate(
         self, node_id: str, question: str,
-        request_id: str | None = None, instruction: Instruction | None = None,
+        request_id: str | None = None,
         study: StudyChoice | None = None,
         restrictions: Restrictions = Restrictions(),
         *, include_preview: bool = False,
@@ -65,11 +64,6 @@ class ContextEstimator:
         text = question.strip()
         cost = self.contexts.cost_text
         parts = [ContextPart("question", cost("user", text))] if text else []
-        if instruction:
-            opening = await self.contexts.opening_cost(node_id)
-            instruction = self.contexts.afford(instruction, text, opening)
-            if instruction:
-                parts.append(ContextPart("figure", self.contexts.instruction_cost(instruction), title=instruction.title))
         await require_node(self.contexts.node_repo, node_id)
         before = None
         if request_id:
@@ -83,7 +77,7 @@ class ContextEstimator:
                 if node:
                     end = await self.contexts.study.store.boundary(node.region_id, node_id, original[0].id)
                     study = replace(study, cutoff=end)
-        plan = await self.contexts.plan(node_id, text or None, before, instruction, study, restrictions)
+        plan = await self.contexts.plan(node_id, text or None, before, study, restrictions)
         if plan.output_tokens:
             parts[0] = replace(parts[0], tokens=parts[0].tokens + plan.output_tokens)
         parts += [

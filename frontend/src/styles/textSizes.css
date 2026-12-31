@@ -13,10 +13,10 @@ body {
 .left-sidebar, [data-size-sample="left"] { --text-scale: var(--size-left, 1); }
 .conversation-seat, [data-size-sample="chat"] { --text-scale: var(--size-chat, 1); }
 .right-sidebar, [data-size-sample="right"] { --text-scale: var(--size-right, 1); }
-:is(.conversation-figure, .figure-body, .practice-origin, .practice-card, .diagram-stack, .diagram-reader, [data-size-sample="study"]) {
+:is(.studio-page, .practice-origin, .practice-card, .diagram-stack, .diagram-reader, [data-size-sample="study"]) {
   --text-scale: var(--size-study, 1);
 }
-:where(.left-sidebar, .conversation-seat, .right-sidebar, .conversation-figure, .figure-body,
+:where(.left-sidebar, .conversation-seat, .right-sidebar, .studio-page,
        .practice-origin, .practice-card, .diagram-stack, .diagram-reader, [data-size-sample]) {
   --f-12: max(10px, calc(var(--base-12) * var(--text-scale)));
   --f-13: calc(var(--base-13) * var(--text-scale));

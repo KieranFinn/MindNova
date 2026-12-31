@@ -36,22 +36,6 @@ class DBUnitRelation(Base):
     origin = Column(String, nullable=False)
 
 
-class DBCaseSource(Base):
-    """案例语义与现场修订分开，旧版只按已有的明确证据定位。"""
-    __tablename__ = "mel_sources"
-    case_id = Column(String, primary_key=True)
-    question_id = Column(String, nullable=False)
-    question_version = Column(Integer, nullable=False)
-    source_revision = Column(String, nullable=False)
-    figure_version = Column(Integer, nullable=False)
-    framework = Column(String, nullable=False)
-    case_version = Column(Integer, nullable=False)
-    mel = Column(Integer, nullable=False)
-    mgl = Column(Integer, nullable=False)
-    player = Column(Integer, nullable=False)
-
-
-
 class DBUnitReceipt(Base):
     """本机摘录的去重游标，不保留原文或用户历史。"""
     __tablename__ = "mkl_receipts"

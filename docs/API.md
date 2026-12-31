@@ -150,7 +150,7 @@ Mac 当前开发版和 Android 1.25.0 只维护[图谱位置](#图谱位置)和�
 | `GET /nodes/{node_id}/messages` | 这个节点自己的消息，按 `seq` 排序，不含祖先的。每条带正文版本 `revision`，可与引用的版本核对。可传 `regionId` 校验所属区域 |
 | `POST /search/messages` | 查本机已保存的问答，传 `{query, nodeId, regionId?, offset?, limit?}`，返回 `{items, more}`。明确指定 `nodeId: null` 才会搜索全部对话 |
 | `GET /nodes/{node_id}/messages/{message_id}/context` | 按完整回答的发送记录和当前可见范围核对依据，返回 `entries`（来源、原文短摘及截短标记）与 `unavailable` 数量。不重新选材。找不到完整回答返回 404，旧记录不可核验返回 409 |
-| `POST /nodes/{node_id}/messages` | 提问。传 `{content, requestId}`，可带 `figures` 和 `figure`，加 `?stream=v2` 使用下面的推送格式 |
+| `POST /nodes/{node_id}/messages` | 提问。传 `{content, requestId}`，加 `?stream=v2` 使用下面的推送格式 |
 | `GET /nodes/{node_id}/requests/{request_id}` | 按请求编号查结果，断线重连时用 |
 
 推送格式：
@@ -167,7 +167,6 @@ data: {"code": "llm_interrupted", "message": "给人看的说明"}
 ```
 
 - 回答完整存好之后才发 `done`。没收到 `done` 时，先在原节点按 `requestId` 只读核对提问和回答。只有提问原文一致且回答已完成，才可认定成功。读取失败时先重试读取。不要自动补发提问。
-- 交互图示在本机逐块核验。v2 的 `delta` 或 `done` 可含 `readyFigures`，例如 `[0,2]` 表示本帧新增许可的两个槽位。它们只对同一请求的当前回答有效。预览不能写版本，也不能作为追问目标。围栏末行没有换行时，由 `done` 确认。没有许可的槽位等正式列表返回后再显示。
 - `request_id` 由客户端生成。用户主动重试时沿用原编号和原问题。已经完成的直接返回 `done`，未完成的重新生成，不会多出一条提问。新的输入框草稿与重试互相独立。
 - 同一个节点正在生成时，再提问返回 409。
 - 不加 `?stream=v2` 时使用最早的格式：纯文本数据，以 `[DONE]` 结束。
@@ -188,9 +187,9 @@ data: {"code": "llm_interrupted", "message": "给人看的说明"}
 
 | 字段 | 含义 |
 |---|---|
-| `kind` | `question` 本次问题、`turn` 历史问答、`excerpt` 原句摘录、`study` 学习记录、`opening` 融合开头、`figure` 指定图示 |
+| `kind` | `question` 本次问题、`turn` 历史问答、`excerpt` 原句摘录、`study` 学习记录、`opening` 融合开头 |
 | `nodeId`、`title`、`messageId`、`seq`、`role` | 定位来源。学习记录指向关联回答，融合开头不绑定消息。无对应值的可选字段为 `null` |
-| `quote`、`shortened` | 最多 240 个 Unicode 码点的节选和截短标记。图示只定位来源，正文为空 |
+| `quote`、`shortened` | 最多 240 个 Unicode 码点的节选和截短标记 |
 | `revision`、`start`、`end` | 直接摘自消息时给出该消息的正文修订和从零起算、左闭右开的 Unicode 码点区间。跳转前还要核对当前修订 |
 
 旧版卡片不会重新读取。学习记录须仍有原接收方的授权。历史摘录限于当时发送的区间。来源发生变化时跳过，缺少整条提问的核验条件或路径变化时返回 409。
@@ -219,7 +218,6 @@ Mac 客户端展开时可选传 `includePreview: true`。本机计划额外返�
 |---|---|
 | `question`、`opening` | 这个问题、融合摘要。一定带 |
 | `own`、`source` | 本节点、来源路径的原文。`through` 和 `seq` 是看得到来处的哪条回答为止 |
-| `figure` | 本轮的可选图示规则，或指定图示的参数与局部修改规则 |
 | `study` | 仍获授权的学习记录。预览可含 `studyDetails` |
 | `summary` | 当前策略使用较早材料的原句摘录，无需调用摘要模型。旧策略中指摘要 |
 | `left_out` | 较早的 `count` 条材料放不下 |
@@ -273,93 +271,49 @@ Mac 1.20.1 内置模型的预测在绑定来源回答时附 `studyProof`，用�
 
 预测不写入节点、消息或真实胶囊。服务端短暂保留回执结果，重取须复用相同参数和请求号。已过期的回执不再触发模型。客户端分开保存已确认建议和用户编辑，重新打开历史对话不会自动补发请求。
 
-### Mac 版的图解、连续练习和案例
-
-1.17.3 在 `kind="chart"` 中增加[固定轮数的轨迹](languages/mgl.md#固定轮数的轨迹)。当 `logic.trace` 存在时，它指定折线所跟踪的状态，`values` 为默认参数下的轨迹。播放器按当前参数重算，保存时只传参数和播放状态，不传 `series`。请求地址、费用确认与旧数列图不变。
-
-Mac 本地开发版沿用图解接口。动态模型在 spec 增加 `logic` 和 `narration`，现场可含 `series`。三维 `repeat:"series"` 在入库前展开为受限公式，数值控件的 `range:"series"` 表示按当前数列扩展边界。对应协议、边界和恢复见 [MGL 2.0 与 MEL](languages/mgl.md)。旧图主动重建用 `POST /nodes/{node_id}/figures/{figure_id}/lesson?rebuild=true`，请求体沿用原讲解入口。重建与普通补讲解分别核对操作指纹。需核对图的修订号和原回答，成功才替换当前图。普通打开旧图不会发送请求。
-
-MGL 的[终止检查与 MEL 理由修复](languages/mgl.md#终止和恢复)沿用原校验错误、回执和图解字段。图解或重建时，终止失败或选择理由校验失败可返回局部修复提示。草稿有效时，原请求编号不能消费它。相同上下文再次发起的新请求可消费一次草稿，只请求终止规则或选择理由补丁。补丁失败时本次请求结束，不回退到全量模型调用。
-
-`GET /nodes/{node_id}/figures/{figure_id}/predictions` 返回当前框架各实验的个人复习状态，限最近 100 条记录。`POST /nodes/{node_id}/figures/{figure_id}/predictions` 提交 `{requestId,framework,version,probeId,choice,params,series?}`，可传查询参数 `regionId`。只允许 `lt/eq/gt`，不接收标准答案或评分。服务端重算后返回 `{seq,matched,observed:{left,right,relation}}`。独立胶囊的 seq 为 0。重复提交以请求编号去重，版本冲突返回 409，无效输入返回 422。该操作不修改图或图版本。详见[实验协议](languages/mgl.md#对照实验)。
+### Studio 图解与连续练习
 
 普通对话默认使用纯文字回答。用户明确要求成品 HTML 时，可以在回答中返回单文件页面。图解与首批练习由用户点击生成。保存有效作答后默认按需连续补题，可在当前组暂停。手动续题仍由用户点击。图解和生题分别按 `illustration` 和 `practice` 分配，按回答截断可见前文。生成请求的共同字段为 `{requestId,regionId,messageId,revision,modelVersion}`。`revision` 是该回答的 16 位内容修订标识。
 
 | 接口 | 作用 |
 |---|---|
-| `POST /nodes/{node_id}/illustrations` | 传共同字段。一次模型调用先返回画面，再给讲解。可用的图和请求回执先保存，讲解通过校验后再更新同一图号。响应返回主图，附加视角通过图列表读取 |
-| `POST /nodes/{node_id}/figures/{figure_id}/lesson` | 传 `{requestId,regionId,figureRevision,modelVersion}`。查询参数 `part` 可选 `story` 补讲解（默认，兼容旧请求）、`rebuild` 重建、`probes` 出预测题和 `paths` 关联练习。每项最多一次模型调用，失败保留已有图 |
-| `GET /settings/graphic-packs` | Mac 专用。返回包源域名 source（空表示本机）和 items 列表，含 id、标题、说明、字节数、部件数及 available / installed / invalid 状态 |
-| `POST /settings/graphic-packs/{key}`、`DELETE /settings/graphic-packs/{key}` | 添加或移除单个已知包，返回更新的目录。不接受任意 URL、文件路径或执行代码。缺少包源或未知包返回 404，校验或下载失败返回 422，读写失败返回 503 |
+| `POST /nodes/{node_id}/illustrations/studio` | 传共同字段。每条回答只生成一份，返回图解记录与 html。请求重传沿用原编号，重复创建返回 409。模型未返回完整页面时返回 502，不自动重发。 |
+| `GET /nodes/{node_id}/illustration-runs` | 查询参数 `regionId`。仅返回 Studio 目录，含 id、nodeId、messageId、revision、variant、model、firstMs、totalMs、outputBytes 和 tokens。 |
+| `GET /nodes/{node_id}/illustration-runs/{key}` | 查询参数 `regionId`。读取记录及 html。核对区域、节点与回答修订，失效返回 404。 |
+| `GET /nodes/{node_id}/illustration-runs/{key}/notes` | 查询参数 `regionId`。按保存时间倒序返回该图解的本机步骤。 |
+| `POST /nodes/{node_id}/illustration-runs/{key}/notes` | 查询参数 `regionId`。传 `{requestId,kind,position,fields,look,why}`。保存步骤用 checkpoint，预测用 prediction 并带 question、chosen、expected、reason。练习关联用 review 并带 practiceId、questionId，必须是同源且已作答的有效题。相同编号重传幂等，内容冲突返回 409。 |
 | `GET /nodes/{node_id}/practices` | 查询参数 `regionId`。返回标题、组号、来源回答与修订号等目录字段，不返回试题或作答 |
-| `POST /nodes/{node_id}/practices` | 传共同字段。新一组或续题另传最新组的 `previousId`。单批追加保留 `refill={count,revision,automatic,scope:'focus_once'}`。连续练习用 `refill={count,revision,automatic:true,scope:'continuous',lead,batch,coached}`。无可用框架时一次聊天模型调用，有框架时最多两次 |
+| `POST /nodes/{node_id}/practices` | 传共同字段。新一组或续题另传最新组的 `previousId`。单批追加保留 `refill={count,revision,automatic,scope:'focus_once'}`。连续练习用 `refill={count,revision,automatic:true,scope:'continuous',lead,batch,coached}`。每次一批，至多一次模型调用 |
 | `POST /nodes/{node_id}/practices/{practice_id}/coach` | 传 `{regionId,revision,localRevision?,modelVersion?,memoryGb?,idleSeconds?}`。本机分析带 `localRevision`，显式授权的 `coach` API 只带 `modelVersion`。结果 `{applied}`，过期或重复调用不重新分析 |
 | `GET /nodes/{node_id}/practices/{practice_id}` | 查询参数 `regionId`。返回题库 `items`、各轮已答选项 `rounds`、显示顺序 `orders`、辅助记录 `helps`、存疑题目 `disputed`、本轮已答数 `cursor` 及续题许可条件 |
-| `PUT /nodes/{node_id}/practices/{practice_id}` | 传 `{requestId,regionId,revision,kind,questionId?,optionId?,caseId?,caseStep?}`。动作包括 `pick`、`hint`、`reveal`、`retry`、`dispute`。返回带新进度的题库。透传相同请求号及原动作可以核对刚才的提交 |
-| `GET /nodes/{node_id}/practices/{practice_id}/coverage` | 展开关联清单后按 `regionId` 查询。返回同源回答中从指定组向前最多三组的已答题图解引用、待答题关联与缺口数量，不返回答案或待答题顺序 |
-| `GET /nodes/{node_id}/practices/{practice_id}/cases` | 查询参数 `regionId`。读取该组所有适用的案例路径，含题号、图号、结构标识、`walk`、错误选项定位、前置案例、现场及其修订号 |
-| `PUT /nodes/{node_id}/practices/{practice_id}/cases/{case_id}` | 传 `{regionId,revision,state}`，保存这条案例自己的进度、视角和参数，返回新 `revision` |
-| `POST /nodes/{node_id}/practices/{practice_id}/cases/{case_id}/open` | 用户主动查看已答题关联案例，传 `{requestId,regionId,attempt,number,step}`。轮次、显示题号从 1 起，步骤从 0 起。自动播放和历史回放不调用 |
+| `PUT /nodes/{node_id}/practices/{practice_id}` | 传 `{requestId,regionId,revision,kind,questionId?,optionId?}`。动作包括 `pick`、`hint`、`reveal`、`retry`、`dispute`。返回带新进度的题库。透传相同请求号及原动作可以核对刚才的提交 |
 
-- 图示记录增加 `framework`。主图与补充视角各有唯一图号，依次占回答的槽 16 至 20。旧槽位 0 至 15 继续读取。重建与补讲解更新主表，定位信息只保留初次出现和追问。三维对象的 `color` 与 `flowColor` 支持 `auto`、`accent`、`secondary`、`warm`、`muted`、`ink` 或明确的十六进制色。
-- `items` 中题目与选项均有固定的 `id` 和 `version`。首批目标五题，材料不足可少于五题，兼容原六题。客户端只消费已确认的出题顺序和补题条件。题号 `question` 使用原题数组从零起算的下标，`questionId` 是实际题目编号，二者都不随出题顺序改变。`targets` 按选项编号映射到讲解步骤下标，旧数据在读取时按历史位置转换。`fromCase` 只能引用同题先前已验证视角的结论。状态变更重传同一修订和结果时只确认已成功写入的那次操作。读取与保存不用模型。
-- 付费回执动作分别为 `illustration` 和 `practice`。当图解回执带有 `phase=drawn` 时，图已提交，可按原消息读取并操作。此时讲解可能仍在生成，断线或停止后保留图。生题进入第二阶段时可见 `phase=paths`。续题可另附最多两个考点名称及方向，不发具体选择、分数、用时和个人操作历史。[连续练习](features/practice.md#补题和费用)只在当前组可见、未暂停且有效作答已保存后按需触发，不累计每日批次。每批独立核验模型、来源、题库和请求回执。
+- 会话图解只提供 Studio。旧版生成、图形编辑、案例、图形包接口已移除，不转换旧数据。普通 HTML 与静态图示独立。
+- 付费回执动作分别为 `illustration` 和 `practice`。续题可另附最多两个考点名称及方向，不发具体选择、分数、用时和个人操作历史。[连续练习](features/practice.md#补题和费用)只在当前组可见、未暂停且有效作答已保存后按需触发，不累计每日批次。每批独立核验模型、来源、题库和请求回执。
 - `refill.count` 为原题库长度，`refill.revision` 是作答修订号。连续模式要求最新组首轮的有效新作答，剩余数量不超过 `lead`（1–8），计划题量 `batch` 为 2–5，`coached` 表示是否允许引用本机选出的考点和方向。服务端重新检查当前进度，避免同一进度重复追加。单组空间不足两题时返回新组，旧题保留。单次模式仍至多两题。
 - 练习分析只可调整未展示题的顺序，沿用当前作答修订号。进度中仅另存建议位置、题号、方向及最近补题时的游标。不会把分析原文、用时或草稿写进学习记录。等候补题期间的作答优先，合并前重读最新题序，冲突时保留已有进度。
 - 静态图 `GET /diagrams/{diagram_id}/export` 在 Mac 上可带本机配色参数 `palette`。首字符为 `l` 或 `d`，后接 9 组各 6 位的十六进制颜色。缺省仍支持原有浅色文件。此接口只生成无脚本 HTML。
 
-### 对话内嵌交互式图示
+### Studio 脚本
 
-> 下列自动配图模板与示例为早期协议记录。当前 Mac 版用上方按回答生成的图解和练习，保留当前现场和追问定位。
+Android 和 Mac 的 Studio 预览在隔离文档内提供 `MN`，不修改原 HTML 或回执。普通回答中的 HTML 不注入此接口。手势见[主题图操作](features/figures.md#主题图操作)。
 
-提问和估算上下文使用相同的可选字段。客户端在两次请求中传相同的 `figures`、`figure`，估算就会计入实际交给模型的规则和参数。
+- `MN.camera(canvas, draw, {yaw, pitch, zoom, mode})` 绑定已挂载的 Canvas 或 SVG，立即调用 `draw(view)`，在视角、尺寸和主题变化后重绘。选项可省略，默认三维，`mode: '2d'` 只平移缩放。视角含弧度 `yaw/pitch`、倍率 `zoom`（0.2 至 8）、以 CSS 像素计的平移 `x/y` 和尺寸 `width/height`。`view.project(x,y,z)` 做正交投影，世界原点居中、Y 向上、Z 向观察者，返回画布坐标和深度。在只有一个画布的 `.mn-stage` 中，`mode:'2d'` 且未指定位图宽高时，宿主按显示尺寸与像素密度调整位图，提供已按 CSS 像素缩放的 `view.ctx`。已指定尺寸、SVG、自行调整像素或其他模式仍由调用方管理。返回对象提供 `redraw()`、`reset()`、`destroy()`。重复绑定会解除旧绑定。
+- 相机可选 `worldWidth` 表示倍率为 1 时的世界宽度。只有使用 `view.project` 或自行应用视角的网页才能正确跟随。未给世界宽度和路径的密集投影如果首帧挤在中心，预览会尝试一次性定标。二维绘制只读取宽高时，预览可补平移缩放。
+- 镜头路径选项示例为 `shots:[{at:0,target:[0,0,0],zoom:1},{at:1,target:[80,0,0],zoom:1.6},{at:2,target:[0,0,0],zoom:1}]`。最多读 128 项，至少两项有效才显示「跟随」。`at` 是时间轴位置，可用小数。`target` 为居中的世界坐标，可分别给出倍率和角度。调用方在时间轴回调中先更新场景，再调 `camera.redraw()`，投影才会应用当前镜头。相邻镜头按平滑曲线插值，倒拖与正放使用同一位置。
+- 加载时对 `.mn-stage` 中唯一的未绑定 Canvas 或 SVG 补上平移和缩放。元素可用 `data-mn-static` 关闭此行为。标准单画布默认宽度 100%、高度 360 CSS 像素，页面可覆盖。只有一个标准图形区时，`#mn-player` 中的讲解置于图形上沿，播放条移至图形下沿。
+- `MN.timeline`、`MN.player`、`Studio.plot.draw` 和 `Studio.scene.update` 的讲解可返回 `{look:"看弯管里留下的水",why:"这段水挡住了臭气，叫作水封。",at:[0.3,0.6]}`。`look` 和 `why` 为纯文本。可选的 `at` 是从画布左上角起算的宽高比例，`Studio.scene` 改用三维世界坐标 `[x,y,z]`。二维图推荐在绘制目标时调用 `MN.focus(ctx,x,y)`，传同一个画笔和目标中心的局部坐标。它会应用当前绘图变换，优先于 `at`。目标缺失、非数值或超出可见范围时不画定位圈。时间轴可用 `track.explain(data)` 在暂停重绘时同步讲解。`intro` 选项只在起点覆盖返回值。旧字符串仍可显示，预览对部分旧图的处理见[主题图操作](features/figures.md#主题图操作)。
+- `MN.timeline(n, (i,u,t,seconds)=>说明, ms)` 以 `n` 个关键帧定义连续演示。省略时长时按段数估算。每段时长限制为 150 至 60000 毫秒。播放和拖动均按 `t=i+u` 计算，`i` 为从 0 起的当前帧，`u` 为到下一帧的比例。终点为 `(n-1,0,n-1)`。例如从 0 到 100 再到 40 的位移可取 `[0,100,40]` 中第 `i` 项与第 `min(i+1,2)` 项按 `u` 插值。每次都要从当前位置重算，允许倒拖。
+- 时间轴的第三个参数也可传对象。用 `stepMs` 指定每段毫秒数，或 `totalMs` 指定整场毫秒数。旧数字参数和 `ms` 沿用单段含义，至少四段、数值不低于 8000 且均分后不高于 5000 毫秒时按误传的整场时长估算。明确指定 `stepMs` 可避免推断。无动作信息且未指定新时长的长序列可以按进度调节节奏。
+- `actions` 按段传入动作名或对象。如 `{actions:['focus','compare',{type:'swap',distance:3},'conclusion']}` 对应五个关键帧。也可以用 `const plan=MN.sequence()`，依次调用 `plan.highlight()`、`plan.compare(a,b)`、`plan.swap(i,j)`、`plan.focus()`、`plan.explain(text)`、`plan.exception()`、`plan.motion(stepMs)` 或 `plan.conclusion()` 记录节奏，再把 plan 作为第三参数。调用方按同一顺序绘制动作。每项可用 `stepMs` 指定权重，有整场预算时按比例分配。回调的 `seconds` 是当前画面在原演示中的秒数，可据此计算各部件的独立转速。切换节奏、倍速不改变当前画面，倒拖仍得到同一状态。
+- 旧接口 `MN.player(n,i=>说明,ms)` 只在整数步调用绘制函数。两种播放器共用 `#mn-player`，首次立即绘制，再次创建会停止上一条。返回对象提供 `play()`、`pause()`、`seek(t)`、只读 `position`、`elapsedMs`、`durationMs` 和可调 `speed`（0.25 至 4）。离屏冻结。参数错误或绘制函数异常会触发原预览错误提示，不自动请求模型。
+- `Studio.plot({steps,stepMs,height,draw(ctx,w,h,t,colors,seconds)})`。在正文末尾调用，宿主准备二维画布，传入 CSS 像素宽高、0 至 steps 的连续时间和主题色。绘制函数返回讲解。返回值为时间轴。`plot` 和 `scene` 均接受上述 `actions`、`stepMs` 和 `totalMs`。
+- 可编辑的二维图也接受 `Studio.plot({fields:[{key:'n',label:'数量',value:3,integer:true,min:1,max:12}],build({n}){return {steps:n,draw(ctx,w,h,t){ctx.fillRect(0,0,w*t/n,30);return '进度 '+Math.floor(t)}}}})`。最多六个字段。数值数组支持 `minCount`、`maxCount`，单选用 `options:[{value:'first',label:'首元素'},{value:'last',label:'末尾元素'}]`。启动和提交时 `build` 返回一套新的绘图与时间轴选项。输入校验失败时不替换当前时间轴。
+- `Studio.quickSort({values:[8,3,7,1,9,3,2],pivot:'last'})` 生成带参数栏的升序二路快速排序。首元素选项为 `'first'`。数据范围、计数见[主题图操作](features/figures.md#主题图操作)。
+- 三维入口 `Studio.scene({chapters,span,minHeight,ms,shots,init(s),update(t,s,i,seconds)})` 使用 Three.js。初始化可调用 `s.box/ball/rod/path/group`，更新时按连续时间 t 和章节下标 i 移动物体，用 `s.label` 标注，返回讲解。镜头数组每行为 `[t,x,y,z,zoom,azimuth,elevation]`，角度用弧度。专用入口 `Studio.shield({pressure,flow,captions})` 以 kPa 读数、0 至 1 的示意渗流强度与四句讲解驱动同一播放器。无法创建 WebGL 2 上下文时显示提示，保留源码。
+- 两种播放器点播放后默认循环。1 倍速下旧播放器末步停留一个步长，连续时间轴的末帧停留一秒。连续时间轴有至少三个关键帧时可循环相邻两帧之间的区间。`seek(t)` 暂停并按新位置更新区间。绘制函数需支持从终点返回起点，操作见[主题图操作](features/figures.md#主题图操作)。
 
-- `figures` 取 `auto`、`prefer` 或 `off`。`auto` 根据本轮问题选择有关的模板，由对话模型判断图示是否帮助理解。`prefer` 明确希望画图，仍可在不适合时只回答文字。`off` 关闭生成。两个字段都省略时兼容旧客户端，等同 `off`。文本要求不画图、输入预算过小时省去可选规则。
-- 追问前先写完待保存的调节，再传 `"figure":{"id":"…","revision":2}`。这只授权本轮访问本节点的指定图示，省略 `figures` 时按 `auto`，和 `off` 同传返回 422。模型得到图种、有效数值参数、已有进度和经过校验的函数表达式。编号、视角、标签和自定义程序留在本机。问题和回答的小票记下 `figureId`、`figureRevision`，不能据此在后续轮次自动授权。
-- 对选中图示进行解释时，本机会按现有参数复算梯度下降、太阳系日地二体周期、傅里叶谐波和神经网络输出，并把读数计入本轮上下文预算。部分询问收敛和日地质量的短问题会等待短答核验。若发现明确的数值矛盾，显示标有“本机核算”的结果。详见[图示引擎说明](features/figures.md)。
-- 图示沿用普通对话的 `delta`，随正文流出，无单独生成调用。完整的回答与该轮图示一起提交，成功后发 `done`。中断时保留收到的原文，不新建图示，不更改被追问的图。相同 `requestId` 重放已完成的回答只返回回执。重试中断的追问仍需明确指定原图和原修订号。
-- 回答中每幅图独占一个 `mindnova` 反引号围栏，内部只有一个 JSON 对象。图示块在原文中保留，后续对话、摘要和报告只读其周围正文。普通代码块里的示例不算图示。每条回答最多处理前 8 个槽位，单个 JSON 去掉两端空白后最多 16 KiB。缺失闭合行、重复字段、未知字段、非法参数和越权修订只会跳过该槽，不影响其余图示与正文。
-
-以下是两个段落之间的图示块。
-
-```mindnova
-{"kind":"gradient","params":{"rate":0.2,"x0":4,"curvature":1.5}}
-```
-
-追问时模型只能给一块 `{"kind":"patch","params":{"rate":2}}` 形式的变更。`params` 填需要改变的绝对新值，只做局部合并。单纯询问原因时禁止修改。要求调参并解释时，可以同时附上修订和解释。明确点名参数时，若回答额外改动了其他参数，则整块跳过。原图与进度保持原样。
-
-| 接口 | 作用 |
-|---|---|
-| `GET /nodes/{node_id}/figures` | 本节点的图示，按首次出现的顺序返回数组。每项含 `{id,nodeId,revision,version,spec,state,anchors}` |
-| `PUT /nodes/{node_id}/figures/{figure_id}` | 传 `{requestId,revision,action:"draft",state}`，完整替换最新现场。读写可带 `regionId` 校验区域 |
-
-每个 `anchors` 项为 `{messageId,slot,version}`，对应一条回答里从 0 开始计数的围栏及其生成版本。非法图示也占原槽位。`spec` 保存基础描述。`state` 只保存客户端提交的现场字段，各字段均可选。`params` 里只能出现该图种的数值参数。`time` 是模拟秒数，`step` 是整数步号，范围都为 0 至 1,000,000。提供 `view` 时须包含 `{x,y,zoom,yaw,pitch,selected}`，平移和角度在 −10 至 10 之间，缩放在 0.25 至 10 之间，选中编号在 −1 至 1,000,000 之间，−1 表示未选中。
-
-`revision` 和 `version` 从 1 开始。每次写入都会递增 `revision`。自动保存现场不改变 `version`，重建、更新讲解或应用模型修订才递增它。编号用于追问、来源与学习记录核对。每张图只保留最新一份结构和现场。
-
-Mac 1.20 升级时清除旧快照中的图示内容和状态，保留初始与追问锚点。`GET .../versions` 已移除，旧的 `save`、`restore` 或额外 `version` 字段会被拒绝。独立 HTML 导出仍在本地完成。
-
-同一图示重发相同 `requestId` 和内容时只返回当前图示。复用编号修改其他内容返回 409 `request_reused`。修订号过期返回 409 `figure_changed`。追问进行中暂时禁止修改目标图，返回 409 `figure_busy`，同节点的其他图仍可操作。未再次指定中断追问的目标返回 409 `figure_required`。节点被冻结时只读。图示不属于当前节点时返回 404。非法状态或操作组合返回 422。删除节点会清理关联图示、来源和修改凭据。
-
-#### 早期预览版图示描述
-
-以下图种仅供辨认早期数据。新图使用 `flow`、`tree`、`network`、`chart` 和 `scene`，具体字段见[场景校验](../backend/domain/scene_spec.py)。
-
-`spec` 必填 `kind`，可带 1 至 80 字标题 `title` 及 `params`。参数范围和默认值由 [服务端校验表](../backend/domain/figure_specs.py) 定义。下表列出可选参数和图种专用的顶层字段。
-
-| 图种 | 数值参数 | 顶层字段 |
-|---|---|---|
-| `gradient` | `rate,x0,curvature` | 二次函数的梯度下降 |
-| `solar` | `speed,earthMass,velocity` | 播放倍率、地球质量倍率和初速倍率 |
-| `fourier` | `terms,frequency,amplitude` | `terms` 为 1 至 16 的整数 |
-| `neural` | `input,weight,bias` | 前向传播 |
-| `function` | `a,b,c` | 可选 `expression`，最长 160 字，默认 `a*sin(b*x)+c` |
-| `network`、`flow`、`tree` | 网络用 `distance`，其余用 `spacing` | `nodes` 含 2 至 32 个非空字符串，每个最多 48 字。`edges` 含 1 至 64 对从 0 开始的不同节点下标。树须单根、连通、无环 |
-| `algorithm` | `direction` 为 1 或 −1 | `values` 含 2 至 16 个数，按升序或降序做冒泡排序 |
-| `chart` | `scale` | `values` 含 1 至 32 个数，可带等长的 `labels`，每项最多 48 字。两类 `values` 的绝对值均不超过 1,000,000 |
-| `custom` | `a,b,c` | 仅限明确请求自定义交互的轮次。必填受限绘图程序 `js`，最多 5000 字。可选 `html` 和 `css`，各最多 1024 字 |
-
-当前 Mac 版只接入[通用图示](../backend/domain/figure_specs.py)与[受限场景表达式](../backend/domain/scene_math.py)。上表所列为早期预览版，其自定义模板只接受无属性的 `h3`、`p` 和空 `canvas`，样式只允许标题与段落的主题色及文字对齐。绘图程序只允许数值常量、单层有界循环和 `line`、`circle`、`rect`。单循环最多 256 次，总绘制次数最多 512 次。按循环次数展开计算，每帧累计不超过 65,536 个表达式词元。服务端不执行模型返回的代码。旧版 `diagrams` 的静态图示和无脚本 HTML 导出继续使用原有接口。
+可在 intro 或动作讲解对象上添加 `quiz:{question,options,correct,reasons}`。提供 2 至 4 个不同选项，每项有理由，correct 从 0 开始。格式无效时不显示预测。宿主只向原隔离窗口发回时间点和已应用的字段值，不下发任何练习正文或会话内容。
 
 ## 图谱位置
 
@@ -568,7 +522,7 @@ Mac 1.20 升级时清除旧快照中的图示内容和状态，保留初始与�
 
 | 接口 | 功能与约束 |
 | --- | --- |
-| `GET /nodes/{node_id}/knowledge/units` | 用 `regionId` 读取本节点的练习与实验，返回 `schemaVersion`、`units`、`truncated`。仅保留此只读入口，缺少权限或节点已移动时不返回记录 |
+| `GET /nodes/{node_id}/knowledge/units` | 用 `regionId` 读取本节点的作答与 Studio 预测记录，返回 `schemaVersion`、`units`、`truncated`。仅保留此只读入口，缺少权限或节点已移动时不返回记录 |
 | `GET /nodes/{node_id}/study` | 当前区域学习记录的聊天授权、接收方与模型配置版本 |
 | `PUT /nodes/{node_id}/study` | 用 `regionId`、`modelVersion` 和 `chat` 控制聊天能否参考学习记录。旧摘录偏好不再生效 |
 | `GET /nodes/{node_id}/inspiration` | 传 `regionId` 读当前可展示的候选和设置。无合适机会可为空 |

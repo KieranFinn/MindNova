@@ -9,6 +9,7 @@ from httpx2 import AsyncClient, EventSource, RequestError, Response, Timeout, Ti
 
 from app.config import settings
 from domain.abstraction import title_key
+from domain.illustration_run import usage
 from domain.message import OFFLINE_NOTE, LLMMessage
 from domain.model_settings import ModelSettings
 from domain.ports import LLMClient, LLMError, LLMOutputLimit
@@ -202,6 +203,7 @@ class OpenAILLMClient:
 
 
 def _complete(response: dict) -> str:
+    usage(response.get("usage"))
     choices = response.get("choices")
     if response.get("error") or not choices or choices[0].get("finish_reason") != "stop":
         raise LLMError("llm_interrupted", _INTERRUPTED)
@@ -270,6 +272,7 @@ async def _read(response: Response, whole: bool = False) -> AsyncIterator[str]:
             if data == "[DONE]":
                 break
             chunk = event.json()
+            usage(chunk.get("usage"))
             if chunk.get("error"):
                 raise ValueError("error response")
             if "usage" in chunk and not chunk.get("choices"):

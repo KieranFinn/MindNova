@@ -211,25 +211,3 @@ def _public(state: ModelProfiles) -> ProfilesResponse:
         intent_source=state.intent_source,
         locked=state.locked, problem=state.problem,
     )
-
-
-@router.get("/graphic-packs")
-async def graphic_catalog(request: Request):
-    library = getattr(request.app.state, "graphics", None)
-    if library is None:
-        raise HTTPException(404, "当前环境没有可用的图形包源。")
-    return library.listing()
-
-
-@router.post("/graphic-packs/{key}")
-@router.delete("/graphic-packs/{key}")
-async def change_graphic_pack(key: str, request: Request):
-    library = getattr(request.app.state, "graphics", None)
-    if library is None or key not in library.catalog:
-        raise HTTPException(404, "没有这个可选图形包。")
-    try:
-        return await library.change(key, request.method == "POST")
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from None
-    except OSError:
-        raise HTTPException(503, "无法读取或保存图形包，请检查本机包源与目录权限。") from None

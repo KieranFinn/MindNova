@@ -7,8 +7,8 @@ from sqlalchemy import select
 from app.deps_study import get_embedded_intent
 from app.main import app
 from domain.node_basis import Basis
-from infra.db import DBFigure, DBFigureAnchor, DBNode, DBStep, DBPlacement, get_db
-from infra.schema import DBPractice, DBPracticeCase, DBStudy
+from infra.db import DBIllustrationRun, DBNode, DBStep, DBPlacement, get_db
+from infra.schema import DBPractice, DBStudy
 from infra.repositories.study import StudyRepository
 from domain.evidence import content_revision
 from tests.test_history import steps_of
@@ -179,7 +179,7 @@ async def test_drift_accept_and_undo_recheck_both_nodes_but_dismiss_still_works(
     assert (await client.get(path + "/messages")).json() == original
 
 
-@pytest.mark.parametrize("action", ["accept", "dismiss", "conflict", "late", "changed", "rollback"])
+@pytest.mark.parametrize("action", ["accept", "dismiss", "late", "changed", "rollback"])
 async def test_move_two_turns(client, action):
     path, answers, decision = await scenario(client)
     src = path.split("/")[-1]
@@ -199,25 +199,15 @@ async def test_move_two_turns(client, action):
         return
     async for db in app.dependency_overrides[get_db]():
         region = (await db.get(DBNode,src)).region_id
-        db.add(DBFigure(id="fig",node_id=src,revision=1,version=1,spec="{}",state="{}"))
-        db.add(DBFigureAnchor(figure_id="fig",version=1,source="inline",message_id=answers[1],slot=0))
-        if action == "conflict":
-            db.add(DBFigureAnchor(figure_id="fig",version=2,source="inline",message_id=answers[0],slot=0))
+        db.add(DBIllustrationRun(id="fig",node_id=src,message_id=answers[1],revision="rev",
+                                  variant="studio",model="test",total_ms=1,output_bytes=1,html="test"))
         db.add(DBPractice(id="p",node_id=src,message_id=answers[-1],source_revision="rev",number=1,
                           title="练习",revision=1,items="[]",rounds="[]",cursor=0))
-        db.add(DBPracticeCase(id="case",node_id=src,message_id=answers[-1],practice_id="p",question=0,
-                              figure_id="fig",framework="test",walk="[]",targets="[]",priority=0,state="{}",revision=1))
         fact = await StudyRepository(db).record(region_id=region,node_id=src,message_id=answers[-1],
             source_revision=content_revision(original[-1]["content"]),kind="practice",subject_id="p",
             version=1,operation_id="test",evidence={})
         await db.commit()
     result = await client.post(path+"/drift",json=decision)
-    if action == "conflict":
-        assert result.status_code == 409, result.text
-        assert (await client.get(path+"/messages")).json() == original
-        async for db in app.dependency_overrides[get_db]():
-            assert not await db.scalar(select(DBPlacement.node_id))
-        return
     assert result.status_code == 200, result.text
     dst = result.json()["nodeId"]
     assert (await client.post(path+"/drift",json=decision)).status_code == 409
@@ -225,7 +215,7 @@ async def test_move_two_turns(client, action):
     assert [x["id"] for x in (await client.get(ROOT+dst+"/messages")).json()] == [x["id"] for x in original[2:4]+original[6:]]
     async for db in app.dependency_overrides[get_db]():
         assert await db.get(DBPlacement,dst)
-        for model, pk in [(DBFigure,"fig"),(DBPractice,"p"),(DBPracticeCase,"case"),(DBStudy,fact)]:
+        for model, pk in [(DBIllustrationRun,"fig"),(DBPractice,"p"),(DBStudy,fact)]:
             assert (await db.get(model,pk)).node_id == dst
         assert await db.scalar(select(DBStep.seq).where(DBStep.node_id==dst,DBStep.kind=="root"))
     timeline = await steps_of(client,region)
@@ -248,6 +238,6 @@ async def test_move_two_turns(client, action):
     assert (await client.post(ROOT+dst+"/drift",json=payload)).status_code == 409
     async for db in app.dependency_overrides[get_db]():
         assert not await db.get(DBPlacement,dst)
-        for model, pk in [(DBFigure,"fig"),(DBPractice,"p"),(DBPracticeCase,"case"),(DBStudy,fact)]:
+        for model, pk in [(DBIllustrationRun,"fig"),(DBPractice,"p"),(DBStudy,fact)]:
             assert (await db.get(model,pk)).node_id == src
     assert (await steps_of(client,region))[-1]["data"]["splitBack"] == src

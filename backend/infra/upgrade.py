@@ -103,36 +103,6 @@ def ensure_merges(conn) -> None:
     )
 
 
-def ensure_figures(conn) -> None:
-    """1.12 和更早的版本还能删节点。图示只跟随原节点的完整回答，不能落到同名新节点。"""
-    if "spec" not in {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(inline_figure_versions)")}:
-        conn.exec_driver_sql("ALTER TABLE inline_figure_versions ADD COLUMN spec TEXT")
-    conn.exec_driver_sql("""
-        DELETE FROM inline_figures
-        WHERE NOT EXISTS (
-            SELECT 1 FROM inline_figure_versions v
-            JOIN messages m ON m.id = v.message_id AND m.role = 'assistant' AND m.status = 'completed'
-            JOIN nodes n ON n.id = m.node_id
-            WHERE v.figure_id = inline_figures.id AND v.version = 1 AND m.node_id = inline_figures.node_id
-        )
-    """)
-    for table in ("inline_figure_versions", "inline_figure_edits"):
-        conn.exec_driver_sql(f"DELETE FROM {table} WHERE figure_id NOT IN (SELECT id FROM inline_figures)")
-
-    # 主表已有最新结构和现场。历史表只留下定位所需的来源与追问，不重排引用序号。
-    conn.exec_driver_sql("""
-        UPDATE inline_figure_versions SET source = 'initial' WHERE version = 1 AND source = 'model'
-    """)
-    conn.exec_driver_sql("""
-        DELETE FROM inline_figure_versions
-        WHERE message_id IS NULL OR slot IS NULL OR source NOT IN ('initial', 'patch')
-    """)
-    conn.exec_driver_sql("""
-        UPDATE inline_figure_versions SET state = '{}', spec = NULL
-        WHERE state != '{}' OR spec IS NOT NULL
-    """)
-
-
 async def upgrade_existing_tables(conn) -> None:
     await conn.run_sync(ensure_abstraction_columns)
     proof_columns = await _columns(conn, "relation_evidence")
@@ -252,8 +222,4 @@ def ensure_practices(conn):
           WHERE m.id = answer_practices.message_id AND m.node_id = answer_practices.node_id
           AND m.role = 'assistant' AND m.status = 'completed'
         )
-    """)
-    conn.exec_driver_sql("""
-        DELETE FROM practice_cases WHERE practice_id NOT IN (SELECT id FROM answer_practices)
-          OR figure_id NOT IN (SELECT id FROM inline_figures)
     """)

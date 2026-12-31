@@ -159,6 +159,7 @@
   lock(root, 'webkitRequestAnimationFrame', root.requestAnimationFrame);
   lock(root, 'webkitCancelAnimationFrame', remove);
   let height = 0, measuring = false;
+  const themed = '__MN_THEMED__' === 'true';
   function measure() {
     if (measuring || !visible || halted || !document.body) return;
     measuring = true;
@@ -169,13 +170,16 @@
       // 不能用根文档 scrollHeight 作为最小高度，否则全屏再退出会留下整段空白。
       const content = Math.max(box.height, body.scrollHeight) + Math.max(0, parseFloat(style.marginTop) || 0)
         + Math.max(0, parseFloat(style.marginBottom) || 0);
-      const value = Math.min(850, Math.max(96, Math.ceil(content)));
-      if (Math.abs(value - height) > 2) { height = value; send('height', height); }
+      // 由会话按预览类型限制展开高度。
+      const value = Math.max(96, Math.ceil(content));
+      if (themed) document.documentElement.toggleAttribute('data-mn-long', value > 3200);
+      if (Math.abs(value - height) > 2 || (themed && value > height)) { height = value; send('height', height); }
     });
   }
   listen('message', event => {
     const data = event.data;
     if (event.source !== host || data?.channel !== 'mindnova-visibility' || data.key !== key) return;
+    document.documentElement.toggleAttribute('data-mn-expanded', data.expanded === true);
     const active = data.visible === true;
     if (visible === active) return;
     visible = active;

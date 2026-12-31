@@ -7,7 +7,7 @@ from fastapi import Depends, Request
 from pydantic import ConfigDict, Field
 
 from app.deps import _task_client, get_llm_client, get_model_profiles, get_operations, get_settings_store
-from domain.figures import Figure
+from domain.illustration_run import IllustrationRun
 from domain.intent import Prediction
 from domain.model_profiles import ModelProfiles
 from domain.ports import LLMClient, ModelSettingsStore
@@ -18,7 +18,7 @@ from services.profile_service import require_model_version
 from web.run_task import run_task
 from web.schemas.base import ApiModel, KnownId, UUID_TEXT
 
-T = TypeVar("T", Figure, Practice, Prediction)
+T = TypeVar("T", Practice, Prediction, IllustrationRun)
 
 
 class GenerationRequest(ApiModel):
@@ -50,31 +50,22 @@ class AnswerTask:
                   *, streamed: bool = False, **extra: str) -> T:
         async def work(settle: Settle) -> T:
             require_model_version(self.profiles.version, req.model_version)
-            started = kept = False
+            started = False
 
             def guard() -> None:
                 nonlocal started
                 require_model_version(self.settings.load_profiles().version, req.model_version, started=started)
                 started = True
 
-            async def keep(result_id: str) -> None:
-                nonlocal kept
-                guard()
-                await settle(result_id)
-                await self.operations.unit_of_work.commit()
-                kept = True
-                self.operations.show_phase(req.request_id, "drawn")
-
             profile = self.profiles.for_task(action)
             assert profile is not None
             client = _task_client(action, self.profiles, self.client)
             model = AnswerModel(profile, client, guard,
                                 lambda phase: self.operations.show_phase(req.request_id, phase),
-                                request_id=req.request_id, model_version=req.model_version, keep=keep)
+                                request_id=req.request_id, model_version=req.model_version)
             result = await create(model)
-            if not kept:
-                guard()
-                await settle(result.id)
+            guard()
+            await settle(result.id)
             return result
 
         # 保留历史请求指纹。只读找回已提交的结果不重新申请模型授权。

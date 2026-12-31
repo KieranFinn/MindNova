@@ -14,8 +14,6 @@ class Move:
     request_id: str
     question_id: str | None = None
     option_id: str | None = None
-    case_id: str | None = None
-    case_step: int | None = None
 
     @property
     def receipt(self) -> str:
@@ -114,8 +112,6 @@ def _reorder(row: Practice, given: int) -> list[int]:
 def apply(row: Practice, move: Move) -> Practice:
     if move.revision != row.revision:
         raise ValueError("本次动作所属的进度已更新")
-    if move.kind != "pick" and (move.case_id is not None or move.case_step is not None):
-        raise ValueError("只有实际选择可引用配套图解")
     next_row = replace(row, revision=row.revision+1, receipt=move.receipt)
     if move.kind == "retry":
         if row.cursor != len(row.order) or len(row.rounds) >= MAX_ROUNDS or move.question_id or move.option_id:

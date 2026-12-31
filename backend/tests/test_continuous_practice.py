@@ -8,12 +8,8 @@ import pytest
 
 from domain.operation import fingerprint_of
 from domain.practice import INITIAL, REFILL, Practice, build_deck
-from domain.practice_case import Task, coverage
 from domain.practice_queue import Move, apply, assistance, can_extend, extend, guidance, validate
 from infra.repositories.practice import _progress, _read
-from services.answer_context import Material
-from services.errors import InvalidReferenceError
-from services.learning import lesson_input, option_targets
 from services.practice_activity import record_move
 
 
@@ -132,24 +128,6 @@ def test_refill_does_not_erase_in_flight_work_and_cannot_automatically_repeat():
     assert len({q["id"] for q in extra.items}) == len(extra.items)
 
 
-def test_only_local_option_aliases_and_approved_concepts_are_available_for_generation():
-    row = _next(_deck(), correct=False)
-    for compact in (True, False):
-        brief = json.dumps(Task(row,0).brief(1,compact))
-        assert row.id not in brief and row.items[0]["id"] not in brief
-        assert all(o["id"] not in brief for o in row.items[0]["options"])
-        assert "choice" not in brief and "assistance" not in brief
-    assert guidance(row) == [{"concept":row.items[0]["topic"], "direction":"变式"}]
-    q = row.items[0]
-    index = (q["correct"]+1) % 3
-    option = q["options"][index]["id"]
-    old = SimpleNamespace(targets={str(index):1})
-    new = SimpleNamespace(targets={option:1})
-    assert option_targets(q,old,2) == option_targets(q,new,2) == {option:1}
-    assert option_targets(q,new,1) is None
-    assert option_targets(row.items[1],new,2) is None
-
-
 def test_marking_disputed_preserves_attempt_but_removes_it_from_guidance():
     row = _next(_deck(), correct=False)
     disputed = apply(row, Move("dispute", row.revision, "flag", row.items[0]["id"]))
@@ -183,7 +161,7 @@ async def test_evidence_has_original_option_and_display_position_after_reorderin
     row = _next(_deck(), correct=False)
     action = _move(row)
     updated = apply(row, action)
-    await record_move(store, "r", row, updated, action, None)
+    await record_move(store, "r", row, updated, action)
     event, = store.saved
     data = event["evidence"]
     assert event["kind"] == "practice.answered" and event["version"] == updated.revision
@@ -192,16 +170,6 @@ async def test_evidence_has_original_option_and_display_position_after_reorderin
     assert data["optionIds"][data["choice"]] == action.option_id
     assert data["assistance"] == "none" and data["round"] == 1
 
-
-
-def test_coverage_never_shows_an_unanswered_case_or_a_solution():
-    row = _next(_deck())
-    links = [SimpleNamespace(practice_id=row.id, question=i, figure_id=f"diagram-{i}") for i in range(3)]
-    summary = coverage(row, links)
-    assert summary["answered"] == [{"number":1, "views":["diagram-0"]}]
-    assert summary["pendingLinked"] == 2 and summary["pendingGaps"] == 2
-    assert "diagram-1" not in json.dumps(summary)
-    assert set(summary) == {"practiceId", "number", "answered", "pendingLinked", "pendingGaps"}
 
 
 def test_disputed_pending_recheck_does_not_require_another_answer():
@@ -213,14 +181,3 @@ def test_disputed_pending_recheck_does_not_require_another_answer():
     updated = apply(row, Move("dispute", row.revision, "flag", row.items[disputed]["id"]))
     assert updated.rounds == row.rounds and len(updated.order) == row.cursor
     assert _read(_raw(updated)) == updated
-
-
-def test_tiny_context_keeps_the_figure_without_accepting_unsent_problem_routes():
-    batch = _deck()
-    tasks = [Task(batch,0)]
-    material = Material("看什么", "数量变化", "q", "v", None, ())
-    profile = SimpleNamespace(input_budget=200, output_limit=None)
-    messages = lesson_input(material, profile, "画图", {"figure":{}}, tasks)
-    assert not tasks and "exercises" not in json.loads(messages[1]["content"])
-    with pytest.raises(InvalidReferenceError):
-        lesson_input(material, profile, "路径", {"views":[]}, [Task(batch,0)])

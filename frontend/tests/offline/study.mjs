@@ -8,7 +8,7 @@ const recording=process.env.STUDY_RECORD;
 const bundle=await build({
   entryPoints:['tests/offline/study.fixture.tsx'],
   write:false,bundle:true,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},
-  outdir:'study-output',external:['virtual:*'],
+  loader:{'.frag':'text'},outdir:'study-output',external:['virtual:*'],
 });
 const browser=await chromium.launch({headless:true});
 const errors=[];
@@ -47,11 +47,13 @@ try{
     focused.focus();
     const first=practice.querySelector('details');
     first.open=true;
-    ui.render(false,{gaps:new Set([0])});
+    let linked;
+    ui.render(false,{locate:(q,choice)=>()=>{linked=[q,choice];}});
+    practice.querySelector('.practice-locate')?.click();
     return {sameResponse,shrink,opacity,delay,sameTask:task.isConnected,focus:document.activeElement===focused,
-      sameDetail:first.isConnected&&first.open,updated:practice.textContent.includes('没有匹配的图解')};
+      sameDetail:first.isConnected&&first.open,updated:practice.textContent.includes('看这题的图解') && linked?.[0]===0 && linked[1]===0};
   });
-  console.log('练习保存、到达路径',metrics);
+  console.log('练习保存、关联 Studio 图解',metrics);
   assert.ok(metrics.opacity>=.6 && metrics.delay==='0s' && metrics.shrink<=0);
   assert.ok(metrics.sameResponse&&metrics.focus&&metrics.sameDetail&&metrics.sameTask&&metrics.updated);
   await page.waitForTimeout(300);
@@ -62,57 +64,18 @@ try{
   await page.locator('.practice-history .practice-response').first().waitFor();
   await page.locator('.practice-dot').first().click();
   await page.locator('.practice-dot').last().click();
-  const active=await page.evaluate(()=>ui.views());
-  console.log('两个视角、两题交替与回访',active);
-  assert.deepEqual(active,['case10',1,'case01',0,true]);
-  await page.locator('.case-views button').first().click();
-  assert.equal(await page.evaluate(()=>ui.active()),'case00');
-  await page.locator('.case-views button').nth(1).click();
-  assert.equal(await page.evaluate(()=>ui.active()),'case10');
-  await page.locator('.case-back').click();
-  assert.equal(await page.evaluate(()=>ui.active()),undefined);
   await setup();
   await page.evaluate(()=>ui.article());
   await page.getByRole('button',{name:'生题',exact:true}).waitFor();
   await page.evaluate(()=>ui.attach());
   await page.getByRole('button',{name:'查看练习',exact:true}).dblclick();
-  await page.locator('.practice-coverage summary').click();
-  await page.locator('.practice-links section').waitFor();
-  const continued = await page.locator('.practice-coverage').evaluate(async details=>{
-    const section = details.querySelector('section');
-    const toggle = open => new Promise(resolve=>{
-      details.addEventListener('toggle',()=>requestAnimationFrame(()=>resolve()),{once:true});
-      details.open = open;
-    });
-    await toggle(false);
-    const blocked = section.closest('[inert]') !== null;
-    await toggle(true);
-    return {blocked,retained:section.isConnected && !section.closest('[inert]'),
-      reads:ui.log.filter(row=>row[0].includes('/coverage')).length};
-  });
-  console.log('图解关联收起并立即重开',continued);
-  assert.deepEqual(continued,{blocked:true,retained:true,reads:1});
+  await page.locator('#root .practice-question').first().waitFor();
   await page.evaluate(()=>ui.replayRow('hint'));
   await page.locator('.practice-cue').waitFor();
   await page.evaluate(()=>ui.replayRow('reveal'));
   await page.locator('.practice-solution').waitFor();
   await page.evaluate(()=>ui.replayRow('disputed'));
-  await page.getByText('本组题目均存疑。').waitFor();
-  const linkReads=await page.evaluate(()=>({
-    coverage:ui.log.filter(e=>e[0].includes('/coverage')).length,
-    posts:ui.log.filter(e=>e[1]==='POST').length,
-    contradictory:document.querySelector('.practice-links').textContent.includes('都有对应的图解'),
-  }));
-  console.log('同一入口初次生题、已有练习、提示、解析和存疑',linkReads);
-  assert.deepEqual(linkReads,{coverage:2,posts:0,contradictory:false});
-  await page.locator('.practice-coverage summary').click();
-  await page.locator('.practice-links').waitFor({state:'detached'});
-  await page.emulateMedia({reducedMotion:'reduce'});
-  await page.locator('.practice-coverage summary').press('Enter');
-  await page.getByText('本组题目均存疑。').waitFor();
-  assert.equal(await page.evaluate(()=>ui.log.filter(e=>e[0].includes('/coverage')).length),3);
-  await page.locator('.practice-coverage summary').press('Enter');
-  await page.locator('.practice-links').waitFor({state:'detached'});
+  assert.equal(await page.evaluate(()=>ui.log.filter(e=>e[1]==='POST').length),0);
   await setup('reduce');
   const calm=await page.evaluate(()=>{
     ui.render();ui.commit();
@@ -189,10 +152,9 @@ try{
   const refs=first.locator('.unit-evidence');
   await refs.nth(0).locator('summary').click();
   await refs.nth(1).locator('summary').click();
-  await refs.nth(0).getByText('回看作答与图解').click();
+  await refs.nth(0).getByText('看这次作答').click();
   await refs.nth(1).getByText('看这次作答').click();
-  await refs.nth(1).getByText('回看案例').click();
-  assert.deepEqual(await page.evaluate(()=>ui.replay),[1,2,3]);
+  assert.deepEqual(await page.evaluate(()=>ui.replay),[1,2]);
   assert.equal(await first.getByText('回到原回答',{exact:false}).count(),1);
   assert.equal(await page.evaluate(()=>root.getAnimations({subtree:true}).filter(a=>a.effect.getTiming().duration>1).length),0);
   const measure=()=>page.evaluate(()=>{

@@ -304,7 +304,9 @@ Mac 1.20.1 内置模型的预测在绑定来源回答时附 `studyProof`，用�
 
 ### Studio 脚本
 
-Android 和 Mac 的 Studio 预览在隔离文档内提供 `MN`，不修改原 HTML 或回执。普通回答中的 HTML 不注入此接口。手势见[主题图操作](features/figures.md#主题图操作)。
+Android 和 Mac 的 Studio 预览在隔离文档内提供 `MN`，不修改原 HTML 或回执。普通回答中的 HTML 不注入此接口。手势见[主题图操作](features/figures.md#主题图操作)和[手机上的画布](features/figures.md#手机上的画布)。
+
+宿主向隔离页发送的 `mindnova-visibility` 消息中，`expanded` 表示停靠或全屏，`fullscreen` 只表示 Studio 全屏。后者缺失时沿用常规排版。手机横屏时标准画布的宽高可能同时变化，绘制回调应使用本帧的 `w` 和 `h`，不要缓存初始尺寸。
 
 - `MN.camera(canvas, draw, {yaw, pitch, zoom, mode})` 绑定已挂载的 Canvas 或 SVG，立即调用 `draw(view)`，在视角、尺寸和主题变化后重绘。选项可省略，默认三维，`mode: '2d'` 只平移缩放。视角含弧度 `yaw/pitch`、倍率 `zoom`（0.2 至 8）、以 CSS 像素计的平移 `x/y` 和尺寸 `width/height`。`view.project(x,y,z)` 做正交投影，世界原点居中、Y 向上、Z 向观察者，返回画布坐标和深度。在只有一个画布的 `.mn-stage` 中，`mode:'2d'` 且未指定位图宽高时，宿主按显示尺寸与像素密度调整位图，提供已按 CSS 像素缩放的 `view.ctx`。已指定尺寸、SVG、自行调整像素或其他模式仍由调用方管理。返回对象提供 `redraw()`、`reset()`、`destroy()`。重复绑定会解除旧绑定。
 - 相机可选 `worldWidth` 表示倍率为 1 时的世界宽度。只有使用 `view.project` 或自行应用视角的网页才能正确跟随。未给世界宽度和路径的密集投影如果首帧挤在中心，预览会尝试一次性定标。二维绘制只读取宽高时，预览可补平移缩放。

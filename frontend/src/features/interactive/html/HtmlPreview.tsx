@@ -77,10 +77,12 @@ export const HtmlPreview = memo(function HtmlPreview({ source, title, themed = f
   const dialog = props.ref;
   const frame = useRef<HTMLIFrameElement>(null);
   const [sourceView, setSource] = useState(false);
+  const [study, setStudy] = useState(false);
   const [touched, setTouched] = useState(false);
   useLayoutEffect(()=>{
     setSource(false);
     setTouched(false);
+    setStudy(false);
     resize(410);
   },[source]);
   const placement = useDockItem(label, 'html');
@@ -118,7 +120,7 @@ export const HtmlPreview = memo(function HtmlPreview({ source, title, themed = f
   const visibility = useEvent(() => {
     if (page) frame.current?.contentWindow?.postMessage({
       channel: 'mindnova-visibility', key: page.key, visible: running, theme: appearance(frame.current),
-      expanded: themed && (full || placement.pinned),
+      expanded: themed && (full || placement.pinned), fullscreen: studio && full,
     }, '*');
   });
   useLayoutEffect(() => {
@@ -168,7 +170,7 @@ export const HtmlPreview = memo(function HtmlPreview({ source, title, themed = f
   const message = error || (failed && '窗口暂时不能展开。') || note || page?.note;
   return <div className="html-answer" ref={holder} style={full && !placement.pinned ? { height: occupied } : undefined}>
     <DockSurface placement={placement}>
-    <dialog {...props} className="html-page">
+    <dialog {...props} className="html-page" data-studio={studio && !sourceView || undefined} data-study={study || undefined}>
       <div className="html-bar">
         <span className="html-page-title" title={label}>{label}</span>
         <div className="html-tools" onKeyDown={singlePress}>
@@ -178,6 +180,9 @@ export const HtmlPreview = memo(function HtmlPreview({ source, title, themed = f
           {(!sourceView || error) && <button type="button" className="text-button"
             title="重新打开页面，清空本次输入" onClick={reset}>{error ? '重试' : '重新开始'}</button>}
           {!full && <DockToggle placement={placement} />}
+          {studio && full && lesson && !sourceView &&
+            <button type="button" className="text-button studio-study-toggle" aria-expanded={study}
+              onClick={() => setStudy(!study)}>{study ? '收起学习' : '学习'}</button>}
           <button data-expand="" type="button" className="text-button" onClick={toggle} aria-expanded={full}>
             {full ? '退出全屏' : '全屏'}
           </button>

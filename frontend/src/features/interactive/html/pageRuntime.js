@@ -180,6 +180,7 @@
     const data = event.data;
     if (event.source !== host || data?.channel !== 'mindnova-visibility' || data.key !== key) return;
     document.documentElement.toggleAttribute('data-mn-expanded', data.expanded === true);
+    document.documentElement.toggleAttribute('data-mn-fullscreen', themed && data.fullscreen === true);
     const active = data.visible === true;
     if (visible === active) return;
     visible = active;

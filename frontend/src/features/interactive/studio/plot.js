@@ -91,6 +91,9 @@
     canvas.style.cssText =
       'display:block;width:100%;height:' + Math.max(160, Math.min(540, Number(opts.height) || 320)) + 'px';
     stage.append(canvas);
+    if (document.documentElement.hasAttribute('data-mn-phone')) {
+      canvas.setAttribute('aria-description','双指平移或缩放，双击复位。');
+    }
     host.prepend(stage, player);
     const ctx = canvas.getContext('2d');
     canvas.dataset.mnPlot = '';
@@ -117,7 +120,9 @@
     function resize() {
       w = canvas.clientWidth;
       h = canvas.clientHeight;
-      ratio = Math.min(devicePixelRatio || 1, 2);
+      const phone = document.documentElement.hasAttribute('data-mn-phone');
+      const limited = phone && (navigator.hardwareConcurrency <= 4 || navigator.deviceMemory <= 4);
+      ratio = Math.min(devicePixelRatio || 1, limited ? 1.5 : 2, phone ? Math.sqrt(900000/(w*h)) : 2);
       canvas.width = Math.round(w * ratio);
       canvas.height = Math.round(h * ratio);
       colors = MN.colors();

@@ -86,7 +86,7 @@ function makeGuide(mount, make, options) {
   root.append(look,why,pin);
   root.hidden = pin.hidden = details.hidden = true;
   mount.append(root);
-  let graphic, bounds, at, last, lesson, target, drawn, drawing;
+  let releasePhone, graphic, bounds, at, last, lesson, target, drawn, drawing;
   const moved = [];
   const intro = mount.parentElement?.querySelector(':scope > div.intro, :scope > p.intro');
   const introText = intro && !intro.hidden && !intro.children.length && intro.textContent.length <= 100 ? intro.textContent.trim() : '';
@@ -126,6 +126,7 @@ function makeGuide(mount, make, options) {
     if (!stage || stage.contains(mount) || mount.contains(stage)) return;
     stage.before(mount);
     row.after(details);
+    if (phone) releasePhone = fitPhoneStage(stage, row);
     graphic = image;
     if (graphic) {
       bounds = graphic.parentElement;
@@ -205,6 +206,7 @@ function makeGuide(mount, make, options) {
   function dispose() {
     guideTarget = null;
     if (unwatch) unwatch();
+    releasePhone?.();
     resize.disconnect();
     style.disconnect();
     moved.forEach(([el,mark])=>mark.replaceWith(el));

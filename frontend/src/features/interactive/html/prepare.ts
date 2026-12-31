@@ -3,6 +3,8 @@ import { instrument } from './instrument';
 import runtime from './pageRuntime.js?raw';
 import { diagramSpacing, initialTheme, pageStyle } from './pageStyle';
 import diagramSkin from './diagramSkin.css?raw';
+import phoneSkin from './diagramPhone.css?raw';
+import phone from './diagramPhone.js?raw';
 import diagramTempo from './diagramTempo.js?raw';
 import diagramGuide from './diagramGuide.js?raw';
 import diagramKit from './diagramKit.js?raw';
@@ -30,7 +32,7 @@ export function build(source: string, theme: ThemeId = 'light', themed = false, 
   if (!head) throw new Error('head');
   const guard = '__mn' + Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16)).join('');
   const trusted = (runtime.replace('__MN_GUARD__', guard).replace('__MN_THEMED__', String(themed)) + '\n' + themeRuntime
-    + (themed ? "\n(() => {\n'use strict';\n" + diagramCamera + '\n' + diagramTempo + '\n' + diagramGuide + '\n' + diagramKit + '\n})();\n' + library : '')).replace(/\r\n?/g, '\n');
+    + (themed ? "\n(() => {\n'use strict';\n" + phone + '\n' + diagramCamera + '\n' + diagramTempo + '\n' + diagramGuide + '\n' + diagramKit + '\n})();\n' + library : '')).replace(/\r\n?/g, '\n');
   const scripts: string[] = [trusted];
   const handlers = new Set<string>();
   let limited = false, invalid = false, nodes = 0;
@@ -107,7 +109,7 @@ export function build(source: string, theme: ThemeId = 'light', themed = false, 
   root.attrs = root.attrs.filter(item => item.name !== 'data-mn-theme');
   root.attrs.push({ name:'data-mn-theme', value: initialTheme(theme) });
   const base = dom.createElement('style', html.NS.HTML, [{ name:'data-mn-base', value:'' }]);
-  dom.insertText(base, pageStyle + (themed ? diagramSpacing + diagramSkin : ''));
+  dom.insertText(base, pageStyle + (themed ? diagramSpacing + diagramSkin + phoneSkin : ''));
   const charset = dom.createElement('meta', html.NS.HTML, [{ name: 'charset', value: 'utf-8' }]);
   for (const el of [install, base, charset]) {
     el.parentNode = head;

@@ -141,3 +141,17 @@
   [data-shell="android"] .share-panel .share-range button { grid-column: 2; }
   [data-shell="android"] .share-panel .share-range button:first-of-type { grid-row: 1; }
 }
+
+/* 横屏全屏把学习操作收进顶栏，展开时保留正在运行的 iframe。 */
+.studio-study-toggle { display: none; }
+@media (orientation: landscape) and (max-height: 540px) {
+  [data-shell="android"] .html-page[data-studio]:modal {
+    padding: 0 var(--s-8) var(--s-4);
+    overflow: hidden;
+  }
+  [data-shell="android"] .html-page[data-studio]:modal .html-bar { padding: 0; }
+  [data-shell="android"] .html-page[data-studio]:modal .html-page-title { flex-basis: 0; }
+  [data-shell="android"] .html-page[data-studio]:modal:has(.studio-lesson) .studio-study-toggle { display: inline-flex; align-items: center; }
+  [data-shell="android"] .html-page[data-studio]:modal:not([data-study]) .studio-lesson { display: none; }
+  [data-shell="android"] .html-page[data-studio]:modal .studio-lesson { overflow: auto; }
+}

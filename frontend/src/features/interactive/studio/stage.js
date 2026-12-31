@@ -1,3 +1,4 @@
+import { phoneResolution, touchCamera } from './phone.js';
 import Controls from 'camera-controls';
 import greedy from '@d3fc/d3fc-label-layout/src/greedy.js';
 import { T, $, V, tau, sin, cos, fade, blend, clamp, press, setText, font } from './geometry.js';
@@ -80,7 +81,8 @@ export function makeScene(canvas, factory) {
   const host = canvas.parentElement,
     scene = new T.Scene(),
     cam = new T.OrthographicCamera(-5, 5, 3, -3, 0.05, 110);
-  const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
+  const mobile = document.documentElement.hasAttribute('data-mn-phone') ? phoneResolution() : null;
+  const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: !mobile?.limited, powerPreference: 'low-power' });
   renderer.setClearColor(0, 0);
   cam.position.set(-9, 5, 18);
   const ctl = new Controls(cam, canvas);
@@ -93,6 +95,7 @@ export function makeScene(canvas, factory) {
   ctl.dollyToCursor = true;
   const notes = labelLayer($('#overlay'), cam),
     act = Controls.ACTION;
+  if (mobile) touchCamera(canvas, ctl, act);
   const hemi = new T.HemisphereLight(0xfff5e6, 0xa8baba, 1.42),
     main = new T.DirectionalLight(0xffefd3, 2.04),
     cold = new T.DirectionalLight(0xaccfff, 1.65);
@@ -136,13 +139,15 @@ export function makeScene(canvas, factory) {
   }
   function draw(now) {
     raf = 0;
-    const dt = last ? clamp((now - last) / 1000, 0, 0.1) : 0.016;
+    const interval = last ? (now - last) / 1000 : 0;
+    const dt = last ? clamp(interval, 0, 0.1) : 0.016;
     last = now;
     if (!w || !h) return;
     if (follows) frameCam(view(time));
     const moved = ctl.update(dt);
     if (dirty || moved) {
       dirty = false;
+      if (mobile?.sample(interval)) renderer.setPixelRatio(mobile.ratio(w,h));
       const dark = getComputedStyle(document.documentElement).colorScheme === 'dark';
       const { tags, caption } = story.update(time, step, cam.zoom, dark, w, seconds);
       renderer.render(scene, cam);
@@ -166,7 +171,7 @@ export function makeScene(canvas, factory) {
     cam.top = (span * h) / w / 2;
     cam.bottom = -cam.top;
     cam.updateProjectionMatrix();
-    renderer.setPixelRatio(scale);
+    renderer.setPixelRatio(mobile ? mobile.ratio(w,h) : scale);
     renderer.setSize(w, h, false);
     notes.resize(w, h, scale);
     schedule();

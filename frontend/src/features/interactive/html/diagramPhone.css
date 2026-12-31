@@ -1,0 +1,90 @@
+/* 仅安卓 Studio 标准播放器。长句可以撑高，不截断讲解，也不在画布上盖文字。 */
+:root[data-mn-phone][data-mn-theme] .mn-guide:not([hidden]) {
+  padding: var(--mn-s-4) var(--mn-s-4) var(--mn-s-8);
+  min-height: 0;
+  align-content: end;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  line-height: 1.48 !important;
+}
+:root[data-mn-phone] .mn-guide strong { text-wrap: balance; }
+:root[data-mn-phone] .mn-guide span { min-width: 0; }
+:root[data-mn-phone] .mn-transport :is(.mn-playbar, .mn-camera, .toolbar) {
+  min-width: 0;
+  max-width: 100%;
+  gap: var(--mn-s-2);
+  padding: 0;
+  align-items: center;
+}
+:root[data-mn-phone][data-mn-theme] .mn-transport :is(button,select) {
+  min-height: 40px;
+  min-width: 40px;
+  touch-action: manipulation;
+}
+:root[data-mn-phone] .mn-transport .mn-playbar input[type=range] {
+  min-width: 46px;
+  height: 38px;
+  margin-inline: var(--mn-s-4);
+}
+:root[data-mn-phone] .mn-transport .mn-playbar button svg { width: 18px; height: 18px; }
+:root[data-mn-phone] .mn-transport .mn-camera { flex-wrap: wrap; }
+:root[data-mn-phone] #studio .toolbar { width: auto; justify-content: flex-end; }
+:root[data-mn-phone] #studio #time { display: none; }
+@media (max-width: 480px) {
+  :root[data-mn-phone] [data-mn-view] .mn-transport .mn-playbar {
+    display: grid;
+    grid-template-columns: repeat(3, 40px) minmax(46px, 1fr) auto;
+    row-gap: 0;
+    justify-items: stretch;
+    font-size: var(--mn-f-13);
+  }
+  :root[data-mn-phone] .mn-playbar input[type=range] {
+    grid-column: 4;
+    grid-row: 1;
+    width: calc(100% - var(--mn-s-8)) !important;
+  }
+  :root[data-mn-phone] .mn-playbar output { grid-row: 1; grid-column: 5; }
+  :root[data-mn-phone] .mn-playbar .mn-repeat { grid-column: 1/4; }
+  :root[data-mn-phone] .mn-playbar .mn-rhythm { justify-self: end; }
+  :root[data-mn-phone] .mn-playbar .mn-speed { grid-column: 5; }
+  :root[data-mn-phone] #studio nav { flex-wrap: wrap; }
+  :root[data-mn-phone] #studio nav button { flex: 1 1 68px; min-height: 40px; }
+  :root[data-mn-phone] .mn-tools :is(input,button,select) { min-height: 40px; }
+}
+
+/* 对齐首屏画布下沿和播放条，章节、参数在下面，保留正常滚动访问。 */
+@media (orientation: landscape) and (min-width: 480px) {
+  :root[data-mn-phone][data-mn-fullscreen] [data-mn-view] {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) clamp(175px, 30vw, 275px);
+    grid-template-rows: minmax(max(146px, 100dvh - var(--mn-bar-height, 84px) - 2px), auto) auto;
+    column-gap: var(--mn-s-8);
+    row-gap: 0;
+    width: 100%;
+    max-width: none !important;
+    align-items: stretch;
+  }
+  :root[data-mn-phone][data-mn-fullscreen] [data-mn-view] > * { grid-column: 1/-1; min-width: 0; }
+  :root[data-mn-phone][data-mn-fullscreen] #studio .exhibit { display: contents; }
+  :root[data-mn-phone][data-mn-fullscreen] #studio aside { grid-column: 1/-1; order: 0; }
+  :root[data-mn-phone][data-mn-fullscreen] [data-mn-view] :is(#viewport,.mn-stage) {
+    grid-area: 1/1;
+    height: auto;
+    margin: 0;
+    min-height: 0;
+  }
+  :root[data-mn-phone][data-mn-fullscreen] [data-mn-view] .mn-stage > canvas[data-mn-plot] {
+    position: absolute;
+    inset: 0;
+    width: 100% !important;
+    height: 100% !important;
+  }
+  :root[data-mn-phone][data-mn-fullscreen] [data-mn-view] > #mn-player {
+    grid-area: 1/2;
+    align-self: center;
+  }
+  :root[data-mn-phone][data-mn-fullscreen] [data-mn-view] > .mn-transport {
+    grid-row: 2;
+    column-gap: var(--mn-s-4);
+  }
+}

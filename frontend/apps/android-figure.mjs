@@ -87,6 +87,29 @@ async function scenePractice(context) {
   await button(child, '跟随').click();
   await soon(child.locator('#follow')).toHaveAttribute('aria-pressed', 'true');
   await picture('三维讲解');
+  device.rotate(1);
+  await soon.poll(() => page.evaluate(() => innerWidth > innerHeight)).toBe(true);
+  const study = page.locator('dialog:modal .studio-study-toggle');
+  await soon(study).toBeVisible();
+  await soon.poll(async () => {
+    const plot = await child.locator('#viewport').boundingBox();
+    const text = await child.locator('.mn-guide').boundingBox();
+    const controls = await child.locator('.mn-transport').boundingBox();
+    const area = await panel.locator('iframe').boundingBox();
+    return !!(plot && text && controls && area && text.x >= plot.x + plot.width - 1 &&
+      controls.y + controls.height <= area.y + area.height + 2 && plot.height >= 145);
+  }).toBe(true);
+  await soon(progress).toHaveValue('1');
+  await soon(panel.locator('.html-notice')).toHaveCount(0);
+  await picture('横屏图解');
+  await study.click();
+  await soon(lesson).toBeVisible();
+  await study.click();
+  await soon(lesson).toBeHidden();
+  device.rotate(0);
+  await soon.poll(() => page.evaluate(() => innerWidth < innerHeight)).toBe(true);
+  await soon(progress).toHaveValue('1');
+  await soon(panel.locator('.html-notice')).toHaveCount(0);
   await device.back();
   await soon(page.locator('dialog:modal')).toHaveCount(0);
   await soon(progress).toHaveValue('1');

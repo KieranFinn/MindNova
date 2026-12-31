@@ -58,7 +58,7 @@ function scene(opts) {
       shots,
       span: clamp(Number(opts.span) || 12, 1, 90),
       minHeight: clamp(Number(opts.minHeight) || 6, 1, 90),
-      timing: { actions:opts.actions, totalMs:opts.totalMs, stepMs:opts.stepMs, ms:opts.ms || 3500 },
+      timing: { intro:document.documentElement.hasAttribute('data-mn-phone') ? opts.intro : undefined, actions:opts.actions, totalMs:opts.totalMs, stepMs:opts.stepMs, ms:opts.ms || 3500 },
       wire() {},
       update(t, step, zoom, dark, width, seconds) {
         tags.length = 0;

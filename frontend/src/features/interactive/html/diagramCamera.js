@@ -70,6 +70,7 @@ function camera(canvas, draw, options = {}) {
     hand.setAttribute('aria-pressed', String(pan));
     stage.dataset.mnDrag = pan ? 'pan' : legacy ? 'native' : 'rotate';
     hint.textContent = pan ? '拖动平移 · ⌘ 滚轮缩放' : '⇧ 拖动平移 · ⌘ 滚轮缩放';
+    if (phone && legacy) { stage.title = '双指平移或缩放，双击复位'; return; }
     stage.title = (pan ? '拖动平移' : (legacy ? '保留图中原有拖动操作' : '拖动旋转')) +
       '，按住 Option 或 Shift 拖动平移，双击复位';
   }
@@ -199,6 +200,7 @@ function camera(canvas, draw, options = {}) {
     return {x:e.clientX-rect.left-rect.width/2,y:e.clientY-rect.top-rect.height/2};
   }
   const take = e => { e.preventDefault(); e.stopImmediatePropagation(); };
+  if (phone) bindPinch(stage, on, zoomAt, points);
   on(stage,'pointerdown',e => {
     if (e.button !== 0 && e.button !== 1 || points.size >= 2) return;
     const translate = pan || e.shiftKey || e.altKey || e.button === 1;

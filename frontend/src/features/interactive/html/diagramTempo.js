@@ -84,3 +84,62 @@ function makeTempo(steps, delay, continuous) {
   }
   return {duration,at,variable:varied};
 }
+
+// 播放时按实际显示的讲解留时间。原时间轴仍负责场景秒数、镜头、拖动和定位。
+function readingClock() {
+  const seen = new Map();
+  // 连续跳动的读数不应让一句话反复从头计时。
+  const shape = line => line.replace(/\d+(?:\.\d+)?(?:[A-Z](?![a-z]))?/g,'#');
+  function cost(line) {
+    const tokens = line.match(/\d+(?:\.\d+)?%?|[a-z]+(?:[-'][a-z]+)*|[^\s]/giu) || [];
+    let ms=0;
+    for (const token of tokens) {
+      if (/^\d/.test(token)) ms+=Math.min(680,200+40*(token.length-1));
+      else if (/^[a-z]/i.test(token)) ms+=Math.max(290,token.length*48);
+      else if (/^[，、。！？；：,.?!;:]$/.test(token)) ms+=100;
+      else if (!/^\p{P}$/u.test(token)) ms+=165;
+    }
+    return ms;
+  }
+  let prior, slot, charged=0;
+  function reset() { prior=slot=undefined; charged=0; seen.clear(); }
+  function show(step,position,title,reason,intro,base) {
+    const same = prior && prior.step===step && prior.intro===intro;
+    if (same && prior.title===title && prior.reason===reason) return;
+    const a=shape(title), b=shape(reason);
+    if (same && prior.a===a && prior.b===b) return;
+    if (!same) { slot=undefined; charged=0; }
+    const before=prior;
+    prior={step,title,reason,a,b,intro};
+    if (!title && !reason) { slot=undefined; return; }
+    if (before && before.title===title && before.reason===reason) return;
+    const titleMs=before?.title===title ? 0 : before?.a===a ? 600 : cost(title);
+    const bodyMs=before?.reason===reason ? 0 : before?.b===b ? 660 : cost(reason);
+    let budget=Math.max(1500,titleMs+bodyMs+900);
+    if (b && seen.has(b) && before?.reason!==reason) {
+      // 同一规则隔几步又出现，仍给人核对新数字和判断方向的时间。
+      budget=Math.min(budget,seen.get(b)===a ? 2000 : Math.max(2400,titleMs+1400));
+    }
+    if (b && seen.size<128) seen.set(b,a);
+    // 一段里不断改写的字幕也不能无限延长播放。
+    budget=Math.min(budget,18000-charged);
+    if (budget<=0) return;
+    charged+=budget;
+    // 开场只走第一段的前 12%，第一条动作讲解有自己完整的阅读时间。
+    const to=intro ? .12 : step+1;
+    const motion=Math.max((to-position)*base,budget-650);
+    slot={from:position,to,motion,elapsed:0,hold:650,intro,budget};
+  }
+  function advance(delta) {
+    if (!slot) return;
+    const s=slot;
+    s.elapsed+=delta;
+    if (s.elapsed>=s.motion+s.hold) {
+      slot=undefined;
+      return s.to;
+    }
+    // 到达动作末端后仍显示本段文字，留出看图的空隙再切换。
+    return s.from+(s.to-s.from)*Math.min(.99999,s.elapsed/s.motion);
+  }
+  return {show,advance,reset,get opening(){return !!slot?.intro;},get finalMs(){return slot?.budget || 0;}};
+}

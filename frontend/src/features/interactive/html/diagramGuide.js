@@ -211,5 +211,6 @@ function makeGuide(mount, make, options) {
     details.remove();
     root.remove();
   }
-  return { root, begin, show, attach, dispose };
+  return { root, begin, show, attach, dispose, get hasIntro(){return !!(options?.intro || introText || lesson);},
+    get title(){return look.textContent;}, get reason(){return why.textContent;} };
 }

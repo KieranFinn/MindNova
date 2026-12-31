@@ -216,3 +216,64 @@ test('Studio 预测按输入重算，记录可恢复原参数和进度', async (
   await expect.poll(async()=> (await get()).position).toBe(1.5);
   await expect(f.locator('.mn-playbar')).toHaveCount(1);
 });
+
+test('自动播放按可见讲解留白，重复数字不重读，结论读完再循环',async({page})=>{
+  await page.clock.install({time:new Date('2026-01-01T00:00:00Z')});
+  await page.clock.pauseAt(new Date('2026-01-01T00:00:01Z'));
+  const f=await preview(page,`
+    const rows=['短句','这里有一段较长的讲解，先看清楚这个步骤发生了什么，再看接下来的变化。','比较 3 和 5','比较 4 和 5','演示结束了。先想一想，为什么这些数会按从小到大的顺序排列？'];
+    const track=MN.timeline(5,(i,u,t,seconds)=>{
+      cv.dataset.scene=String(seconds);
+      return {look:rows[i]};
+    },{stepMs:300});
+    cv.dataset.duration=String(track.durationMs);
+  `);
+  const cv=f.locator('canvas'), progress=f.locator('.mn-playbar input');
+  const read=async()=>Number(await progress.inputValue());
+  await expect(cv).toHaveAttribute('data-duration','1200');
+  await f.locator('.mn-go').evaluate((el:HTMLButtonElement)=>el.click());
+  await page.clock.runFor(1000);
+  const paused=await read();
+  expect(paused).toBeGreaterThan(.99);
+  await page.clock.runFor(350);
+  expect(await read()).toEqual(paused);
+  await page.clock.runFor(3300);
+  expect(await read()).toBeGreaterThan(1);
+  expect(await read()).toBeLessThan(2);
+  await expect(f.locator('.mn-guide')).toContainText('较长的讲解');
+  await page.clock.runFor(4200);
+  expect(Math.floor(await read())).toBe(2);
+  await page.clock.runFor(1750);
+  expect(Math.floor(await read())).toBe(3);
+  await page.clock.runFor(1700);
+  expect(await read()).toBe(4);
+  await expect(cv).toHaveAttribute('data-scene','1.2');
+  await page.clock.runFor(2000);
+  expect(await read()).toBe(4);
+  await page.clock.runFor(3550);
+  expect(await read()).toBeLessThan(1);
+});
+
+test('开场与正文都能读，实时读数不会卡住位置，匀速可跳过阅读等待',async({page})=>{
+  await page.clock.install({time:new Date('2026-01-01T00:00:00Z')});
+  await page.clock.pauseAt(new Date('2026-01-01T00:00:01Z'));
+  const f=await preview(page,`
+    MN.timeline(3,(i,u,t)=>({look:i?'结束':'移动了 '+t.toFixed(2)+' 米'}),{
+      stepMs:300,intro:{look:'怎样读懂这幅图？',why:'先找到正在移动的小球。'}
+    });
+  `);
+  const progress=f.locator('.mn-playbar input');
+  const read=async()=>Number(await progress.inputValue());
+  await f.locator('.mn-go').evaluate((el:HTMLButtonElement)=>el.click());
+  await page.clock.runFor(1300);
+  await expect(f.locator('.mn-guide')).toContainText('怎样读懂');
+  await page.clock.runFor(3000);
+  await expect(f.locator('.mn-guide')).toContainText('移动了');
+  await page.clock.runFor(2200);
+  expect(Math.floor(await read())).toBe(1);
+  const pos=await read();
+  await f.locator('.mn-rhythm').evaluate((el:HTMLButtonElement)=>el.click());
+  expect(await read()).toEqual(pos);
+  await page.clock.runFor(400);
+  expect(await read()).toBe(2);
+});

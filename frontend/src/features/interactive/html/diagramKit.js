@@ -98,7 +98,7 @@
     const rhythm = make('button','mn-rhythm');
     rhythm.type = 'button';
     rhythm.setAttribute('aria-label','自动节奏');
-    rhythm.title = '按动作调整节奏，关闭后各段等长';
+    rhythm.title = '按讲解字数和动作留出阅读时间，关闭后各段等长';
     rhythm.setAttribute('aria-pressed','true');
     rhythm.textContent = '自动';
     controls.append(prev, go, next, progress, value, repeat, speed);
@@ -131,10 +131,14 @@
     if (controls.hidden) controls.style.display = 'none';
     const end = count - 1;
     const tempo = makeTempo(end,delay,continuous);
+    const reading=readingClock();
     let automatic = true;
     if (tempo.variable) speed.before(rhythm);
     rhythm.onclick = () => {
       automatic = !automatic;
+      reading.reset();
+      held=0;
+      describe(detail);
       rhythm.setAttribute('aria-pressed', String(automatic));
       rhythm.textContent = automatic ? '自动' : '匀速';
     };
@@ -177,7 +181,7 @@
       const now=performance.now();
       if (!force && now-lastTime<100 && frame) return;
       lastTime=now;
-      const input=(position===0 && delay?.intro) || detail;
+      const input=((position===0 || reading.opening) && delay?.intro) || detail;
       const look=guide.root.querySelector('strong')?.textContent || input?.look || '第 '+(step+1)+' 步';
       const why=guide.root.querySelector('span')?.textContent || input?.why || '';
       const fields=parameters();
@@ -186,12 +190,17 @@
       last=signature;
       const q=input?.quiz;
       const quiz=q && {question:q.question,options:q.options,correct:q.correct,reasons:q.reasons};
-      try { send({channel:'mindnova-lesson',key:lessonKey,position,look,why,quiz,fields},'*'); } catch {}
+      try { send({channel:'mindnova-lesson',key:lessonKey,position:reading.opening ? 0 : position,look,why,quiz,fields},'*'); } catch {}
     }
     function describe(data) {
       if (disposed) return;
       detail=data;
-      guide.show(data,position === 0,position === end && end > 0);
+      const start=position===0 || reading.opening;
+      guide.show(data,start,position===end && end>0);
+      if (automatic && end>0) {
+        if (!guide.root.hidden && !rhythm.parentNode) speed.before(rhythm);
+        reading.show(step,position,guide.title,guide.reason,start && guide.hasIntro,tempo.duration(Math.min(step,end-1)));
+      }
       tell();
     }
     function draw(index) {
@@ -217,13 +226,19 @@
       const delta = previous == null ? 0 : Math.min(100, Math.max(0,time-previous));
       previous = time;
       frame = requestAnimationFrame(tick);
-      let target = position, remaining = delta*rate;
+      const opening=reading.opening;
+      let remaining = delta*rate, target;
       if (position === stop) {
         held += remaining;
-        if (held < (continuous ? 1000 : tempo.duration(Math.max(0,end-1),automatic))) return;
+        const rest=continuous ? 1000 : tempo.duration(Math.max(0,end-1),automatic);
+        if (held < Math.max(rest,reading.finalMs)) return;
         held = 0;
+        reading.reset();
         target = start;
-      } else {
+      } else if (automatic) target=reading.advance(remaining);
+      if (target===position) return;
+      if (target===undefined) {
+        target=position;
         // 跨段时把剩余毫秒交给下一段。高倍速下也不会用上一段的速度跑后半帧。
         while (remaining > 0 && target < stop) {
           const index = Math.floor(target), ms = tempo.duration(index,automatic);
@@ -235,12 +250,15 @@
       }
       try {
         if (continuous || Math.floor(target) !== step) draw(target);
-        else position = target;
+        else {
+          position = target;
+          if (opening && !reading.opening && step===0) describe(detail);
+        }
       } catch (error) { pause(); throw error; }
     }
     function play() {
       if (disposed || frame || !end) return;
-      if (position === stop) draw(start);
+      if (position === stop) { reading.reset(); draw(start); }
       icon(go,'暂停','pause');
       frame = requestAnimationFrame(tick);
     }
@@ -250,6 +268,7 @@
       position = continuous ? t : Math.trunc(t);
       setRange(position);
       pause();
+      reading.reset();
       draw(position);
     };
     prev.onclick = () => seek(continuous ? Math.ceil(position)-1 : step-1);

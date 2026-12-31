@@ -311,7 +311,7 @@ Android 和 Mac 的 Studio 预览在隔离文档内提供 `MN`，不修改原 HT
 - 可编辑的二维图也接受 `Studio.plot({fields:[{key:'n',label:'数量',value:3,integer:true,min:1,max:12}],build({n}){return {steps:n,draw(ctx,w,h,t){ctx.fillRect(0,0,w*t/n,30);return '进度 '+Math.floor(t)}}}})`。最多六个字段。数值数组支持 `minCount`、`maxCount`，单选用 `options:[{value:'first',label:'首元素'},{value:'last',label:'末尾元素'}]`。启动和提交时 `build` 返回一套新的绘图与时间轴选项。输入校验失败时不替换当前时间轴。
 - `Studio.quickSort({values:[8,3,7,1,9,3,2],pivot:'last'})` 生成带参数栏的升序二路快速排序。首元素选项为 `'first'`。数据范围、计数见[主题图操作](features/figures.md#主题图操作)。
 - 三维入口 `Studio.scene({chapters,span,minHeight,ms,shots,init(s),update(t,s,i,seconds)})` 使用 Three.js。初始化可调用 `s.box/ball/rod/path/group`，更新时按连续时间 t 和章节下标 i 移动物体，用 `s.label` 标注，返回讲解。镜头数组每行为 `[t,x,y,z,zoom,azimuth,elevation]`，角度用弧度。专用入口 `Studio.shield({pressure,flow,captions})` 以 kPa 读数、0 至 1 的示意渗流强度与四句讲解驱动同一播放器。无法创建 WebGL 2 上下文时显示提示，保留源码。
-- 两种播放器点播放后默认循环。1 倍速下旧播放器末步停留一个步长，连续时间轴的末帧停留一秒。连续时间轴有至少三个关键帧时可循环相邻两帧之间的区间。`seek(t)` 暂停并按新位置更新区间。绘制函数需支持从终点返回起点，操作见[主题图操作](features/figures.md#主题图操作)。
+- 两种播放器点播放后默认循环。自动模式在基础动作时长之外，按可见讲解补足阅读时间。开场、正文和结论分别计算，单段正文的阅读预算上限为 18 秒。倍速会缩放阅读时间，匀速模式跳过这部分等待。`seconds`、`durationMs` 和 `elapsedMs` 仍表示场景时间，不包含额外阅读时间。1 倍速循环时，分步播放器末步至少停留一个步长，连续时间轴末帧至少停留一秒。连续时间轴有至少三个关键帧时可循环相邻两帧之间的区间。`seek(t)` 暂停并按新位置更新区间。绘制函数需支持从终点返回起点，操作见[主题图操作](features/figures.md#主题图操作)。
 
 可在 intro 或动作讲解对象上添加 `quiz:{question,options,correct,reasons}`。提供 2 至 4 个不同选项，每项有理由，correct 从 0 开始。格式无效时不显示预测。宿主只向原隔离窗口发回时间点和已应用的字段值，不下发任何练习正文或会话内容。
 

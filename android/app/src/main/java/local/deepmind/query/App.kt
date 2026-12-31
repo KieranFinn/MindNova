@@ -61,14 +61,20 @@ class EngineHost(app: Application) {
     }
 
     /** 恢复备份后页面从 1 重新编号。旧窗口仍在路上的分段不能投到新窗口。 */
-    fun connect(reply: (String) -> Unit, failure: (String) -> Unit) {
+    fun connect(reply: (String) -> Unit, failure: (String) -> Unit): Long {
+        disconnect(page)
         page += PAGE_RANGE
         onReply = reply
         onFailure = failure
         if (failed) failure(ERROR)
+        return page
     }
 
-    fun disconnect() {
+    // 覆盖安装后系统可能紧接着重新打开界面，旧窗口晚销毁时不能清空新窗口的请求。
+    fun owns(connection: Long) = connection == page && onReply != null
+
+    fun disconnect(connection: Long) {
+        if (!owns(connection)) return
         onReply = null
         onFailure = null
         early?.removeAll { it.optLong("id") > 0 }

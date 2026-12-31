@@ -1,11 +1,8 @@
-"""已核验的图、例、题版本链接。材料提供实例，独立作答只由实际提交的事实证明。"""
+"""已核验的答题记录和题目版本链接。材料提供实例，独立作答只由实际提交的事实证明。"""
 from dataclasses import dataclass
 from uuid import NAMESPACE_URL, uuid5
 
-from domain.casewalk import normalize_walk
-from domain.figures import Figure
 from domain.practice import Practice
-from domain.practice_case import Case
 from domain.study import StudyFact
 
 
@@ -17,28 +14,6 @@ class Reference:
     basis: str
     link: dict
     seqs: tuple[int,...]
-
-
-def targets_at(spec: dict, step: dict) -> list[str]:
-    """二维下标和三维 id 只在其框架与内容版本内有意义。"""
-    if "nodes" in spec:
-        return ["node/" + str(step["node"])]
-    kind = "object/" if "objects" in spec else "value/"
-    return [kind + str(k) for k in step.get("focus",[])]
-
-
-def locate(figure: Figure, case: Case, step: int) -> dict:
-    if figure.id != case.figure_id or figure.framework != case.framework or not any(
-            a.message_id == case.message_id and a.version <= figure.version for a in figure.anchors):
-        raise ValueError("图解版本或出处不一致")
-    walk = normalize_walk(figure.spec, case.walk)
-    if type(step) is not int or not 0 <= step < len(walk["steps"]):
-        raise ValueError("步骤已不可用")
-    part = walk["steps"][step]
-    return {
-        "caseStep":step, "targets":targets_at(figure.spec,part), "clue":part["clue"], "why":part["why"],
-        "result":part["result"], "baseline":walk.get("baseline",{}), "time":part.get("at"),
-    }
 
 
 def identify(practice: Practice, fact: StudyFact) -> tuple[int,int] | None:
@@ -92,9 +67,6 @@ def add_material(materials: list[Reference], node_id: str) -> list[dict]:
             if seq not in dest["evidenceSeqs"] and len(dest["evidenceSeqs"])<24:
                 dest["evidenceSeqs"].append(seq)
         links = dest["links"]
-        if "caseId" not in material.link and any(v["questionId"]==material.link["questionId"] for v in links):
-            continue
-        if len(links)<18 and not any((v["questionId"],v.get("caseId")) ==
-                                      (material.link["questionId"],material.link.get("caseId")) for v in links):
+        if len(links)<18 and not any(v["questionId"]==material.link["questionId"] for v in links):
             links.append({**material.link, "association":association})
     return list(sections.values())

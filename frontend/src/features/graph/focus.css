@@ -1,4 +1,4 @@
-/* 临时聚焦只改变画布，不沿用回放、知识层级和关系网的视口。 */
+/* 临时聚焦只改变画布，不沿用回放的视口。 */
 .star-map:has(> .scope-canvas) { flex-direction: column; }
 .scope-canvas { display: flex; flex: 1; min-width: 0; min-height: 0; }
 /* 只给全屏星图的绘制面分层，避免平移时重绘整张底图。 */
@@ -36,26 +36,15 @@
 }
 .graph-canvas .react-flow__node.selected .graph-node .folded-count { color: inherit; }
 
-/* 三个视图共享两行。切换与延迟载入只替换第二行左侧的工具，不改变标签、回放或全屏的点击位置。 */
 .map-toolbar {
   display: grid;
   flex: none;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto 32px;
+  grid-template-rows: 32px;
   align-items: center;
   gap: var(--s-4);
   margin-bottom: var(--s-8);
 }
-.map-toolbar > strong { grid-column: 1 / -1; color: var(--ink); font-size: var(--f-15); }
-.map-toolbar .view-switch {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  max-width: none;
-  min-width: 0;
-  margin: 0;
-}
-.map-toolbar .view-switch button { min-width: 0; padding-inline: var(--s-4); }
 .map-actions {
   align-self: stretch;
   display: flex;
@@ -68,10 +57,9 @@
 .map-actions::-webkit-scrollbar { display: none; }
 .map-window, .map-toolbar .graph-actions { display: flex; align-items: center; flex: none; margin: 0; white-space: nowrap; }
 .map-toolbar .small-button { min-height: 28px; padding-inline: var(--s-4); }
-.map-toolbar .view-tools select { flex: none; margin-inline: var(--s-2) var(--s-4); }
 .map-toolbar .graph-actions :focus-visible { outline-offset: -2px; }
 @media (pointer: coarse) {
-  .map-toolbar { grid-template-rows: auto var(--touch); }
+  .map-toolbar { grid-template-rows: var(--touch); }
   .map-toolbar .small-button { min-height: var(--touch); }
 }
 @media (min-width: 740px) {

@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useStoreApi } from '@xyflow/react';
+import { LEAF_ONLY } from '../../shared/structureGuard';
 import { watchDrag } from '../space/grab';
 import type { Point } from '../graph/layout';
 import { pointerOf } from '../space/targets';
@@ -22,6 +23,7 @@ export interface Meeting {
   open: boolean;
   zone: DropAction | null;
   actions: DropAction[];
+  blocked?: string;
   box: Box;
   canvas: { width: number; height: number };
 }
@@ -78,9 +80,12 @@ export function useMeet({ canvas, rules, onCancel, scene }: Options) {
     leave();
     if (!hit) return;
     const targetId = hit.id;
-    const actions = available(rules.why(hand.id, targetId), rules.orders?.(hand.id, targetId));
+    const reason = rules.why(hand.id, targetId);
+    const orders = rules.orders?.(hand.id, targetId);
+    const actions = available(reason, orders);
+    const blocked = !actions.length && [reason, orders?.above, orders?.below].includes(LEAF_ONLY) ? LEAF_ONLY : undefined;
     show({
-      sourceId: hand.id, targetId, open: false, zone: null, actions,
+      sourceId: hand.id, targetId, open: false, zone: null, actions, blocked,
       box: screenBox(hit, camera), canvas: { width: area.width, height: area.height },
     });
     // 不可操作的目标也要看得见，但不高亮、不开计时器、松手不改位置。

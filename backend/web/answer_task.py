@@ -7,7 +7,7 @@ from fastapi import Depends, Request
 from pydantic import ConfigDict, Field
 
 from app.deps import _task_client, get_llm_client, get_model_profiles, get_operations, get_settings_store
-from domain.figures import Figure
+from domain.illustration_run import IllustrationRun
 from domain.intent import Prediction
 from domain.model_profiles import ModelProfiles
 from domain.ports import LLMClient, ModelSettingsStore
@@ -18,7 +18,7 @@ from services.profile_service import require_model_version
 from web.run_task import run_task
 from web.schemas.base import ApiModel, KnownId, UUID_TEXT
 
-T = TypeVar("T", Figure, Practice, Prediction)
+T = TypeVar("T", Practice, Prediction, IllustrationRun)
 
 
 class GenerationRequest(ApiModel):

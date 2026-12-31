@@ -31,10 +31,8 @@ final class WebBridge: NSObject, WKURLSchemeHandler {
             let prefix = "/api/v1/nodes/"
             guard path.hasPrefix(prefix) else { return false }
             let parts = path.dropFirst(prefix.count).split(separator: "/")
-            if parts.count == 2 {
-                return ["illustrations", "practices"].contains(String(parts[1]))
-            }
-            return parts.count == 4 && parts[1] == "figures" && parts[3] == "lesson"
+            if parts.count == 2 { return parts[1] == "practices" }
+            return parts.count == 3 && parts[1] == "illustrations" && parts[2] == "studio"
         }
     }
 

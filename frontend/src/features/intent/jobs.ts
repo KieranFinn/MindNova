@@ -1,7 +1,24 @@
 import type { Forecast, PartialForecast, Preview } from '../../shared/api/intent.ts';
 
 export type Part = 'chat' | 'first' | 'map' | 'name' | 'opening';
-type Failure = 'intent_selection_mismatch' | 'intent_budget' | 'incomplete';
+const failures = {
+  intent_selection_mismatch:'选区与原文不一致，请重新划选或直接提问',
+  intent_budget:'预测模型的输入预算不足，可缩小选区或直接提问',
+  intent_output_limit:'预测达到输出上限，可直接提问',
+  intent_timeout:'预测超时，可直接提问',
+  intent_format:'建议格式不完整，可直接提问',
+};
+type Failure = keyof typeof failures | 'incomplete';
+export function failureText(reason?:Failure) {
+  return reason && reason !== 'incomplete' ? failures[reason] : undefined;
+}
+export interface PredictionActivity {
+  id: string;
+  node: string;
+  parts: Part[];
+  started: boolean;
+  stop: () => void;
+}
 type Job = {
   key: string;
   node: string;
@@ -58,6 +75,7 @@ export function predictions(onChange: () => void, parallel: number, embedded: bo
     const { signal } = task.controller;
     task.started = true;
     running++;
+    onChange();
     if (!embedded) nextStart = performance.now() + 250;
     try {
       const forecast = await task.send(signal, frame => {
@@ -71,12 +89,13 @@ export function predictions(onChange: () => void, parallel: number, embedded: bo
       if (task.studyStamp) return;
       for (const part of task.parts) {
         const name = part === 'map' ? 'branches' : part === 'first' && !task.parts.includes('chat') ? 'branch' : part;
-        if (forecast.missing?.includes(name)) flag(task.key,part);
+        if (forecast.missing?.includes(name)) flag(task.key,part,forecast.outputLimited ? 'intent_output_limit' : 'incomplete');
       }
     } catch (error) {
       // 只保留约定的状态码，不将服务商报文或原文带入提示。
       const code = error && typeof error==='object' && 'code' in error ? error.code : undefined;
-      const reason = code==='intent_selection_mismatch' || code==='intent_budget' ? code : 'incomplete';
+      const reason = typeof code==='string' && Object.prototype.hasOwnProperty.call(failures,code)
+        ? code as keyof typeof failures : 'incomplete';
       if (!signal.aborted && !task.studyStamp) for (const part of task.parts) flag(task.key,part,reason);
     } finally {
       running--;
@@ -118,6 +137,11 @@ export function predictions(onChange: () => void, parallel: number, embedded: bo
     selectedKey = undefined;
     clearTimeout(timer);
   }
+  // 设置只拿任务说明。停止操作绑定这一次请求，不能误停刚接替同一位置的新任务。
+  const active = (): PredictionActivity[] => Array.from(tasks, task => ({
+    id: task.id, node: task.node, parts: task.parts, started: !!task.started,
+    stop: () => cancel(item => item === task),
+  }));
   const failure = (key:string, part:Part) => failed.get(key)?.get(part);
-  return { run, cancel, select, clear, lookup, promote, failure, failed:(key:string, part:Part)=>!!failure(key,part) };
+  return { run, cancel, select, clear, lookup, promote, active, failure, failed:(key:string, part:Part)=>!!failure(key,part) };
 }

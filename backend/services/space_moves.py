@@ -6,8 +6,10 @@ from domain.analysis import LayoutPosition
 from domain.capsule import CAPSULES
 from domain.history import positions_data
 from domain.node import Node, Placement
+from domain.ports import NodeRepository
 from services.errors import ConflictError, NotFoundError
 from services.node_service import NodeService
+from services.visibility import require_leaves
 
 
 @dataclass(frozen=True)
@@ -31,8 +33,8 @@ def _chain(nodes: dict[str, Node], node: Node) -> list[Node]:
         node = nodes[node.parent_id]
 
 
-def _parent_change(
-    nodes: dict[str, Node], child: Node, parent: Node | None, entry: str, restore_entry: bool,
+async def _parent_change(
+    repo: NodeRepository, nodes: dict[str, Node], child: Node, parent: Node | None, entry: str, restore_entry: bool,
 ) -> tuple[str, int]:
     """只调整没有上下文权限的归属线。分叉、延伸、融合来源不可借移动改写。"""
     if child.parent_id and not any(
@@ -42,9 +44,8 @@ def _parent_change(
         raise ConflictError("这条分支保留了来源回答，可以暂存到自由区，不能直接改换上层")
     if child.virtual or child.fork_message_id or child.legacy_unanchored or child.merge_id:
         raise ConflictError("待确认方向、原回答分支和融合结果请保留原有来源")
-    if any(item.placement == "independent" for item in _chain(nodes, child)):
-        raise ConflictError("先把这条思路从自由区拖回星图，再调整层级")
     if parent is None:
+        # 允许把自由区内的归属叶节点独立出来，避免要求先移动有子节点的上层。
         return (child.id if restore_entry else entry), 0
     if parent.virtual or parent.locked_by or restore_entry:
         raise ConflictError("请先确认上层方向或完成融合")
@@ -53,8 +54,10 @@ def _parent_change(
     path = _chain(nodes, parent)
     if any(n.id == child.id for n in path):
         raise ConflictError("不能把上层放进它自己的分支里")
-    if any(n.placement == "independent" for n in path):
-        raise ConflictError("先把目标从自由区拖回星图")
+    # 叶节点自身或原上层还在自由区时，只允许撤销独立，不开放任意跨区改挂。
+    if any(n.placement == "independent" for n in path + _chain(nodes, child)):
+        if child.parent_id is not None or not await repo.detached_from(child, parent.id):
+            raise ConflictError("请先移回星图，再调整层级")
     return (path[-1].id if entry == child.id else entry), parent.depth + 1
 
 
@@ -87,13 +90,14 @@ async def move_in_region(
     moved = before.point != after.point
     reparent = before.parent != after.parent
     if node.virtual and (placed or reparent):
-        raise ConflictError("待探索的方向要和上层一起移动，确认关联后才能单独移动")
+        raise ConflictError("请先确认待探索方向的关联，再单独移动")
     if placed and reparent:
         raise ConflictError("请先从自由区移出，再调整归属")
     if reparent or placed:
         nodes = {item.id: item for item in await service.node_repo.get_by_region(region_id)}
-        if any(n.placement == "independent" for n in _chain(nodes, node)[1:]):
-            raise ConflictError("这个节点跟随上层一起暂存，请拖动整条思路")
+        await require_leaves(service.node_repo, node.id, region_nodes=nodes.values())
+        if placed and any(n.placement == "independent" for n in _chain(nodes, node)[1:]):
+            raise ConflictError("这个节点跟随上层暂存，不能单独移出自由区")
     position = {"point": {"x": after.point[0], "y": after.point[1]} if after.point else None} if moved else {}
     try:
         if reparent:
@@ -102,11 +106,10 @@ async def move_in_region(
             parent = nodes.get(after.parent) if after.parent else None
             if after.parent and not parent:
                 raise NotFoundError("找不到同一区域里的目标节点")
-            next_entry, depth = _parent_change(nodes, node, parent, entry, restore_entry)
-            affected = service.subtree_ids(list(nodes.values()), node.id)
-            if any(nodes[key].locked_by for key in affected) or await service.merge_repo.busy(affected):
+            next_entry, depth = await _parent_change(service.node_repo, nodes, node, parent, entry, restore_entry)
+            if node.locked_by or await service.merge_repo.busy([node.id]):
                 raise ConflictError("这条思路正在参与融合，请先消解")
-            if await service.generation_repo.any_active(affected + ([parent.id] if parent else [])):
+            if await service.generation_repo.any_active([node.id, parent.id] if parent else [node.id]):
                 raise ConflictError("相关节点正在回答，请稍后再调整层级")
             await service.history.record(
                 region_id, "reparent", node.id, before=node.parent_id, parent=after.parent,
@@ -114,7 +117,7 @@ async def move_in_region(
             )
             if next_entry != entry and not await service.region_repo.replace_root(region_id, entry, next_entry):
                 raise ConflictError("区域的起点已发生变化")
-            await service.node_repo.reparent(node, after.parent, affected, depth - node.depth)
+            await service.node_repo.reparent(node, after.parent, depth)
             await service.report_repo.mark_region_stale(region_id)
             entry = next_entry
         elif placed or after.point is None:

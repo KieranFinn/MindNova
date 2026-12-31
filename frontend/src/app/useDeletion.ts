@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { forgetMap } from '../features/graph/viewMemory';
-import { subtreeIds } from '../features/graph/layout';
-import { pendingDrafts } from '../features/interactive/pendingDrafts';
+import { LEAF_ONLY, parentIds } from '../shared/structureGuard';
 import { isMerging } from '../features/merge/eligible';
 import type { useMessageStream } from '../features/conversation/useMessageStream';
-import { useAppStore } from '../shared/store';
+import { forgetRegion, useAppStore } from '../shared/store';
+import { clearBackedUpRegion } from '../shared/api';
 import type { ConversationNode } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
 import type { Deletion } from './Deletion';
@@ -24,13 +24,12 @@ interface DeletionOptions {
 export function useDeletion({ workspace, capsuleBox, chat, dropDrafts, leaveCapsule, onError }: DeletionOptions) {
   const [deletion, setDeletion] = useState<Deletion | null>(null);
   const askNode = useEvent((node: ConversationNode) => {
-    const subtree = subtreeIds(workspace.nodes, node.id);
-    const busy = Object.values(workspace.nodes).find((item) => subtree.has(item.id) && isMerging(item, workspace.nodes));
-    if (busy) onError(`「${busy.title}」正在一次融合里，先消解，再删除`);
+    if (parentIds(workspace.nodes).has(node.id)) return onError(LEAF_ONLY);
+    if (isMerging(node, workspace.nodes)) onError(`「${node.title}」正在一次融合里，先消解，再删除`);
     else {
       const retained = Object.values(workspace.nodes).filter((other) =>
-        !subtree.has(other.id) && other.sources.some((source) => source.kind === 'merge' && subtree.has(source.sourceId))).length;
-      setDeletion({ type: 'node', node, subtree, retained });
+        other.sources.some((source) => source.kind === 'merge' && source.sourceId === node.id)).length;
+      setDeletion({ type: 'node', node, retained });
     }
   });
 
@@ -42,9 +41,10 @@ export function useDeletion({ workspace, capsuleBox, chat, dropDrafts, leaveCaps
       chat.forget(own);
       done = workspace.removeRegion(target.region);
     } else if (target.type === 'node') {
-      own = target.subtree;
+      if (parentIds(workspace.nodes).has(target.node.id)) return onError(LEAF_ONLY);
+      own = [target.node.id];
       chat.forget(own);
-      done = workspace.removeNodes(target.node, target.subtree);
+      done = workspace.removeNode(target.node);
     } else {
       own = [target.capsule.id];
       chat.forget(own);
@@ -53,11 +53,19 @@ export function useDeletion({ workspace, capsuleBox, chat, dropDrafts, leaveCaps
     }
     if (await done) {
       if (target.type === 'region') forgetMap(target.region.id);
-      if (target.type === 'node' && target.node.regionId) forgetMap(target.node.regionId, target.subtree);
-      pendingDrafts.remove(own, target.type === 'region' ? target.region.id : undefined);
+      if (target.type === 'node' && target.node.regionId) forgetMap(target.node.regionId, new Set(own));
       dropDrafts(own);
     }
   }
 
-  return { deletion, setDeletion, askNode, confirm };
+  // 存储管理可以清理未打开过的区域。先核对备份版本，成功后只清除实际删除的节点草稿。
+  const clean = useEvent(async (id: string, revision: string) => {
+    const { nodeIds } = await clearBackedUpRegion(id, revision);
+    chat.forget(nodeIds);
+    workspace.hideRegion(id);
+    forgetRegion(id);
+    forgetMap(id);
+    dropDrafts(nodeIds);
+  });
+  return { deletion, setDeletion, askNode, confirm, clean };
 }

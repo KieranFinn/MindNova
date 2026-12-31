@@ -20,7 +20,7 @@ export function Sidebar({ drawer, modelLabel, onOpenSettings, onClose, notice, c
   return (
     <aside {...side} aria-label="研究区域与思维脉络">
       <div className="brand-row">
-        <div><Logo /><strong>MindNova</strong></div>
+        <div><Logo open={drawer==='left'}/><strong>MindNova</strong></div>
         <button className="icon-button drawer-close" onClick={onClose} aria-label="关闭区域栏">×</button>
       </div>
       {children}

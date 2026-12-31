@@ -24,6 +24,7 @@ export interface GraphViewProps {
   /** 聚焦时 positions 是局部排版，重新整理要看原图是否有手动坐标。 */
   moved?: boolean;
   activeNodeId: string | null;
+  followSelection?: boolean;
   generating?: Set<string>;
   /** 本机工作区才可展示已经授权下发的资料计数，回放及跟学默认关闭。 */
   showResearch?: boolean;
@@ -37,7 +38,7 @@ export interface GraphViewProps {
   /** 位置变化时滑过去要多久，毫秒。 */
   glide?: number;
   onSelect: (nodeId: string, click?: React.MouseEvent) => void;
-  onMenu?: (id: string, at: Point) => void;
+  onMenu?: (id: string, at: Point, click?: React.MouseEvent) => void;
   /** 哪一边被清单盖住了。盖着的时候只在露出来的地方看，拿掉以后回到原来的视角。 */
   covered?: Covered | null;
   /** 不给就不能拖动。 */
@@ -55,7 +56,7 @@ export interface GraphViewProps {
   cameraId?: string;
   overview?: Overview;
   dock?: HTMLElement | null;
-  star?: {map:Constellation; prefs:StarPrefs; tidy:number; full:boolean; manual:boolean; preview?:string; jump?:{id:string}; shortcut?:string};
+  star?: {map:Constellation; prefs:StarPrefs; tidy:number; full:boolean; manual:boolean; preview?:string; jump?:{id:string}; shortcut?:string; panel?:string; branch?:{key:string; ready:()=>void}};
 }
 
 export const panelOf = (box: HTMLElement | null, local?: 'rows' | 'wide') => {

@@ -62,9 +62,14 @@ async def test_what_can_not_be_put_aside(client):
 async def test_it_leaves_with_the_node_and_never_leaves_strays(client):
     region = await new_region(client, "独立区")
     other = await call(client, "POST", f"/regions/{region['id']}/roots", title="另一个")
-    child = await call(client, "POST", f"/nodes/{other['id']}/children", title="下面的")
     await place(client, other["id"], "independent")
+    child = await call(client, "POST", f"/nodes/{other['id']}/children", title="下面的")
     await place(client, child["id"], "independent")
+    before = await everything()
+    await place(client, other["id"], "main", 409)
+    await call(client, "DELETE", f"/nodes/{other['id']}", 400)
+    assert await everything() == before
+    await call(client, "DELETE", f"/nodes/{child['id']}")
     await call(client, "DELETE", f"/nodes/{other['id']}")
     assert (await everything())["node_placements"] == []
     await place(client, region["rootNodeId"], "independent")
@@ -96,7 +101,8 @@ async def test_asking_is_not_affected(client):
     region = await new_region(client, "梯度下降")
     first = await ask(client, region["rootNodeId"], "步长怎么选")
     child = await call(client, "POST", f"/nodes/{region['rootNodeId']}/children", title="学习率", forkMessageId=first["id"])
-    await place(client, region["rootNodeId"], "independent")
+    assert (await place(client, region["rootNodeId"], "independent", 409))["detail"]["code"] == "node_has_children"
+    await place(client, child["id"], "independent")
     answer = await ask(client, child["id"], "怎么衰减")
     assert answer["context"]["inheritedMessages"] == 2  # 放到一边的，该看得到还是看得到
 

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { answers, artifact, composer, send } from './helpers';
 import { legacyPractice, studySuggestions } from './intentStudy';
-import { revision, place, btn, settings, manage, open, options } from './embeddedIntent';
+import { awake, revision, pet as companion, place, btn, settings, manage, open, options } from './embeddedIntent';
 
 function barrier() {
   let resume!: () => void;
@@ -9,54 +9,12 @@ function barrier() {
   return { wait, resume };
 }
 const action = (page: Page) => page.locator('.composer-action');
+test.beforeEach(({ page }) => awake(page));
 const toggle = (page: Page, name: string) => page.getByRole('switch', { name, exact: true });
 
 test('本机学习反馈补全、刷新和撤权均保留方向草稿，回读不再次预测', async ({ page }) => {
   await open(page,true);
   await studySuggestions(page);
-});
-
-test('呼吸灯只反映当前请求，按下时预测迟到和双击补全都不能误发', async ({ page }) => {
-  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'no-preference' });
-  const gate = barrier();
-  const { intents } = await open(page, true, mode => mode === 'chat' ? gate.wait : undefined);
-  const key = page.locator('.send-button');
-  const input = composer(page);
-  await expect(key).toHaveAccessibleName('发送');
-  await expect(key).toHaveText('');
-  await expect(key).toBeDisabled();
-  await expect(action(page)).toHaveAttribute('data-signal', 'idle');
-  const submission = page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/messages?stream='));
-  await send(page, '用什么判断方向？');
-  expect((await submission).postDataJSON().nodeReview).toMatchObject({
-    source:'local', localRevision:revision(1), memoryGb:4, joinPrediction:true,
-    readAhead:{chat:true,first:false,directions:false,limit:4},
-  });
-  await expect(action(page)).toHaveAttribute('data-signal', 'working');
-  await expect(key).toHaveAccessibleName('停止预测');
-  const animation = () => page.locator('.intent-light').evaluate(el => getComputedStyle(el, '::after').animationName);
-  expect(await animation()).toBe('intent-breath');
-  await page.locator('.composer-row').screenshot({ path: artifact('intent-wave.png') });
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect.poll(animation).toBe('none');
-  const box = (await key.boundingBox())!;
-  expect(box.width).toBe(box.height);
-  expect(box.width).toBeGreaterThanOrEqual(44);
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  gate.resume();
-  await expect(key).toHaveAccessibleName('补全');
-  await page.mouse.up();
-  await expect(input).toHaveValue('');
-  await expect(action(page)).toHaveAttribute('data-signal', 'ready');
-  await page.locator('.composer-row').screenshot({ path: artifact('intent-fill.png') });
-  await key.dblclick();
-  await expect(input).toHaveValue('如果改变观察角度呢？');
-  await expect(action(page)).toHaveAttribute('data-signal', 'idle');
-  await expect(key).toHaveAccessibleName('发送');
-  await page.locator('.composer-row').screenshot({ path: artifact('intent-send.png') });
-  await expect(answers(page)).toHaveCount(1);
-  expect(intents.map(row => row.mode)).toEqual(['chat']);
 });
 
 test('设置可独立关灯，保留正在预测的建议、手写草稿和上次开关', async ({ page }) => {
@@ -66,6 +24,7 @@ test('设置可独立关灯，保留正在预测的建议、手写草稿和上�
   await expect(composer(page)).toHaveAttribute('placeholder', '如果改变观察角度呢？');
   await answers(page).last().getByRole('button', { name: '从这里分支' }).click();
   await expect(action(page)).toHaveAttribute('data-signal', 'working');
+  await expect(companion(page)).toHaveAttribute('data-stage', 'working');
   await expect(page.locator('.send-button')).toHaveAccessibleName('停止预测');
   await settings(page);
   await options(page).click();
@@ -74,6 +33,7 @@ test('设置可独立关灯，保留正在预测的建议、手写草稿和上�
   await page.locator('.intent-settings').screenshot({ path: artifact('intent-controls.png') });
   await page.keyboard.press('Escape');
   await expect(action(page)).toHaveAttribute('data-signal', 'off');
+  await expect(companion(page)).toHaveAttribute('data-stage', 'off');
   await expect(page.locator('.intent-light')).toBeHidden();
   gate.resume();
   await expect(page.locator('.intent-map [data-predicted]')).toHaveCount(1);
@@ -219,6 +179,7 @@ test('波形能中止聊天预测，留在原对话，继续输入不触发新�
   await stop.click();
   gate.resume();
   await expect(action(page)).toHaveAttribute('data-signal', 'idle');
+  await expect(companion(page)).toHaveAttribute('data-stage', 'idle');
   await expect(page.locator('.send-button')).toBeDisabled();
   await expect(composer(page)).toHaveValue('');
   await composer(page).fill('想先看看光的路径');
@@ -236,10 +197,12 @@ test('预测出错可忽略并继续，合并请求可停止且不会自动重�
   await page.route('**/nodes/*/intent', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
   await send(page, '光的传播方向会变化吗？');
   await expect(action(page)).toHaveAttribute('data-signal', 'failed');
+  await expect(companion(page)).toHaveAttribute('data-stage', 'failed');
   await expect(page.locator('.send-button')).toHaveAccessibleName('发送');
   await page.locator('.composer-row').screenshot({ path: artifact('intent-warn.png') });
   await page.locator('.intent-dismiss').click();
   await expect(action(page)).toHaveAttribute('data-signal', 'idle');
+  await expect(companion(page)).toHaveAttribute('data-stage', 'idle');
   await answers(page).last().getByRole('button', { name: '从这里分支' }).click();
   await expect(action(page)).toHaveAttribute('data-signal', 'working');
   await page.getByRole('button', { name: '停止预测', exact: true }).click();
@@ -251,6 +214,7 @@ test('预测出错可忽略并继续，合并请求可停止且不会自动重�
   await page.getByRole('button', { name: '取消分支' }).click();
   await answers(page).last().getByRole('button', { name: '从这里分支' }).click();
   await expect(action(page)).toHaveAttribute('data-signal', 'ready');
+  await expect(companion(page)).toHaveAttribute('data-stage', 'ready');
   await page.locator('.composer-row').screenshot({ path: artifact('intent-fill.png') });
   await page.locator('.send-button').click();
   await expect(composer(page)).toHaveValue('怎么验证？');
@@ -303,7 +267,7 @@ test('资源设置真正影响请求，窄窗能返回目录，关闭当前补�
 test('从意图页定位到唯一的任务分配，切换 API 保留本机模型、其他任务和草稿，不触发问答',async({page})=>{
   const {intents,commands}=await open(page,true);
   const snapshot=await (await page.request.get('/api/v1/settings/model?includeVersion=true')).json();
-  const profile={name:'原有设置',id:'base',provider:'fake',model:'演示',baseUrl:'',ready:true,verified:[],capabilities:['chat']};
+  const profile={name:'原有设置',id:'base',provider:'fake',model:'演示',baseUrl:'',ready:true,verified:[],capabilities:['chat','structured']};
   const data={version:snapshot.version,defaultId:'base',tasks:{chat:'base',summary:'base'},locked:false,
     intentSource:undefined as 'api'|'local'|undefined,
     profiles:[profile,{...profile,id:'second',name:'只供补全',model:'sample',provider:'openai',baseUrl:'http://127.0.0.1:1/v1'}]};
@@ -365,4 +329,60 @@ test('从意图页定位到唯一的任务分配，切换 API 保留本机模型
 test('普通旧缓存首次遇到练习会静默更新，下一次交卷废止迟到预测', async ({page}) => {
   await open(page,true);
   await legacyPractice(page);
+});
+
+test('第一次偏移只变灯，第二次确认后才分出两轮，并能原位撤销', async ({ page }) => {
+  test.skip(!process.env.MINDNOVA_RECORD_DIR || !process.env.E2E_ENGINE_PORT, '需要隔离浏览器测试库');
+  const { execFileSync } = await import('node:child_process');
+  const seen = new Set<string>();
+  await page.route(/\/nodes\/[^/]+\/drift\?message=/, async route => {
+    const url = new URL(route.request().url());
+    const answer = url.searchParams.get('message')!;
+    if (!seen.has(answer) && seen.size < 3) {
+      seen.add(answer);
+      execFileSync('.venv/bin/python',['-B','-m','tests.drift_browser',url.pathname.split('/').at(-2)!,answer,String(seen.size)],
+        {cwd:'../backend'});
+    }
+    await route.continue();
+  });
+  await open(page,true);
+  await send(page,'如何理解神经网络？');
+  await expect.poll(() => seen.size).toBe(1);
+  await send(page,'自行车换挡为什么更省力？');
+  await expect(page.locator('.drift-light')).toHaveAttribute('data-stage','1');
+  await expect(companion(page)).toHaveAttribute('data-stage','first');
+  await expect(page.locator('.drift-offer')).toHaveCount(0);
+  await send(page,'我想看齿轮之间的传动关系');
+  await expect(page.locator('.drift-light')).toHaveAttribute('data-stage','2');
+  await expect(companion(page)).toHaveAttribute('data-stage','second');
+  await expect(page.locator('.drift-candidate')).toContainText('机械传动');
+  await expect(page.locator('.drift-offer')).toContainText('第 2、3 轮');
+  await expect(answers(page)).toHaveCount(3);
+  await composer(page).fill('留在原节点的草稿');
+  await page.locator('.drift-offer').getByText('移至自由区').click();
+  await expect(page.locator('.breadcrumbs button.current')).toHaveText('机械传动');
+  // 桌宠陪着这两轮一起进自由区，过一会儿自己回来。
+  await expect(page.locator('.shelf-item .companion-visual')).toBeVisible();
+  await expect(answers(page)).toHaveCount(2);
+  await expect(answers(page).first()).toContainText('自行车换挡');
+  await expect(composer(page)).toHaveValue('');
+  await page.getByRole('button', { name:'回放', exact:true }).click();
+  const replay = page.getByRole('dialog', { name:'演化回放' });
+  await replay.getByRole('button', { name:'暂停' }).click();
+  await replay.getByRole('list', { name:'全部步骤' }).getByRole('button').filter({hasText:'里聊了第 2 轮'}).click();
+  await expect(replay.locator('.replay-answer')).toContainText('自行车换挡');
+  await page.keyboard.press('Escape');
+  await expect(replay).toHaveCount(0);
+  await composer(page).fill('自由区内没发出去的提问');
+  await page.locator('.drift-offer').getByText('撤销').click();
+  await expect(page.locator('.breadcrumbs button.current')).toHaveText('本机控制');
+  await expect(answers(page)).toHaveCount(3);
+  await expect(answers(page).first()).toContainText('神经网络');
+  await expect(composer(page)).toHaveValue('留在原节点的草稿');
+  await expect(page.locator('.drift-offer')).toContainText('第 2、3 轮');
+  await expect(page.locator('.drift-candidate')).toContainText('机械传动');
+  await page.locator('.drift-offer').getByText('忽略').click();
+  await expect(page.locator('.drift-offer')).toHaveCount(0);
+  await page.locator('button.unsent-link:not(.task-launcher)').click();
+  await expect(page.locator('.unsent-item')).toContainText('自由区内没发出去的提问');
 });

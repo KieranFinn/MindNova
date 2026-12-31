@@ -67,7 +67,7 @@ export function setLight(stage:Stage, change?:Partial<Light>) {
   preferences.setItem(key,JSON.stringify(current));
   listeners.forEach(notify=>notify());
 }
-export function lightStyle(light:Light):CSSProperties {
+export function lightStyle(light:Omit<Light,'enabled'>):CSSProperties {
   const hue = colors[light.color as keyof typeof colors] ?? light.color;
   return {
     '--lamp':hue, '--lamp-strength':light.strength/100, '--lamp-time':light.ms+'ms',

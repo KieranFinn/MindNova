@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { gzipSync } from 'node:zlib';
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,20 +11,16 @@ const stylePrefix = 'virtual:mindnova-style-';
 const groups = {
   base: ['src/styles/tokens.css','scripts/standalone-base.css'],
   frame: ['scripts/standalone.css'],
-  figure: ['src/styles/interactive.css','scripts/standalone-figure.css','src/styles/lessonTranscript.css'],
   practice: ['src/features/practice/practice.css','scripts/standalone-practice.css'],
   journey: ['scripts/standalone-journey.css'],
 };
+const studio = 'virtual:mindnova-studio';
 const parser = 'virtual:mindnova-page-parser';
 const parserEntry = '/src/features/interactive/html/prepare.worker.ts';
 const pageStyles = ['base', 'frame'];
-const figureStyles = [...pageStyles, 'figure'];
 const families = {
-  scene: { styles: figureStyles, entry: renderer('scene', 'createScene'), onlyScene: true, pack: true },
-  plots: { styles: figureStyles, entry: renderer('plots', 'createPlot'), pack: true },
   practice: { styles: ['base', 'practice'], entry: "import './scripts/standalone-practice.ts';" },
-  journey: { styles: [...figureStyles, 'journey'], entry: journey(true) },
-  'journey-text': { styles: [...pageStyles, 'journey'], entry: journey(false) },
+  'journey-text': { styles: [...pageStyles, 'journey'], entry: "import { bootJourney } from './scripts/standalone-journey.ts'; bootJourney();" },
 };
 const digest = code => createHash('sha256').update(code, 'utf8').digest('base64');
 const options = {
@@ -41,19 +36,6 @@ function singleFile(result, watch) {
     if (!filename.startsWith('<') && !filename.startsWith('bundled:')) watch(filename.replace(/\?raw$/, ''));
   }
   return result.outputFiles[0].text;
-}
-function renderer(folder, name) {
-  return "import { boot } from './scripts/standalone.ts'; "
-    + `import { ${name} } from './src/features/interactive/${folder}'; boot(${name});`;
-}
-function journey(illustrated) {
-  const base = "import { bootJourney } from './scripts/standalone-journey.ts';";
-  if (!illustrated) return base + "bootJourney();";
-  return base
-    + "import { bootScene } from './scripts/standalone.ts';"
-    + "import { createScene } from './src/features/interactive/scene';"
-    + "import { createPlot } from './src/features/interactive/plots';"
-    + "bootJourney((parent, data) => bootScene(parent, data.spec.kind === 'scene' ? createScene : createPlot, data));";
 }
 /** 独立文件固定主题。内联不随主题变化的尺寸，保留 CSS 以及画布实际读取的颜色。 */
 async function compactSheets() {
@@ -90,29 +72,15 @@ function sheet(name, watch, cache) {
   }
   return cache.get('rules').then(sheets => sheets.get(name));
 }
-/** 构建时仅压缩固定的单图播放器，案例 JSON 不进入脚本。引导和解压结果分别受 CSP 摘要约束。 */
-function packPlayer(source) {
-  const payload = gzipSync(source, { level: 9 }).toString('base64');
-  return `(async()=>{try{
-    const bytes=Uint8Array.from(atob('${payload}'),c=>c.charCodeAt(0));
-    const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-    const script=document.createElement('script');
-    script.textContent=await new Response(stream).text();
-    document.body.append(script);
-  }catch{
-    document.querySelector('main').textContent='无法解压图解播放器。请用新版 Safari、Chrome 或 Firefox 离线打开。';
-  }})();`;
-}
-async function runtime({ styles, entry, onlyScene = false, pack = false }, watch, cache) {
+async function runtime({ styles, entry }, watch, cache) {
   const shared = cache ?? new Map();
   const css = (await Promise.all(styles.map(name => sheet(name, watch, shared)))).join('');
   if (/<\/style|@import\b|url\s*\(/i.test(css)) throw new Error('单文件图示样式必须独立且无外链');
   const js = singleFile(await build({
-    ...options, target: 'es2022', define: { 'import.meta.mindnovaSceneOnly': String(onlyScene) },
+    ...options, target: 'es2022',
     stdin: { resolveDir: root, loader: 'ts', contents: entry },
   }), watch).replace(/<\/script/gi, '<\\/script').trimEnd();
-  const script = pack ? packPlayer(js) : js;
-  const body = { js: script, cssHash: digest(css), jsHash: digest(script), ...(pack && { playerHash: digest(js) }) };
+  const body = { js, cssHash: digest(css), jsHash: digest(js) };
   if (!cache) return 'export default ' + JSON.stringify({ css, ...body });
   // 打包时只复用静态文本。导出的 HTML 仍内联原顺序的完整样式，摘要由同一份内容计算。
   const imports = styles.map(name => `import ${name} from '${stylePrefix}${name}';`).join('\n');
@@ -132,6 +100,23 @@ async function pageParser(watch) {
   return singleFile(result, watch);
 }
 
+/** 仅作为字符串交给隔离页，应用主窗口绝不执行场景或模型的脚本。 */
+export async function studioLibrary(watch = () => {}) {
+  const result = await build({
+    ...options, legalComments: 'inline', loader: { '.css':'text', '.html':'text' },
+    entryPoints: [join(root,'src/features/interactive/studio/index.js')],
+  });
+  const bundled = singleFile(result,watch);
+  const licenses = await Promise.all(['three','camera-controls','@d3fc/d3fc-label-layout','d3-array',
+    'd3-contour','internmap'].map(async name => {
+      const path = join(root,'node_modules',name,'LICENSE');
+      watch(path);
+      return name + '\n' + await readFile(path,'utf8');
+    }));
+  return ('/*\n' + licenses.join('\n').replaceAll('*/','* /') + '\n*/\n' + bundled)
+    .replace(/<\/script/gi, '<\\/script');
+}
+
 /** 导出用和应用同一份渲染代码，只内联所需的一组，Vite 异步拆包。 */
 export function figureBundles() {
   let bundle = false;
@@ -141,12 +126,13 @@ export function figureBundles() {
     configResolved(config) { bundle = config.command === 'build'; },
     buildStart() { sheets.clear(); },
     resolveId(id) {
-      if (id === parser) return '\0' + id;
+      if (id === studio || id === parser) return '\0' + id;
       if (bundle && id.startsWith(stylePrefix) && Object.hasOwn(groups, id.slice(stylePrefix.length))) return '\0' + id;
       if (id.startsWith(prefix) && Object.hasOwn(families, id.slice(prefix.length))) return '\0' + id;
     },
     async load(id) {
       const watch = path => this.addWatchFile(resolve(path));
+      if (id === '\0' + studio) return 'export default ' + JSON.stringify(await studioLibrary(watch));
       if (id === '\0' + parser) {
         if (!bundle) return 'export default ' + JSON.stringify(parserEntry);
         const ref = this.emitFile({type:'asset', name:'page-parser.js', source:await pageParser(watch)});

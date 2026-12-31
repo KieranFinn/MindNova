@@ -1,4 +1,4 @@
-import type { ContextEstimate, FigureIntent, Message, ReceiptExcerpt } from '../types';
+import type { ContextEstimate, Message, ReceiptExcerpt } from '../types';
 import { selection } from '../studySelection';
 import { readPracticeFocus } from '../../features/practice/sync';
 import { ApiError, openStream, request } from './core';
@@ -17,9 +17,9 @@ export const getReceipt = (nodeId: string, answerId: string, signal: AbortSignal
   request<{entries: ReceiptExcerpt[]; unavailable: number}>(`/nodes/${nodeId}/messages/${answerId}/context`, 'GET', undefined, signal);
 /** 这一问会带上什么、约占多少。不调模型，也不写任何东西。 */
 export const estimateContext = (
-  nodeId: string, question: string, signal: AbortSignal, intent?: FigureIntent, includePreview = false,
+  nodeId: string, question: string, signal: AbortSignal, includePreview = false,
 ) => request<ContextEstimate>(`/nodes/${nodeId}/context/estimate`, 'POST', {
-  question, ...intent, ...(includePreview && { includePreview }),
+  question, ...(includePreview && { includePreview }),
   practiceFocus: readPracticeFocus(nodeId), ...selection(nodeId),
 }, signal);
 
@@ -36,14 +36,13 @@ export async function sendMessage(
   onDelta: (text: string) => void,
   signal: AbortSignal,
   modelVersion: number,
-  intent?: FigureIntent,
   inspirationToken?: string,
   nodeReview?: ReviewBudget,
 ): Promise<void> {
   let completed = false;
   await openStream(
     `/nodes/${nodeId}/messages?stream=v2`,
-    { body: JSON.stringify({ content, request_id: requestId, modelVersion, inspirationToken, nodeReview, ...intent,
+    { body: JSON.stringify({ content, request_id: requestId, modelVersion, inspirationToken, nodeReview,
       practiceFocus: readPracticeFocus(nodeId), ...selection(nodeId) }), signal },
     '发送失败',
     (event, payload) => {

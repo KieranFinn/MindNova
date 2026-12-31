@@ -10,9 +10,7 @@ from domain.model_profiles import ModelProfiles
 from infra.db import get_db
 from infra.repositories import GenerationRepository, MessageRepository, NodeRepository, RegionRepository
 from infra.repositories.mkl_material import MaterialReader
-from infra.repositories.figures import FigureRepository
 from infra.repositories.practice import PracticeRepository
-from infra.repositories.practice_cases import CaseRepository
 from infra.repositories.study import StudyRepository
 from infra.repositories.research import ResearchRepository
 from infra.repositories.research_region import ResearchRegionRepository
@@ -58,8 +56,7 @@ def get_insights(db: AsyncSession = Depends(get_db)) -> InsightService:
 
 
 def get_study(db: AsyncSession = Depends(get_db), profiles: ModelProfiles = Depends(get_model_profiles)) -> StudyService:
-    return StudyService(StudyContext(StudyRepository(db), profiles), NodeRepository(db), FigureRepository(db),
-                        PracticeRepository(db), CaseRepository(db), SQLAlchemyUnitOfWork(db))
+    return StudyService(StudyContext(StudyRepository(db), profiles), NodeRepository(db), SQLAlchemyUnitOfWork(db))
 
 
 def get_knowledge_units(db: AsyncSession = Depends(get_db)) -> KnowledgeUnits:

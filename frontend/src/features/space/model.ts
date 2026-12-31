@@ -1,18 +1,20 @@
 import type { ConversationNode, LayoutPosition, Pose, Region, SpaceMove } from '../../shared/types';
+import { LEAF_ONLY, parentIds, structuralMove } from '../../shared/structureGuard.ts';
 import { asideRoot } from '../graph/aside.ts';
 import { ancestorPath, subtreeIds, type Point } from '../graph/layout.ts';
 
 type Nodes = Record<string, ConversationNode>;
 
-/** 左右两种视图共用的分组。先前单独收过的小分支在整棵树拿回后仍留在自由区。 */
+/** 左右两种视图共用归属和操作限制。 */
 export function groupBySpace(nodes: Nodes) {
+  const parents = parentIds(nodes);
   const onMap: Nodes = {};
   const parked: Nodes = {};
   const owners = new Map<string, string>();
   const sizes = new Map<string, number>();
   const heads: ConversationNode[] = [];
   const list = Object.values(nodes);
-  if (!list.some(node => node.placement === 'independent')) return { onMap: nodes, parked, heads, owners, sizes };
+  if (!list.some(node => node.placement === 'independent')) return { onMap: nodes, parked, heads, owners, sizes, parents };
   const known = new Map<string, string | null>();
   for (const item of list) {
     const owner = asideRoot(nodes, item.id, known);
@@ -23,7 +25,7 @@ export function groupBySpace(nodes: Nodes) {
       if (item.id === owner) heads.push(item);
     } else onMap[item.id] = item;
   }
-  return { onMap, parked, heads, owners, sizes };
+  return { onMap, parked, heads, owners, sizes, parents };
 }
 
 export function pose(node: ConversationNode, positions: LayoutPosition[]): Pose {
@@ -41,9 +43,10 @@ export function canDetach(child: ConversationNode) {
 }
 
 /** “谁归到谁下面”不添加任何读对话的权限。原有分支的来源回答也不能挪走。 */
-export function whyParent(nodes: Nodes, childId: string, parentId: string) {
+export function whyParent(nodes: Nodes, childId: string, parentId: string, parents = parentIds(nodes)) {
   const child = nodes[childId], parent = nodes[parentId];
   if (!child || !parent) return '节点已移走';
+  if (parents.has(childId)) return LEAF_ONLY;
   if (child.parentId === parentId) return '已在这个节点下面';
   if (child.virtual || parent.virtual) return '请先确认待探索的方向';
   if (child.lockedBy || parent.lockedBy || child.mergeId) return '请保留融合来源';
@@ -59,9 +62,10 @@ export function fromAnswer(node?: Pick<ConversationNode, 'parentId' | 'sources'>
 }
 
 export const FIXED_BRANCH = '从回答分出的分支，层级固定';
-export function dragOrders(nodes: Nodes, id: string, target: string) {
+export const PARKED_PARENT = '上层仍在自由区，不能连同上层一起移回。';
+export function dragOrders(nodes: Nodes, id: string, target: string, parents = parentIds(nodes)) {
   if (fromAnswer(nodes[id])) return { above: FIXED_BRANCH, below: FIXED_BRANCH };
-  return { above: whyParent(nodes, target, id), below: whyParent(nodes, id, target) };
+  return { above: whyParent(nodes, target, id, parents), below: whyParent(nodes, id, target, parents) };
 }
 
 export function entryAfter(nodes: Nodes, region: Region, change: SpaceMove) {
@@ -115,6 +119,7 @@ export function latestMove(history: MoveRecord[], notice: MoveRecord | null, reg
 export function canShift(nodes: Nodes, positions: LayoutPosition[], owner: Region, change: SpaceMove) {
   const node = nodes[change.nodeId];
   return owner.id === change.regionId && node?.regionId === owner.id && (node.adoptionVersion ?? null) === change.adoption
+    && (!structuralMove(change) || !parentIds(nodes).has(change.nodeId))
     && matches(pose(node, positions), change.before) && (!change.expectedEntry || owner.rootNodeId === change.expectedEntry)
     && (!change.after.parent || nodes[change.after.parent]?.regionId === owner.id);
 }

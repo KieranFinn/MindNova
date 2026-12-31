@@ -1,25 +1,52 @@
-import { expect, test } from '@playwright/test';
-import { ideas, question, buttons, branch, nodes, fixture, checkPendingSelection, checkRenderedSelection } from './intentModel';
-import { composer, createRegion, currentTitle, regionId, selectTreeNode, send } from './helpers';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { ideas, phrase, question, buttons, branch, nodes, fixture, checkPendingSelection, checkRenderedSelection } from './intentModel';
+import { answers, composer, createRegion, currentTitle, regionId, selectTreeNode, send } from './helpers';
 import { androidChannel } from './androidChannel';
+
+export async function checkPartialDirection(page:Page,first:Locator) {
+  await first.click({button:'right',modifiers:['Shift']});
+  await expect(nodes(page)).toHaveCount(1);
+  await expect(buttons(page,'预览首问')).toHaveCount(0);
+  await first.click({modifiers:['Shift']}); // 首问仍在生成，只能预览。
+  await expect(page.locator('.intent-stream')).toHaveText(ideas[0].question.slice(0,3));
+}
 
 export function registerPhoneIntent() {
   test.use({ viewport: { width: 320, height: 658 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
 
-  test('手机打开费用说明不调用模型，转屏后选中方向、补全和改写草稿都能继续', async ({ page }) => {
+  test('手机区分预测输出上限，只接收完整方向，不重试', async ({page}) => {
+    await androidChannel(page);
+    await fixture(page, async calls => {
+      await createRegion(page, '室内光线');
+      await send(page, question, '先看物体');
+      await expect(page.getByRole('status').filter({hasText:'预测达到输出上限'})).toBeVisible();
+      await expect(composer(page)).toHaveValue('');
+      await branch(page).tap();
+      const directions = page.locator('.intent-choices');
+      const first = directions.getByRole('button', {name:ideas[0].title});
+      await expect(composer(page)).toHaveAttribute('placeholder',phrase);
+      await expect(first).toBeVisible();
+      await expect(directions).not.toContainText('未完成方向');
+      await first.tap();
+      await expect(composer(page)).toHaveAttribute('placeholder',ideas[0].question);
+      await expect(composer(page)).toHaveValue('');
+      expect(calls.filter(c=>c.system.startsWith('INTENT_')).map(c=>[c.system,c.max]))
+        .toEqual([['INTENT_CHAT_JSON',undefined],['INTENT_COMBINED_JSON',undefined]]);
+    }, {limited:true});
+  });
+
+  test('手机回答下只保留操作和状态，转屏后选中方向、补全和改写草稿都能继续', async ({ page }) => {
     await androidChannel(page);
     await page.addInitScript(() => localStorage.setItem('mindnova.textSizes.v1', JSON.stringify({ chat: 140 })));
     await fixture(page, async calls => {
       await createRegion(page, '入门摄影');
       await send(page, question, '先看物体');
       const input = composer(page);
-      const usage = page.locator('.phone-usage');
-      await expect(usage.locator('summary')).toContainText('生题每批 1–2 次');
-      await expect(usage.locator('summary')).toContainText('本机服务');
-      await usage.locator('summary').tap();
-      await expect(usage).toContainText('不发送作答记录');
-      await expect(usage.locator('span').first()).toBeVisible();
-      await usage.locator('summary').tap();
+      const answer = answers(page).last();
+      await expect(answer.locator('.phone-usage, .phone-call-note, .analysis-access, .illustration-cost')).toHaveCount(0);
+      for (const name of ['追问建议', '图解', '生题', '复制']) {
+        await expect(answer.getByRole('button', { name, exact: true })).toBeVisible();
+      }
       await branch(page).tap();
       const last = ideas[ideas.length - 1];
       const choice = page.locator('.intent-choices').getByRole('button', { name: last.title });

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from testing.live.guard import MODEL, ORIGIN
 from testing.live.run import tour
-from testing.recording.bundle import load, read
+from testing.recording.bundle import load, read, require_scenario
 from testing.recording.cassette import NoRecording
 from testing.runner import plan as planning
 from testing.runner import report
@@ -18,10 +18,6 @@ from testing.runner.journal import now
 from testing.runner.sandbox import Blocked, check_root, inside
 
 EXPECTED = {
-    "figure-focus": ("只解释不改动，连续修改保留其他条件", tuple(range(1, 9))),
-    "figure-grounded": ("核验当前图示的倍率、收敛性和日地质量比", tuple(range(1, 9))),
-    "figures": ("交互图示七例，生成、追问、保存、导出与恢复", tuple(range(1, 22))),
-    "figure-extras": ("扩展画布、流程、树图、统计和不配图", tuple(range(1, 15))),
     "roots": ("起点抽象与虚节点确认", (1, 2, 3, 4, 5, 6, 7, 8)),
     "analysis": ("三轮提问、追问建议、学习记录与报告引用", (1, 2, 3, 4, 5)),
     "discovery": ("寻找联系、分组命名、图示与融合", (1, 2, 3, 4, 5, 7, 8, 9)),
@@ -32,9 +28,7 @@ def plan(source: Path, rate: float = 0) -> dict:
     if not math.isfinite(rate) or (rate != 0 and not .1 <= rate <= 100):
         raise ValueError("速度 0 为即时回放，计时回放支持 0.1–100 倍")
     info, _ = read(source / "manifest.json")
-    scenario = info.get("scenario")
-    if not isinstance(scenario, str) or scenario not in EXPECTED:
-        raise ValueError("只能回放现有的合成场景")
+    scenario = require_scenario(info.get("scenario"))
     checksum, tapes = load(source, scenario, MODEL, ORIGIN)
     if rate and any(tape["version"] == 1 for tape in tapes):
         raise ValueError("早期录制没有分块时间，只支持即时回放")

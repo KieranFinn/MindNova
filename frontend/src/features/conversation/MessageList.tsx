@@ -1,7 +1,7 @@
 import { memo, useLayoutEffect, useMemo, type ReactNode } from 'react';
 import { Hint } from '../../shared/Hint';
 import { onPhone } from '../../shared/shell';
-import { useReadingPosition } from './useReadingPosition';
+import { useReadingPosition, type ReadingPosition } from './useReadingPosition';
 import { Thinking } from '../../shared/Thinking';
 import type { ConversationNode, DiagramSelection, EvidenceSpan, Message, StreamState } from '../../shared/types';
 import { MessageItem, type MessageActions } from './MessageItem';
@@ -23,6 +23,7 @@ export interface ThreadProps extends MessageActions {
   loading: boolean;
   loadError?: string;
   highlight: Highlight | null;
+  reading?: ReadingPosition;
   onRetryLoad: () => void;
   onQuote: (text: string) => void;
 }
@@ -40,7 +41,7 @@ interface MessageListProps extends ThreadProps {
 }
 
 export const MessageList = memo(function MessageList({
-  node, messages, stream, loading, loadError, hideEmpty, highlight, onRetryLoad, onQuote, onDiagram, canBranch, answering, opening, readOnly, ...actions
+  node, messages, stream, loading, loadError, hideEmpty, highlight, reading, onRetryLoad, onQuote, onDiagram, canBranch, answering, opening, readOnly, ...actions
 }: MessageListProps) {
   const generating = stream?.status === 'generating';
   const items = useMemo(() => {
@@ -53,7 +54,7 @@ export const MessageList = memo(function MessageList({
   }, [messages, stream, generating, node.id]);
   const ready = messages.length > 0 || !loading;
 
-  const { scroller, column } = useReadingPosition(node.id, ready, highlight, generating ? stream.requestId : undefined);
+  const { scroller, column } = useReadingPosition(node.id, ready, highlight, generating ? stream.requestId : undefined, reading);
   const hasOpening = !!opening;
   useLayoutEffect(() => {
     if (hasOpening && highlight?.messageId === 'merge-opening') scroller.current?.scrollTo({ top: 0 });

@@ -80,7 +80,6 @@
   .size-row { grid-template-columns: 5.5em minmax(0, 1fr) 5.7em; gap: var(--s-8); }
   .size-row [data-size-sample] { display: none; }
 }
-.settings-panel > .storage-note:first-of-type { margin-top: 0; padding-top: 0; border: 0; }
 .settings-panel > :not([hidden], button) { animation: settings-enter var(--t-move) var(--ease); }
 @keyframes settings-enter {
   from { opacity: .3; transform: translateY(4px); }
@@ -99,7 +98,6 @@
   .settings-panel > :not([hidden], button) { animation: none; }
 }
 
-.graphic-packs h3 { margin: 0 0 var(--s-8); font-size: var(--f-16); }
 .graphic-pack {
   border-top: 1px solid var(--line);
   display: flex;

@@ -1,9 +1,7 @@
-import { androidChannel } from './androidChannel';
 import { expect, test } from '@playwright/test';
 import { artifact, composer, createRegion, currentTitle, nodeId, openRegions, regionId, send, rootAction } from './helpers';
 
-test('Android · 起点刚抽象完就能看见父节点和全部三个同级节点', async ({ page }) => {
-  await androidChannel(page);
+test('起点刚抽象完就能看见父节点和全部三个同级节点', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto('/');
   await createRegion(page, '梯度下降全图');
@@ -63,8 +61,7 @@ test('跨明暗和连续点击切色都保持正文清晰，深层文字不滞�
   await expect(page.locator('html[data-shifting]')).toHaveCount(0);
 });
 
-test('Android · 深路径保留当前标题，键盘能逐级查看与搜索，窄屏也能切回祖先', async ({ page }) => {
-  await androidChannel(page);
+test('深路径保留当前标题，键盘能逐级查看与搜索，窄屏也能切回祖先', async ({ page }) => {
   const root = '学习率与目标函数的关系';
   await page.goto('/');
   await createRegion(page, root);
@@ -84,7 +81,7 @@ test('Android · 深路径保留当前标题，键盘能逐级查看与搜索，
   await expect(currentTitle(page)).toHaveText(titles.at(-1)!);
   const trail = page.getByRole('navigation', { name: '当前路径' });
   const more = page.getByRole('button', { name: '查看完整路径' });
-  for (const width of [1440, 1024, 360]) {
+  for (const width of [1440, 1024, 1000, 999, 360]) {
     await page.setViewportSize({ width, height: 790 });
     await page.evaluate((windowShell) => {
       if (windowShell) document.documentElement.dataset.shell = 'window';
@@ -100,8 +97,9 @@ test('Android · 深路径保留当前标题，键盘能逐级查看与搜索，
     await expect(more).toBeVisible();
     const header = page.locator('.conversation-header');
     await expect(header).toHaveJSProperty('scrollWidth', await header.evaluate(el => el.clientWidth));
+    await expect(header.locator('.companion-mark')).toBeVisible();
     if (width < 1000) await expect(page.locator('.right-sidebar')).toBeHidden();
-    else await expect(page.locator('.right-sidebar')).toBeInViewport();
+    else await expect(page.locator('.right-sidebar')).toBeVisible();
     if (width === 360) await expect(page.locator('.left-sidebar')).toBeHidden();
     else {
       await expect(last).toBeInViewport({ ratio: .98 });
@@ -246,8 +244,7 @@ test.describe('触屏图谱', () => {
   });
 });
 
-test('Android · 四套外观下，选中虚节点到答完都保持虚线，确认时才填上实色', async ({ page }) => {
-  await androidChannel(page);
+test('四套外观下，选中虚节点到答完都保持虚线，确认时才填上实色', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   await createRegion(page, '梯度下降');

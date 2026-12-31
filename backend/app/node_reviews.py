@@ -15,7 +15,7 @@ from domain.node_basis import recipient, scope_of, stamp
 from domain.node_drift import Drift
 from domain.operation import fingerprint_of
 from infra.repositories import MessageRepository, NodeRepository
-from services.node_drift import eligible
+from app.drift import eligible
 from infra.repositories.node_basis import BasisRepository
 from infra.repositories.study import StudyRepository
 from infra.sqlite_session import SQLiteSession

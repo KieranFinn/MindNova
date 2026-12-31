@@ -19,7 +19,13 @@ async function packaged() {
   assert.match(file.fileName,/page-parser-.+\.js$/);
   const entry=result.output.find(part=>part.type==='chunk' && part.isEntry);
   assert.ok(entry?.type==='chunk' && entry.code.includes(file.fileName.split('/').at(-1)!));
-  assert.equal(result.output.filter(part=>part.type==='chunk').length,1);
+  const chunks=result.output.filter(part=>part.type==='chunk');
+  assert.equal(chunks.length,2);
+  const studio=chunks.find(chunk=>chunk.isDynamicEntry);
+  assert.ok(studio && entry.dynamicImports.includes(studio.fileName));
+  assert.match(studio.code,/camera-controls/);
+  assert.doesNotMatch(entry.code,/camera-controls/);
+  assert.doesNotMatch(file.source,/camera-controls/);
   return file.source;
 }
 
@@ -51,11 +57,31 @@ test('本机预览只打包一份解析器，后台和小页回退用相同的�
     assert.equal(fake.onmessage,listener);
     assert.equal(results.length,0);
     const fallback=preparePage(page,'dark');
+    const native=JSON.parse(preparePage(page,'archive',true).payload);
+    assert.match(native.html,/data-mn-theme="archive"/);
+    assert.match(native.html,/\.mn-playbar/);
+    assert.match(native.html,/:where\(body\)\s*\{\s*display:\s*flow-root/);
+    assert.match(native.scripts[0],/Object\.defineProperty\(window,'MN'/);
+    assert.equal(native.scripts.length,2);
+    // 与真实预览相同的作用域：辅助函数读不到 draw 内的调色板，显式传入的配色仍应优先。
+    const sample = '<script>function palette(){return MN.colors()} function draw(){const inkSet=palette();return inkSet.ink} ' +
+      'function edge(){return inkSet.line} function local(inkSet){return inkSet.line} ' +
+      'function unrelated(){return data.line} const label="inkSet.line";</script>';
+    const themed = JSON.parse(preparePage(sample,'workshop',true).payload);
+    const compiled = themed.scripts[1];
+    assert.match(compiled,/typeof inkSet==='undefined'\?MN\.colors\(\):inkSet/);
+    assert.match(compiled,/return data\.line/);
+    assert.match(compiled,/"inkSet\.line"/);
+    assert.doesNotMatch(JSON.parse(preparePage(sample,'workshop').payload).scripts[1],/typeof inkSet/);
+    const direct = sample.replace('const inkSet=palette()', 'const inkSet=MN.colors()');
+    assert.match(JSON.parse(preparePage(direct,'light',true).payload).scripts[1],/typeof inkSet/);
     for(const value of [worker,fallback]){
       assert.equal(value.invalid,false);
       assert.equal(value.limited,true);
       const data=JSON.parse(value.payload);
       assert.match(data.html,/比较位移/);
+      assert.doesNotMatch(data.html,/\.mn-playbar/);
+      assert.doesNotMatch(data.html,/display:\s*flow-root/);
       assert.match(data.html,/password[^>]*disabled/);
       assert.doesNotMatch(data.html,/iframe src=|foreign/);
       assert.equal(data.scripts.length,2);

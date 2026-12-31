@@ -56,6 +56,7 @@ export function useModelSettings() {
     return () => displayModelVersion(undefined);
   }, [settings?.version]);
   const needsModel = realModelOnly && !!settings && (settings.provider === 'fake'
-    || (!localAddress(settings.baseUrl) && !settings.keyOrigins.includes(originOf(settings.baseUrl))));
+    || !settings.model.trim() || !settings.baseUrl.trim()
+    || !(settings.chatReady ?? (localAddress(settings.baseUrl) || settings.keyOrigins.includes(originOf(settings.baseUrl)))));
   return { settings, setSettings, retrySettings, needsModel };
 }

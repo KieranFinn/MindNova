@@ -1,5 +1,6 @@
 /** 一次付费请求最后怎么样了。 */
 export type Outcome = 'running' | 'committed' | 'failed' | 'cancelled' | 'unknown';
+export class UnconfirmedReceipt extends Error {}
 
 const ENDINGS = {
   failed: '这一次没有做成，请重新点一次',
@@ -37,6 +38,7 @@ export async function once<T>({ send, again, look, isLost, pause }: Attempt<T>):
       silent = 0;
       if (outcome === null) throw lost; // 根本没送到
       if (outcome === 'committed') return again();
+      if (outcome === 'unknown') throw new UnconfirmedReceipt(ENDINGS.unknown);
       if (outcome !== 'running') throw new Error(ENDINGS[outcome]);
     }
   }

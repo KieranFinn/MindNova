@@ -43,7 +43,7 @@ export function saveView(key: string | undefined, changes: Entry) {
 
 /** 整理或删除后清掉旧坐标，另一种显示尺寸也不能恢复已删节点。 */
 export function forgetMap(region: string, removed?: ReadonlySet<string>) {
-  for (const layout of ['tree','orbit']) views.delete(region + ':stars:' + layout);
+  for (const layout of ['tree','down','orbit']) views.delete(region + ':stars:' + layout);
   autoSpots.forget(region, removed);
   const key = region + ':explore';
   if (!removed) { views.delete(key); return; }

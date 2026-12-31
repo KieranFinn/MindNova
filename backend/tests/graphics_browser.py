@@ -21,7 +21,6 @@ async def serve(home: Path, name: str, origin: str):
     from app.deps import get_llm_client
     from app.main import app
     from infra.llm_client import FakeLLMClient
-    from tests.graphics_examples import CASES, description, explanation
     from fastapi import Request
     import uvicorn
 
@@ -29,7 +28,6 @@ async def serve(home: Path, name: str, origin: str):
     if name == "practice":
         from tests.practice_browser import install
         practice = install(app)
-    _, control, _, follow, changed, *_ = CASES["gradient" if name in ("practice","probes") else name]
 
     def synthetic(request: Request):
         if name == "practice" and request.url.path.endswith("/practices"):
@@ -43,26 +41,15 @@ async def serve(home: Path, name: str, origin: str):
                                      else {"completion": None, "capsule": None})
             return Intent()
 
-        if request.url.path.endswith("/illustrations"):
-            class Plan:
+        if request.url.path.endswith("/illustrations/studio"):
+            class Web:
                 async def chat_stream(self, messages, json_output=False):
-                    data = json.loads(messages[-1]["content"])
-                    assert data["target"]["question"] and data["target"]["answer"]
-                    if name == "probes":
-                        from tests.test_probes import pendulums
-                        reply = pendulums()
-                    else:
-                        reply = {**description(name), "mel":explanation(name)}
-                    yield json.dumps(reply, ensure_ascii=False)
-            return Plan()
-
-        class Chat(FakeLLMClient):
-            def _answer(self, system, prompt):
-                if prompt == follow:
-                    patch = json.dumps({"kind": "patch", "params": {control: changed}})
-                    return "离线回答，调整指定值。\n```mindnova\n" + patch + "\n```\n请比较前后。"
-                return super()._answer(system, prompt)
-        return Chat()
+                    assert not json_output and "summary" in json.loads(messages[-1]["content"])
+                    await asyncio.sleep(.4)
+                    yield ('<!doctype html><html><body><script>Studio.plot({steps:3,draw(ctx,w,h,t,c){'
+                           'ctx.fillStyle=c.accent;ctx.fillRect(w*t/4,0,10,10);return "连续变化"}})</script></body></html>')
+            return Web()
+        return FakeLLMClient("离线回答，先确定起点，调整参数，比较变化。",chunk_delay=.003)
 
     app.dependency_overrides[get_llm_client] = synthetic
     with socket.socket() as listener:

@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, type ReactNode, type RefCallback } from 'react';
+import { onPhone } from './shell';
 import { HINTS, useHints, type HintId } from './hints';
 import { afterReading } from './afterReading';
 
@@ -9,7 +10,7 @@ import { afterReading } from './afterReading';
  */
 export function useHint<T extends Element = HTMLElement>(id: HintId, exposed = true): [boolean, RefCallback<T>] {
   const round = useHints(state => state.round);
-  const shown = useMemo(() => useHints.getState().wants(id), [id, round]);
+  const shown = useMemo(() => (!onPhone || id.startsWith('settings.')) && useHints.getState().wants(id), [id, round]);
   const stop = useRef<() => void>();
   const watch = useCallback((row: T | null) => {
     stop.current?.();

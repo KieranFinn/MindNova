@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { clearSpot, GAP, NODE_SIZE, placeNodes, type Point } from '../features/graph/layout';
 import type { MeetRules } from '../features/merge/useMeet';
-import { canShift, dragOrders, groupBySpace, latestMove, matches, pose, reverse, whyParent } from '../features/space/model';
+import { canDetach, canShift, dragOrders, groupBySpace, latestMove, matches, PARKED_PARENT, pose, reverse, whyParent } from '../features/space/model';
 import { useNodeDrag } from '../features/space/useNodeDrag';
 import type { DropTarget } from '../features/space/targets';
 import { errorText } from '../shared/api';
 import type { ConversationNode, Placement, Pose, Region, SpaceMove } from '../shared/types';
 import { isComposingKey } from '../shared/keyboard';
 import { useAppStore } from '../shared/store';
+import { LEAF_ONLY, structuralMove } from '../shared/structureGuard';
 import { useEvent } from '../shared/useEvent';
 import type { useCapsuleFlow } from './useCapsuleFlow';
 import type { MoveLog } from './useMoveLog';
@@ -45,6 +46,8 @@ export function useSpaceActions({ workspace, region, nodes, capsules, flow, log,
     setMenu({ ...at, id, otherId });
   });
   const latest = latestMove(log.history, log.notice, region?.id);
+  const undoBlocked = latest?.kind === 'adopt' ? spaces.parents.has(latest.node.id)
+    : latest?.kind === 'move' && structuralMove(latest.change) && spaces.parents.has(latest.change.nodeId);
 
   const shift = useEvent(async (node: ConversationNode, next: Partial<Pose>, label: string) => {
     if (!region || node.regionId !== region.id || !workspace.nodes[node.id]) return;
@@ -62,26 +65,30 @@ export function useSpaceActions({ workspace, region, nodes, capsules, flow, log,
   const move = useEvent((id: string, placement: Placement, at?: Point) => {
     close();
     const owner = spaces.owners.get(id);
-    const node = nodes[owner ?? id];
+    const node = nodes[id];
     if (!node) return;
+    if (owner && owner !== id) return onError(PARKED_PARENT);
+    if (placement !== node.placement && spaces.parents.has(id)) return onError(LEAF_ONLY);
     if (node.virtual && placement !== node.placement) {
       onError('待探索方向跟随上层移动，确认后才能单独收起');
       return;
     }
     const point = at && { x: at.x, y: at.y };
-    const label = placement === 'independent' ? '已移入自由区' : owner ? '已回到思维星图' : '已调整位置';
+    const label = placement === 'independent' ? '已移入自由区' : owner ? '已回到图谱' : '已调整位置';
     void shift(node, point ? { placement, point } : { placement }, label);
   });
 
   const connect = useEvent((childId: string, parentId: string | null) => {
     close();
-    const child = spaces.onMap[childId];
+    const child = nodes[childId];
     if (!child) return;
+    if (spaces.parents.has(childId)) return onError(LEAF_ONLY);
     if (!parentId) {
+      if (!canDetach(child)) return onError('保留原分支和来源回答');
       void shift(child, { parent: null }, '已成为独立思路');
       return;
     }
-    const reason = whyParent(spaces.onMap, childId, parentId);
+    const reason = whyParent(spaces.onMap, childId, parentId, spaces.parents);
     if (reason) return onError(reason);
     // 在目标上方或下方松手时，原有对话与其它节点的手动坐标都保留。
     const placed = placeNodes(Object.values(spaces.onMap), workspace.positions);
@@ -95,6 +102,10 @@ export function useSpaceActions({ workspace, region, nodes, capsules, flow, log,
 
   const restoreCapsule = useEvent(async (node: ConversationNode, undo: boolean = false) => {
     close();
+    if (spaces.parents.has(node.id)) {
+      onError(LEAF_ONLY);
+      return false;
+    }
     if (!node.adoptionVersion) {
       setBlocked({ id: node.id, message: '这条思路没有可核对的胶囊来源' });
       return false;
@@ -118,6 +129,7 @@ export function useSpaceActions({ workspace, region, nodes, capsules, flow, log,
   const undo = useEvent(async () => {
     if (!latest || busy.current) return;
     close();
+    if (undoBlocked) return onError(LEAF_ONLY);
     busy.current = true;
     try {
       if (latest.kind === 'adopt') {
@@ -172,19 +184,22 @@ export function useSpaceActions({ workspace, region, nodes, capsules, flow, log,
     }
     if (target.kind === 'shelf') return move(node.id, 'independent');
     if (!spaces.owners.has(node.id) && target.targetId && target.targetId !== node.id && spaces.onMap[target.targetId]) {
-      const { above, below } = dragOrders(spaces.onMap, node.id, target.targetId);
-      if (above && below && meet.why(node.id, target.targetId)) return;
+      const { above, below } = dragOrders(spaces.onMap, node.id, target.targetId, spaces.parents);
+      if (above && below && meet.why(node.id, target.targetId)) {
+        if (spaces.parents.has(node.id) || spaces.parents.has(target.targetId)) onError(LEAF_ONLY);
+        return;
+      }
       return showMenu(node.id, at, target.targetId);
     }
     const spot = target.kind === 'graph' ? flow.locate.current?.(at.x, at.y).place : undefined;
     move(node.id, 'main', spot);
   });
-  const drag = useNodeDrag(region?.id ?? null, drop);
+  const drag = useNodeDrag(region?.id ?? null, drop, spaces);
   return useMemo(() => ({
     spaces, menu, showMenu, close, drag, move, connect, adopt, restoreCapsule, blocked, setBlocked,
-    undo, latest, notice: latest === log.notice ? log.notice : null, dismiss: log.dismiss,
+    undo, undoBlocked, latest, notice: latest === log.notice ? log.notice : null, dismiss: log.dismiss,
   }), [spaces, menu, showMenu, close, drag, move, connect, adopt, restoreCapsule, blocked,
-    undo, latest, log.notice, log.dismiss]);
+    undo, undoBlocked, latest, log.notice, log.dismiss]);
 }
 export type SpaceActions = ReturnType<typeof useSpaceActions>;
 

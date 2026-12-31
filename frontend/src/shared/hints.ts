@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { preferences } from './preferences.ts';
 
-/** 说明文字什么时候出现。操作名称、状态、报错、费用和删除的后果不归它管，任何一档都一直显示。 */
+/** 安卓只在设置页显示操作指引。开关不影响状态、报错和重要确认。 */
 export type HintMode = 'never' | 'first' | 'always';
 
 /**
@@ -24,19 +24,9 @@ export const HINTS = {
   'graph.moves': 1,
   'graph.path': 1,
   'graph.drop': 1,
-  'graph.hierarchy': 1,
-  'graph.network': 1,
-  'graph.treePreview': 1,
-  'graph.groups': 1,
-  'graph.suggestions': 1,
-  'relations.semantic': 1,
   'graph.empty': 1,
   'root.peer': 1,
   'abstract.what': 1,
-  'relations.what': 1,
-  'relations.limits': 1,
-  'relations.save': 1,
-  'relations.manual': 1,
   'merge.pick': 1,
   'merge.partner': 1,
   'extend.draft': 1,
@@ -47,7 +37,7 @@ export const HINTS = {
   'settings.limits': 1,
   'settings.capabilities': 1,
   'settings.import': 1,
-  'settings.backup': 1,
+  'settings.backup': 2,
 } as const;
 export type HintId = keyof typeof HINTS;
 

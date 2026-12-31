@@ -16,22 +16,18 @@ from web import (
     conversation_routes,
     diagram_routes,
     drift_routes,
-    figure_routes,
-    group_routes,
     inspiration_routes,
     intent_routes,
     illustration_routes,
     practice_routes,
     merge_routes,
     operation_routes,
-    relation_routes,
     research_region_routes,
     research_routes,
     routes,
     settings_routes,
     study_routes,
     update_routes,
-    view_routes,
 )
 
 
@@ -66,13 +62,10 @@ for module in (
     intent_routes,
     drift_routes,
     study_routes,
-    figure_routes,
     diagram_routes,
     illustration_routes,
     practice_routes,
-    group_routes,
-    view_routes,
-    routes, capsule_routes, conversation_routes, analysis_routes, relation_routes, merge_routes, operation_routes, settings_routes, update_routes,
+    routes, capsule_routes, conversation_routes, analysis_routes, merge_routes, operation_routes, settings_routes, update_routes,
 ):
     timed = module in (intent_routes, conversation_routes, analysis_routes, diagram_routes,
                        practice_routes, illustration_routes, drift_routes)

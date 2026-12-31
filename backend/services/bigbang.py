@@ -23,7 +23,7 @@ from services.errors import AnalysisValidationError, ConflictError, NotFoundErro
 from services.operations import Settle, unregistered
 from services.tokens import CharTokenEstimator
 
-_KINDS = ("practice.answered", "figure.experiment")
+_KINDS = ("practice.answered",)
 _ACTIVE: set[str] = set()
 _CHANGED = ("对照材料已变化，请查看最新的依据。本次没有发送。", "report_scope_changed")
 _GONE = ("生成期间对照依据已移走、改写或失效。这次调用没有保存成果，也不会自动重试。", "report_sources_changed")

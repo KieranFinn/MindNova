@@ -14,9 +14,9 @@ const MAX_POINTS = 1200;
 const MAX_VIEWS = 24;
 const MAX_SIZES = 2;
 const validId = (id: unknown) => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,96}$/.test(id);
-const validFrame = (id: unknown) => typeof id === 'string' && /^(?:(?:tree|orbit)\/)?\d{1,5}\/\d{1,5}\/(true|false)$/.test(id);
+const validFrame = (id: unknown) => typeof id === 'string' && /^(?:(?:tree|down|orbit)\/)?\d{1,5}\/\d{1,5}\/(true|false)$/.test(id);
 const valid = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1e7;
-const panel = (region: string, frame: string) => region + ':' + (frame.match(/^(tree|orbit)\//)?.[1]??'cards') + ':' + frame.split('/').pop();
+const panel = (region: string, frame: string) => region + ':' + (frame.match(/^(tree|down|orbit)\//)?.[1]??'cards') + ':' + frame.split('/').pop();
 
 function current(row: unknown, now: number): row is Shot {
   if (!Array.isArray(row) || row.length !== 5) return false;

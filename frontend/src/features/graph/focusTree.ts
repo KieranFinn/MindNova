@@ -1,7 +1,7 @@
 import { clearSpot, family, NODE_SIZE, placeNodes, type Point, type Size, type Topic } from './layout.ts';
 import type { LayoutPosition } from '../../shared/types';
 
-/** 仅在思维星图里启用。既不改变节点的父子关系，也不保存预览坐标。 */
+/** 聚焦预览只调整画面，不改变节点父子关系，也不保存坐标。 */
 export const FOCUS_THRESHOLD = 32;
 const ROW = NODE_SIZE.height + 22;
 const SIDE = NODE_SIZE.width / 2 + 20;

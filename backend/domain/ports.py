@@ -11,6 +11,7 @@ from domain.node import Node, Placement
 from domain.node_summary import NodeSummary
 from domain.operation import Operation, State
 from domain.region import Region
+from domain.storage import RegionUsage, StorageUsage
 from domain.graph_view import GraphView
 from domain.semantic import Dismissal, SemanticRelation
 from domain.update import Release
@@ -26,6 +27,13 @@ class LLMError(RuntimeError):
     def __init__(self, code: str, message: str):
         super().__init__(message)
         self.code = code
+
+
+class LLMOutputLimit(LLMError):
+    """服务明确以 length 结束。断网、超时和取消不能据此恢复结果。"""
+
+    def __init__(self, message: str):
+        super().__init__("llm_interrupted", message)
 
 
 class UnitOfWork(Protocol):
@@ -78,6 +86,12 @@ class ModelSettingsStore(Protocol):
 
 
 class RegionRepository(Protocol):
+    async def storage_usage(self) -> StorageUsage: ...
+
+    async def region_usage(self, region_id: str) -> RegionUsage | None: ...
+
+    async def reclaim_space(self) -> None: ...
+
     async def save(self, region: Region) -> None: ...
 
     async def get_by_id(self, region_id: str, *, for_update: bool = False) -> Region | None: ...
@@ -102,7 +116,11 @@ class NodeRepository(Protocol):
 
     async def update_title(self, node: Node) -> None: ...
 
-    async def reparent(self, node: Node, parent_id: str | None, affected: list[str], delta: int) -> None: ...
+    async def has_children(self, node_ids: tuple[str, ...]) -> bool: ...
+
+    async def detached_from(self, node: Node, parent_id: str) -> bool: ...
+
+    async def reparent(self, node: Node, parent_id: str | None, depth: int) -> None: ...
 
     async def attach_roots(self, region_id: str, parent_id: str) -> None: ...
 

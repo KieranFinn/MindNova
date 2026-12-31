@@ -126,42 +126,18 @@
   .practice-card .practice-option { transition: none; }
 }
 
-.case-views {
-  display:flex; gap: var(--s-4) var(--s-12); align-items:baseline;
-  flex-wrap:wrap; margin-bottom:var(--s-4); color:var(--muted); font-size:var(--f-12);
-}
-.figure-body .case-views button {
-  display:block; max-width:min(17em,100%); white-space:nowrap; text-overflow:ellipsis; overflow:hidden;
-  padding:var(--s-4) 0; border-radius:0; color:var(--muted); line-height:1.5; font-size:inherit;
-}
-.figure-body .case-views button:is([aria-pressed=true],:hover) { color:var(--accent); }
-.figure-body .case-views button[aria-pressed] { position: relative; }
-.figure-body .case-views button[aria-pressed]::after {
-  content: ''; position: absolute; inset-inline: 0; bottom: 0; height: 2px; border-radius: var(--r-full);
-  background: var(--accent); opacity: 0; transform: scaleX(.5);
-}
-.figure-body .case-views button[aria-pressed=true]::after { transform: scaleX(1); opacity: 1; }
-@media (prefers-reduced-motion:no-preference) {
-  .figure-body .case-views button[aria-pressed]::after {
-    transition: transform var(--t-quick) var(--ease), opacity var(--t-quick) var(--ease);
-  }
-}
-.case-views .case-back { margin-inline-start:auto; }
-.case-views .case-source { flex-basis:100%; overflow-wrap:anywhere; }
-@media (pointer:coarse) { .figure-body .case-views button { min-height:var(--touch); } }
-
 /* 到当前题为止才有导航。新题在队尾备好，无需为尚未出现的内容预留一整排位置。 */
 .practice-dot[data-state="disputed"]::after { background: var(--line-strong); }
 .practice-track:has(.practice-dots:empty) { margin-block: var(--s-4) var(--s-8); }
 .practice-support { display: flex; gap: var(--s-16); align-items: baseline; flex-wrap: wrap; margin-block-start: var(--s-4); }
-.practice-help, .practice-muted, .practice-assist, .practice-recap, .practice-coverage {
+.practice-help, .practice-muted, .practice-assist, .practice-recap {
   color: var(--muted); font-size: var(--f-12);
 }
 .practice-card .practice-help {
   padding: var(--s-4) 0; background: transparent; border: 0; text-align: start;
 }
 .practice-card .practice-flag { margin-block-start: var(--s-8); }
-.practice-card .practice-help:hover, .practice-coverage summary:hover { color: var(--accent); }
+.practice-card .practice-help:hover { color: var(--accent); }
 .practice-question .practice-cue { color: var(--ink); background: var(--mark); border-radius: var(--r-6); }
 .practice-solution {
   padding: var(--s-8) var(--s-12); margin-block-end: var(--s-12);
@@ -170,7 +146,6 @@
 .practice-solution strong { color: var(--ink); }
 .practice-solution .practice-muted { display: block; margin-block-start: var(--s-4); }
 .practice-recap { color: var(--figure-second); margin-block: var(--s-4) var(--s-8); }
-.practice-actions .practice-coverage[open] { flex: 1 1 100%; }
 .practice-actions .practice-auto[aria-pressed="true"]:enabled { color: var(--accent); }
 .practice-actions .practice-auto[aria-pressed="true"]:enabled::before {
   display: inline-block; content: ""; background: currentColor; border-radius: var(--r-full);

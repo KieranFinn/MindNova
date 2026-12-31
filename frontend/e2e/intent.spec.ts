@@ -1,7 +1,7 @@
-import { registerPhoneIntent, registerSelectionCases } from './intentSelection';
+import { checkPartialDirection, registerPhoneIntent, registerSelectionCases } from './intentSelection';
 import { expect, test, type Page } from '@playwright/test';
 import { wheelPolicy } from './graph-wheel';
-import { phrase, next, question, answer, ideas, related, buttons, branch, nodes, wait, fixture, count } from './intentModel';
+import { phrase, next, question, answer, ideas, related, buttons, branch, nodes, wait, fixture, count, checkPendingSelection, checkRenderedSelection } from './intentModel';
 import { answers, artifact, composer, createRegion, currentTitle, regionId, rootAction, selectRegion, selectTreeNode, selectText, send } from './helpers';
 
 // 使用临时数据库和本机合成服务，经过正式 HTTP 流、锚点和模型回执。整组独占实验引擎的模型配置。
@@ -53,7 +53,7 @@ test('完整回答先出现，灰字与虚节点各自抵达，切换保存各�
     expect(count(calls,'INTENT_COMBINED_JSON')).toBe(1);
     expect(count(calls,'INTENT_BRANCH_JSON')).toBe(0);
     expect(count(calls,'INTENT_CHAT_JSON')).toBe(1);
-    expect(calls.filter(c=>c.system.startsWith('INTENT_')).map(c=>c.max).sort()).toEqual([2048,768]);
+    expect(calls.filter(c=>c.system.startsWith('INTENT_')).map(c=>c.max)).toEqual([undefined,undefined]);
     expect(JSON.stringify(calls)).not.toContain('留在主线的实验草稿');
     await buttons(page,'分支提问').click();
     await expect(currentTitle(page)).toHaveText('灯升高后，影子为什么变短');
@@ -304,8 +304,7 @@ test('真实分段先显示标题和灰字，末项抵达不推移首项，切�
       await expect.poll(()=>tip.evaluateAll(list=>list.length ? Number(getComputedStyle(list[0]).opacity) : 0),
         {timeout:2300,intervals:[15,30,45]}).toBeGreaterThan(0);
       await page.screenshot({path:artifact('live-tip.png')});
-      await first.click({modifiers:['Shift']}); // 首问仍在生成，只能预览。
-      await expect(page.locator('.intent-stream')).toHaveText(ideas[0].question.slice(0,3));
+      await checkPartialDirection(page,first);
       await input.press('Tab');
       await expect(input).toHaveValue('');
       await page.screenshot({path:artifact('live-partial.png')});

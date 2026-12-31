@@ -26,6 +26,8 @@
 
 ## 其他检查命令
 
+用 `bash scripts/verify.sh --feature android-figures.spec.ts studio-run.spec.ts studio.spec.ts diagram-kit.spec.ts` 检查 Studio 单次生成、重开、时间轴、预测、二维和三维交互。合成服务只用临时数据库。浏览器中的安卓桥接检查源码回退，打包后在[空白模拟器](features/android.md#在空白模拟器里核对)验证原生隔离通道和交互。
+
 ```bash
 python3 scripts/test_system.py plan --suite full-offline    # 只看要跑什么、跑不了什么
 python3 scripts/test_system.py run --suite smoke            # 需要单独核对主流程时
@@ -69,6 +71,8 @@ python3 scripts/test_system.py gallery --root "$runs"
 ```
 
 ## 回放已封存的模型响应
+
+当前样本回放支持 `roots`、`analysis` 和 `discovery`。`quality` 仅用于单独评测。旧图解录制依赖已移除的请求和播放器，回放会在启动前拒绝不兼容的录制，已导出的视频仍可观看。
 
 Mac 1.19.2 的综合场景改查追问和学习记录。断线案例通过追问与向上归纳核对只读找回，不再提取知识卡。旧录制保留原文件，场景指纹不匹配或含旧编号占位符时不可作为当前版本的通过依据。
 
@@ -201,6 +205,6 @@ node frontend/apps/check.mjs windows "$env:LOCALAPPDATA\Programs\MindNova\MindNo
 
 [Android 检查](features/android.md#在空白模拟器里核对)使用空白模拟器和调试包。调试签名不能覆盖正式版。GitHub Actions 的临时模拟器先等待开机广播完成，再安装并按需延长亮屏时间，结束时恢复。截图前等应用回到前台，截图后复核，切换窗口时丢弃图片。正式包另查版本、签名、覆盖安装和既有数据。两个平台都用回环测试服务，不配置个人模型密钥。流式用例验证代码横向滚动位置、公式和代码元素在继续写入时得到保留。打开抽屉后等抽屉自身停稳再按按钮。移回对话的交互网页要等外层平移动画结束，再次点击核对同一页面的第二次作答。
 
-[移动端交互检查](../frontend/e2e/android-touch.spec.ts)覆盖系统返回、键盘可视区、对话查找与草稿保留、区域创建、选句分支、四区字号、横向阅读、图解旋转后的进度与全文定位、作答后解析和下一题的可见性。[触屏补全](../frontend/e2e/intentSelection.ts)核对方向切换与转屏、建议填入后手动确认和调用次数。[图谱与列表](../frontend/e2e/android-focus.spec.ts)覆盖窄屏分组、平板窄栏聚焦、放大字号后的定位和分组编辑、旋转及长清单定位。另用高度仅 118 像素的横屏窗口核对软键盘上方的分支、翻页和回放查找。跟学导出需核对默认不含个人记录、长文预览起点以及章节与说明不重叠。浏览器检查使用离线应用引擎。系统选区手柄、输入法遮挡与原生文件选择器另在 Android 上核对。
+[移动端交互检查](../frontend/e2e/android-touch.spec.ts)覆盖系统返回、键盘可视区、对话查找与草稿保留、区域创建、选句分支、四区字号、横向阅读、图解停靠与旋转后保留草稿、作答后解析和下一题的可见性。[触屏补全](../frontend/e2e/intentSelection.ts)核对方向切换与转屏、建议填入后手动确认和调用次数。[图谱与列表](../frontend/e2e/android-focus.spec.ts)覆盖窄屏分组、平板窄栏聚焦、放大字号后的定位和分组编辑、旋转及长清单定位。另用高度仅 118 像素的横屏窗口核对软键盘上方的分支、翻页和回放查找。跟学导出需核对默认不含个人记录、长文预览起点以及章节与说明不重叠。浏览器检查使用离线应用引擎。系统选区手柄、输入法遮挡与原生文件选择器另在 Android 上核对。
 
 推送源码时，提交标题含 `[no release]` 会照常构建和检查，跳过发布桌面自动更新。构建产物和正式发布包的区别见[安装说明](../README.md#安装)。

@@ -11,7 +11,6 @@ from domain.datetime_utils import utc_now
 from domain.study import StudyChoice
 from domain.insight_port import InspirationLink
 from domain.events import MessageAppended
-from domain.figures import Choice, Focus
 from domain.message import ContextTrace, Message
 from domain.node import Node
 from domain.ports import (
@@ -29,7 +28,6 @@ from services.context_manager import ContextManager
 from services.context_native import NativeContext
 from services.errors import ConflictError, ContextBudgetExceeded, InvalidReferenceError, NotFoundError, assert_unlocked
 from services.profile_service import require_model_version
-from services.figure_service import FigureService
 from services.visibility import require_node
 
 _REFUSED = {"llm_auth_failed", "llm_forbidden", "llm_model_not_found", "llm_no_balance", "llm_bad_request", "llm_rate_limited"}
@@ -61,7 +59,6 @@ class ConversationService:
         history: History,
         unit_of_work: UnitOfWork,
         model_version: int = 0,
-        figures: FigureService | None = None,
         inspiration: InspirationLink | None = None,
         profile_valid: Callable[[], bool] | None = None,
     ):
@@ -74,7 +71,6 @@ class ConversationService:
         self.context_manager = context_manager
         self.unit_of_work = unit_of_work
         self.model_version = model_version
-        self.figures = figures
         self.inspiration = inspiration
         self.profile_valid = profile_valid
         # 可选的本机观察器只排队，绝不在主回答路径等待预测结果。
@@ -97,7 +93,7 @@ class ConversationService:
         return await self.message_repo.get_by_request(node_id, request_id)
 
     async def _previous(
-        self, node_id: str, content: str, request_id: str | None, choice: Choice,
+        self, node_id: str, content: str, request_id: str | None,
     ) -> tuple[Message | None, Message | None]:
         existing = await self.message_repo.get_by_request(node_id, request_id) if request_id else []
         question = next((message for message in existing if message.role == "user"), None)
@@ -107,11 +103,6 @@ class ConversationService:
         if question:
             trace = question.context
             incomplete = not answer or answer.status != "completed"
-            target = Focus(trace.figure_id, trace.figure_revision) if trace and trace.figure_id and trace.figure_revision else None
-            if target and not choice.focus and incomplete:
-                raise ConflictError("请重新选择上次追问的图示后再试", "figure_required")
-            if choice.focus and choice.focus != target:
-                raise ConflictError("同一个请求编号不能换图或换版本", "request_reused")
             if trace and trace.reference_ids and incomplete:
                 raise ConflictError("这次提问引用过旧资料，请核对内容后另发一问", "references_required")
             if question.content != content.strip():
@@ -120,11 +111,11 @@ class ConversationService:
 
     async def assert_submission_allowed(
         self, node_id: str, content: str, request_id: str | None = None,
-        model_version: int | None = None, choice: Choice = Choice("off"),
+        model_version: int | None = None,
         restrictions: Restrictions = Restrictions(), study: StudyChoice | None = None,
     ) -> None:
         node = await require_node(self.node_repo, node_id)
-        original, previous = await self._previous(node_id, content, request_id, choice)
+        original, previous = await self._previous(node_id, content, request_id)
         if previous and previous.status == "completed":
             return  # 重放已有结果只读，融合冻结也不影响取回，不会重新付费。
         assert_unlocked(node)
@@ -132,15 +123,13 @@ class ConversationService:
             raise ConflictError("这个节点正在生成回答，请等它完成")
         require_model_version(self.model_version, model_version)
         opening = await self.context_manager.opening_cost(node_id)
-        instruction = await self.figures.prepare(node_id, content, choice) if self.figures else None
-        allowed = self.context_manager.afford(instruction, content, opening)
-        self.context_manager.assert_fits(content.strip(), opening, allowed)
+        self.context_manager.assert_fits(content.strip(), opening)
         restrictions, study = restrictions.retry(original.context if original else None, study)
         if isinstance(self.context_manager, NativeContext) and (
-            task_kind(content) in ("literal", "code") or restrictions.active and (opening or choice.focus)
+            task_kind(content) in ("literal", "code") or restrictions.active and opening
         ):
             plan = await self.context_manager.plan(node_id, content.strip(), original.seq if original else None,
-                                                   allowed, study, restrictions)
+                                                   study, restrictions)
             if plan.missing:
                 raise ContextBudgetExceeded(f"所选原文超出输入预算约 {plan.missing} token，请指定更短的片段或提高输入预算")
 
@@ -160,7 +149,6 @@ class ConversationService:
         content: str,
         request_id: str | None = None,
         model_version: int | None = None,
-        choice: Choice = Choice("off"),
         study: StudyChoice | None = None,
         inspiration_token: str | None = None,
         restrictions: Restrictions = Restrictions(),
@@ -175,7 +163,7 @@ class ConversationService:
         if active:
             raise ConflictError("这个节点正在生成回答，请等它完成")
 
-        user_message, assistant_message = await self._previous(node_id, content, request_id, choice)
+        user_message, assistant_message = await self._previous(node_id, content, request_id)
         if assistant_message and assistant_message.status == "completed":
             yield ConversationEvent.done(assistant_message, request_id)
             return
@@ -191,14 +179,9 @@ class ConversationService:
                 held = await require_node(self.node_repo, node_id, writing=True)
                 assert_unlocked(held)
                 # 在预检到拿锁之间，另一个窗口可能完成了同一请求。不能把完整回答重新标成生成中。
-                checked = await self._previous(node_id, content, request_id, choice)
+                checked = await self._previous(node_id, content, request_id)
                 if (user_message, assistant_message) != checked:
                     raise ConflictError("这条提问的状态已经变化，请重新打开对话", "request_changed")
-                instruction = await self.figures.prepare(node_id, content, choice) if self.figures else None
-                if instruction:
-                    opening = await self.context_manager.opening_cost(node_id)
-                    instruction = self.context_manager.afford(instruction, content, opening)
-                    self.context_manager.assert_fits(content.strip(), opening, instruction)
                 if self.profile_valid and not self.profile_valid():
                     raise ConflictError("模型或账号已经变化，请核对接收方后重新发送。")
                 if self.context_manager.study:
@@ -216,10 +199,8 @@ class ConversationService:
                             content=content.strip(),
                             # 即使首字前中断，重试仍受原图版本和资料排除范围约束。
                             context=ContextTrace(
-                                figure_id=choice.focus.id if choice.focus else None,
-                                figure_revision=choice.focus.revision if choice.focus else None,
                                 restrictions=frozen,
-                            ) if choice.focus or frozen else None,
+                            ) if frozen else None,
                             created_at=utc_now(),
                             request_id=request_id,
                         )
@@ -257,18 +238,14 @@ class ConversationService:
         audit = None
         release = None
         try:
-            if instruction or study or restrictions.active:
-                built = await self.context_manager.build(node_id, user_message.id, instruction, study, restrictions)
+            if study or restrictions.active:
+                built = await self.context_manager.build(node_id, user_message.id, study, restrictions)
             else:
                 built = await self.context_manager.build(node_id, current_message_id=user_message.id)
             if built.trace.study_seqs and self.context_manager.study:
                 await self.context_manager.study.recheck(node, built.trace.study_seqs)
             if isinstance(self.context_manager, NativeContext):
                 await self.context_manager.recheck_scope(node_id, built.trace)
-                if instruction and instruction.focus and self.figures:
-                    again = await self.figures.prepare(node_id, content, choice)
-                    if not again or again != instruction:
-                        raise ConflictError("图示或参数已变化，请核对后重新发送。")
             if self.profile_valid and not self.profile_valid():
                 raise ConflictError("模型或账号已经变化，请核对接收方后重新发送。")
             audit = built.trace.audit
@@ -302,8 +279,6 @@ class ConversationService:
                 await self.message_repo.update(assistant_message)
                 if self.inspiration and (inspiration_token or checked[0]):
                     await self.inspiration.complete(held, user_message.id, assistant_message.id)
-                if self.figures and instruction:
-                    await self.figures.capture(assistant_message, instruction)
                 await self.generation_repo.release(node_id)
                 await self.unit_of_work.commit()
                 await self.event_bus.publish(MessageAppended(node_id, assistant_message.id))

@@ -113,7 +113,7 @@ def evaluate(folder: Path, key: str, budget: Budget) -> int:
         return httpx.AsyncClient(transport=guard(budget), timeout=kwargs["timeout"], follow_redirects=False, trust_env=False)
 
     llm_client.AsyncClient = client
-    model = llm_client.OpenAILLMClient(key, MODEL, ORIGIN, probe=True)
+    model = llm_client.OpenAILLMClient(key, MODEL, ORIGIN)
     return _run(folder, key, budget, frozen, model)
 
 

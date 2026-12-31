@@ -1,5 +1,6 @@
 """回放与真实调用完全分开。本文件只在内存里喂 模型客户端 合成协议数据。"""
 import asyncio
+import json
 import uuid
 
 import httpx2 as httpx
@@ -7,10 +8,12 @@ import pytest
 
 from domain.ports import LLMError
 from infra import llm_client
+from testing.live import run
 from testing.live.guard import MODEL, ORIGIN, Budget, guard
 from testing.recording.bundle import load, seal
 from testing.recording.cassette import NoRecording, Recording, normalize, restore
 from testing.recording.replay import Frame, Playback, ReplayTransport, ReplayedClient, sse
+from testing.runner import recorded
 
 MESSAGES = [{"role": "user", "content": "中文、emoji 和换行\n都要保留。"}]
 PAYLOAD = {"model": MODEL, "messages": MESSAGES, "stream": True}
@@ -41,6 +44,32 @@ def record(folder, request=PAYLOAD, text="收到🔭", number=1):
     rec.observe({"choices": [{"delta": {}, "finish_reason": "stop"}]})
     rec.done = True
     rec.store(200, {"prompt_tokens": 18, "other": "不得落盘"})
+
+
+@pytest.mark.parametrize("scenario", ["figures", "figure-extras", "figure-focus", "figure-grounded"])
+def test_retired_tour_stops_at_manifest(tmp_path, scenario):
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"scenario": scenario}))
+    assert scenario not in run.SCENARIOS and scenario not in recorded.EXPECTED
+    with pytest.raises(NoRecording, match="Studio") as err:
+        recorded.plan(tmp_path)
+    assert err.value.code == "cassette_stale"
+    with pytest.raises(NoRecording, match="Studio"):
+        load(tmp_path, "roots", MODEL, ORIGIN)
+    with pytest.raises(NoRecording, match="Studio"):
+        seal(tmp_path, scenario, MODEL, ORIGIN)
+    with pytest.raises(NoRecording, match="Studio"):
+        run.tour(tmp_path, scenario, recording=tmp_path)
+    assert list(tmp_path.iterdir()) == [manifest]
+
+
+@pytest.mark.parametrize("scenario", ["roots", "analysis", "discovery"])
+def test_current_tours_still_support_replay(tmp_path, scenario):
+    assert scenario in run.SCENARIOS and scenario in recorded.EXPECTED
+    record(tmp_path)
+    seal(tmp_path, scenario, MODEL, ORIGIN)
+    _, tapes = load(tmp_path, scenario, MODEL, ORIGIN)
+    assert [row["text"] for row in tapes] == ["收到🔭"]
 
 
 def test_bundle_checksum_adapter_order_and_scope(tmp_path):
@@ -126,9 +155,14 @@ async def test_wrong_order_extra_requests_and_missing_response_never_leave_trans
     assert deck.misses == 5 and not deck.summary()["complete"]
 
 
-async def test_strict_json_rejection_matches_physical_fallback_separately(monkeypatch):
+async def test_strict_json_rejection_never_consumes_the_plain_chat_recording(monkeypatch):
     deck = Playback([sample(PAYLOAD | STRICT, status=400), sample(text='{"ok":true}')])
-    assert await response(adapter(monkeypatch, deck), strict=True) == '{"ok":true}'
+    api = adapter(monkeypatch, deck)
+    with pytest.raises(LLMError) as refused:
+        await response(api, strict=True)
+    assert refused.value.code == "llm_bad_request" and "JSON" in str(refused.value)
+    assert deck.consumed == 1 and deck.summary()["unused"] == 1 and deck.misses == 0
+    assert await response(api) == '{"ok":true}'
     assert deck.summary()["complete"] and deck.consumed == 2
     one = [{"role": "system", "content": "GROUP_JSON\n取名"}, *MESSAGES]
     exactly = Playback([sample(PAYLOAD | STRICT | {"messages": one}, status=400)])

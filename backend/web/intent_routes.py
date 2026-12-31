@@ -13,10 +13,11 @@ from app.deps import get_model_profiles
 from app.deps_study import get_embedded_intent, get_intent_service
 from domain.intent import Mode, Plan, Prediction
 from domain.node_basis import recipient
+from domain.ports import LLMError, LLMOutputLimit
 from services.answer_context import Source
 from services.drafts import Drafts
 from services.embedded_intent import EmbeddedIntent
-from services.errors import ConflictError, ContextBudgetExceeded
+from services.errors import AnalysisValidationError, ConflictError, ContextBudgetExceeded
 from services.intent_service import IntentService, check_source
 from services.intent_selection import SelectionMismatch, selection_preview
 from services.intent_stream import IntentStream
@@ -92,6 +93,7 @@ class Suggestions(ApiModel):
     first: str | None
     missing: list[str]
     study_proof: str | None = Field(None, exclude_if=lambda value: value is None)
+    output_limited: bool = Field(False, exclude_if=lambda value: not value)
 
 
 class CacheCheck(ApiModel):
@@ -160,6 +162,15 @@ async def _respond(req, job, infer, recall):
             yield {"event": "error", "data": '{"code":"intent_selection_mismatch","message":"选区与当前回答不一致，请重新选择原文。"}'}
         except ContextBudgetExceeded:
             yield {"event": "error", "data": '{"code":"intent_budget","message":"当前预测模型的输入预算不足。"}'}
+        except LLMOutputLimit:
+            yield {"event": "error", "data": '{"code":"intent_output_limit","message":"预测达到输出上限，没有完整建议。"}'}
+        except AnalysisValidationError:
+            yield {"event": "error", "data": '{"code":"intent_format","message":"预测结果格式不完整。"}'}
+        except (ConflictError, LLMError) as exc:
+            if exc.code in ("llm_timeout", "intent_timeout"):
+                yield {"event": "error", "data": '{"code":"intent_timeout","message":"预测超时。"}'}
+            else:
+                yield {"event": "error", "data": '{"code":"intent_failed","message":"未收到完整的建议，可继续输入。"}'}
         except Exception:
             # 异常可能包含服务返回的原文。预览只需报告失败，不回显底层异常。
             yield {"event": "error", "data": '{"code":"intent_failed","message":"未收到完整的建议，可继续输入。"}'}

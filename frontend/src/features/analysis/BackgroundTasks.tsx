@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useEvent } from '../../shared/useEvent';
 import { useTarget } from './AnalysisAccess';
-import { clearTasks, findTask, labels, snapshot, startTask, stopTask, subscribe, taskKey,
+import { checkAgain, clearTasks, findTask, labels, snapshot, startTask, stopTask, subscribe, taskKey,
   type Kind, type Result, type Source } from './taskRegistry';
 
 export function useBackgroundAction(kind: Kind, source: Source, onReturn?: (result: Result) => void) {
@@ -26,7 +26,9 @@ export function useBackgroundAction(kind: Kind, source: Source, onReturn?: (resu
     error: job?.result?.status === 'failed' ? job.result.message : '',
     cancelled: job?.result?.status === 'cancelled',
     message: job?.result?.status === 'success' ? job.result.message : '',
+    waiting: job?.waiting,
     stop: () => { if (job) stopTask(job); },
+    check: () => { if (job) checkAgain(job); },
     clear: () => { if (job?.result) clearTasks(job); },
     begin: (phase = '') => startTask(kind, source, target, owner.current, phase),
   };
@@ -37,7 +39,7 @@ export function useTaskLabels() {
   const tasks = useTasks();
   const active = new Map<string,string>();
   for (const job of tasks) if (!job.result && !active.has(job.nodeId)) {
-    active.set(job.nodeId, job.stopping ? '停止中' : labels[job.kind] + '中');
+    active.set(job.nodeId, job.waiting ? '待核对' : job.stopping ? '停止中' : labels[job.kind] + '中');
   }
   return active;
 }

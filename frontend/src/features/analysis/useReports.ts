@@ -10,6 +10,7 @@ export interface ReportState {
   report: BigBangReport | null;
   history: ReportEdition[];
   opportunity: Opportunity | null;
+  inspection?: 'ready' | 'failed';
   loading: boolean;
   generating: boolean;
   progress: number;
@@ -70,13 +71,13 @@ export function useReports() {
       stamps.current.set(id, stamp);
       const muted = preferences.getItem(quiet(id));
       patch(id, (state) => ({
-        history, opportunity: opportunity?.key === muted ? null : opportunity,
+        history, inspection: 'ready', opportunity: opportunity?.key === muted ? null : opportunity,
         report: history.some((it) => it.id === state.report?.id && !it.hidden) ? state.report : null,
       }));
     } catch {
       if (request.signal.aborted) return;
       stamps.current.delete(id);
-      patch(id, () => ({ opportunity: null }));
+      patch(id, () => ({ opportunity: null, inspection: 'failed' }));
       try { await fallback(id, request.signal); }
       catch { /* 断线时等待下一次本地刷新，不发付费请求。 */ }
     } finally {
@@ -88,7 +89,7 @@ export function useReports() {
     inspections.current.get(id)?.abort();
     stamps.current.delete(id);
     reads.current.delete(id);
-    patch(id, () => ({ report: null, opportunity: null, loading: false }));
+    patch(id, () => ({ report: null, opportunity: null, inspection: undefined, loading: false }));
   }, [patch]);
 
   const dismiss = useCallback((id: string, key: string) => {

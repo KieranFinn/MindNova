@@ -1,15 +1,16 @@
 """分析、图解和练习的问答范围。客户端只给锚点，模型看不到数据库编号、学习记录或后面的对话。"""
 import json
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing, contextmanager
 from dataclasses import dataclass
 
 from domain.evidence import completed_turns, content_revision
 from domain.figure_blocks import prose
+from domain.illustration_run import output
 from domain.message import LLMMessage, Message, OFFLINE_NOTE
 from domain.model_json import read_object
 from domain.model_profiles import ModelProfile
-from domain.ports import GenerationRepository, LLMClient, MessageRepository, NodeRepository, RepositoryIntegrityError
+from domain.ports import GenerationRepository, LLMClient, LLMOutputLimit, MessageRepository, NodeRepository, RepositoryIntegrityError
 from services.visibility import visible_segments
 from services.inference_timing import first_chunk
 from services.errors import AnalysisValidationError, ConflictError, ContextBudgetExceeded, InvalidReferenceError, NotFoundError, assert_unlocked
@@ -70,10 +71,11 @@ class Material:
 
 
 def model_input(material: Material, profile: ModelProfile, prompt: str, extra: dict, *,
-                purpose: str = "图解") -> list[LLMMessage]:
+                purpose: str = "图解", html: bool = False) -> list[LLMMessage]:
     """保留完整任务和输出协议，再按预算节选对话，绝不发送本机标识和执行缓存。"""
     if profile.output_limit and profile.output_limit < 5000:
-        prompt += f"\n输出上限为 {profile.output_limit} tokens。用短句，省略非必需内容，保证 JSON 闭合。"
+        kind = "HTML" if html else "JSON"
+        prompt += f"\n输出上限为 {profile.output_limit} tokens。用短句，省略非必需内容，保证 {kind} 闭合。"
     budget = min(16000, profile.input_budget or 16000)
     estimator = CharTokenEstimator()
     # 选区已经过全文核验。这里先去掉即使只有 ASCII 也装不下的部分，避免反复编码超长输入。
@@ -116,7 +118,7 @@ def model_input(material: Material, profile: ModelProfile, prompt: str, extra: d
 
 @dataclass(frozen=True)
 class AnswerModel:
-    """同一条回答的审图、讲解、练习和配套路径共用一次授权。每次发送前复核。"""
+    """同一条回答的图解或练习限本次授权。每次发送前复核。"""
     profile: ModelProfile
     client: LLMClient
     guard: Callable[[], None]
@@ -124,23 +126,36 @@ class AnswerModel:
     request_id: str | None = None
     model_version: int | None = None
 
-    async def ask(self, messages: list[LLMMessage], purpose: str = "图解", *, emit: Callable[[str], None] | None = None) -> dict:
+    async def chunks(self, messages: list[LLMMessage], purpose: str = "图解", *, html: bool = False) -> AsyncGenerator[str, None]:
         self.guard()
-        structured = "structured" in self.profile.capabilities
-        chunks: list[str] = []
+        structured = not html and "structured" in self.profile.capabilities
         size = 0
         async with aclosing(self.client.chat_stream(messages, json_output=structured)) as stream:
             async for chunk in stream:
                 first_chunk(chunk)
+                output(chunk)
                 size += len(chunk.encode("utf-8"))
                 if size > _MAX_OUTPUT:
                     raise AnalysisValidationError(f"模型返回的{purpose}过大，已停止接收。原回答不受影响。")
-                chunks.append(chunk)
-                if emit:
-                    emit(chunk)
+                yield chunk
+
+    async def ask(self, messages: list[LLMMessage], purpose: str = "图解", *,
+                  emit: Callable[[str], None] | None = None,
+                  recover_limit: Callable[[str], dict] | None = None) -> dict:
+        chunks: list[str] = []
+        async with aclosing(self.chunks(messages, purpose)) as stream:
+            try:
+                async for chunk in stream:
+                    chunks.append(chunk)
+                    if emit:
+                        emit(chunk)
+            except LLMOutputLimit:
+                if recover_limit and (saved := recover_limit("".join(chunks))):
+                    return saved
+                raise
         result = read_object("".join(chunks))
         if not result:
-            raise AnalysisValidationError("模型返回的内容不完整，本次未修改已有内容。")
+            raise AnalysisValidationError("模型未返回可用的 JSON 对象，本次未修改已有内容。")
         return result
 
 

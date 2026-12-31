@@ -2,10 +2,6 @@ import { tellShell } from './shell.ts';
 import { preferences } from './preferences.ts';
 import { calm, timing } from './motion.ts';
 
-export function defaultLampColor() {
-  return getComputedStyle(document.documentElement).getPropertyValue('--lamp-default').trim();
-}
-
 export const THEMES = [
   { id: 'light', label: '明亮' },
   { id: 'archive', label: '档案' },
@@ -59,4 +55,14 @@ function paint(theme: ThemeId, system: boolean) {
   // 窗口边框和打开瞬间的底色也跟着换
   const style = getComputedStyle(document.documentElement);
   tellShell({ kind: 'theme', background: style.getPropertyValue('--window-side').trim(), dark: style.colorScheme === 'dark', system });
+}
+
+/** 同时覆盖手动换色和外壳的系统外观变化。 */
+export function watchTheme(notify:(theme:ThemeId)=>void) {
+  const root=document.documentElement;
+  const changed=()=>notify(THEMES.find(t=>t.id===root.dataset.theme)?.id ?? readTheme());
+  changed();
+  const observer=new MutationObserver(changed);
+  observer.observe(root,{attributes:true,attributeFilter:['data-theme']});
+  return ()=>observer.disconnect();
 }

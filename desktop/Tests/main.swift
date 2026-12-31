@@ -24,11 +24,7 @@ MainActor.assumeIsolated {
     #if MINDNOVA_PREVIEW
     Task { await check.runPreview() }
     #else
-    if ["--local-figures", "--local-scroll"].contains(CommandLine.arguments.dropFirst(3).first ?? "") {
-        Task { await check.runLocalFigures() }
-    } else {
-        Task { await check.run() }
-    }
+    Task { await check.run() }
     #endif
     check.watchProgress()
     DispatchQueue.main.asyncAfter(deadline: .now() + 300) { print("✗ 应用检查超过 5 分钟"); exit(1) }

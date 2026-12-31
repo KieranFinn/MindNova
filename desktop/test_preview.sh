@@ -3,8 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 APP="${1:?请传入独立预览版 .app 的完整路径}"
-if [[ $# -gt 2 || ( $# -eq 2 && "${2:-}" != "--tour" && "${2:-}" != "--figures" ) ]]; then
-  echo '用法：bash desktop/test_preview.sh "/路径/MindNova 图示预览.app" [--tour|--figures]' >&2
+if [[ $# -gt 2 || ( $# -eq 2 && "${2:-}" != "--tour" ) ]]; then
+  echo '用法：bash desktop/test_preview.sh "/路径/MindNova 图示预览.app" [--tour]' >&2
   exit 2
 fi
 if [[ $# == 2 && -z "${MINDNOVA_RECORD_DIR:-}" ]]; then
@@ -35,11 +35,6 @@ HOME="$WORK/data/home" CFFIXED_USER_HOME="$WORK/data/home" LLM_PROVIDER=openai \
 test ! -e "$WORK/should-not-exist.db"
 test ! -e "$WORK/never.json"
 test ! -e "$WORK/data/home/.deepmind-query"
-if [[ "${2:-}" == "--figures" ]]; then
-  test -s "$MINDNOVA_RECORD_DIR/native/chapters.json"
-  test -s "$WORK/data/custom.html"
-  exit 0
-fi
 if [[ "${2:-}" == "--tour" ]]; then
   test -s "$MINDNOVA_RECORD_DIR/native/chapters.json"
   movie="$MINDNOVA_RECORD_DIR/向上抽象演示.mp4"

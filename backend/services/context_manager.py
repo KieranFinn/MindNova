@@ -5,7 +5,6 @@ from services.study_context import Material, POLICY, StudyContext
 from domain.context_policy import Restrictions, wants_page
 from domain.context_window import WindowLimits, plan_recent
 from domain.figure_blocks import for_context
-from domain.figures import Instruction
 from domain.message import ContextTrace, LLMMessage, Message, format_messages
 from domain.node import Node
 from domain.ports import MergeRepository, MessageRepository, NodeRepository, NodeSummaryRepository, UnitOfWork
@@ -91,38 +90,19 @@ class ContextManager:
         path, _ = await visible_ranges(self.node_repo, self.message_repo, node)
         return path
 
-    def afford(
-        self, instruction: Instruction | None, content: str, opening: int,
-    ) -> Instruction | None:
-        """可选图示不挤占必要资料。显式选中的图示无法带上时，如实报超限，不能静默忽略。"""
-        if not instruction or instruction.focus:
-            return instruction
-        limit = self.config.max_context_tokens
-        available = limit - opening - self.cost_text("user", content.strip())
-        return instruction if self.instruction_cost(instruction) <= min(limit // 3, available) else None
-
-    def instruction_cost(self, instruction: Instruction | None) -> int:
-        if not instruction:
-            return 0
-        extra = self.cost_text("user", instruction.readings) if instruction.readings else 0
-        return self.cost_text("system", instruction.text) + extra
-
     def assert_fits(
-        self, content: str, opening: int = 0, instruction: Instruction | None = None,
+        self, content: str, opening: int = 0,
     ) -> None:
         """落库之前先看本轮输入自己放不放得下，放不下就明确拒绝。opening 是一定要带的融合摘要。"""
         missing = self.cost_text("user", content) + opening - self.config.max_context_tokens
-        missing += self.instruction_cost(instruction)
-        if missing > 0 and instruction:
-            raise ContextBudgetExceeded(f"问题和图示参数超出上限约 {missing} token，请精简问题或取消追问图示")
         if missing > 0:
             raise ContextBudgetExceeded(
                 f"这条消息太长，超过了 {self.config.max_context_tokens} token 的上下文上限，请拆开再发"
             )
 
-    def output_cost(self, question: str | None, instruction: Instruction | None, spare: int) -> int:
+    def output_cost(self, question: str | None, spare: int) -> int:
         """只使用本轮问题、必带材料和最近对话之外的余额，不因格式提示挤掉上文。"""
-        if not question or instruction or not wants_page(question):
+        if not question or not wants_page(question):
             return 0
         tokens = self.cost_text("system", prompts.CHAT_OUTPUT)
         return tokens if tokens <= spare else 0
@@ -147,13 +127,12 @@ class ContextManager:
 
     async def _budget(
         self, question: str | None, openings: dict[str, tuple[str, str]],
-        instruction_tokens: int, study: StudyChoice | None, current: Segment,
+        study: StudyChoice | None, current: Segment,
     ) -> tuple[int, Material]:
         """先扣必带内容。学习材料最多用剩余的三分之一，来源由各自的策略先筛选。"""
         limit = self.config.max_context_tokens
         available = limit - (self.cost_text("user", question) if question else 0)
         available -= sum(self.cost_text("system", text) for text, _ in openings.values())
-        available -= instruction_tokens
         if available < 0 or not self.study or not study:
             return available, Material()
         material = await self.study.select(*current, question, study, self.cost_text,
@@ -164,45 +143,42 @@ class ContextManager:
 
     async def plan(
         self, node_id: str, question: str | None = None, before: int | None = None,
-        instruction: Instruction | None = None, study: StudyChoice | None = None,
+        study: StudyChoice | None = None,
         restrictions: Restrictions = Restrictions(),
     ) -> ContextPlan:
         """before 是这一问在本节点里的位置，只算它前面的；不给就是还没发出去。"""
         visible = await self._visible_segments(node_id, before)
         segments = [(n, [for_context(m) for m in messages]) for n, messages in visible]
         openings = await self._openings([node for node, _ in segments])
-        available, material = await self._budget(question, openings, self.instruction_cost(instruction),
+        available, material = await self._budget(question, openings,
                                                  study, segments[-1])
         if available < 0:
             return ContextPlan(segments, [[] for _ in segments], openings, 0, -available)
 
         recent = self._choose_recent([messages for _, messages in segments], available)
         spare = available - sum(self.cost(message) for messages in recent for message in messages)
-        output = self.output_cost(question, instruction, spare)
+        output = self.output_cost(question, spare)
         return ContextPlan(segments, recent, openings, spare - output,
                            output_tokens=output, study=material)
 
     async def build(
         self, node_id: str, current_message_id: str | None = None,
-        instruction: Instruction | None = None, study: StudyChoice | None = None,
+        study: StudyChoice | None = None,
         restrictions: Restrictions = Restrictions(),
     ) -> BuiltContext:
         current = await self.message_repo.get_by_id(current_message_id) if current_message_id else None
         if current_message_id and (current is None or current.node_id != node_id):
             raise InvalidReferenceError("Current message is not on this node")
         plan = await self.plan(
-            node_id, current.content if current else None, current.seq if current else None, instruction, study, restrictions,
+            node_id, current.content if current else None, current.seq if current else None, study, restrictions,
         )
         if plan.missing:
             raise ContextBudgetExceeded(f"问题和所需原文超过输入预算约 {plan.missing} token，请指定更短的片段或提高输入预算")
         summaries, summarized, shortened = await self._summary_texts(plan)
 
         context: list[LLMMessage] = []
-        if instruction:
-            context.append(LLMMessage(role="system", content=instruction.text))
-        elif plan.output_tokens:
+        if plan.output_tokens:
             context.append(LLMMessage(role="system", content=prompts.CHAT_OUTPUT))
-        focus = instruction.focus if instruction else None
         for (node, _), messages, summary in zip(plan.segments, plan.recent, summaries):
             if opening := plan.openings.get(node.id):
                 context.append(LLMMessage(role="system", content=opening[0]))
@@ -211,9 +187,6 @@ class ContextManager:
             context.extend(format_messages(messages))
         if plan.study.text:
             context.append(LLMMessage(role="system", content=plan.study.text))
-        if instruction and instruction.readings:
-            # 与当轮问题相邻，适配器合并为同一条 user。原始提问和历史消息保持原样。
-            context.append(LLMMessage(role="user", content=instruction.readings))
         if current:
             context.extend(format_messages([current]))
         return BuiltContext(
@@ -226,8 +199,6 @@ class ContextManager:
                 study_cutoff=plan.study.cutoff or None,
                 study_policy=POLICY if plan.study.seqs else None,
                 merge_ids=tuple(merge_id for _, merge_id in plan.openings.values()),
-                figure_id=focus.id if focus else None,
-                figure_revision=focus.revision if focus else None,
                 used=self.token_estimator.estimate_messages(context),
                 limit=self.config.max_context_tokens,
                 shortened=shortened,

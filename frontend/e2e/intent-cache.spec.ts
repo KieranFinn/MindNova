@@ -3,7 +3,7 @@ import { answers, composer, currentTitle, selectTreeNode, send } from './helpers
 import { settings, open, options } from './embeddedIntent';
 import { branch, buttons, nodes } from './intentModel';
 
-test('不限方向在星图中完整可选，降低上限保留草稿，恢复上限和重开都不重复请求', async ({page}) => {
+test('不限方向分页可选，降低上限保留草稿，恢复上限和重开都不重复请求', async ({page}) => {
   await page.setViewportSize({width:1320,height:760});
   await open(page,true);
   const counts:(number|null)[]=[];
@@ -25,7 +25,8 @@ test('不限方向在星图中完整可选，降低上限保留草稿，恢复�
   await answers(page).last().getByRole('button',{name:'从这里分支'}).click();
   const chips = page.getByRole('group',{name:'预测方向'}).locator('button[title]');
   await expect(chips).toHaveCount(19);
-  await expect(page.locator('.intent-map [data-predicted]')).toHaveCount(19);
+  await page.getByRole('button',{name:'下一组预测'}).click();
+  await expect(page.getByRole('button',{name:'上一组预测'})).toBeEnabled();
   await chips.last().click();
   await expect(composer(page)).toHaveAttribute('placeholder','怎样检验第19项？');
   await expect(page.locator('.intent-map')).toContainText('子主题19');
@@ -166,14 +167,12 @@ test('悬停只有快捷键，单击预览，Shift 单击仅创建目标分支�
   const input=composer(page);
   const node=(i:number)=>nodes(page).filter({hasText:angles[i].title});
   const hint=page.locator('.intent-map [role=tooltip]:visible');
-  // 用圆点命中区，等新增方向结束移动再核对提示。
-  await node(1).locator('..').hover();
-  await expect(hint).toHaveText('Shift＋单击创建分支');
+  await node(1).hover();
+  await expect(hint).toHaveText('Shift＋左键创建分支\nShift＋右键拒绝方向');
   await expect(hint).toBeInViewport({ratio:.99});
   await expect(node(1)).not.toHaveAttribute('title',/.+/);
   await expect(input).toHaveAttribute('placeholder','还能调哪些变量？');
   await node(0).click();
-  await input.hover();
   await expect(hint).toHaveCount(0);
   await expect(input).toHaveAttribute('placeholder',angles[0].question);
   await input.fill('我自己的距离问题');
@@ -225,7 +224,7 @@ test('划词重算后草稿跟原方向，快捷接受携带原选区和改写�
   await expect(page.locator('.intent-choices button')).toHaveCount(5);
   await expect(page.locator('.intent-choices select')).toHaveCount(0);
   await expect(input).toHaveValue(angles[3].question);
-  await expect(chip(1)).toHaveAttribute('title','Shift＋单击创建分支');
+  await expect(chip(1)).toHaveAttribute('title','Shift＋左键创建分支\nShift＋右键拒绝方向');
   const created=page.waitForResponse(r=>r.url().endsWith('/children'));
   await chip(1).click({modifiers:['Shift']});
   expect((await created).ok()).toBe(true);
@@ -237,3 +236,46 @@ test('划词重算后草稿跟原方向，快捷接受携带原选区和改写�
   expect(calls.predictions).toBe(3);
   expect(calls.messages).toBe(0);
 });
+
+for (const layout of ['tree','orbit']) {
+  test(layout+' · Shift 右键单独拒绝，保留手写内容，全部拒绝后不重新请求',async({page})=>{
+    await page.addInitScript(layout=>localStorage.setItem('mindnova.stars.v1',JSON.stringify({layout})),layout);
+    const calls=await prepareDirections(page);
+    await branch(page).click();
+    const node=(i:number)=>nodes(page).filter({hasText:angles[i].title});
+    const chip=(i:number)=>buttons(page,angles[i].title);
+    const reject={button:'right' as const,modifiers:['Shift' as const]};
+    const input=composer(page);
+    await expect(page.locator('.intent-map.'+layout)).toBeVisible();
+    await expect(chip(0)).toHaveAttribute('title',/右键拒绝/);
+    await node(0).click({button:'right'});
+    await expect(buttons(page,'预览首问')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await node(0).click();
+    await input.fill('我写的距离问题');
+    await page.getByLabel('分支标题').fill('我的距离实验');
+    await node(1).click(reject);
+    await expect(chip(1)).toHaveCount(0);
+    await expect(node(1)).toHaveCount(0);
+    await expect(buttons(page,'预览首问')).toHaveCount(0);
+    await expect(chip(0)).toHaveAttribute('aria-pressed','true');
+    await chip(0).click(reject);
+    await expect(node(0)).toHaveCount(0);
+    await expect(buttons(page,'草稿 1')).toHaveAttribute('aria-pressed','true');
+    await expect(input).toHaveValue('我写的距离问题');
+    await expect(page.getByLabel('分支标题')).toHaveValue('我的距离实验');
+    await chip(2).click();
+    await chip(2).click(reject);
+    await expect(buttons(page,'原问题')).toHaveAttribute('aria-pressed','true');
+    await expect(input).toHaveAttribute('placeholder','还能调哪些变量？');
+    await node(3).click(reject);
+    await expect(nodes(page)).toHaveCount(0);
+    await buttons(page,'取消分支').click();
+    await page.reload();
+    await branch(page).click();
+    await buttons(page,'草稿 1').click();
+    await expect(input).toHaveValue('我写的距离问题');
+    await expect(nodes(page)).toHaveCount(0);
+    expect(calls).toEqual({predictions:1,messages:0,children:[]});
+  });
+}

@@ -12,8 +12,7 @@ from tests.merge_helpers import call, everything, forbid, merge, new_id, nodes_o
 async def test_sources_are_read_only_until_dissolved(client):
     region, a, b = await two(client)
     root = next(key for key, node in (await nodes_of(client, region)).items() if key not in (a, b))
-    answers = [item for item in await call(client, "GET", f"/nodes/{a}/messages") if item["role"] == "assistant"]
-    child = (await call(client, "POST", f"/nodes/{a}/children", title="已有的分支", forkMessageId=answers[0]["id"]))["id"]
+    child = (await call(client, "POST", f"/nodes/{root}/children", title="已有的分支"))["id"]
     done = await merge(client, region, a, b)
     result = done["resultId"]
 
@@ -28,9 +27,9 @@ async def test_sources_are_read_only_until_dissolved(client):
         await refused("PATCH", f"/nodes/{source}", 400, title="改名")
         await refused("POST", f"/nodes/{source}/children", title="新分支")
         await refused("DELETE", f"/nodes/{source}", 400)
-    await refused("DELETE", f"/nodes/{root}", 400)  # 整棵子树里有来源
+    assert "子节点" in (await call(client, "DELETE", f"/nodes/{root}", 400))["detail"]
     await refused("DELETE", f"/nodes/{result}", 400)
-    await refused("POST", f"/regions/{region}/abstract")
+    assert (await call(client, "POST", f"/regions/{region}/abstract", 409))["detail"]["code"] == "node_has_children"
     await preview(client, region, a, root, status=409)
     assert await everything() == before
     watch()
@@ -135,7 +134,7 @@ async def test_extending_branches_from_one_and_only_mentions_the_other(client):
 
 # ── 别处也说得清 ──
 
-async def test_export_report_and_relations_know_about_it(client):
+async def test_export_and_report_preserve_merge_without_relation_service(client):
     region, a, b = await two(client)
     watch()
     done = await merge(client, region, a, b, question="怎么区分？")
@@ -147,8 +146,13 @@ async def test_export_report_and_relations_know_about_it(client):
     assert {(s["nodeId"], s["nodeTitle"]) for s in report["sources"]} == {(done["resultId"], title)}
     markdown = (await client.get(f"/api/v1/regions/{region}/export")).text
     assert "*由「学习率」「小批量」融合而来*" in markdown and "**融合摘要**" in markdown and "想弄清的问题：怎么区分？" in markdown
-    found = await call(client, "POST", f"/regions/{region}/relations/preview", focusId=done["resultId"])
-    assert found["items"] == [] and found["coverage"]["connected"] == 2
+
+    # 正式接口没有旧图谱写入口，融合和导出不依赖这些表。
+    for method, path in (("GET", "relations"), ("POST", "relations/preview"), ("POST", "relations"),
+                         ("POST", "groups/apply"), ("PUT", "views/network"), ("GET", "views/hierarchy"),
+                         ("POST", "views/hierarchy/apply")):
+        response = await client.request(method, f"/api/v1/regions/{region}/{path}")
+        assert response.status_code == 404, path
 
 
 async def test_every_move_is_in_the_replay(client):

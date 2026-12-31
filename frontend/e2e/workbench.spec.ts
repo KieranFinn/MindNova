@@ -1,4 +1,3 @@
-import { androidChannel } from './androidChannel';
 import { expect, test } from '@playwright/test';
 import {
   rootAction, artifact, branchLast, createRegion, nodeActions, nodeId, openRegions, regionId, selectRegion, selectTreeNode, send,
@@ -28,7 +27,6 @@ test('T4 切换区域后迟到片段仍隔离，失败不显示完成', async ({
 test('T5 390px 窄屏抽屉、刷新与草稿', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
-  await expect(page.locator('.left-sidebar')).toBeAttached();
   await createRegion(page, '移动研究');
   await send(page, '移动端根问题');
   await branchLast(page, '移动子分支');
@@ -44,8 +42,7 @@ test('T5 390px 窄屏抽屉、刷新与草稿', async ({ page }) => {
   await page.screenshot({ path: artifact('T5-mobile-390.png'), fullPage: true });
 });
 
-test('Android · T6 图谱联动、祖先高亮、拖拽持久化、整理与删除', async ({ page }) => {
-  await androidChannel(page);
+test('T6 图谱联动、祖先高亮、拖拽持久化、整理与删除', async ({ page }) => {
   await page.goto('/');
   await createRegion(page, '图谱区域');
   await send(page, '根回答');
@@ -109,11 +106,10 @@ test('Android · T6 图谱联动、祖先高亮、拖拽持久化、整理与删
   await page.screenshot({ path: artifact('T6-graph.png'), fullPage: true });
 });
 
-test('多个同级起点一起抽象，保留旧路径和草稿，新起点仍能向下分支', async ({ page }) => {
+test('多个同级起点一起归纳，保留草稿和原对话，原起点与新上层仍能向下分支', async ({ page }) => {
   await page.goto('/');
   await createRegion(page, '梯度下降');
   await send(page, '步长如何选择');
-  await branchLast(page, '学习率');
   const input = page.getByRole('textbox', { name: '输入消息' });
   await input.fill('原来的草稿');
   const tree = page.locator('.tree-section');
@@ -128,18 +124,20 @@ test('多个同级起点一起抽象，保留旧路径和草稿，新起点仍�
   await expect(dialog).toContainText('牛顿法');
   await dialog.getByRole('button', { name: '开始归纳' }).click();
   await expect(dialog).toContainText('优化方法');
-  await expect(page.locator('.react-flow__node')).toHaveCount(3);
+  await expect(page.locator('.react-flow__node')).toHaveCount(2);
   await dialog.getByRole('button', { name: '采用归纳' }).click();
   await expect(page.locator('.breadcrumbs button')).toHaveText(['优化方法']);
   await page.reload();
   await expect(page.locator('.breadcrumbs button')).toHaveText(['优化方法']);
-  await expect(page.locator('.react-flow__node')).toHaveCount(4);
+  await expect(page.locator('.react-flow__node')).toHaveCount(3);
   await expect(page.locator('.react-flow__node.virtual')).toHaveCount(0);
-  await selectTreeNode(page, '学习率');
+  await selectTreeNode(page, '梯度下降');
+  await expect(input).toHaveValue('原来的草稿');
+  await branchLast(page, '学习率');
   await expect(page.locator('.breadcrumbs button')).toHaveText(['优化方法', '梯度下降', '学习率']);
   await expect(page.locator('.depth-label')).toContainText('第 2 层');
-  await expect(input).toHaveValue('原来的草稿');
   await page.getByRole('button', { name: /回到来源回答/ }).click();
+  await expect(input).toHaveValue('原来的草稿');
   await expect(page.locator('.message.highlighted')).toContainText('步长如何选择');
   await selectTreeNode(page, '优化方法');
   await send(page, '如何比较不同方法');

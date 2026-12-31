@@ -1,6 +1,4 @@
 /** 一条回答的“小票”：生成它的时候，模型看到了什么。 */
-export type FigureMode = 'auto' | 'off' | 'prefer';
-export interface FigureIntent { figures: FigureMode; figure?: { id: string; revision: number } }
 
 export interface ContextSource {
   kind: 'turn' | 'excerpt' | 'study' | 'card' | 'opening' | 'figure' | 'reference';
@@ -151,7 +149,6 @@ export interface StreamState {
   output?: Pick<import('zustand').StoreApi<string>, 'subscribe' | 'getState'>;
   /** 只在本机保留同一请求重试所需的范围和标识。 */
   inspiration?: { token: string; regionId: string; adoptionVersion: number | null };
-  figureIntent?: FigureIntent;
   nodeId: string;
   requestId: string;
   prompt: string;

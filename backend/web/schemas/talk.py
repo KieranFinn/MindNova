@@ -6,7 +6,6 @@ from pydantic import ConfigDict, Field, computed_field, field_validator, model_v
 
 from domain.context_policy import Restrictions
 from domain.evidence import content_revision
-from domain.figures import Choice, Focus, Mode
 from domain.study import StudyChoice
 from web.schemas.base import ApiModel, KnownId, UtcTime
 
@@ -54,13 +53,6 @@ class SearchResults(ApiModel):
     more: bool
 
 
-class FigureTarget(ApiModel):
-    model_config = ConfigDict(extra="forbid")
-
-    id: KnownId
-    revision: int = Field(..., ge=1, le=2**53 - 1, strict=True)
-
-
 class TalkOptions(ApiModel):
     # 不得静默忽略旧客户端要求附带的资料并继续调用模型。
     model_config = ConfigDict(extra="forbid")
@@ -77,15 +69,6 @@ class TalkOptions(ApiModel):
 
     def study(self) -> StudyChoice:
         return StudyChoice(self.practice_focus, tuple(self.omit_study), self.skip_study)
-
-    figures: Mode | None = None
-    figure: FigureTarget | None = None
-
-    def choice(self) -> Choice:
-        focus = Focus(self.figure.id, self.figure.revision) if self.figure else None
-        if focus and self.figures == "off":
-            raise ValueError("关闭图示时不能指定追问目标")
-        return Choice(self.figures or ("auto" if focus else "off"), focus)
 
 
 class ReadAhead(ApiModel):

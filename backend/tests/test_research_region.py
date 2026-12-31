@@ -277,11 +277,14 @@ async def test_private_backup_reopens_without_pairing(client, tmp_path):
 async def test_detach_branch_then_delete_old_root_never_loses_surviving_material(client):
     sid = await seed(client)
     result = await project(client, sid)
-    first = (await client.get(url(result))).json()["children"][0]["id"]
+    first, second = [item["id"] for item in (await client.get(url(result))).json()["children"]]
     move = {"regionId": result["regionId"], "expectedEntry": result["rootId"],
             "before": {"parent": result["rootId"], "point": None, "placement": "main"},
             "after": {"parent": None, "point": None, "placement": "main"}}
     assert (await client.put(f"/api/v1/nodes/{first}/space", json=move)).status_code == 200
+    assert (await client.delete("/api/v1/nodes/" + result["rootId"])).status_code == 400
+    assert await counts(*MAPPED) == [1, 3, 3, 2]
+    assert (await client.delete("/api/v1/nodes/" + second)).status_code == 200
     assert (await client.delete("/api/v1/nodes/" + result["rootId"])).status_code == 200
     assert (await client.get(url(result))).json() == {"linked": False}
     remaining = (await client.get(url(result, first))).json()

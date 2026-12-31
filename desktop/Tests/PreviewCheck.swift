@@ -42,13 +42,6 @@ extension AppCheck {
             expect(FileManager.default.fileExists(atPath: db.path), "预览数据库存在")
             try await shot("预览-空白")
         }
-        if CommandLine.arguments.dropFirst(3).first == "--figures" {
-            await interactiveTour()
-            await withCheckedContinuation { done in engine.stop { done.resume() } }
-            await recorder?.finish(main.web)
-            print(failures == 0 ? "内嵌图示演示全部通过" : "内嵌图示演示未通过")
-            exit(failures == 0 ? 0 : 1)
-        }
         if CommandLine.arguments.dropFirst(3).first == "--tour" {
             await tourRoots()
             await withCheckedContinuation { done in engine.stop { done.resume() } }

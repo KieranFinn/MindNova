@@ -267,16 +267,12 @@ async def test_connection_check_uses_a_real_round_trip(tmp_path):
     assert not (tmp_path / "private").exists(), "只是测试连接，不应该保存任何东西"
 
 
-@pytest.mark.parametrize(("origin", "statuses", "sent"), [
-    ("known", [200], [True]),
-    ("known", [400, 200], [True, False]),  # 这个型号不认：去掉参数再发一次
-    ("other", [200], [False]),
-])
-async def test_json_only_mode_is_used_where_documented(monkeypatch, origin, statuses, sent):
-    async with StubProvider(statuses) as provider:
-        if origin == "known":
-            monkeypatch.setattr("infra.llm_client._JSON_MODE", {provider.url.removesuffix("/v1")})
+@pytest.mark.parametrize("structured", [False, True])
+async def test_format_follows_task_on_local_compatible_endpoints(structured):
+    async with StubProvider([200]) as provider:
         client = OpenAILLMClient(SECRET, "m", provider.url)
-        chunks = [chunk async for chunk in client.chat_stream([{"role": "user", "content": "json"}], json_output=True)]
+        prompt = [{"role": "user", "content": "json"}]
+        chunks = [chunk async for chunk in client.chat_stream(prompt, json_output=structured)]
     assert "".join(chunks) == "正常🌱"
-    assert ["response_format" in body for _, _, body in provider.requests] == sent
+    assert len(provider.requests) == 1
+    assert provider.requests[0][2].get("response_format") == ({"type": "json_object"} if structured else None)

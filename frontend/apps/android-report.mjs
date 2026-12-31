@@ -4,7 +4,7 @@ import { androidHtml } from './android-html.mjs';
 import { androidFigure } from './android-figure.mjs';
 
 /** 只替换模型服务。提问、检查、生成、跟踪出处与回读均经 应用内自己的界面和引擎。 */
-export async function appReport({ device, step, drawer, press, picture, send, soon, phone }) {
+export async function appReport({ probe, device, step, drawer, press, picture, send, soon, phone }) {
   const { page } = device;
   const dialog = page.getByRole('dialog', { name: '设置', exact: true });
   const status = dialog.locator('form [role=status]');
@@ -19,12 +19,11 @@ export async function appReport({ device, step, drawer, press, picture, send, so
     await soon(dialog).toBeVisible();
     await section('模型管理');
   };
-  const model = await startModel();
+  const model = probe ?? await startModel();
   try {
-    if (phone) device.expose(model.port);
     await step('本机合成服务拒绝错误密钥，正确配置可测试和保存', async () => {
       await openSettings();
-      await dialog.getByText('接入真正的模型', { exact: true }).click();
+      if (!phone) await dialog.getByText('接入真正的模型', { exact: true }).click();
       const address = dialog.getByLabel('接口地址');
       const key = dialog.getByLabel('API 密钥');
       await address.fill(model.address);
@@ -94,16 +93,20 @@ export async function appReport({ device, step, drawer, press, picture, send, so
       await androidHtml({ phone, device, drawer, press, picture, send, soon });
       expect(model.counts).toEqual({ denied: 1, accepted: 5, unexpected: 0 });
     });
-    await step('三维图解、分步讲解和练习题', async () => {
+    await step('Studio 三维讲解、练习关联和快排预测复看', async () => {
       await androidFigure({ device, drawer, press, picture, send, soon });
-      expect(model.predictions.size).toBe(4);
-      expect(model.counts).toEqual({ denied: 1, accepted: 9, unexpected: 0 });
+      await soon.poll(() => model.predictions.size).toBe(5);
+      expect(model.counts).toEqual({ denied: 1, accepted: 10, unexpected: 0 });
     });
-    await step('恢复离线演示并核对主题和备份入口', async () => {
+    await step('核对模型模式、主题和备份入口', async () => {
       await openSettings();
-      await dialog.getByText('离线演示', { exact: true }).click();
-      await press('保存模型设置');
-      await soon(status).toContainText('已切换到离线演示');
+      const demo = dialog.getByText('离线演示', { exact: true });
+      if (phone) await soon(demo).toHaveCount(0);
+      else {
+        await demo.click();
+        await press('保存模型设置');
+        await soon(status).toContainText('已切换到离线演示');
+      }
       await section('外观与提示');
       await dialog.getByText('工坊', { exact: true }).click();
       await soon(page.locator('html')).toHaveAttribute('data-theme', 'workshop');
@@ -111,10 +114,10 @@ export async function appReport({ device, step, drawer, press, picture, send, so
       await dialog.getByText('明亮', { exact: true }).click();
       await soon(page.locator('html')).toHaveAttribute('data-theme', 'light');
       await section('数据与版本');
-      if (phone) await soon(dialog.locator('.storage-note').first()).toContainText('卸载应用会一起删掉');
-      await soon(dialog.getByRole('button', { name: '备份对话…' })).toBeVisible();
+      if (phone) await soon(dialog).toContainText('卸载或清除应用数据会删除本机资料');
+      await soon(dialog.getByRole('button', { name: '导出完整备份' })).toBeVisible();
     });
   } finally {
-    await model.close();
+    if (!probe) await model.close();
   }
 }

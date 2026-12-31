@@ -26,6 +26,7 @@ export interface ModelSettings {
   baseUrl: string;
   /** 哪些地址已经有密钥（协议 + 主机），没有密钥本身。 */
   keyOrigins: string[];
+  chatReady?: boolean;
   locked: boolean;
   problem?: string;
   taskModels?: Partial<Record<ModelTask, Pick<ModelSettings, 'model' | 'baseUrl' | 'provider' | 'profileName'>>>;

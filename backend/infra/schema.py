@@ -20,25 +20,6 @@ class DBPractice(Base):
     cursor = Column(Integer, nullable=False)
 
 
-class DBPracticeCase(Base):
-    """一道题可对应多个框架。同一图上的独立案例只存路径和现场，不复制几何与公式。"""
-    __tablename__ = "practice_cases"
-    __table_args__ = (UniqueConstraint("practice_id", "question", "figure_id", "framework", name="uq_practice_case"),)
-    id = Column(String, primary_key=True)
-    node_id = Column(String, nullable=False, index=True)
-    message_id = Column(String, nullable=False, index=True)
-    practice_id = Column(String, nullable=False)
-    question = Column(Integer, nullable=False)
-    figure_id = Column(String, nullable=False, index=True)
-    framework = Column(String(32), nullable=False)
-    walk = Column(Text, nullable=False)
-    targets = Column(Text, nullable=False)
-    priority = Column(Integer, nullable=False)
-    from_case = Column(String, nullable=True)
-    state = Column(Text, nullable=False)
-    revision = Column(Integer, nullable=False)
-
-
 class DBStudy(Base):
     """锚点是 region_steps 已分配的顺序。临时通知和操作回执都不参与排序。"""
     __tablename__ = "study_facts"

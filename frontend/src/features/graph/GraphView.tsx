@@ -6,7 +6,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { NetworkWire } from '../views/NetworkWire';
 import { useEvent } from '../../shared/useEvent';
-import { calm, play, timing } from '../../shared/motion';
+import { timing } from '../../shared/motion';
 import { canReadResearch, inMacPreview } from '../../shared/shell';
 import { MeetZones } from '../merge/MeetZones';
 import { useMeet } from '../merge/useMeet';
@@ -18,54 +18,48 @@ import { BranchEdge } from './BranchEdge';
 import { CurveEdge, StarEdge } from './GrowthEdge';
 import { prepareEdges } from './edges';
 import { originalPoint, overviewCamera, room } from './mapOverview';
-import { focusCamera } from './focusTree';
 import { GraphNode, type TopicNode } from './GraphNode';
 import { NODE_SIZE, clearSpot, type Point, type Topic } from './layout';
 import { graphClass, reconcile } from './reconcile';
 import { growsFrom } from './stage';
 import { useStage } from './useStage';
 import { useGraphInput } from './useGraphInput';
-import { reveal } from './navigation';
 import { useCamera } from './useCamera';
 import { relocate } from './glide';
 import { useStableMap } from './useStableMap';
-import { autoSpots } from './autoSpots';
 import { useGlide } from './useGlide';
-import { readView, regionOf, saveView } from './viewMemory';
-import { chooseViewport, distant, focusViewport, hasUpwardCurve, isInView, uncovered, type Viewport } from './viewport';
+import { focusViewport, hasUpwardCurve, uncovered } from './viewport';
 
-import { HANDLES, NONE, panelOf, VIEWPORT_LIMIT, type GraphViewProps } from './graphViewConfig';
+import { HANDLES, NONE, VIEWPORT_LIMIT, type GraphViewProps } from './graphViewConfig';
 import { useStarLayer } from './useStarLayer';
-export type { Locate } from './graphViewConfig';
+import { carry, putDown } from '../companion/roam';
+import { useGraphFocus } from './useGraphFocus';
+export type { Locate, GraphViewProps } from './graphViewConfig';
 
-const edgeTypes = { network:NetworkWire, focus:BranchEdge, branch:BranchEdge, curve:CurveEdge, tree:StarEdge, orbit:StarEdge };
+const edgeTypes = { network:NetworkWire, focus:BranchEdge, branch:BranchEdge, curve:CurveEdge, tree:StarEdge, down:StarEdge, orbit:StarEdge };
 const nodeTypes = { topic: GraphNode };
 /** 图谱的画布。平时和回放时用的是同一个，看到的样子才一致。 */
 export function GraphView(props: GraphViewProps) {
   return <ReactFlowProvider><Canvas {...props} /></ReactFlowProvider>;
 }
 
-function Canvas({ freshPrediction,slots,star,
+function Canvas({ freshPrediction,slots,star,followSelection,
   scene, cast = scene, nodes, positions, moved = positions.length > 0, activeNodeId, generating = NONE, landedId = null, showResearch = false,
   unfolding = false, miniMap = false, glide = timing.move, covered = null, onSelect, onMenu, onMove, spaces, locate, meet, wires, onWire, viewportKey, layoutSize, localTree, cameraId, overview: atlas, dock, frame,
 }: GraphViewProps) {
   const research = showResearch && canReadResearch() && !inMacPreview();
   const stars=star?.map, prefs=star?.prefs;
-  const lastJump=useRef(star?.jump);
   const scale=useStore(state=>stars ? 1/state.transform[2] : 1);
   const [flowNodes, setFlowNodes] = useState<TopicNode[]>([]);
   const flow = useReactFlow();
   // 切全屏时，绘制新列和定位使用同一次测量，避免下一帧再按画布的内部尺寸纠正。
   const width = useStore(state => state.width && (layoutSize?.width ?? state.width));
   const height = useStore(state => state.height && (layoutSize?.height ?? state.height));
-  const viewed = useRef({ cast: '', view: '', plane: '', height: 0, moved: false, key: viewportKey, tidy: frame?.tidy, focusId: activeNodeId });
   const camera = useCamera(flow, glide);
   const { move, current: currentView } = camera;
   const { map, drop } = useStableMap(viewportKey, frame, nodes, positions, atlas, { width, height }, currentView);
   const overview = map ? map.overview : atlas;
   const compact = useStore((state) => state.transform[2] < (overview ? .87 : .76));
-  const before = useRef<{ from: typeof viewed.current; nodeId: string | null; viewport: Viewport } | null>(null);
-
   const stage = useStage(nodes,cast,landedId,glide,unfolding || freshPrediction,wires);
   const { places: placed, area, inside } = useMemo(() => {
     if (stars) return {places:stars.places,area:null,inside:NONE};
@@ -80,8 +74,8 @@ function Canvas({ freshPrediction,slots,star,
     births: stage.births, parentOf: (id) => (nodes[id] ? growsFrom(nodes[id], nodes) : null), duration: !map && overview && placed.size > VIEWPORT_LIMIT ? 0 : glide,
     plane: prefs ? cast+':stars' : map ? cast + ':' + map.frame : overview ? 'overview:' + overview.layoutKey : cast,
   });
-  const { path, highlight, visuals, point, snapshot, overlay } = useStarLayer({
-    star, nodes, activeNodeId, positions, viewportKey, covered, width, height, placed, growth: stage.growth,
+  const { path, highlight, visuals, point, overlay } = useStarLayer({
+    star, nodes, activeNodeId, placed, growth:stage.growth,
   });
 
   const box = useRef<HTMLDivElement>(null);
@@ -106,11 +100,12 @@ function Canvas({ freshPrediction,slots,star,
       && !overview.moved.has(node.id) && !overview.moved.has(id))), [largeTree, nodes, placed, overview,stars]);
 
   const open = useMemo(() => uncovered({ width, height }, covered), [width, height, covered]);
-  const remember = (position?: Viewport) => {
-    if (!viewportKey || !width || !height || covered || (regionOf(viewportKey) && !frame && !localTree)) return;
-    saveView(viewportKey, { [panelOf(box.current, localTree)]: position && { view: viewed.current.view, position } });
-    if(snapshot)autoSpots.remember(scene,snapshot,position);
-  };
+  const nodeCount = placed.size;
+  const active = activeNodeId ? placed.get(activeNodeId) : undefined;
+  const remember = useGraphFocus({
+    box, camera, flow, width, height, open, placed, inside, scene, cast, nodes, positions,
+    activeNodeId, followSelection, moved, glide, covered, viewportKey, localTree, cameraId, overview, map, frame, slots, star,
+  });
   const keyboard = useGraphInput({ box, places: placed, active: activeNodeId, open, camera, remember, select: onSelect, dots:!!stars,
     menu: onMenu ?? spaces?.showMenu });
   useLayoutEffect(() => {
@@ -152,107 +147,9 @@ function Canvas({ freshPrediction,slots,star,
     });
   }, [nodes, shown, path, activeNodeId, generating, stage, metId, canMeet, wires, viewportOnly, research, overview, keyboard.id, keyboard.prefix,placed,localTree,visuals,stars,highlight,star?.shortcut]);
 
-  const selectEdges = useMemo(() => prepareEdges(stage, inside, wires, overview, localTree === 'rows',prefs?.layout,stars?.groups),
-    [stage, inside, wires, overview, localTree,prefs?.layout,stars]);
+  const selectEdges = useMemo(() => prepareEdges(stage, inside, wires, overview, localTree === 'rows',stars?.plane,stars?.groups),
+    [stage, inside, wires, overview, localTree,stars]);
   const edges = useMemo(() => selectEdges(path, activeNodeId), [selectEdges, path, activeNodeId]);
-  // 换区域、节点增减、画布大小变了，或者刚整理过：重新决定看哪里。只是换当前节点：看不见时才挪过去
-  const nodeCount = placed.size;
-  const active = activeNodeId ? placed.get(activeNodeId) : undefined;
-  useLayoutEffect(() => {
-    if (!width || !height || !nodeCount) return;
-    const visible = overview && !overview.docked ? { ...open, height: open.height - 46 } : open;
-    const focus = (cameraId && placed.get(cameraId)) || active;
-    // 定位和左栏选择共用一个视口。局部树和回放仍按各自的场景换布局。
-    const layout = localTree || !viewportKey ? scene : viewportKey;
-    const plane = map ? layout + ':' + map.frame : `${layout}:${slots?.length ?? nodeCount}:${inside.size}:${width}:${overview?.layoutKey ?? localTree ?? ''}`;
-    const view = map ? plane : `${plane}:${height}:${overview ? covered ?? '' : ''}`;
-    const last = viewed.current;
-    if (stars) {
-      const key=[viewportKey,width,height,star?.manual].join('/');
-      const tidy=last.tidy!==undefined&&last.tidy!==star?.tidy;
-      if(covered) before.current ??= { from:last, nodeId:activeNodeId, viewport:currentView() };
-      const resume=covered ? null : before.current;
-      if(!covered || tidy) before.current=null;
-      const stored=readView(viewportKey)?.[star?.full?'full':'side'];
-      let manual=!tidy && stored?.view===key ? stored.position : undefined;
-      if(!manual&&!tidy&&last.view!==key&&snapshot){
-        const saved=autoSpots.restore(scene,snapshot.frame);
-        if(saved?.camera&&saved.places.size===stars.places.size-snapshot.pins.size&&
-          [...saved.places].every(([id,p])=>stars.places.get(id)?.x===p.x&&stars.places.get(id)?.y===p.y)){
-          manual=saved.camera;
-          saveView(viewportKey,{[star?.full?'full':'side']:{view:key,position:manual}});
-        }
-      }
-      if(snapshot)autoSpots.remember(scene,snapshot,manual);
-      const target=star?.jump!==lastJump.current && star?.jump ? placed.get(star.jump.id) : undefined;
-      lastJump.current=star?.jump;
-      const changed=last.view!==key || last.plane!==plane || tidy || last.cast!==cast;
-      viewed.current={cast,view:key,plane,height,moved,key:viewportKey,tidy:star?.tidy,focusId:activeNodeId};
-      if(target){
-        const view=focusViewport(target,open,Math.max(1,currentView().zoom));
-        remember(view);
-        return move(view,glide);
-      }
-      if(resume && !tidy && resume.from.view===key && resume.from.cast===cast && resume.nodeId===activeNodeId){
-        return move(resume.viewport,glide);
-      }
-      const next=changed ? manual??stars.home : currentView();
-      if(focus && (last.focusId!==activeNodeId||covered||changed) && (manual||covered||next.zoom===.2)){
-        const x=(focus.x+NODE_SIZE.width/2)*next.zoom+next.x;
-        const y=(focus.y+NODE_SIZE.height/2)*next.zoom+next.y;
-        if(x<10||x>open.width-10||y<10||y>open.height-10){
-          const view=focusViewport(focus,open,next.zoom);
-          if(manual)remember(view);
-          return move(view,last.cast===cast?glide:0);
-        }
-      }
-      if(changed)move(next,last.cast===cast&&(last.view===key||last.key!==viewportKey)?glide:0);
-      return;
-    }
-    const tidied = last.key === viewportKey && (map ? last.tidy !== undefined && last.tidy !== frame?.tidy : last.moved && !moved);
-    viewed.current = { cast, view, plane, height, moved, key: viewportKey, tidy: frame?.tidy, focusId: activeNodeId };
-    // 自由区占用的高度会变。全屏和侧栏分别记住自动定位的目标，恢复时不重新居中。
-    const go = (position: Viewport, duration: number) => {
-      if (map && frame) saveView(viewportKey, { [frame.full ? 'full' : 'side']: { view, position } });
-      move(position, duration);
-    };
-    if (tidied) saveView(viewportKey, localTree
-      ? { sideFocus: undefined, fullFocus: undefined } : { side: undefined, full: undefined });
-    if (covered) before.current ??= { from: last, nodeId: activeNodeId, viewport: currentView() };
-    const back = !covered && !tidied && before.current?.nodeId === activeNodeId ? before.current : null;
-    if (!covered || tidied) before.current = null;
-    // 读完说明后画布可能多出一行空间。布局没变就回到原位，缩小后仍需看得到目标。
-    if (back?.from.plane === plane && (height >= back.from.height || (focus && isInView(focus, back.viewport, visible)))) {
-      return go(back.viewport, overview ? 0 : glide);
-    }
-    if (last.view !== view || tidied || back) {
-      const duration = (tidied || (!overview && !localTree)) && last.cast === cast ? glide : 0;
-      const saved = covered ? undefined : readView(viewportKey)?.[panelOf(box.current, localTree)];
-      const old = saved?.view === view ? saved.position : undefined;
-      // 切换窗口前刚刚换了焦点时，保留倍率，按现在的节点重算位置。
-      if (old && (!focus || isInView(focus, old, visible))) return go(old, duration);
-      if (overview) return go(overviewCamera(overview, focus, open, old?.zoom), duration);
-      if (old && focus) return go(focusViewport(focus, open, old.zoom), duration);
-      // 只有普通图和局部树需要遍历节点计算边界。
-      const beside = Boolean(activeNodeId && inside.has(activeNodeId));
-      const near = [...placed].filter(([id]) => beside || !inside.has(id) || inside.size === placed.size).map(([, point]) => point);
-      return go(localTree ? focusCamera(slots ?? near, focus, open) : chooseViewport(near, focus, open), duration);
-    }
-    const current = currentView();
-    // 后续字段和同一批新方向不改变取景。用户刚拖走或缩放时也不要把父节点拉回来。
-    if (slots && last.focusId === activeNodeId && !cameraId) return;
-    if (!focus || isInView(focus, current, visible) || (map && last.focusId === activeNodeId && last.cast === cast && !cameraId)) return;
-    const jump = viewportKey && distant(focus, flow.getViewport(), visible);
-    const target = map && !jump ? reveal(focus, current, visible) : overview ? overviewCamera(overview, focus, open, current.zoom) : focusViewport(focus, open, current.zoom);
-    go(target, jump ? 0 : glide);
-    if (!jump || !glide || calm()) return;
-    const pulse = requestAnimationFrame(() => {
-      const card = box.current?.querySelector<HTMLElement>('.react-flow__node.selected .enter-still .graph-node');
-      if (card?.dataset.spaceNode === activeNodeId) play(card, [{ scale: 1.04 }, { scale: 1 }], { id: 'arrive', duration: timing.quick });
-    });
-    return () => cancelAnimationFrame(pulse);
-  }, [move, currentView, flow, scene, cast, nodeCount, width, height, open, activeNodeId, active, placed, inside, moved, glide, covered, viewportKey, localTree, cameraId, overview, map, frame?.tidy, frame?.full,slots,stars,star?.tidy,star?.full,star?.jump,snapshot]);
-
   useEffect(() => {
     if (!locate) return;
     locate.current = (x, y) => {
@@ -290,7 +187,10 @@ function Canvas({ freshPrediction,slots,star,
   });
   const menu: NodeMouseHandler = useEvent((event, node) => {
     event.preventDefault();
-    if (nodes[node.id]) (onMenu ?? spaces?.showMenu)?.(node.id, { x: event.clientX, y: event.clientY });
+    if (!nodes[node.id]) return;
+    const at = { x: event.clientX, y: event.clientY };
+    if (onMenu) onMenu(node.id, at, event);
+    else spaces?.showMenu(node.id, at);
   });
   const zoomHere: NodeMouseHandler = useEvent((_, node) => {
     const zoom = overview ? Math.min(1.8, Math.max(1.1, currentView().zoom * 1.4)) : 1.1;
@@ -331,6 +231,7 @@ function Canvas({ freshPrediction,slots,star,
           const stopped = camera.interrupt(true);
           if (stopped) remember(stopped);
           start(node.id);
+          carry('node:'+node.id);
         }}
         onNodeDrag={(event, node) => {
           if (!box.current || cancelled(node.id)) return;
@@ -342,6 +243,7 @@ function Canvas({ freshPrediction,slots,star,
           if (spaces && topic) spaces.drag.followGraph(topic, box.current.ownerDocument, at, area);
         }}
         onNodeDragStop={(event, node) => {
+          putDown();
           const pointer = event as unknown as MouseEvent | TouchEvent;
           const outcome = stop(pointer);
           if (outcome === 'done') return;

@@ -4,10 +4,9 @@ from contextlib import aclosing
 from fastapi import APIRouter, Depends, Query
 from sse_starlette.sse import EventSourceResponse
 
-from app.deps import get_context_estimator, get_conversation_service, get_figure_service, get_history_service
+from app.deps import get_context_estimator, get_conversation_service, get_history_service
 from app.deps_study import get_node_reviews
 from services.history_service import HistoryService
-from services.figure_service import FigureService
 from services.context_estimate import ContextEstimator
 from services.context_receipt import read_receipt
 from services.conversation_service import ConversationEvent, ConversationService
@@ -55,12 +54,10 @@ async def receipt_context(node_id: str, message_id: str, service: ContextEstimat
 @router.post("/nodes/{node_id}/context/estimate", response_model=EstimateResponse)
 async def estimate_context(
     node_id: str, req: EstimateRequest, service: ContextEstimator = Depends(get_context_estimator),
-    figures: FigureService = Depends(get_figure_service),
 ):
     """这一问会带上什么、约占多少。不调模型，也不写任何东西。"""
     with api_errors():
-        instruction = await figures.prepare(node_id, req.question, req.choice())
-        return await service.estimate(node_id, req.question, req.request_id, instruction, req.study(), req.restrictions(),
+        return await service.estimate(node_id, req.question, req.request_id, req.study(), req.restrictions(),
                                       include_preview=req.include_preview)
 
 
@@ -73,8 +70,7 @@ async def send_message(
     service: ConversationService = Depends(get_conversation_service),
 ):
     with api_errors():
-        choice = req.choice()
-        await service.assert_submission_allowed(node_id, req.content, req.request_id, req.model_version, choice,
+        await service.assert_submission_allowed(node_id, req.content, req.request_id, req.model_version,
                                                 req.restrictions(), req.study())
 
     if req.node_review is not None:
@@ -84,7 +80,7 @@ async def send_message(
     async def event_generator():
         try:
             stream_events = service.stream_message(node_id, req.content, req.request_id,
-                                                   req.model_version, choice, req.study(), req.inspiration_token, req.restrictions())
+                                                   req.model_version, req.study(), req.inspiration_token, req.restrictions())
             async with aclosing(stream_events) as events:
                 async for event in events:
                     yield encode(event)

@@ -119,6 +119,15 @@ def test_small_mistakes_in_model_json_are_repaired(text):
     assert read_object(text) == {"a": '他说"定义"很重要', "b": ["x"]}
 
 
+@pytest.mark.parametrize(("text", "expected"), [
+    ('{"vars":{"rate":0.2+k*max(1,2),"n":-1.5e3},"ok":true}', {"vars": {"rate": "0.2+k*max(1,2)", "n": -1500}, "ok": True}),
+    ('{"mel":{"steps":[{"title":"一"},{"title":"二"}},"kind":"flow"}', {"mel": {"steps": [{"title": "一"}, {"title": "二"}]}, "kind": "flow"}),
+    ('{"kind":"flow","mel":{"steps":[{"title":"一"}]}', {"kind": "flow", "mel": {"steps": [{"title": "一"}]}}),
+])
+def test_missing_brackets_and_unquoted_formulas_are_completed(text, expected):
+    assert read_object(text) == expected
+
+
 @pytest.mark.parametrize("text", ["", "   ", "我不能回答", '{"a": "半截', '{"a": "x", "b": [', "[1]"])
 def test_cut_off_json_is_not_guessed(text):
     assert read_object(text) is None

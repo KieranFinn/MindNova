@@ -37,7 +37,7 @@ from services.ask_json import BAD_FORMAT, ask_json
 from services.errors import AnalysisValidationError, ConflictError, InvalidReferenceError, NotFoundError
 from services.merge_drafts import MergeDraft, MergeDrafts, MergeRecipient
 from services.operations import Settle, unregistered
-from services.visibility import require_node
+from services.visibility import require_leaves, require_node
 
 _CHANGED = "打开之后，来源又有了变化。请关掉重新打开，再挑一次"
 
@@ -205,6 +205,8 @@ class MergeService:
         view = await self.get(region_id, merge_id)
         if not view.merge.active:
             return view
+        # 旧版允许父子互融。来源只解冻，要求它们也无子节点会导致双方永久锁住。
+        await require_leaves(self.node_repo, view.merge.result_id)
         at = utc_now()
         await self.history.record(region_id, "dissolve", view.merge.result_id, merge=merge_id, sources=list(view.merge.source_ids))
         await self.merge_repo.dissolve(merge_id, at)
@@ -251,6 +253,7 @@ class MergeService:
             if await self.generation_repo.get(node_id):
                 raise ConflictError(f"「{node.title}」正在回答，等它说完再融合")
             nodes.append(node)
+        await require_leaves(self.node_repo, *source_ids)
         if busy := await self.merge_repo.busy(source_ids):
             title = next(node.title for node in nodes if node.id in busy)
             raise ConflictError(f"「{title}」已经在一次融合里了，先消解那一次")

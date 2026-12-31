@@ -1,3 +1,5 @@
+import { CompanionWatch } from './features/companion/Watch';
+import { canFloat, CompanionWindow } from './features/companion/window';
 import { DockContext } from './features/interactive/Dock';
 import { InteractionDivider } from './app/InteractionDivider';
 import { SideLights } from './features/intent/SideLights';
@@ -8,6 +10,8 @@ import { Talk } from './app/Talk';
 import { useApp } from './app/useApp';
 import { AnalysisSettings } from './features/analysis/AnalysisAccess';
 import { CapsuleGhost } from './features/capsule/CapsuleGhost';
+import { AndroidPicker } from './shared/AndroidPicker';
+import { onPhone } from './shared/shell';
 
 /** 只负责把各块摆好：数据和动作在 app/useApp.ts，画面在 features 里。 */
 export default function App() {
@@ -23,12 +27,12 @@ export default function App() {
         <DockContext.Provider value={app.dock}><Talk app={app} /></DockContext.Provider>
         {!app.firstUse && <RightSide app={app} />}
       </AnalysisSettings.Provider>
-      {app.relations.search && !app.drawer && (
-        <button className="button primary back-to-relations" onClick={() => app.showPanel('graph')}>回到比较</button>
-      )}
       {!app.firstUse && <InteractionDivider {...app.sides} dock={!!app.dock.item} />}
       {!app.firstUse && <SideLights app={app} />}
+      <CompanionWatch app={app} />
+      {canFloat && <CompanionWindow />}
       <Dialogs app={app} />
+      {onPhone && <AndroidPicker shell={app.shell} />}
       <CapsuleGhost held={app.drag.held} ghost={app.drag.ghost} />
     </div>
   );

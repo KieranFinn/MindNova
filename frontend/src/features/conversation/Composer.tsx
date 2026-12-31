@@ -6,8 +6,11 @@ import { isCompletionKey, isComposingKey, isSubmitKey } from '../../shared/keybo
 import { onPhone } from '../../shared/shell';
 import type { InlineHint } from '../intent/useIntentEngine';
 import { ComposerAction, DismissPrediction } from './ComposerAction';
+import { useSendPause } from '../companion/useSendPause';
 
 export interface ComposerControls {
+  /** 安卓前台可见的草稿。即使文字相同，切换节点和分支方向也要重新计时。 */
+  phoneDraft?: string;
   inspiration?: Preview;
   /** 正在用离线演示模型，回答不是真的。 */
   offline: boolean;
@@ -55,7 +58,7 @@ function StreamingHint({ text }: { text: string }) {
 }
 
 export const Composer = memo(function Composer({
-  pulse,
+  pulse, phoneDraft,
   value, suggestedQuestion, inspiration, waitingForHistory, generating, error, settingsError, offline, modelWait, summaryNote, focusRequest,
   onChange, onSend, onCancel, onOpenSettings, references, mode, intent, branch, source, disclosure,
 }: ComposerProps) {
@@ -70,6 +73,7 @@ export const Composer = memo(function Composer({
   const waiting = !!intent?.busy && !generating;
   const stopPrediction = intent?.stop ?? intent?.dismiss;
   const action = generating ? 'stop' : ghost && !partial ? 'fill' : waiting && !value ? 'predict' : branch ? 'branch' : 'send';
+  useSendPause(input, composing, canSend ? phoneDraft : undefined, value);
   const signal = generating ? 'off' : waiting ? 'working' : intent?.failed ? 'failed'
     : (ghost && (inspiration || intent)) || (!value && branch?.hasOptions) ? 'ready'
     : disclosure || branch?.predictive || (source && intent) ? 'idle' : 'off';
@@ -113,6 +117,8 @@ export const Composer = memo(function Composer({
       )}
       {references && !generating && <div className="reference-row">{references}</div>}
       {inspiration && !generating && <IdeaNote key={inspiration.idea.token} preview={inspiration} />}
+      {!branch && !generating && !value && intent?.failed && intent.warning &&
+        <div className="intent-status" role="status">{intent.warning}</div>}
       {intent?.related && !value && <div className="intent-status">
         <span>灵感 · {intent.related}</span>
         <button type="button" className="text-button" onClick={intent.dismiss}>收起</button>
@@ -170,7 +176,7 @@ export const Composer = memo(function Composer({
         <ComposerAction action={action} state={signal} warning={intent?.warning} run={act} pulse={pulse}
           disabled={(action === 'send' || action === 'branch') && !canSend} />
       </div>
-      {ghost && inspiration && <div className="composer-hint composer-suggestion">
+      {!onPhone && ghost && inspiration && <div className="composer-hint composer-suggestion">
         {TOUCH ? '补全后可修改，确认发送才会在当前节点提问。' : 'Tab 或 Enter 只补全。可改写，再发送到当前对话。'}
       </div>}
       {ghost && !inspiration && !intent && (
@@ -186,7 +192,7 @@ export const Composer = memo(function Composer({
           <button type="button" className="text-button" onClick={() => onOpenSettings('model')}>接入真正的模型</button>
         </div>
       ) : !disclosure && <Hint id="composer.sources" className="composer-hint">完整的回答才会保存成可以分叉、可以分析的来源</Hint>)}
-      {disclosure && !disclosure.local && !generating && <div className="intent-status">
+      {!onPhone && disclosure && !disclosure.local && !generating && <div className="intent-status">
         <button type="button" className="intent-disclosure" title={disclosure.note}
           aria-label={disclosure.note + ' 打开设置'} onClick={() => onOpenSettings('intent')}>
           回答后预测一次 · 可能收费
@@ -194,7 +200,7 @@ export const Composer = memo(function Composer({
       </div>}
       {!generating && mode}
       </div>
-      {summaryNote && <div className="composer-hint">{summaryNote}
+      {!onPhone && summaryNote && <div className="composer-hint">{summaryNote}
         <button type="button" className="text-button" onClick={() => onOpenSettings('model')}>查看分配</button>
       </div>}
       </>}

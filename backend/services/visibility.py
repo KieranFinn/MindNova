@@ -1,10 +1,12 @@
-"""追问和模型上下文共用分叉上界，只在确实需要时取对话正文。"""
+"""节点存在性、结构修改与分叉上下文的可见范围。"""
+
+from collections.abc import Iterable
 
 from domain.link import visible_sources
 from domain.message import Message
 from domain.node import Node
 from domain.ports import MessageRepository, NodeRepository
-from services.errors import InvalidReferenceError, NotFoundError
+from services.errors import ConflictError, InvalidReferenceError, NotFoundError
 
 Segment = tuple[Node, list[Message]]
 
@@ -14,6 +16,19 @@ async def require_node(repo: NodeRepository, node_id: str, *, writing: bool = Fa
     if node is None:
         raise NotFoundError("节点不存在，可能已被删除")
     return node
+
+
+async def require_leaves(
+    repo: NodeRepository, *node_ids: str, region_nodes: Iterable[Node] | None = None, code: str = "node_has_children",
+) -> None:
+    """写入前在同一事务中检查真实归属。可复用完整区域快照，不能用视图过滤后的节点。"""
+    if region_nodes is None:
+        blocked = await repo.has_children(node_ids)
+    else:
+        targets = set(node_ids)
+        blocked = any(node.parent_id in targets for node in region_nodes)
+    if blocked:
+        raise ConflictError("请先处理子节点，再操作当前节点。", code)
 
 
 async def ancestry(repo: NodeRepository, target: Node | str) -> list[tuple[Node, frozenset[str] | None]]:

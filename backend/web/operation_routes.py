@@ -15,8 +15,8 @@ router = APIRouter(prefix="/api/v1")
 async def get_operation(request_id: str, operations: Operations = Depends(get_operations)):
     with api_errors():
         result = OperationResponse.model_validate(await operations.get(request_id))
-        if result.state == "running":
-            result.phase = operations.phase(request_id)
+        # 画面先提交、讲解还在写时，回执已是做成，阶段照样要给。
+        result.phase = operations.phase(request_id)
         return result
 
 

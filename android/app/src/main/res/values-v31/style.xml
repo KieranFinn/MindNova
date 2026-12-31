@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 只在桌面上显示自适应图标底色。系统启动画面沿用应用内的透明星球。 -->
+    <style name="App" parent="ApplicationTheme">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/startup_orbit</item>
+        <item name="android:windowSplashScreenBackground">@color/paper</item>
+    </style>
+</resources>

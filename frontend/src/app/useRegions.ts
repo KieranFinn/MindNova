@@ -42,13 +42,17 @@ export function useRegions({ regions, setRegions, openRegion, showNew, closeRegi
     setRegions((current) => current.map((item) => (item.id === region.id ? { ...item, name: updated.name } : item)));
   });
 
-  const removeRegion = useEvent(async (region: Region) => {
-    const rest = regions.filter((item) => item.id !== region.id);
+  const hideRegion = useEvent((id: string) => {
+    const rest = regions.filter((item) => item.id !== id);
+    touched();
     setRegions(rest);
-    if (useAppStore.getState().activeRegionId === region.id) {
+    if (useAppStore.getState().activeRegionId === id) {
       if (rest.length) void openRegion(rest[0]);
       else closeRegion();
     }
+  });
+  const removeRegion = useEvent(async (region: Region) => {
+    hideRegion(region.id);
     const done = await saved(
       deleteRegion(region.id), () => setRegions((current) => byActivity([...current, region])), `「${region.name}」没删掉，请重试`,
     );
@@ -56,5 +60,5 @@ export function useRegions({ regions, setRegions, openRegion, showNew, closeRegi
     return done;
   });
 
-  return { unfoldingId, addRegion, renameRegion, removeRegion };
+  return { unfoldingId, addRegion, renameRegion, removeRegion, hideRegion };
 }

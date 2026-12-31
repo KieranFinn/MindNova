@@ -81,8 +81,11 @@ test.describe('手机图谱', () => {
     await expect(picker).toHaveValue('1');
     const check = async () => {
       await expect.poll(() => panel.evaluate(el => {
-        const visible = [...el.querySelectorAll<HTMLElement>('.map-window button, .map-actions button, .map-scope button, .map-scope select')];
-        return visible.length > 5 && visible.every(button => {
+        const visible = [...el.querySelectorAll<HTMLElement>('.map-window button, .map-actions button, .map-scope button, .map-scope select')]
+          .filter(button => button.getClientRects().length);
+        return ['回放','全屏','⋎ 融合','重新整理','切回星图','适应画布'].every(name=>
+          visible.some(el=>el.getAttribute('aria-label')===name || (name==='全屏' && el.getAttribute('aria-label')==='退出全屏') ||
+            el.getAttribute('title')===name || el.textContent===name)) && visible.every(button => {
           const { x, y, width, height } = button.getBoundingClientRect();
           return width >= 44 && height >= 44 && x >= 0 && y >= 0 &&
             x + width <= innerWidth + 1 && y + height <= innerHeight + 1 &&
@@ -152,47 +155,28 @@ test.describe('手机图谱', () => {
     await expect(currentTitle(page)).toHaveText('潮间带分布');
   });
 
-  test('放大字号后能筛选关系、查找长标题，横屏输入组名也能看见已选项和保存键', async ({ page }) => {
+  test('星图切换脉络与星轨，窄屏和横屏仍可定位，大区域保留聚焦卡片', async ({ page }) => {
     await androidChannel(page);
     await page.addInitScript(() => localStorage.setItem('mindnova.textSizes.v1', JSON.stringify({ right:150 })));
     await openMany(page, '潮汐、风向与沿海水位变化的长期观测记录', false, 22);
     await page.getByRole('button', { name:'打开探索工具' }).tap();
-    const dialog = page.locator('dialog:modal');
-    const tiny = { width:844, height:118 };
-    const wide = { width:702, height:342 };
-    await page.setViewportSize(wide);
-    const tabs = graph(page).locator('.map-toolbar .view-switch button');
-    await expect(tabs).toHaveCount(3);
-    expect(await tabs.evaluateAll(items => items.every(el => el.scrollWidth <= el.clientWidth + 1))).toBe(true);
-    await click(page, '关系网');
+    await expect(graph(page).getByLabel('图谱视图')).toHaveCount(0);
+    await click(page,'切回星图');
+    await expect(graph(page).locator('.stellar.tree')).toBeVisible();
     await page.setViewportSize({ width:320, height:672 });
-    await click(page, '筛选');
-    const filters = dialog.locator('select');
-    await expect(filters).toHaveCount(3);
-    await expect.poll(() => filters.evaluateAll(items => items.every(el => {
-      const r = el.getBoundingClientRect();
-      return r.left >= 0 && r.right <= innerWidth && r.height >= 44;
-    }))).toBe(true);
-    await dialog.getByRole('button', { name:'关闭筛选关系网' }).tap();
+    const rail = graph(page).getByRole('group', { name:'星图布局' });
+    await rail.getByRole('button', { name:'环形星轨' }).tap();
+    await expect(graph(page).locator('.stellar.orbit')).toBeVisible();
+    await expect(graph(page).getByText(/思维星图|知识层级|关系网|寻找联系/)).toHaveCount(0);
     await click(page, '定位');
+    const dialog = page.locator('dialog:modal');
     await dialog.getByLabel('按标题查找').fill('样方19');
-    await page.setViewportSize(tiny);
+    await page.setViewportSize({ width:844, height:118 });
     await expect(dialog.getByRole('button', { name:'样方19' })).toBeInViewport({ ratio:.95 });
     await dialog.getByRole('button', { name:'关闭定位节点' }).tap();
-    await page.setViewportSize(wide);
-    await click(page, '知识层级');
-    await click(page, '管理分组');
-    const name = dialog.getByLabel('主题名称');
-    await expect(name).toBeVisible();
-    await expect(name).not.toBeFocused();
-    await dialog.locator('label.view-member').nth(1).tap();
-    await dialog.locator('label.view-member').nth(2).tap();
-    await name.tap();
-    await page.setViewportSize(tiny);
-    await name.fill('近期样方');
-    await expect(name).toBeInViewport({ ratio:.95 });
-    await expect(dialog.getByText(/已选 2 项/)).toBeInViewport({ ratio:.95 });
-    await expect(dialog.getByRole('button', { name:'保存分组' })).toBeInViewport({ ratio:.95 });
+    await page.setViewportSize({ width:702, height:342 });
+    await rail.getByRole('button', {name:'树状脉络'}).tap();
+    await expect(graph(page).locator('.stellar.tree')).toBeVisible();
   });
 
   test('横屏查回放时能读到命中的步骤，跟学核对页从头显示且章节不盖住范围说明', async ({ page }) => {
@@ -246,6 +230,7 @@ test.describe('手机图谱', () => {
     await page.reload();
     const open = page.getByRole('button', { name: '打开探索工具' });
     await open.tap();
+    await click(page, '聚焦卡片');
     const cards = board(page).locator('.react-flow__node .graph-node');
     await expect(cards).toHaveCount(2);
     await page.getByRole('button', { name: '关闭探索工具' }).tap();
@@ -290,4 +275,33 @@ test.describe('手机图谱', () => {
     await expect(row(200)).toHaveCount(0);
     await expect(list.locator('button[tabindex="0"]')).toHaveCount(1);
   });
+});
+
+test('Android · 启动时先打开区域栏，迟到的节点清单不会收起它', async ({ page }) => {
+  await androidChannel(page);
+  await page.goto('/');
+  const title = '恢复期间打开区域栏';
+  await createRegion(page, title);
+  const id = await regionId(page, title);
+  const loading = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  await page.route('**/regions/' + id + '/nodes', async route => {
+    loading.resolve();
+    await resume.promise;
+    await route.continue();
+  });
+  await page.setViewportSize({ width: 360, height: 720 });
+  const drawer = page.locator('.left-sidebar');
+  try {
+    await page.reload();
+    await loading.promise;
+    await page.getByRole('button', { name: '打开区域栏' }).click();
+    await expect(drawer).toHaveClass(/drawer-open/);
+  } finally {
+    resume.resolve();
+  }
+  await expect(currentTitle(page)).toHaveText(title);
+  await expect(drawer).toHaveClass(/drawer-open/);
+  await page.getByRole('button', { name: '＋ 新建' }).click();
+  await expect(page.getByRole('textbox', { name: '区域名称' })).toBeVisible();
 });

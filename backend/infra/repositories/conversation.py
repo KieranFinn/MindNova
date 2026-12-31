@@ -9,9 +9,9 @@ from domain.history import MessageOutline
 from domain.capsule import CAPSULES
 from domain.message import ContextTrace, Message, MessageHit
 from domain.node_summary import NodeSummary
-from infra.db import DBGeneration, DBMessage, DBNode, DBNodeSummary, DBRegion
+from infra.db import DBGeneration, DBIllustrationRun, DBMessage, DBNode, DBNodeSummary, DBRegion
 from infra.repositories.base import SQLiteRepository
-from infra.schema import DBPractice, DBPracticeCase
+from infra.schema import DBPractice
 
 
 OPENING_LENGTH = 200
@@ -222,14 +222,14 @@ class MessageRepository(SQLiteRepository):
         return {node_id: int(count) for node_id, count in result.all()}
 
     async def delete(self, message_id: str) -> None:
-        await self.db.execute(delete(DBPracticeCase).where(DBPracticeCase.message_id == message_id))
+        await self.db.execute(delete(DBIllustrationRun).where(DBIllustrationRun.message_id == message_id))
         await self.db.execute(delete(DBPractice).where(DBPractice.message_id == message_id))
         await self.db.execute(delete(DBMessage).where(DBMessage.id == message_id))
         await self._flush()
 
     async def delete_by_nodes(self, node_ids: list[str]) -> None:
         if node_ids:
-            await self.db.execute(delete(DBPracticeCase).where(DBPracticeCase.node_id.in_(node_ids)))
+            await self.db.execute(delete(DBIllustrationRun).where(DBIllustrationRun.node_id.in_(node_ids)))
             await self.db.execute(delete(DBPractice).where(DBPractice.node_id.in_(node_ids)))
             await self.db.execute(delete(DBMessage).where(DBMessage.node_id.in_(node_ids)))
             await self._flush()

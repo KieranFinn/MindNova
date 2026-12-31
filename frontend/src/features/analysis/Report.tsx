@@ -1,3 +1,4 @@
+import { onPhone } from '../../shared/shell';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { NodeDensity, Region, ReportSource } from '../../shared/types';
 import { calm, timing } from '../../shared/motion';
@@ -11,12 +12,13 @@ interface ReportProps {
   onLoad: (regionId: string, reportId?: string) => void;
   onCancel: (regionId: string) => void;
   onNavigate: (nodeId: string, messageId?: string) => void;
-  onDraft: (question: string) => void;
+  draftTargets: { id: string; title: string }[];
+  onDraft: (question: string, target: string) => void;
   onClose: () => void;
 }
 
 export function Report({
-  region, state = EMPTY_REPORT, onLoad, onCancel, onNavigate, onDraft, onClose,
+  region, state = EMPTY_REPORT, onLoad, onCancel, onNavigate, onDraft, draftTargets, onClose,
 }: ReportProps) {
   const { report, loading, generating, progress, stage, error } = state;
   const [selected, setSelected] = useState<string>();
@@ -66,7 +68,7 @@ export function Report({
       </div>
       {generating && (
         <>
-          <p className="panel-description">{state.target?.note}</p>
+          {!onPhone && <p className="panel-description">{state.target?.note}</p>}
           <button className="button secondary full-width" onClick={() => onCancel(region.id)}
             disabled={state.stopping}>{state.stopping ? '正在确认结果…' : '停止生成'}</button>
         </>
@@ -90,6 +92,7 @@ export function Report({
           born={report.id === bornId}
           report={report}
           onNavigate={onNavigate}
+          draftTargets={draftTargets}
           onDraft={onDraft}
         />
       )}
@@ -97,13 +100,30 @@ export function Report({
   );
 }
 
-type BodyProps = Pick<ReportProps, 'onNavigate' | 'onDraft'> & {
+type BodyProps = Pick<ReportProps, 'onNavigate' | 'onDraft' | 'draftTargets'> & {
   report: NonNullable<ReportState['report']>;
   /** 刚写好：淡入，不是啪一下换上。 */
   born: boolean;
 };
 
-function ReportBody({ report, born, onNavigate, onDraft }: BodyProps) {
+function DraftAction({ question, draftTargets, onDraft }: Pick<ReportProps, 'draftTargets' | 'onDraft'> & { question: string }) {
+  const [choice, choose] = useState(draftTargets[0]?.id);
+  const target = draftTargets.find(node => node.id === choice) ?? draftTargets[0];
+  if (!target) return <p className="muted">请先选择可编辑的对话。</p>;
+  return <div className="report-draft">
+    {draftTargets.length > 1 ?
+      <label>草稿位置
+        <select value={target.id} onChange={e => choose(e.target.value)}>
+          {draftTargets.map((node, i) => <option key={node.id} value={node.id}>
+            {i ? '当前对话' : '出发对话'} · {node.title}
+          </option>)}
+        </select>
+      </label> : <span>追加到「{target.title}」的草稿</span>}
+    <button type="button" className="text-button branch-button" onClick={() => onDraft(question, target.id)}>放进输入框</button>
+  </div>;
+}
+
+function ReportBody({ report, born, onNavigate, onDraft, draftTargets }: BodyProps) {
   const { content } = report;
   const sources = new Map(report.sources.map((source) => [source.messageId, source]));
 
@@ -122,7 +142,7 @@ function ReportBody({ report, born, onNavigate, onDraft }: BodyProps) {
   };
 
   const explore = (question: string) => (
-    <button className="text-button branch-button" onClick={() => onDraft(question)}>放进输入框</button>
+    <DraftAction key={draftTargets.map(node => node.id).join('/')} {...{ question, draftTargets, onDraft }} />
   );
   const insight = content.insight;
   const coverage = content.stats?.coverage;

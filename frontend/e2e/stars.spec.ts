@@ -79,7 +79,7 @@ test('73 个节点的区域在四种主题、侧栏和全屏均保留整棵树�
       return centers.size;
     })).toBe(73);
   };
-  for(const mode of ['横向脉络','环形星轨']){
+  for(const mode of ['树状脉络','环形星轨']){
     await button(page,mode).click();
     await check();
   }
@@ -91,7 +91,7 @@ test('73 个节点的区域在四种主题、侧栏和全屏均保留整棵树�
   await button(page,'全屏').click();
   await button(page,'大球').click();
   await check();
-  await button(page,'横向脉络').click();
+  await button(page,'树状脉络').click();
   await button(page,'小球').click();
   await check();
   await button(page,'退出全屏').click();
@@ -128,9 +128,25 @@ test('旧图的五个节点可切换两种明显不同的布局，保留手调�
   };
   await expect(canvas.locator('.star-spot')).toHaveCount(5);
   await expect(canvas.locator('.react-flow__edge')).toHaveCount(3);
-  await expect.poll(async()=>(await at())[title].x).toBeLessThan(.25);
+  await expect(button(page,'树状脉络')).toHaveAttribute('data-direction','down');
+  await expect.poll(async()=>(await at())[title].y).toBeLessThan(.42);
   const tree=await at();
-  expect(tree['基础'].x).toBeGreaterThan(.75);
+  expect(tree['基础'].y).toBeGreaterThan(tree[title].y+.2);
+  expect(tree['基础'].x).toBeLessThan(tree[title].x);
+  await button(page,'全屏').click();
+  await expect(button(page,'树状脉络')).toHaveAttribute('data-direction','right');
+  await expect.poll(async()=>{const t=await at();return t['基础'].x-t[title].x}).toBeGreaterThan(.15);
+  await expect(currentTitle(page)).toHaveText(title);
+  const wide=page.viewportSize()!;
+  // 宽度保持在桌面布局范围内，否则窄屏会将整个侧栏收进抽屉。
+  await page.setViewportSize({width:1180,height:1580});
+  await expect(button(page,'树状脉络')).toHaveAttribute('data-direction','down');
+  await expect.poll(async()=>{const t=await at();return t['基础'].y-t[title].y}).toBeGreaterThan(.12);
+  await page.setViewportSize(wide);
+  await expect(button(page,'树状脉络')).toHaveAttribute('data-direction','right');
+  await expect(currentTitle(page)).toHaveText(title);
+  await button(page,'退出全屏').click();
+  await expect.poll(at).toEqual(tree);
   await button(page,'环形星轨').click();
   await expect.poll(async()=>(await at())[title].x).toBeCloseTo(.5,2);
   const orbit=await at();
@@ -139,7 +155,7 @@ test('旧图的五个节点可切换两种明显不同的布局，保留手调�
   expect(Object.values(orbit).filter(n=>n.x>.55)).toHaveLength(2);
   await button(page,'手动位置').click();
   await expect.poll(at).not.toEqual(orbit);
-  await button(page,'横向脉络').click();
+  await button(page,'树状脉络').click();
   await expect.poll(at).toEqual(tree);
   expect((await (await page.request.get(url+'/layout')).json()).positions).toHaveLength(3);
   const box=(await canvas.boundingBox())!;
@@ -147,16 +163,20 @@ test('旧图的五个节点可切换两种明显不同的布局，保留手调�
   const origin=box.x+p.x*box.width,top=box.y+p.y*box.height;
   await page.mouse.move(origin,top);
   await page.mouse.down();
-  await page.mouse.move(origin-60,top+18,{steps:10});
+  await page.mouse.move(origin+18,top-60,{steps:10});
   await expect(canvas).toHaveAttribute('data-node-dragging','true');
   await page.mouse.up();
   await expect(canvas).not.toHaveAttribute('data-node-dragging','true');
-  await expect.poll(async()=>(await at())['基础'].x).toBeLessThan(p.x-.09);
+  await expect.poll(async()=>(await at())['基础'].y).toBeLessThan(p.y-40/box.height);
   await expect.poll(async()=>(await (await page.request.get(url+'/layout')).json()).positions
     .find((i:{nodeId:string})=>i.nodeId===positions[1].nodeId)?.x).not.toBe(-185);
   await page.reload();
   await expect(canvas.locator('.star-spot')).toHaveCount(5);
-  await expect.poll(async()=>(await at())['基础'].x).toBeCloseTo(p.x-60/box.width,1);
+  await expect.poll(async()=>(await at())['基础'].y).toBeCloseTo(p.y-60/box.height,1);
+  await button(page,'全屏').click();
+  await expect.poll(async()=>{const t=await at();return t['基础'].x-t[title].x}).toBeGreaterThan(.15);
+  await button(page,'退出全屏').click();
+  await expect.poll(async()=>(await at())['基础'].y).toBeCloseTo(p.y-60/box.height,1);
   await button(page,'环形星轨').click();
   await expect.poll(at).toEqual(orbit);
 });

@@ -111,14 +111,16 @@ async def test_lines_are_listed_with_the_nodes_and_leave_with_them(client):
     region = await new_region(client, "梯度下降")
     url, root = f"/api/v1/regions/{region['id']}", region["rootNodeId"]
     answer = await ask(client, root, "步长怎么选")
-    child = (await client.post(f"/api/v1/nodes/{root}/children", json={"title": "学习率"})).json()
-    assert child["sources"] == [{"sourceId": root, "kind": "branch", "through": answer["id"]}]
     draft = (await client.post(f"{url}/abstract")).json()
     parent = (await client.post(f"{url}/abstract/apply", json={"draftId": draft["draftId"]})).json()
+    child = (await client.post(f"/api/v1/nodes/{root}/children", json={"title": "学习率"})).json()
+    assert child["sources"] == [{"sourceId": root, "kind": "branch", "through": answer["id"]}]
     lines = {item["title"]: [(line["sourceId"], line["kind"], line["through"]) for line in item["sources"]]
              for item in (await client.get(f"{url}/nodes")).json()}
     assert lines["梯度下降"] == lines["牛顿法"] == [(parent["id"], "lift", None)] and lines["优化方法"] == []
-    await client.delete(f"/api/v1/nodes/{root}")
+    assert (await client.delete(f"/api/v1/nodes/{root}")).status_code == 400
+    assert (await client.delete(f"/api/v1/nodes/{child['id']}")).status_code == 200
+    assert (await client.delete(f"/api/v1/nodes/{root}")).status_code == 200
     left = (await client.get(f"{url}/nodes")).json()
     assert all(line["sourceId"] == parent["id"] for item in left for line in item["sources"])
 

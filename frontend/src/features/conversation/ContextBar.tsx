@@ -60,13 +60,18 @@ export function ContextBar({ nodeId, studyRegion, access, estimate, messages, qu
       {delayed && policy?.chat && <div role="status">练习仍在保存，这一问已跳过学习记录。</div>}
       {access ? <div className="context-mode">{line}{access}</div> : line}
       <Fold open={open}>
-        <div className="context-parts">
+        <div className="context-parts" key={nodeId}>
           {preview
             ? <NodePreview data={preview} timing={lastTiming(messages,nodeId,true)} estimate={estimate}
                 nodeId={nodeId} question={question} onNavigate={onNavigate} />
             : <span role="status">正在读取节点内容…</span>}
-          <ContextDetails estimate={estimate} nodeId={nodeId} onNavigate={onNavigate} />
-          <StudyDisclosure settings={settings} nodeId={nodeId} part={parts.find(p=>p.kind==='study')} />
+          {(estimate.audit || policy?.hasStudy || policy?.chat) && <details className="node-section node-permissions">
+            <summary>来源与权限<small>{estimate.audit?.receiver || policy?.receiver}</small></summary>
+            <div>
+              <ContextDetails estimate={estimate} nodeId={nodeId} onNavigate={onNavigate} />
+              <StudyDisclosure settings={settings} nodeId={nodeId} part={parts.find(p=>p.kind==='study')} />
+            </div>
+          </details>}
         </div>
       </Fold>
     </section>

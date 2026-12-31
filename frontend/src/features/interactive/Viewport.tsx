@@ -1,7 +1,6 @@
-import { useCallback, useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
+import { useCallback, useRef, useState, type SyntheticEvent } from 'react';
 import { useTravel } from '../../shared/useTravel';
 
-type Props = { label: string; children: (full: boolean, toggle: () => void) => ReactNode };
 
 /** 同一容器进入浏览器顶层。切换时不卸载画布，不移动 iframe，不丢表单和播放状态。 */
 export function useExpansion(label: string) {
@@ -30,8 +29,7 @@ export function useExpansion(label: string) {
       panel.setAttribute('open', '');
       reserve(0);
     }
-    const trigger = panel.querySelector<HTMLElement>(
-      !expand && panel.querySelector('.figure-body[data-extras="false"] [data-expand].figure-extra') ? '.figure-more' : '[data-expand]');
+    const trigger = panel.querySelector<HTMLElement>('[data-expand]');
     trigger?.focus({ preventScroll: true });
   }, [capture]);
   const leave = useCallback(() => change(false), [change]);
@@ -44,14 +42,4 @@ export function useExpansion(label: string) {
     },
   };
   return { props, full, occupied, leave, toggle: () => change(!full), failed };
-}
-
-export function Viewport({ label, children }: Props) {
-  const { props, full, occupied, toggle, failed } = useExpansion(label);
-  return <div style={full ? { height: occupied } : undefined}>
-    <dialog {...props} className={full ? 'figure-sheet' : 'figure-inline'}>
-      {failed && <p role="status">窗口暂时不能展开。</p>}
-      {children(full, toggle)}
-    </dialog>
-  </div>;
 }

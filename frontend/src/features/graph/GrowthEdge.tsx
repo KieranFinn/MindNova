@@ -3,6 +3,7 @@ import { BaseEdge, getBezierPath, type EdgeProps } from '@xyflow/react';
 import { calm } from '../../shared/motion';
 import { travel, type Growth } from './growth';
 import { NODE_SIZE } from './layout';
+import type { StarPlane } from './starLayout';
 
 /** 遮罩只控制已走过的长度，下面仍用原来的实线、虚线、箭头与命中区域。 */
 function Trace({ path, plan, reverse, children }: {
@@ -66,19 +67,20 @@ export function GrowthEdge({ path, data, children }: { path:string; data:EdgePro
 }
 
 /** 聚焦轴与普通连线共用同一条曲线。卡片展开不改变锚点。 */
-export function starSegment(x:number,y:number,u:number,v:number,orbit:boolean) {
+export function starSegment(x:number,y:number,u:number,v:number,plane:StarPlane) {
   const dx=u-x,dy=v-y;
-  if(orbit){
+  if(plane==='orbit'){
     const d=Math.hypot(dx,dy)||1, bend=Math.min(.075,11/d);
     return 'C'+[x+dx*.35-dy*bend,y+dy*.35+dx*bend,u-dx*.35-dy*bend,v-dy*.35+dx*bend,u,v].join(' ');
   }
+  if(plane==='down')return 'C'+[x,y+dy*.55,u,v-dy*.44,u,v].join(' ');
   const steep=Math.abs(dy)>Math.abs(dx)*1.65;
   return 'C'+(steep?[x+dx*.46,y+dy*.23,u-dx*.13,v-dy*.56,u,v]:[x+dx*.55,y,u-dx*.44,v,u,v]).join(' ');
 }
 
 export function StarEdge({id, sourceX:x, sourceY, targetX:u, targetY, type, data}:EdgeProps) {
   const y=sourceY-NODE_SIZE.height/2, v=targetY+NODE_SIZE.height/2;
-  const path='M'+x+' '+y+starSegment(x,y,u,v,type==='orbit');
+  const path='M'+x+' '+y+starSegment(x,y,u,v,type==='orbit'||type==='down'?type:'tree');
   return <GrowthEdge path={path} data={data}>
     <BaseEdge id={id} path={path} interactionWidth={0} />
   </GrowthEdge>;

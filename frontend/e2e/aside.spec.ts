@@ -1,4 +1,3 @@
-import { androidChannel } from './androidChannel';
 import { expandRegions } from './helpers';
 import { expect, test, type Page } from '@playwright/test';
 import { addRoot, composer, createRegion, currentTitle, nodeId, nodeMenu, regionId, selectTreeNode, send } from './helpers';
@@ -124,7 +123,7 @@ test('自由区：融合的两个来源分别暂存，读写边界不变，连�
 
   await committed.promise;
   try {
-    await (await nodeMenu(page, '甲题')).getByRole('button', { name: '移回思维星图' }).click();
+    await (await nodeMenu(page, '甲题')).getByRole('button', { name: '移回图谱' }).click();
     await expect(count(page)).toHaveText('1');
   } finally {
     acknowledge.resolve();
@@ -146,8 +145,7 @@ const drawnAt = (page: Page, title: string) => node(page, title).evaluate(el => 
   return [Math.round(point.e), Math.round(point.f)];
 });
 
-test('Android · 拖出自由区时切到另一区域，旧区域失败不能抹掉已打开的布局', async ({ page }) => {
-  await androidChannel(page);
+test('拖出自由区时切到另一区域，旧区域失败不能抹掉已打开的布局', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   await createRegion(page, '保留坐标');
@@ -194,8 +192,7 @@ test('Android · 拖出自由区时切到另一区域，旧区域失败不能抹
   expect(await (await page.request.get(`/api/v1/regions/${old}/layout`)).json()).toEqual({ positions: [] });
 });
 
-test('Android · 整理失败只还原原位，等待时又拖动过的节点保留最新落点', async ({ page }) => {
-  await androidChannel(page);
+test('整理失败只还原原位，等待时又拖动过的节点保留最新落点', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   await createRegion(page, '手动摆放');

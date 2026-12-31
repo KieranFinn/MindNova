@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { AppModel } from '../../app/useApp';
 import { request } from '../../shared/api/core';
 import { useAppStore } from '../../shared/store';
+import { LEAF_ONLY } from '../../shared/structureGuard';
 import { readBook } from './notebook';
 import { reviewBudget } from './preferences';
 import { driftStage, useLights } from './lights';
+import { visit } from '../companion/roam';
 
 type Signal = { stage:1|2; event:string; first:string; direction:string; proof:string };
 type Review = { waiting?:boolean } & Partial<Signal>;
@@ -21,11 +23,12 @@ export function useNodeDrift(app:AppModel) {
   const eligible = budget && node && !app.capsule && !node.virtual && !node.lockedBy && !node.mergeId;
   const stream = id ? app.chat.streams[id] : undefined;
   const live = eligible && budget.source === 'local' && stream?.status === 'generating' ? stream.requestId : undefined;
-  const message = eligible && node && !page?.loading && !page?.error && !app.generating.has(node.id)
+  const completed = node && !page?.loading && !page?.error && !app.generating.has(node.id)
     && last?.role === 'assistant' && last.status === 'completed' ? last.id : undefined;
+  const message = eligible ? completed : undefined;
   const [report, setReport] = useState<{key:string; signal:Signal}>();
   const [flash, setFlash] = useState<{owner:string; request?:string; event:string; stage:1|2}>();
-  const [receipt, setReceipt] = useState<{nodeId:string; undo:string}>();
+  const [receipt, setReceipt] = useState<{nodeId:string; originId:string; undo:string}>();
   const [pending, setPending] = useState(false);
   const lock = useRef(false);
   const seen = useRef(new Set<string>());
@@ -72,9 +75,13 @@ export function useNodeDrift(app:AppModel) {
 
   const signal = report?.key === key ? report.signal : undefined;
   const back = receipt?.nodeId === id && node?.rounds === 2 ? receipt : undefined;
+  const parents = app.actions.spaces.parents;
+  const blocked = (action: Operation) => action !== 'dismiss' && !!id &&
+    (parents.has(id) || (action === 'undo' && !!back && parents.has(back.originId)));
   const choose = async (action:Operation) => {
     const proof = action === 'undo' ? back?.undo : signal?.proof;
     if (lock.current || !proof || !node || !id || useAppStore.getState().activeNodeId !== id) return;
+    if (blocked(action)) return app.setNotice(LEAF_ONLY);
     lock.current = true;
     setPending(true);
     try {
@@ -96,7 +103,7 @@ export function useNodeDrift(app:AppModel) {
         const origin = app.nodes[result.nodeId];
         if (origin) app.intentEngine.invalidate(origin, [], false);
       }
-      setReceipt(result.undo ? {nodeId:result.nodeId, undo:result.undo} : undefined);
+      setReceipt(result.undo ? {nodeId:result.nodeId, originId:id, undo:result.undo} : undefined);
       const affected = [id, result.nodeId];
       app.intentEngine.invalidate(node, moved, action === 'undo');
       if (app.dock.saved && affected.includes(app.dock.saved.nodeId)) app.dock.release(app.dock.saved.id);
@@ -104,6 +111,7 @@ export function useNodeDrift(app:AppModel) {
       const active = useAppStore.getState();
       if (active.activeNodeId === id && active.activeRegionId === node.regionId) app.openNode(result.nodeId);
       await app.workspace.refresh();
+      if (action === 'accept') visit('drift',{place:'node:'+result.nodeId,act:'wave',away:true},4200);
     } catch (e) {
       app.setNotice(e instanceof Error ? e.message : '暂时无法分离，原对话已保留。');
     } finally {
@@ -114,18 +122,21 @@ export function useNodeDrift(app:AppModel) {
   const pulse = flash?.owner === owner && (live ? flash.request === live : flash.event === message)
     ? flash.stage : undefined;
   const button = (action:Operation, text:string) =>
-    <button type="button" className="text-button" disabled={pending} onClick={() => void choose(action)}>{text}</button>;
+    <button type="button" className="text-button" disabled={pending || blocked(action)} title={blocked(action) ? LEAF_ONLY : undefined}
+      onClick={() => void choose(action)}>{text}</button>;
   const answers = signal?.stage === 2 ? page?.messages.filter(m => m.role === 'assistant' && m.status === 'completed') : undefined;
   const numbers = answers?.flatMap((m, i) => m.id === signal?.first || m.id === signal?.event ? [i+1] : []);
   const banner = signal?.stage === 2 && numbers?.length === 2 ? (
     <div className="drift-offer" role="status">
-      <span>第 {numbers.join('、')} 轮可单独整理为</span>
+      <span>将第 {numbers.join('、')} 轮从当前对话拆出，单独放入</span>
       <span className="drift-candidate"><span aria-hidden="true">◇ </span>{signal.direction}</span>
+      {blocked('accept') && <small>{LEAF_ONLY}</small>}
       {button('accept','移至自由区')}{button('dismiss','忽略')}
     </div>
-  ) : back && message ? (
+  ) : back && completed ? (
     <div className="drift-offer" role="status">
       <span>已将两轮对话移至自由区</span>{button('undo','撤销')}
+      {blocked('undo') && <small>{LEAF_ONLY}</small>}
     </div>
   ) : null;
   return {pulse,banner,pending};

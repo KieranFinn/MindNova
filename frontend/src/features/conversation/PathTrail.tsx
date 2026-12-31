@@ -54,6 +54,9 @@ export const PathTrail = memo(function PathTrail({ path, onChoose, onOpen }: Pat
       // 留下能完整放下的最近几级。避免左端只露半行，完整路径和键盘顺序仍保留。
       const widths = [...nav.querySelectorAll('button')].map(button =>
         button.parentElement!.getBoundingClientRect().width + button.scrollWidth - button.clientWidth);
+      // 标题栏据此决定正中的标志要不要让位。只看当前标题，不为更早的几级挪动它。
+      const needed = Math.ceil(widths[widths.length - 1] ?? 0) + (path.length > 1 ? MORE_WIDTH : 0);
+      row.closest<HTMLElement>('.header-side')?.style.setProperty('--title-room', needed + 'px');
       const total = row.clientWidth;
       if (earlier || widths.reduce((sum, value) => sum + value, 0) > total + 1) {
         const room = Math.max(0, total - MORE_WIDTH);
@@ -70,7 +73,7 @@ export const PathTrail = memo(function PathTrail({ path, onChoose, onOpen }: Pat
     const observer = new ResizeObserver(reveal);
     observer.observe(row);
     return () => observer.disconnect();
-  }, [current, earlier, titles, compact]);
+  }, [current, earlier, titles, compact, path.length]);
   useLayoutEffect(() => {
     if (trail.current) trail.current.scrollLeft = trail.current.scrollWidth;
   }, [limit]);

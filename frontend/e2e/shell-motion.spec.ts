@@ -6,15 +6,25 @@ import { addRoot, createRegion } from './helpers';
 // 每条使用独立的合成区域和本机引擎，搜索、计数不依赖并发运行的其他用例。
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'no-preference' });
 
-test('单一节点仍能开新思路，有第二个节点才提供融合与联系', async ({ page }) => {
+test('单一节点仍能开新思路，有第二个节点才提供融合', async ({ page }) => {
+  const obsolete: string[] = [];
+  page.on('request', request => {
+    if (/\/regions\/[^/]+\/(views|groups|relations)(\/|$)/.test(new URL(request.url()).pathname)) obsolete.push(request.url());
+  });
   await page.goto('/');
   await createRegion(page, '潮汐记录');
   const map = page.locator('.graph-section');
-  const pair = map.getByRole('button', { name: /^(⋎ 融合|寻找联系)$/ });
+  const pair = map.getByRole('button', { name: '⋎ 融合' });
   await expect(pair).toHaveCount(0);
   await expect(map.locator('[data-hint="graph.path"]')).toHaveCount(0);
   await addRoot(page, '海风记录');
-  await expect(pair).toHaveCount(2);
+  await expect(pair).toHaveCount(1);
+  await expect(map.getByRole('button', { name: '寻找联系' })).toHaveCount(0);
+  await expect(map.getByRole('group', { name: '图谱视图' })).toHaveCount(0);
+  await map.getByRole('button', { name: '环形星轨' }).click();
+  await page.reload();
+  await expect(map.getByRole('button', { name: '环形星轨' })).toHaveAttribute('aria-pressed','true');
+  expect(obsolete).toEqual([]);
 });
 
 test('新建区域有反馈，取消搜索时旧区域直接归位', async ({ page }) => {
@@ -45,7 +55,7 @@ test('新建区域有反馈，取消搜索时旧区域直接归位', async ({ pa
   expect(await entrances.evaluate(pop => pop())).toEqual([]);
 });
 
-test('全屏选项切换时底色滑动，改变窗口尺寸时始终贴合按钮', async ({ page }) => {
+test('全屏与侧栏只保留单行工具，缩放窗口后能退出全屏', async ({ page }) => {
   await page.goto('/');
   await createRegion(page, '海岸观测');
   const enter = page.locator('.graph-section').getByRole('button', { name: '全屏', exact: true });
@@ -64,44 +74,18 @@ test('全屏选项切换时底色滑动，改变窗口尺寸时始终贴合按�
   });
   await expect(page.locator('.graph-full')).toBeVisible();
   expect(drift).toBeLessThanOrEqual(1);
-  const rail = page.getByRole('group', { name: '图谱视图' });
-  await rail.getByText('关系网').click();
-  await expect(rail).toHaveAttribute('data-aligned', 'move');
-  const track = await rail.evaluateHandle(el => {
-    const selected = el.querySelector<HTMLElement>('[aria-pressed=true]')!;
-    const errors: number[] = [];
-    const initial = el.clientWidth;
-    const observer = new ResizeObserver(() => {
-      if (initial === el.clientWidth) return;
-      const surface = getComputedStyle(el, '::before');
-      const x = new DOMMatrix(surface.transform).m41;
-      errors.push(Math.abs(x - selected.offsetLeft), Math.abs(parseFloat(surface.width) - selected.offsetWidth));
-    });
-    observer.observe(el);
-    return () => { observer.disconnect(); return errors; };
-  });
+  const toolbar = page.locator('.graph-section .map-toolbar');
+  await expect(toolbar.locator('.view-switch')).toHaveCount(0);
   for (const width of [1480, 1520, 1600, 1650, 1500, 1360]) {
     await page.setViewportSize({ width, height: 900 });
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   }
-  const errors = await track.evaluate(done => done());
-  expect(errors.length).toBeGreaterThan(2);
-  expect(Math.max(...errors)).toBeLessThanOrEqual(1);
-  // 全屏和侧栏复用同一套视图按钮。每个选项、回放与全屏在切换时都留在同一位置。
   await page.locator('.map-toolbar').getByRole('button', { name: '退出全屏' }).click();
   await page.locator('.graph-section').evaluate(el => Promise.all(el.getAnimations()
     .filter(a => a.id === 'travel').map(a => a.finished.catch(() => null))));
-  const positions = () => page.locator('.map-toolbar :is(.map-window, .view-switch) button')
-    .evaluateAll(buttons => buttons.map(button => {
-      const { left, top, width, height } = button.getBoundingClientRect();
-      return [left, top, width, height];
-    }));
-  const before = await positions();
-  for (const label of ['思维星图', '知识层级', '关系网']) {
-    await rail.getByText(label).dblclick();
-    await expect(rail.getByText(label)).toHaveAttribute('aria-pressed', 'true');
-    expect(await positions()).toEqual(before);
-  }
+  await expect(enter).toBeVisible();
+  await expect(toolbar.getByRole('button', {name:'回放'})).toBeVisible();
+  await expect(toolbar.locator('.view-switch')).toHaveCount(0);
 });
 
 test('分栏在极限处不重复写入，拖动可撤回，复位和窗口缩放保持同步', async ({ page }) => {
@@ -145,8 +129,7 @@ test('分栏在极限处不重复写入，拖动可撤回，复位和窗口缩�
   await width(720);
   await grip.press('Home');
   await width(350);
-  // 分隔线中点是收起按钮，双击它上方的可拖动部分。
-  await grip.dblclick({position:{x:box.width/2,y:box.height/4}});
+  await grip.dblclick();
   await width(720);
   await page.setViewportSize({ width: 656, height: 850 });
   const seat = page.locator('.conversation-seat:not([hidden])');

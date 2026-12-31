@@ -1,3 +1,4 @@
+import { onPhone } from '../../shared/shell';
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Rail } from '../../shared/Rail';
 import { Hint } from '../../shared/Hint';
@@ -97,7 +98,7 @@ export function MergeDialog({ session, onPick, onQuestion, onLoad, onGenerate, o
               <div className="merge-ask">
                 <button className="text-button branch-button" disabled={!recipient?.ready || invalid} onClick={() => onLoad(limits)}>请模型提炼要点</button>
                 {distilled && <button className="text-button" onClick={() => onLoad()}>改用本地摘录</button>}
-                <span className="muted">{recipient?.offline ? '离线演示只给示例。' : '发送标题与范围内的对话，调用一次。'}</span>
+                {!onPhone && <span className="muted">{recipient?.offline ? '离线演示只给示例。' : '发送标题与范围内的对话，调用一次。'}</span>}
               </div>
             )}
             {error && (
@@ -129,11 +130,12 @@ export function MergeDialog({ session, onPick, onQuestion, onLoad, onGenerate, o
       />
       <div className="modal-actions merge-actions">
         <p className="muted" aria-live="polite">
-          {recipient && !disconnected && <span className="merge-recipient">
+          {!onPhone && recipient && !disconnected && <span className="merge-recipient">
             模板「{recipient.profileName}」 · {recipient.label}{recipient.remote && ' · 会外发，可能收费'}
           </span>}
           {disconnected || (recipient && !recipient.ready) ? '请先设置可用的结构化模型。' : missing.length
           ? `还要从${missing.map(({ node }) => `「${node.title}」`).join('和')}里挑至少一条。`
+          : onPhone ? '来源将变为只读，消解后可继续。'
           : `${recipient?.offline ? '本机演示使用' : '调用一次，发送'}标题、所选 ${picked.length} 条和填写的问题。来源会变为只读，消解后可继续。`}</p>
         <button className="button secondary" onClick={onClose}>取消</button>
         <button className="button primary" disabled={disconnected || !recipient?.ready || Boolean(loading) || missing.length > 0} onClick={onGenerate}>生成融合节点</button>

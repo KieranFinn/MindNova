@@ -20,7 +20,7 @@ ID = r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
 def required(task: Task) -> Capability:
     if task == "embedding":
         return "embedding"
-    return "chat" if task in ("chat", "summary", "intent") else "structured"
+    return "chat" if task in ("chat", "summary") else "structured"
 
 
 @dataclass(frozen=True)
@@ -45,12 +45,15 @@ class ModelProfile:
             raise ValueError("输出上限应在 1 至 2,000,000 之间")
         if not self.capabilities or len(set(self.capabilities)) != len(self.capabilities):
             raise ValueError("请至少选择一种能力，并去掉重复项")
+        # 旧连接和导入模板也按任务请求 JSON。能力声明不等于接口已通过测试。
+        if "chat" in self.capabilities and "structured" not in self.capabilities:
+            object.__setattr__(self, "capabilities", (*self.capabilities, "structured"))
         if not set(self.capabilities) <= set(CAPABILITIES) or not set(self.verified) <= set(self.capabilities):
             raise ValueError("模型能力不正确")
         if "embedding" in self.capabilities and (self.settings.provider != "openai" or not self.settings.is_local):
             raise ValueError("向量只允许使用本机的模型服务")
         if "chat" not in self.capabilities and self.capabilities != ("embedding",):
-            raise ValueError("使用流式或结构化输出前请勾选对话能力")
+            raise ValueError("只有本机向量连接可以单独使用，其他连接需要对话能力")
 
     def connection(self) -> ModelSettings:
         return replace(self.settings, use_stream="stream" in self.capabilities, output_limit=self.output_limit)

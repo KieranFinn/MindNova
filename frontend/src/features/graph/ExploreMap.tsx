@@ -9,6 +9,7 @@ import { MapPages } from './MapPages';
 import { uncovered } from './viewport';
 import { GraphView } from './GraphView';
 import { matchesFrame } from './stableMap';
+import { greet } from '../companion/roam';
 import './focus.css';
 
 type Props = ComponentProps<typeof GraphView> & { transferring: boolean; full?: boolean; tidy?: number; finalRegion?:string };
@@ -76,7 +77,7 @@ export function ExploreMap({ transferring, full = false, tidy = 0, finalRegion, 
     saveView(props.viewportKey, { scope: next });
   };
   const show = (id: string) => {
-    if (finding) refocus(value => value + 1);
+    if (finding) { refocus(value => value + 1); greet('wink'); }
     find(false);
     resetFocus();
     onSelect(id);

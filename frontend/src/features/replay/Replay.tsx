@@ -1,6 +1,8 @@
 import { useRead } from '../../shared/useRead';
-import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArchiveBoard, useActivity } from './StudyDetail';
+import { useEffect, useLayoutEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { PerchScope } from '../companion/Companion';
+import { leave, visit } from '../companion/roam';
+import { useActivity } from './StudyDetail';
 import { ReplayFinder } from './ReplayFinder';
 import { ShareJourney } from './ShareJourney';
 import { getTimeline } from '../../shared/api';
@@ -18,16 +20,17 @@ import { usePlayer } from './usePlayer';
 
 interface ReplayProps {
   target?: number;
+  picked?: string;
   regionId: string;
   regionName: string;
   /** 现在还在的节点，才能跳回对话。 */
   present: Record<string, unknown>;
-  onOpen: (nodeId: string, messageId?: string) => void;
+  onOpen: (nodeId: string, messageId: string | undefined, seq: number, picked?: string) => void;
   onClose: () => void;
 }
 
 /** 整屏回放一个区域是怎么长成现在这样的。只看不改，也不调用模型。 */
-export function Replay({ regionId, regionName, target, present, onOpen, onClose }: ReplayProps) {
+export function Replay({ regionId, regionName, target, picked, present, onOpen, onClose }: ReplayProps) {
   const { props, leaving } = useModalLayer(onClose);
   const { data: steps, error, retry } = useRead([regionId],
     signal => getTimeline(regionId, signal), '演化记录读取失败', leaving);
@@ -39,7 +42,7 @@ export function Replay({ regionId, regionName, target, present, onOpen, onClose 
       className={`replay ${leaving ? 'leaving' : ''}`}
       aria-label="演化回放"
     >
-      {frames?.length ? <Player regionId={regionId} frames={frames} target={target} present={present} onOpen={onOpen} onClose={onClose} /> : (
+      {frames?.length ? <Player regionId={regionId} frames={frames} target={target} picked={picked} present={present} onOpen={onOpen} onClose={onClose} /> : (
         <>
           <ReplayHeader title={regionName} onClose={onClose} />
           <div className={`center-state ${error ? 'error-text' : ''}`} role={error ? 'alert' : 'status'}>
@@ -63,16 +66,15 @@ function ReplayHeader({ title, note = '', onClose, children }: { title: string; 
   );
 }
 
-function Player({ regionId, frames, target, present, onOpen, onClose }: Omit<ReplayProps, 'regionName'> & { frames: Frame[] }) {
+function Player({ regionId, frames, target, picked: initialPick, present, onOpen, onClose }: Omit<ReplayProps, 'regionName'> & { frames: Frame[] }) {
   const start = useMemo(() => target ? frames.findIndex(f => f.step.seq === target) : undefined, [frames, target]);
   const player = usePlayer(frames.length, start);
   const [sharing, share] = useState(false);
-  const [showMap, mapAt] = useState<number>();
   const { index, seek, glide } = player;
-  const [picked, setPicked] = useState<{ nodeId: string; index: number } | null>(null);
+  const [picked, setPicked] = useState<{ nodeId: string; index: number } | null>(() =>
+    initialPick && start === index && frames[index].nodes[initialPick] ? { nodeId: initialPick, index } : null);
   const frame = frames[index];
   const activity = useActivity(regionId, frame.step);
-  const archived = activity?.entry?.figure;
   const drawing = useMemo(() => {
     const kind = frame.step.kind;
     if (kind === 'view_tree' || kind === 'group' || kind === 'view_move' || kind === 'view_tidy') {
@@ -95,8 +97,7 @@ function Player({ regionId, frames, target, present, onOpen, onClose }: Omit<Rep
     setPicked({ nodeId, index });
   });
   const open = useEvent((nodeId: string, messageId?: string) => {
-    onClose();
-    onOpen(nodeId, messageId);
+    onOpen(nodeId, messageId, frame.step.seq, pickedId ?? undefined);
   });
   const period = useMemo(() => {
     const first = dayLabel(frames[0].step.at);
@@ -104,15 +105,16 @@ function Player({ regionId, frames, target, present, onOpen, onClose }: Omit<Rep
     return first === latest ? '' : `${first} 到 ${latest}`;
   }, [frames]);
   const changed = ['move', 'tidy', 'reparent', 'placement'].includes(frame.step.kind);
+  const standing = pickedId ?? frame.focusId;
+  useLayoutEffect(() => {
+    if (standing) visit('replay', { place:'replay:'+standing, quick:true });
+  }, [standing]);
+  useEffect(() => () => leave('replay'), []);
 
   return (
     <>
       <ReplayHeader title={frame.regionName} note={period} onClose={onClose}>
         <ReplayFinder frames={frames} seek={seek} index={index} />
-        {archived && <button className="text-button" onClick={() => {
-          seek(index);
-          mapAt(showMap === index ? undefined : index);
-        }}>{showMap === index ? '看现场' : '看星图'}</button>}
         <button className="text-button" onClick={() => { seek(index); share(true); }}>导出跟学</button>
       </ReplayHeader>
       {sharing && <ShareJourney frames={frames} index={index} regionId={regionId} onClose={() => share(false)} />}
@@ -129,10 +131,8 @@ function Player({ regionId, frames, target, present, onOpen, onClose }: Omit<Rep
         }}
       >
         <StepList frames={frames} index={index} onSeek={seek} />
-        {archived && showMap !== index && !pickedId ?
-          <ArchiveBoard key={frame.step.seq} figure={archived} pause={() => seek(index)} /> :
           <div className="replay-map" onPointerDownCapture={() => seek(index)} onFocusCapture={() => seek(index)}>
-            <ExploreMap
+            <PerchScope.Provider value="replay:"><ExploreMap
               scene={drawing || changed ? 'layout-' + frame.step.seq : 'history'}
               cast="replay"
               finalRegion={!drawing && index === frames.length-1 ? regionId : undefined}
@@ -143,8 +143,8 @@ function Player({ regionId, frames, target, present, onOpen, onClose }: Omit<Rep
               activeNodeId={pickedId ?? frame.focusId}
               glide={glide}
               onSelect={id => { if (frame.nodes[id]) pick(id); }}
-            />
-          </div>}
+            /></PerchScope.Provider>
+          </div>
         <StepDetail
           key={regionId}
           playing={player.playing}

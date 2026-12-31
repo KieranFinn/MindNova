@@ -10,6 +10,7 @@ from domain.group_suggestions import Passage, Suggestion, selections, subset
 from domain.model_profiles import ModelProfiles
 from domain.model_settings import ModelSettings
 from services.grouping import GroupDraft, _read
+from tests.legacy_graph import legacy_graph_client as client
 from tests.test_graph_views import change, path
 from tests.test_grouping import TEXT, groups, prepare, preview
 from tests.test_relations_api import everything

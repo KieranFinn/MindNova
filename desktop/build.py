@@ -10,8 +10,6 @@ Apple Silicon 构建会读取指定的 llama.cpp 源码包，未提供时下载�
 import argparse
 import compileall
 import importlib.metadata as metadata
-import hashlib
-import json
 import os
 import plistlib
 import py_compile
@@ -216,27 +214,6 @@ def build(folder: Path, preview: bool = False) -> Path:
     return app
 
 
-def graphics_depot() -> None:
-    """本机开发安装使用独立离线包源。用户开启的库单独保管，重装不改选择。"""
-    if os.environ.get("MINDNOVA_GRAPHICS_URL"):
-        return
-    index = json.loads((PROJECT / "backend" / "infra" / "graphics_catalog.json").read_bytes())
-    parent = Path.home() / ".deepmind-query" / "graphics"
-    directory = parent / "depot"
-    if directory.is_symlink() or parent.is_symlink():
-        raise SystemExit("图形包目录指向符号链接，已停止。")
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    for row in index:
-        name = row["id"] + ".mglpack"
-        content = (PROJECT / "graphics" / name).read_bytes()
-        if len(content) != row["bytes"] or hashlib.sha256(content).hexdigest() != row["sha256"]:
-            raise SystemExit("图形包与清单不一致：" + name)
-        with tempfile.TemporaryDirectory(dir=directory) as staging:
-            temp = Path(staging) / name
-            temp.write_bytes(content)
-            temp.replace(directory / name)
-
-
 def install(app: Path) -> Path:
     """本机开发安装。测试与预览只构建到指定目录，不进入备份流程。"""
     home = Path("/Applications") if os.access("/Applications", os.W_OK) else Path.home() / "Applications"
@@ -271,7 +248,6 @@ def _replace(app: Path, target: Path) -> Path:
             original = target.lstat() if target.exists() else None
             if target.exists():
                 rollback.version(target)
-            graphics_depot()
             with rollback.preparing(target):
                 stopped()
                 if target.is_symlink() or (target.exists() != bool(original)) or (

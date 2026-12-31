@@ -7,9 +7,10 @@ import { useEvent } from '../../../shared/useEvent';
 import { openPage, type Page } from './page';
 import { DockSurface, DockToggle, useDockItem, type Placement } from '../Dock';
 import { useExpansion } from '../Viewport';
+import { StudioLesson, type LessonRef } from '../StudioLesson';
 import './preview.css';
 
-type Props = { source: string; title?: string };
+type Props = { source: string; title?: string; themed?: boolean; studio?: boolean; lesson?: LessonRef };
 
 // 只发送固定外观编号。子文档既拿不到宿主的样式表、偏好内容，也不需要访问宿主窗口。
 function appearance(node: HTMLElement | null) {
@@ -70,7 +71,7 @@ function usePageVisibility(full: boolean, touched: boolean, placement: Placement
   return { holder, present: live || keep || touched, active };
 }
 
-export const HtmlPreview = memo(function HtmlPreview({ source, title }: Props) {
+export const HtmlPreview = memo(function HtmlPreview({ source, title, themed = false, studio = false, lesson }: Props) {
   const label = title || 'HTML 交互页面';
   const { props, occupied, full, leave, toggle, failed } = useExpansion(label);
   const dialog = props.ref;
@@ -103,7 +104,7 @@ export const HtmlPreview = memo(function HtmlPreview({ source, title }: Props) {
     if (!present) return;
     const controller = new AbortController();
     const { signal } = controller;
-    openPage(source, signal, appearance(holder.current)).then(value => {
+    openPage(source, signal, appearance(holder.current), themed, studio).then(value => {
       if (!signal.aborted) show(value);
     }).catch(cause => {
       if (!signal.aborted) {
@@ -112,11 +113,12 @@ export const HtmlPreview = memo(function HtmlPreview({ source, title }: Props) {
       }
     });
     return () => controller.abort();
-  }, [source, revision, present, holder]);
+  }, [source, revision, present, holder, themed, studio]);
 
   const visibility = useEvent(() => {
     if (page) frame.current?.contentWindow?.postMessage({
       channel: 'mindnova-visibility', key: page.key, visible: running, theme: appearance(frame.current),
+      expanded: themed && (full || placement.pinned),
     }, '*');
   });
   useLayoutEffect(() => {
@@ -135,7 +137,8 @@ export const HtmlPreview = memo(function HtmlPreview({ source, title }: Props) {
       else if (action === 'escape') leave();
       else if (action === 'touched') setTouched(true);
       else if (action === 'height' && !dialog.current?.matches(':modal') && Number.isFinite(value)) {
-        fit(Math.round(Math.max(96, Math.min(850, value))));
+        // 主题图随对话滚动。限制异常长页和依赖视口高度的布局能撑开的空间。
+        fit(Math.round(Math.max(96, Math.min(themed ? 3200 : 850, value))));
       } else if (action === 'problem') warn('部分脚本或资源未能运行，可以查看源码。');
       else if (action === 'budget') {
         fail('页面计算超出限制，已停止运行。');
@@ -148,9 +151,9 @@ export const HtmlPreview = memo(function HtmlPreview({ source, title }: Props) {
     if (element) changes.observe(element, { attributes: true, attributeFilter: ['data-theme'] });
     window.addEventListener('message', listen);
     return () => { changes.disconnect(); window.removeEventListener('message', listen); fit.cancel(); };
-  }, [page, visibility, leave]);
+  }, [page, visibility, leave, themed]);
   // 切源码或滚出视区只通知暂停，保留该页面已收到、待下一帧应用的高度。
-  useLayoutEffect(visibility, [page, running, visibility]);
+  useLayoutEffect(visibility, [page, running, visibility, full, placement.pinned]);
   useEffect(() => {
     if (!page || ready) return;
     const timer = window.setTimeout(() => warn('页面未响应，可重新加载或查看源码。'), 6500);
@@ -181,7 +184,8 @@ export const HtmlPreview = memo(function HtmlPreview({ source, title }: Props) {
         </div>
       </div>
       {message && <div className="html-notice" role="status">{message}</div>}
-      <div className="html-surface" data-source={sourceView || undefined} style={!full && !placement.pinned ? { height: Math.max(height, sourceView ? 340 : 0) } : undefined}>
+      <div className="html-surface" data-themed={themed || undefined} data-source={sourceView || undefined}
+        style={!full && !placement.pinned ? { height: Math.max(height, sourceView ? 340 : 0) } : undefined}>
         {!page && !sourceView && <div className="html-loading" role="status">正在准备页面…</div>}
         {page && <iframe key={page.key} ref={frame} hidden={sourceView} title={label}
           sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer"
@@ -189,6 +193,8 @@ export const HtmlPreview = memo(function HtmlPreview({ source, title }: Props) {
           src={page.url} onLoad={visibility} />}
         {sourceView && <pre tabIndex={0}><code>{source}</code></pre>}
       </div>
+      {page && ready && lesson && !sourceView &&
+        <StudioLesson key={page.key} frame={frame} pageKey={page.key} {...lesson} />}
     </dialog>
     </DockSurface>
   </div>;

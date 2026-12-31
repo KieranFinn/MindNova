@@ -30,8 +30,4 @@ window.requestRegionDeletion = async (key, name) => {
   if (menu.getAttribute('aria-expanded') !== 'true') menu.click();
   await press('删除区域 ' + name, row);
 };
-window.figureExtras = async body => {
-  if (body.dataset.extras !== 'true') await press('更多', body);
-  await until(() => body.dataset.extras === 'true');
-};
 """

@@ -35,35 +35,10 @@ export const test=base.extend<{ example:string }>({
   },
 });
 
-export async function more(box:Locator) {
-  const button=box.locator('.figure-more').first();
-  await expect(button).toBeVisible();
-  if (await button.getAttribute('aria-expanded') !== 'true') await button.click();
-  await expect(button).toHaveAttribute('aria-expanded','true');
-}
-
-export async function illustrate(page:Page) {
-  const answer=answers(page).last();
-  await expect(answer.locator('figure[data-figure-id]')).toHaveCount(0);
-  const request=page.waitForResponse(r=>r.url().endsWith('/illustrations') && r.request().method()==='POST');
-  const button=answer.getByRole('button',{name:'图解',exact:true});
-  await expect(button).toHaveAccessibleDescription(/这轮问答.+最多 1 次.+本机/);
-  await button.click();
-  const reply=await request;
-  const row=await reply.json();
-  expect(reply.status(),JSON.stringify(row).slice(0,250)).toBe(200);
-  const payload=reply.request().postDataJSON();
-  expect(Object.keys(payload).sort()).toEqual(['messageId','modelVersion','regionId','requestId','revision']);
-  expect(row.anchors).toEqual([{messageId:payload.messageId,slot:16,version:1}]);
-  expect(row.spec.walk.steps.length).toBeGreaterThanOrEqual(3);
-  const figure=answer.locator('figure[data-figure-id]');
-  await expect(figure).toHaveAttribute('data-figure-id',row.id);
-  await figure.scrollIntoViewIfNeeded();
-  await expect(figure.locator('.figure-body').first()).toHaveAttribute('data-ready','true');
-  return row;
-}
-
-export async function draw(page:Page,question:string){
+export async function draw(page:Page,question:string) {
   await send(page,question);
-  return illustrate(page);
+  const answer=answers(page).last();
+  await answer.getByRole('button',{name:'图解',exact:true}).click();
+  await expect(answer.locator('.studio-page .html-page')).toBeVisible();
+  return answer.locator('.studio-page');
 }

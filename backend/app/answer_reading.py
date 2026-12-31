@@ -9,7 +9,7 @@ from domain.intent import Plan
 from domain.local_intent import ReviewInterrupted
 from domain.node_basis import recipient, visible_body
 from infra.repositories import MessageRepository, NodeRepository
-from services.node_drift import eligible
+from app.drift import eligible
 from infra.repositories.node_basis import BasisRepository
 from services.basis_prompt import ReviewPrompt
 from services.inference_timing import record_reading

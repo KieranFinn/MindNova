@@ -1,18 +1,16 @@
 import { useState } from 'react';
-import { defaultLampColor } from '../../shared/theme';
 import { Ring } from '../conversation/ComposerAction';
 import { EdgeGlow } from '../intent/SideLights';
 import { drift, edge, lightStyle, palette, setLight, stages, useLights, type Light, type Stage } from '../intent/lights';
 import { useIntentOption } from '../intent/preferences';
 import './lightPreferences.css';
 
-function LightEditor() {
+function LightEditor({defaultColor}:{defaultColor:string}) {
   const [stage, select] = useState<Stage>('left');
   const [version, replay] = useState(0);
   const item = useLights()[stage];
   const isEdge = edge(stage);
   const master = useIntentOption('light');
-  const [defaultColor] = useState(defaultLampColor);
   const custom = item.color.startsWith('#');
   const change = (patch?:Partial<Light>) => {
     setLight(stage,patch);
@@ -27,7 +25,7 @@ function LightEditor() {
     </label>;
   return <div className="intent-options-body light-editor">
     <label className="intent-field-setting">提示场景
-      <select aria-label="提示场景" value={stage} onChange={e=>select(e.target.value as Stage)}>
+      <select aria-label="提示场景" value={stage} onChange={e=>{select(e.target.value as Stage); replay(n=>n+1);}}>
         <optgroup label="侧栏收起时">
           {(['left','right'] as const).map(s=><option key={s} value={s}>{stages[s]}</option>)}
         </optgroup>
@@ -81,9 +79,11 @@ function LightEditor() {
 }
 
 export function LightPreferences() {
-  const [open, setOpen] = useState(false);
-  return <details className="intent-options light-preferences" onToggle={e=>setOpen(e.currentTarget.open)}>
+  const [defaultColor, setDefaultColor] = useState<string>();
+  return <details className="intent-options light-preferences" onToggle={({currentTarget:panel})=>{
+    setDefaultColor(panel.open ? getComputedStyle(panel).getPropertyValue('--lamp-custom-default').trim() : undefined);
+  }}>
     <summary>自定义光效</summary>
-    {open && <LightEditor/>}
+    {defaultColor && <LightEditor defaultColor={defaultColor}/>}
   </details>;
 }

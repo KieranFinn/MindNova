@@ -110,7 +110,8 @@ test('原回答分支不能以拖入方向改层级，只保留合法融合和�
   assert.deepEqual(available('没有内容', fixed), []);
   const both = available('', fixed);
   assert.deepEqual(both, ['merge', 'extend']);
-  assert.deepEqual(available('没有内容', dragOrders(items, 'root', 'another')), ['above', 'below']);
+  assert.deepEqual(available('没有内容', dragOrders(items, 'root', 'another')), ['above']);
+  assert.deepEqual(available('没有内容', dragOrders(items, 'another', 'root')), ['below']);
   const target = { x: 60, y: 24, width: 100, height: 50 };
   const canvas = { width: 270, height: 410 };
   const { zones } = zonesFor(target, canvas, both);

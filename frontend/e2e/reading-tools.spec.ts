@@ -136,10 +136,7 @@ test('独立收栏跨重开，1100 像素附近不跳动，小窗抽屉不改变
   const resize=async(width:number)=>{
     await page.setViewportSize({width,height:780});
     await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
-    return page.locator('.conversation-panel').evaluate(async el=>{
-      await new Promise<void>(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done())));
-      return el.clientWidth;
-    });
+    return page.locator('.conversation-panel').evaluate(el=>el.clientWidth);
   };
   expect(Math.abs(await resize(1100)-await resize(1099))).toBeLessThan(4);
   await button(page,'收起区域栏').click();

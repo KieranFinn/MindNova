@@ -68,29 +68,33 @@
 [data-shell="android"] .markdown :is(th, td):first-child { min-width: 4.5em; }
 [data-shell="android"] .markdown th { text-wrap: balance; }
 [data-shell="android"] .receipt { margin-top: var(--s-4); }
+[data-shell="android"] .audit-receipt { margin-block: calc(-1 * var(--s-12)) var(--s-2); }
 [data-shell="android"] .audit-receipt > summary {
-  padding-block: var(--s-12); min-height: var(--touch);
+  display: flex; align-items: center; gap: var(--s-8); min-height: var(--touch);
+  list-style: none; font-weight: 400;
 }
+[data-shell="android"] .audit-receipt > summary::-webkit-details-marker { display: none; }
+[data-shell="android"] .audit-receipt .message-meta { margin: 0; }
+[data-shell="android"] .receipt-toggle {
+  display: flex; align-items: center; margin-left: auto; gap: var(--s-6);
+  font-size: var(--f-12); color: var(--muted);
+}
+[data-shell="android"] .receipt-toggle::after {
+  content: ''; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1px 1px 0;
+  transform: translateY(-1px) rotate(45deg); margin-right: var(--s-4);
+}
+[data-shell="android"] .audit-receipt[open] .receipt-toggle { color: var(--accent); }
+[data-shell="android"] .audit-receipt[open] .receipt-toggle::after { transform: translateY(1px) rotate(225deg); }
+[data-shell="android"] .audit-receipt .audit-panel { margin-block: 0 var(--s-8); }
+[data-shell="android"] .audit-receipt .audit-panel > p:first-child { margin-block: 0 var(--s-8); }
 [data-shell="android"] .message .message-actions {
   margin: 0; column-gap: var(--s-4); row-gap: var(--s-4);
 }
 [data-shell="android"] .message-actions > .branch-button {
-  background: var(--accent-soft); border-radius: var(--r-full); color: var(--accent);
-  padding-inline: var(--s-12);
+  color: var(--accent); font-weight: 500;
+  background: transparent; padding-left: 0;
 }
-[data-shell="android"] .message-actions > .text-button { padding-inline: var(--s-6); }
-[data-shell="android"] .message-actions > :is(.phone-usage, .phone-call-note) {
-  order: 1; flex-basis: 100%; min-width: 0;
-  font-size: var(--f-12); line-height: 1.6; color: var(--muted);
-  overflow-wrap: anywhere;
-}
-[data-shell="android"] .phone-usage summary {
-  min-height: var(--touch); padding-block: var(--s-12); cursor: pointer;
-}
-[data-shell="android"] .phone-usage[open] summary { color: var(--accent); }
-[data-shell="android"] .phone-usage .phone-call-note {
-  display: block; padding: var(--s-8) var(--s-12);
-  border-left: 2px solid var(--line-strong); color: var(--ink-soft);
-}
+[data-shell="android"] .message-actions > .text-button { padding-inline: var(--s-4); }
+[data-shell="android"] .message-actions > .text-button:first-child { padding-left: 0; }
 [data-shell="android"] .message-actions > .suggestion-list { flex-basis: 100%; margin-left: 0; }
 [data-shell="android"] .suggestion-list > button { min-height: var(--touch); }

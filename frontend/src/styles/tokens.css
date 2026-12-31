@@ -44,6 +44,7 @@
   --f-18: 18px;
   --f-20: 20px;
   --lamp-default: #ffb65d;
+  --lamp-custom-default: var(--lamp-default);
   --lamp-gold: light-dark(#ab600b, var(--lamp-default));
   --lamp-mint: light-dark(#087c66, #66daba);
   --lamp-sky: light-dark(#2462b1, #86bcff);
@@ -270,3 +271,27 @@
 [data-theme=archive] .stellar { --cool:#719291; --warm:#a17a55; }
 [data-theme=workshop] .stellar { --cool:#98bbae; --warm:#c7b298; --flare:#f0ba7b; }
 [data-theme=hologram] .stellar { --cool:#82bcb9; --warm:#adb6d3; --flare:#bbcbff; }
+
+/* 液态玻璃桌宠的情绪和卫星材质，提示色由各场景的光效提供。 */
+:root {
+  --pet-mood-0: #3fae9d;
+  --pet-mood-1: #3b9bd1;
+  --pet-mood-2: #6673d9;
+  --pet-mood-3: #e9a820;
+  --pet-mood-4: #f07f2e;
+  --pet-mood-5: #ea6a92;
+  --pet-mood-6: #84a52f;
+  --pet-mood-7: #ef8f7c;
+  --pet-mood-8: #a06bd6;
+  --pet-mood-9: #4f82cf;
+  --pet-mood-10: #de4b41;
+  --pet-mood-11: #857cc6;
+  --pet-gem-0: #d8965a;
+  --pet-shine-0: #fff0cf;
+  --pet-gem-1: #35ab97;
+  --pet-shine-1: #d8fff5;
+  --pet-gem-2: #7094dc;
+  --pet-shine-2: #e6f3ff;
+  --pet-gem-3: #b4bfca;
+  --pet-shine-3: #ffffff;
+}

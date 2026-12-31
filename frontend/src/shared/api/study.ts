@@ -1,6 +1,4 @@
 import { request } from './core';
-import type { FigureSpec } from '../../features/interactive/contract';
-import type { FigureState } from '../../features/interactive/state';
 
 export interface Policy {
   regionId: string;
@@ -18,7 +16,6 @@ export interface StudyRecord {
   version: number;
   actor: string;
   evidence: Record<string, unknown>;
-  figure?: { spec: FigureSpec; version: number; state: Partial<FigureState>; focus?: number } | null;
 }
 
 export const studyPolicy = (node: string, signal?: AbortSignal) =>

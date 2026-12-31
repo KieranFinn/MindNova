@@ -10,7 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 FORMAT = "openai-chat-visible-sse/2"
 PATH = re.compile(r"^([0-9]{3})-([0-9a-f]{12})\.json$")
 LIMIT = 2_000_000
-SCENARIOS = ("roots", "analysis", "discovery", "figures", "figure-extras", "figure-focus", "figure-grounded")
+SCENARIOS = ("roots", "analysis", "discovery")
+RETIRED = ("figures", "figure-extras", "figure-focus", "figure-grounded")
 FIELDS = {"version", "fingerprint", "text", "status", "finish", "model", "usage", "recordedChunks"}
 
 
@@ -18,19 +19,17 @@ def digest(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
 
 
-def compatibility(scenario: str) -> dict:
-    if scenario not in SCENARIOS:
+def require_scenario(scenario: object) -> str:
+    if scenario in RETIRED:
+        raise NoRecording("旧图解录制与 Studio 不兼容，请查看原有录像。", "cassette_stale")
+    if not isinstance(scenario, str) or scenario not in SCENARIOS:
         raise NoRecording("没有这个录制场景")
+    return scenario
+
+
+def compatibility(scenario: str) -> dict:
+    require_scenario(scenario)
     files = ["backend/infra/llm_client.py", "backend/infra/thinking_filter.py", "testing/live/tour.mjs"]
-    if scenario in ("figures", "figure-extras", "figure-focus", "figure-grounded"):
-        focus = scenario in ("figure-focus", "figure-grounded")
-        files[-1] = "testing/live/figure_focus.mjs" if focus else "testing/live/figures.mjs"
-        files += ["backend/services/figure_prompt.py", "backend/domain/figure_intent.py"]
-    if scenario == "figure-grounded":
-        files += ["testing/live/figure_grounded.mjs", "backend/domain/figure_facts.py",
-                  "backend/domain/figure_scope.py", "backend/services/figure_explanations.py"]
-    if scenario == "figures":
-        files.append("testing/recording/figure_prompts.py")
     if scenario == "discovery":
         files.append("testing/live/discovery.mjs")
     return {name: digest((ROOT / name).read_bytes()) for name in files}
@@ -84,6 +83,7 @@ def validate(tape: dict, suffix: str, model: str) -> None:
 
 
 def scan(folder: Path, scenario: str, model: str, origin: str) -> tuple[dict, list[dict]]:
+    sources = compatibility(scenario)
     if not folder.is_dir():
         raise NoRecording("找不到模型样本目录", "cassette_miss")
     entries = sorted(p for p in folder.iterdir() if p.name not in (".DS_Store", "manifest.json"))
@@ -99,7 +99,7 @@ def scan(folder: Path, scenario: str, model: str, origin: str) -> tuple[dict, li
         seen.append(dict(index=int(match[1]), file=path.name, sha256=checksum))
         tapes.append(tape)
     manifest = dict(format=FORMAT, scenario=scenario, model=model, origin=origin,
-                    compatibility=compatibility(scenario), files=seen)
+                    compatibility=sources, files=seen)
     return manifest, tapes
 
 
@@ -111,6 +111,7 @@ def seal(folder: Path, scenario: str, model: str, origin: str) -> None:
 
 def load(folder: Path, scenario: str, model: str, origin: str) -> tuple[str, list[dict]]:
     old, checksum = read(folder / "manifest.json")
+    require_scenario(old.get("scenario"))
     current, tapes = scan(folder, scenario, model, origin)
     if old.get("files") != current["files"]:
         raise NoRecording("文件数量、顺序或校验值与原录制不符")

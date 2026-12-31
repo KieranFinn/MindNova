@@ -4,6 +4,7 @@ import type { Overview } from './mapOverview.ts';
 import { graphClass } from './reconcile.ts';
 import type { Stage } from './stage.ts';
 import type { Growth } from './growth.ts';
+import type { StarPlane } from './starLayout.ts';
 
 const arrow = (color: string) => ({ type: MarkerType.ArrowClosed, width: 18, height: 18, color });
 const activeArrow = arrow('var(--accent)'), plainArrow = arrow('var(--muted)');
@@ -12,7 +13,7 @@ const pair = (build: (on: boolean) => Edge) => [build(false), build(true)] as co
 /** 同一布局里复用每条线的常态、高亮和走线。切换路径时只让改变的线重画。 */
 export function prepareEdges(
   { nodes, leaving, solid, growth }: Stage & {growth?:Map<string,Growth>}, inside: ReadonlySet<string>, wires?: Wire[],
-  overview?: Pick<Overview, 'routes' | 'moved'>, rows = false, style?:'tree'|'orbit', cool?:Set<string>,
+  overview?: Pick<Overview, 'routes' | 'moved'>, rows = false, style?:StarPlane, cool?:Set<string>,
 ) {
   function trace(source:string,target:string) {
     const front = growth?.get(target);

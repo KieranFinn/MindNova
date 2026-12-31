@@ -19,6 +19,7 @@ from domain.ports import (
 )
 from services.errors import ConflictError, NotFoundError
 from services.node_service import NodeService
+from services.visibility import require_leaves
 
 _GONE = "这条灵感胶囊已不存在，请刷新后重试"
 
@@ -147,15 +148,13 @@ class CapsuleService:
         if await self.generation_repo.get(node.id) or await self.adoptions.in_use(region.id):
             raise ConflictError("正在回答或分析，等它完成后再撤回", "capsule_busy")
         nodes = await self.node_repo.get_by_region(region.id)
+        await require_leaves(self.node_repo, node.id, region_nodes=nodes, code="return_blocked")
         if node.merge_id or node.locked_by:
             raise _blocked("收纳后参与过融合，需要保留融合来源，不能退回灵感胶囊")
         if node.parent_id and any(link.kind == "lift" and link.source_id == node.parent_id for link in node.sources):
-            raise _blocked("请先移回星图，右键选「独立成一条思路」，再退回胶囊")
-        if any(item.parent_id == node.id and any(link.source_id == node.id and link.kind == "lift"
-                                                for link in item.sources) for item in nodes):
-            raise _blocked("还有归在这条思路下的节点，请先在星图上右键将它们独立出来")
+            raise _blocked("请先选「独立成一条思路」，再退回胶囊")
         if node.parent_id or node.sources or any(
-            item.parent_id == node.id or any(link.source_id == node.id for link in item.sources) for item in nodes
+            any(link.source_id == node.id for link in item.sources) for item in nodes
         ):
             raise _blocked("分支或来源依赖这段对话，需保留在本区域，不要为退回胶囊删除分支")
         roots = [item.id for item in nodes if item.id != node.id and not item.parent_id]

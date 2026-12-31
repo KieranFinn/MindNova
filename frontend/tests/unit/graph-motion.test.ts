@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { newBranch, newNode } from '../../src/app/drawn.ts';
 import { plan, positionsAt, relocate } from '../../src/features/graph/glide.ts';
+import { starLayout } from '../../src/features/graph/starLayout.ts';
 import { NODE_SIZE } from '../../src/features/graph/layout.ts';
 import { advance } from '../../src/features/graph/stage.ts';
 import { REST, timeStage } from '../../src/features/graph/stageClock.ts';
@@ -97,7 +98,7 @@ test('虚转实的轮廓在刷新后继续闭合，切回虚影立即结束', ()
 });
 
 import { endOf, GROWTH_TIME, scheduleGrowth, stageBudget, travel } from '../../src/features/graph/growth.ts';
-import { predictionLayout } from '../../src/features/graph/predictionLayout.ts';
+import { focusDirections, predictionLayout } from '../../src/features/graph/predictionLayout.ts';
 
 test('曲线先到，再舒展。四项同批错开且能在一个节拍内结束，减弱动态不排队',()=>{
   const a=scheduleGrowth('rise',10,GROWTH_TIME,0);
@@ -146,6 +147,27 @@ test('长列表按实际空间分页，切到尾项仍有定位，后来的节�
         shown.push(...view.positions.slice(1).map(p => p.nodeId));
       }
       assert.deepEqual(shown,items.map(item => item.id));
+    }
+  }
+});
+
+test('小屏先聚焦来源，展开后真实节点保留原坐标，四个方向与来源都在画面里',()=>{
+  const size={width:372,height:584};
+  const items=Array.from({length:4},(_,i)=>newBranch('item'+i,c,'m','方向'+i));
+  for(const plane of ['down','orbit'] as const){
+    const base=starLayout({root,b,c},[{nodeId:b.id,x:-5,y:310}],size,plane);
+    const plan=predictionLayout(c,items,size,4,-1,undefined,plane);
+    const start=focusDirections(base,plan,false);
+    const result=focusDirections(base,plan,true);
+    assert.deepEqual(start.home,result.home);
+    assert.deepEqual(start.places,base.places);
+    assert.equal(base.places.size,3);
+    assert.equal(result.places.size,7);
+    for(const [id,p] of base.places)assert.deepEqual(result.places.get(id),p);
+    for(const n of [c,...items]){
+      const p=result.places.get(n.id)!;
+      const x=p.x+NODE_SIZE.width/2+result.home.x,y=p.y+NODE_SIZE.height/2+result.home.y;
+      assert.ok(x>=22 && x<=size.width-22 && y>=22 && y<=size.height-22);
     }
   }
 });

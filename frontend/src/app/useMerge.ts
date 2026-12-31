@@ -6,6 +6,7 @@ import type { MeetAction } from '../features/merge/meeting';
 import type { MeetRules } from '../features/merge/useMeet';
 import { ApiError, applyMerge, distillMerge, errorText, getMerge, previewMerge } from '../shared/api';
 import { useAppStore } from '../shared/store';
+import { LEAF_ONLY, parentIds } from '../shared/structureGuard';
 import type { ConversationNode, EvidenceSpan, Merge } from '../shared/types';
 import { useEvent } from '../shared/useEvent';
 import { newMerged, type NodeMap } from './drawn';
@@ -58,8 +59,14 @@ export function useMerge({ workspace, activeNodeId, generating, openNode, visit,
       .map(({ sourceId }) => [sourceId, { ...saved[sourceId], lockedBy: saved[sourceId].lockedBy ?? WRITING }]);
     return { [drawn.node.id]: drawn.node, ...saved, ...Object.fromEntries(held) as NodeMap };
   }, [drawn, saved]);
+  const parents = useMemo(() => parentIds(nodes), [nodes]);
 
   const load = useEvent(async (sources: MergeSession['sources'], recent?: number[], before?: MergeSession) => {
+    if (sources.some(node => parents.has(node.id))) {
+      if (before) setSession({ ...before, error: LEAF_ONLY });
+      else onError(LEAF_ONLY);
+      return;
+    }
     if (recent && !before?.recipient?.ready) return;
     reading.current?.abort();
     const mine = new AbortController();
@@ -94,13 +101,14 @@ export function useMerge({ workspace, activeNodeId, generating, openNode, visit,
   const meet = useEvent((draggedId: string, targetId: string, action: MeetAction) => {
     const [dragged, target] = [nodes[draggedId], nodes[targetId]];
     if (!dragged || !target || draggedId === targetId || dragged.regionId !== regionId || target.regionId !== regionId) return;
+    if (parents.has(draggedId) || parents.has(targetId)) return onError(LEAF_ONLY);
     setPartnerFor(null);
     if (action === 'extend') setExtending([dragged, target]);
     else void load([dragged, target]);
   });
   // 弹窗渲染时直接看本次的图谱。useEvent 在布局完成后才换回调，只给拖动事件用。
   const why = (nodeId: string, otherId?: string) => (writing ? '上一次融合还没写完，等它好了再来'
-    : whyNot(nodes[nodeId], nodes, generating) || (otherId ? whyNot(nodes[otherId], nodes, generating) : ''));
+    : whyNot(nodes[nodeId], nodes, generating, parents) || (otherId ? whyNot(nodes[otherId], nodes, generating, parents) : ''));
   const whyOnDrag = useEvent(why);
   const rules = useMemo<MeetRules>(() => ({ why: whyOnDrag, onMeet: meet }), [whyOnDrag, meet]);
 
@@ -164,19 +172,22 @@ export function useMerge({ workspace, activeNodeId, generating, openNode, visit,
       return node.id === writing.node.id ? { kind: 'writing', count: writing.count, onStop: writing.stop }
         : { kind: 'held', result: writing.node, writing: true, onOpen: openNode, onRelease: writing.stop };
     }
+    const group = lockedBy || mergeId;
+    if (!group) return undefined;
+    const result = lockedBy ? list.find(other => other.mergeId === group) : node;
+    const reason = result && parents.has(result.id) ? `「${result.title}」有子节点，请先处理子节点再消解融合。` : undefined;
     if (lockedBy) {
-      return { kind: 'held', result: list.find((other) => other.mergeId === lockedBy), onOpen: openNode, onRelease: () => void release(lockedBy) };
+      return { kind: 'held', reason, result, onOpen: openNode, onRelease: () => void release(lockedBy) };
     }
-    if (!mergeId) return undefined;
     // 有没有消解以图上为准：别的窗口也可能消解
-    const active = list.some((other) => other.lockedBy === mergeId);
+    const active = list.some((other) => other.lockedBy === group);
     return {
-      kind: 'born', merge: !stale && known ? {
+      kind: 'born', reason, merge: !stale && known ? {
         ...known, active,
         sources: known.sources.map((source) => source.title === null ? source : {
           ...source, title: nodes[source.nodeId]?.title ?? source.title,
         }),
-      } : undefined, onVisit: visit, onDissolve: () => void release(mergeId),
+      } : undefined, onVisit: visit, onDissolve: () => void release(group),
     };
   }
 

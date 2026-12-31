@@ -1,12 +1,5 @@
-import type { FigureSpec, Params } from '../interactive/contract';
-import type { FigureState } from '../interactive/state';
+type Params=Record<string,number>;
 
-/** 只允许离线播放器认识的公开字段，不序列化会话、TimelineStep、StudyFact 或播放器实例。 */
-export interface JourneyFigure {
-  version: number;
-  spec: FigureSpec;
-  state: FigureState;
-}
 export interface JourneyChapter {
   /** 仅由公开材料编排器分配。不得填写应用数据库内部标识。 */
   publication?: { code: string; revision: number; provenance: string; basis: string[] };
@@ -24,7 +17,6 @@ export interface JourneyChapter {
   readings?: string[];
   baselineReadings?: string[];
   time?: number;
-  figure?: JourneyFigure;
   notes?: string[];
   /** 仅指向此文件已公开的更早章节，编号从 1 起。 */
   references?: number[];
@@ -35,8 +27,6 @@ export interface JourneyEntry {
   guesses?: { choice: number; seen: boolean }[];
   revealed?: boolean;
   notes?: string[];
-  simulation?: FigureState;
-  observations?: { params: Params; time: number; seen: boolean; reading?: string }[];
 }
 export interface Journey {
   format: 'mindnova-journey';
@@ -47,12 +37,11 @@ export interface Journey {
   progress?: { index: number; entries: JourneyEntry[]; copyId?: string };
 }
 export function packet(chapters: JourneyChapter[], progress?: Journey['progress']): Journey {
-  const figures = chapters.some(c => c.figure);
   const exercises = chapters.some(c => c.correct !== undefined);
   return {
     format: 'mindnova-journey', version: 1,
-    resources: ['text/1', ...(figures ? ['mindnova-player/1'] : [])],
-    actions: ['view','predict','annotate','branch','save', ...(exercises ? ['attempt'] : []), ...(figures ? ['simulate'] : [])],
+    resources: ['text/1'],
+    actions: ['view','predict','annotate','branch','save', ...(exercises ? ['attempt'] : [])],
     chapters, progress,
   };
 }
@@ -83,7 +72,7 @@ export function staticJourney(data: Journey) {
     const text = [
       c.publication?.provenance, c.text, c.fork, ...(c.options?.map((_, n) => choiceText(c,n)) ?? []),
       c.baseline && '初值　' + values(c.baseline), c.baselineReadings?.join('　'),
-      c.figure?.spec.goal, c.notes?.join('\n'),
+      c.notes?.join('\n'),
     ].filter(Boolean).join('\n\n');
     const answer = [outcome(c), c.publication?.basis.join(' · ')].filter(Boolean).join('\n\n');
     return '<details id="chapter-' + (i+1) + '"><summary>' + (i + 1) + ' · ' + escapeText(c.label) + '</summary><p>'

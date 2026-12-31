@@ -29,10 +29,11 @@ class ConnectionCheck:
 
 class SettingsService:
     def __init__(self, store: ModelSettingsStore, client_factory: Callable[[ModelSettings], LLMClient],
-                 read_catalog: CatalogReader | None = None):
+                 read_catalog: CatalogReader | None = None, *, real_only: bool = False):
         self.store = store
         self.client_factory = client_factory
         self.read_catalog = read_catalog
+        self.real_only = real_only
 
     def current(self) -> ModelSettings:
         return self.store.load()
@@ -63,6 +64,8 @@ class SettingsService:
                 raise ConflictError("另一窗口已修改模型，请重新加载设置再操作", "profiles_changed")
         current = snapshot.chat.settings
         if provider == "fake":
+            if self.real_only:
+                raise ValueError("请先连接对话模型")
             return replace(current, provider="fake")
         cleaned = ModelSettings(provider, model.strip(), base_url.strip().rstrip("/"), None)
         return replace(cleaned, api_key=bound_key(self.store, current, cleaned.base_url, api_key))

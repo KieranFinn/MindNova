@@ -104,8 +104,28 @@
 }
 .composer .intent-ghost::placeholder { color: var(--muted); }
 .intent-map { position: relative; }
+.intent-swipe {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  z-index: var(--z-popover);
+  padding: var(--s-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-full);
+  box-shadow: 0 2px 10px var(--shadow);
+  background: var(--card);
+  color: var(--ink-soft);
+  font-size: var(--f-13);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.intent-swipe span { padding: var(--s-6) var(--s-12); border-radius: inherit; }
+.intent-swipe[data-action=accept] span:first-child { color: var(--accent); background: var(--accent-soft); }
+.intent-swipe[data-action=reject] span:last-child { color: var(--danger); background: var(--danger-soft); }
 .intent-shortcut {
   position: absolute;
+  white-space: pre-line;
   z-index: var(--z-popover);
   pointer-events: none;
   text-align: center;

@@ -8,6 +8,7 @@ import { androidDocument, nativeShell, packagedDocument, send, tellNative } from
  * 开发时在浏览器里打开没有外壳，这里就什么都不做。
  */
 type ShellMessage =
+  | { kind: 'companion'; state: import('../features/companion/window').CompanionState | null }
   | { kind: 'drag' }
   | { kind: 'saveInteractive'; name: string; text: string }
   | { kind: 'backup' }
@@ -30,10 +31,24 @@ export type ShellCommand = 'settings' | 'check-update' | 'new-region' | 'export'
 /** 没有菜单栏的系统，备份和恢复放在设置里。 */
 export const noMenuBar = Boolean(tellNative);
 export const onPhone = nativeShell === 'android';
+export const androidVersion = () => onPhone ? document.documentElement.dataset.androidVersion : undefined;
+export const canBackup = () => window === window.top && (noMenuBar || window.location.protocol === 'dmq:');
+
+/** 只有原生端确实将整库副本写入所选位置才返回 true。网页看不到备份正文或目标路径。 */
+export async function backupToFile(signal: AbortSignal): Promise<boolean> {
+  if (!canBackup()) throw new Error('请在应用里导出备份。');
+  const response = await send('/_inline/backup', { method: 'POST', signal });
+  if (response.status === 204) return false;
+  if (response.status !== 200 || (await response.text()) !== 'saved') {
+    throw new Error('没有确认备份已保存。请检查可用空间和文件权限，换个位置重试。');
+  }
+  return true;
+}
 export const inMacPreview = () => typeof document !== 'undefined' && document.documentElement.dataset.preview === 'true';
 const inMacWindow = () => typeof document !== 'undefined' && document.documentElement.dataset.shell === 'window';
 /** 主窗口载入前已标记外壳。全屏切换不改变模型策略，独立预览仍可跑隔离样例。 */
-export const realModelOnly = typeof document !== 'undefined' && document.documentElement.dataset.realModelOnly === 'true';
+export const realModelOnly = androidDocument ||
+  (typeof document !== 'undefined' && document.documentElement.dataset.realModelOnly === 'true');
 export const canReadResearch = () => inMacWindow() || packagedDocument;
 
 /** 只在打开外观设置时向 Mac 主窗口取字体族名称，绝不传给模型。 */
@@ -66,7 +81,7 @@ export function tellShell(message: ShellMessage): void {
 
 /** 按住这几块的空白处可以拖动窗口，双击放大，和系统的标题栏一样。 */
 const TITLE_BAR = '.brand-row, .conversation-header, .tools-header';
-const CONTROLS = 'button, a, input, textarea, select';
+const CONTROLS = 'button, a, input, textarea, select, .companion';
 
 export function useWindowDrag(): void {
   useEffect(() => {

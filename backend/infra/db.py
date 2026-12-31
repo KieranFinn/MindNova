@@ -20,7 +20,7 @@ from infra.schema import Base
 from infra.node_basis_schema import ensure_basis
 from infra.study_upgrade import ensure_study
 from infra.sqlite_session import SQLiteSession
-from infra.upgrade import ensure_figures, ensure_links, ensure_practices, ensure_merges, upgrade_existing_tables
+from infra.upgrade import ensure_links, ensure_practices, ensure_merges, upgrade_existing_tables
 
 # hide_parameters：数据库报错时，日志里不带出对话内容
 engine = create_async_engine(settings.database_url, hide_parameters=True)
@@ -82,35 +82,28 @@ class DBMessage(Base):
     created_at = Column(DateTime, nullable=False)
 
 
-class DBFigure(Base):
-    __tablename__ = "inline_figures"
+class DBIllustrationRun(Base):
+    __tablename__ = "illustration_runs"
+    __table_args__ = (UniqueConstraint("message_id", "variant"),)
     id = Column(String, primary_key=True)
     node_id = Column(String, nullable=False, index=True)
-    revision = Column(Integer, nullable=False)
-    version = Column(Integer, nullable=False)
-    spec = Column(Text, nullable=False)
-    state = Column(Text, nullable=False)
+    message_id = Column(String, nullable=False)
+    revision = Column(String, nullable=False)
+    variant = Column(String, nullable=False)
+    model = Column(String, nullable=False)
+    first_ms = Column(Integer)
+    total_ms = Column(Integer, nullable=False)
+    output_bytes = Column(Integer, nullable=False)
+    tokens = Column(Integer)
+    html = Column(Text)
 
 
-class DBFigureAnchor(Base):
-    """沿用旧表名以兼容已有备份，历史字段留空，只存来源及追问的插槽。"""
-
-    __tablename__ = "inline_figure_versions"
-    __table_args__ = (UniqueConstraint("message_id", "slot", name="uq_figure_slot"),)
-    figure_id = Column(String, primary_key=True)
-    version = Column(Integer, primary_key=True)
-    source = Column(String, nullable=False)
-    state = Column(Text, nullable=False, default="{}")
-    spec = Column(Text, nullable=True)
-    message_id = Column(String, nullable=True)
-    slot = Column(Integer, nullable=True)
-
-
-class DBFigureEdit(Base):
-    __tablename__ = "inline_figure_edits"
-    figure_id = Column(String, primary_key=True)
-    request_id = Column(String(64), primary_key=True)
-    fingerprint = Column(String(32), nullable=False)
+class DBStudioNote(Base):
+    __tablename__ = "studio_notes"
+    seq = Column(Integer, primary_key=True)
+    request_id = Column(String, nullable=False, unique=True)
+    run_id = Column(String, nullable=False, index=True)
+    payload = Column(Text, nullable=False)
 
 
 class DBNodeSummary(Base):
@@ -349,13 +342,12 @@ async def init_db(engine_to_init: AsyncEngine | None = None) -> None:
     async with target.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await upgrade_existing_tables(conn)
-        for migrate in (ensure_links, ensure_merges, ensure_figures, ensure_practices, ensure_study, ensure_basis):
+        for migrate in (ensure_links, ensure_merges, ensure_practices, ensure_study, ensure_basis):
             await conn.run_sync(migrate)
         for statement in (
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_messages_node_seq ON messages (node_id, seq)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_messages_node_request_role ON messages (node_id, request_id, role)",
             "CREATE INDEX IF NOT EXISTS ix_messages_node_id ON messages (node_id)",
-            "CREATE INDEX IF NOT EXISTS ix_figure_anchors ON inline_figure_versions(figure_id, version) WHERE message_id IS NOT NULL",
             "CREATE INDEX IF NOT EXISTS ix_node_summaries_node_id ON node_summaries (node_id)",
         ):
             await conn.execute(text(statement))
@@ -363,6 +355,9 @@ async def init_db(engine_to_init: AsyncEngine | None = None) -> None:
             text("UPDATE messages SET status = 'interrupted' WHERE status = 'generating'")
         )
         await conn.execute(text("DELETE FROM generations"))
+        await conn.execute(text("CREATE TRIGGER IF NOT EXISTS studio_drop_notes AFTER DELETE ON illustration_runs "
+                                "BEGIN DELETE FROM studio_notes WHERE run_id=OLD.id; END"))
+        await conn.execute(text("DELETE FROM illustration_runs WHERE message_id NOT IN (SELECT id FROM messages)"))
         # 上次正做到一半就退出了：说不清模型收没收费，如实写成未知，不替人重发
         await conn.execute(text("UPDATE operation_requests SET state = 'unknown' WHERE state = 'running'"))
         await conn.execute(text("DELETE FROM operation_requests WHERE created_at < datetime('now', '-30 days')"))

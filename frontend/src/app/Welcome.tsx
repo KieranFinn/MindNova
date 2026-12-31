@@ -1,3 +1,4 @@
+import { Companion } from '../features/companion/Companion';
 import { useStore } from 'zustand';
 import { Hint } from '../shared/Hint';
 import { isSubmitKey } from '../shared/keyboard';
@@ -42,7 +43,7 @@ export function Welcome({ loading, error, app, panes, onRetry }: WelcomeProps) {
   return <main className="welcome-panel">
     <header className="conversation-header">
       {!app.firstUse && <PaneButton side="left" panes={panes} />}
-      {onPhone && <div className="phone-brand"><Logo />MindNova</div>}
+      {onPhone ? <div className="phone-brand"><Companion active={panes.drawer!=='left'}/>MindNova</div> : <Companion/>}
       {!app.firstUse && <PaneButton side="right" panes={panes} />}
     </header>
     {loading ? <Thinking late label="正在打开…" /> : error ? (
@@ -54,9 +55,11 @@ export function Welcome({ loading, error, app, panes, onRetry }: WelcomeProps) {
     ) : settings && app.needsModel ? (
       <section className="welcome-content first-connection" aria-labelledby="connect-title">
         <h1 id="connect-title">连接模型</h1>
+        {onPhone && <p className="panel-description setup-note">还没有可用的对话模型。保存连接后就可以提问。</p>}
         {settings.locked ? <p className="warning-banner" role="alert">
           {settings.problem ?? '模型由启动环境指定。请检查模型与密钥设置，或取消 LLM_PROVIDER 后重新打开。'}
         </p> : <FirstConnection settings={settings} onSaved={app.setSettings} first />}
+        {onPhone && <button className="text-button backup-entry" type="button" onClick={() => app.setSettingsOpen('storage')}>从备份恢复</button>}
       </section>
     ) : (
       <form className="welcome-content" onSubmit={event => { event.preventDefault(); send(); }}>
@@ -74,11 +77,11 @@ export function Welcome({ loading, error, app, panes, onRetry }: WelcomeProps) {
         {!settings ? <ModelPending retry={app.retrySettings} /> : <div className="first-info">
           <Hint id="welcome.about" inline>{onPhone ? '提问后创建研究区域' : '回车提问，自动创建研究区域。'}</Hint>
           <button className="text-button" type="button" onClick={() => app.setSettingsOpen(realModelOnly ? 'model' : true)}>
-            {app.offline ? '离线演示 · 占位回答' : settings.model + (local ? ' · 本机服务' : realModelOnly ? '' : ' · 可能收费')}
+            {app.offline ? '离线演示 · 占位回答' : settings.model + (onPhone ? '' : local ? ' · 本机服务' : realModelOnly ? '' : ' · 可能收费')}
           </button>
-          {prediction && !prediction.local && <button type="button" className="text-button"
+          {!onPhone && prediction && !prediction.local && <button type="button" className="text-button"
             title={prediction.note} onClick={() => app.setSettingsOpen('intent')}>· 回答后最多预测一次</button>}
-          {realModelOnly && (!local || (prediction && !prediction.local)) && <span>· 可能收费</span>}
+          {!onPhone && realModelOnly && (!local || (prediction && !prediction.local)) && <span>· 可能收费</span>}
         </div>}
       </form>
     )}

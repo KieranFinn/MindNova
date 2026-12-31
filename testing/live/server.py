@@ -11,6 +11,7 @@ from starlette.responses import Response
 from starlette.staticfiles import StaticFiles
 
 from testing.live.guard import Budget, MODEL, ORIGIN, guard
+from testing.recording.bundle import SCENARIOS, load
 from testing.runner.engine import follow_parent
 
 
@@ -21,14 +22,13 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--ledger")
     source.add_argument("--recording")
-    parser.add_argument("--scenario", choices=["roots", "analysis", "discovery", "figures", "figure-extras", "figure-focus", "figure-grounded"], required=True)
+    parser.add_argument("--scenario", choices=SCENARIOS, required=True)
     parser.add_argument("--rate", type=float, default=0)
     args = parser.parse_args()
     follow_parent(os.getppid())
     secret = os.environ.pop("LIVE_HEADER")
     folder = Path(args.pages).parent.parent
     if args.recording:
-        from testing.recording.bundle import load
         from testing.recording.replay import Playback, ReplayTransport
         from testing.runner.probe import Probe, guard_network
 
@@ -52,15 +52,6 @@ def main():
     from domain.model_settings import ModelSettings
     from infra import llm_client
     from infra.settings_store import FileModelSettingsStore
-
-    if args.recording and args.scenario == "figures":
-        from testing.recording.figure_prompts import use_recorded_descriptions
-        use_recorded_descriptions()
-
-    if args.recording and args.scenario == "figure-focus":
-        # 原样还原核算提示加入前的请求和原始错误文本，只限该离线历史样本。仍逐项核对指纹。
-        from services import figure_explanations, figure_prompt
-        figure_explanations.prepare = figure_prompt.prepare
 
     def connection():
         return FileModelSettingsStore(

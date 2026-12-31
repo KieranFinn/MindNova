@@ -1,5 +1,10 @@
 .conversation-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .conversation-header { display: flex; align-items: center; gap: var(--s-8); height: var(--header); flex: 0 0 auto; padding: 0 var(--s-24); border-bottom: 1px solid var(--line); }
+/* 两边等宽，标志落在正中，和下面的正文同一条中线。当前标题一半都放不下时，才让标志向右让一点。 */
+.conversation-header { --tail: 72px; }
+.conversation-header:has(.capsule-return) { --tail: 210px; }
+.header-side { display: flex; flex: 1 1 0; align-items: center; gap: var(--s-8); min-width: min(calc(var(--title-room, 0px) + 40px), calc(100% - 72px - 2 * var(--s-8) - var(--tail))); }
+.header-side:last-child { justify-content: flex-end; min-width: max-content; }
 .conversation-title { flex: 1; min-width: 0; margin-left: calc(-1 * var(--s-8)); }
 .path-row { display: flex; align-items: center; }
 .path-all { position: relative; flex: none; align-self: stretch; border-radius: var(--r-6); color: var(--accent); background: var(--accent-soft); line-height: 1; font-weight: 650; }
@@ -29,6 +34,9 @@
 .icon-button.pane-switch:hover, .pane-switch[aria-expanded="false"] { color:var(--accent); }
 .conversation-header .regions-button { margin-left:calc(-1 * var(--s-8)); }
 .conversation-header .tools-button { margin-right:calc(-1 * var(--s-8)); }
+.reading-return { display: flex; align-items: center; gap: var(--s-8); padding: var(--s-4) var(--s-16); border-bottom: 1px solid var(--line); background: var(--side); }
+.reading-return button { flex: none; }
+.reading-return span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--f-12); color: var(--ink-soft); }
 .source-banner { display: flex; align-items: center; justify-content: space-between; gap: var(--s-12); padding: var(--s-8) var(--s-24); border-bottom: 1px solid var(--line); background: var(--side); color: var(--ink-soft); font-size: var(--f-12); }
 .source-banner span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .source-banner button { flex: 0 0 auto; padding: var(--s-2) var(--s-8); border-radius: var(--r-6); color: var(--accent); }
@@ -72,10 +80,10 @@
 .confirm-link { display: flex; align-items: center; justify-content: space-between; gap: var(--s-12); width: min(var(--measure), calc(100% - 2 * var(--s-24))); margin: 0 auto var(--s-12); padding: var(--s-8) var(--s-16); border: 1px dashed var(--accent); border-radius: var(--r-10); background: var(--accent-soft); font-size: var(--f-13); line-height: 1.6; overflow-wrap: anywhere; }
 .confirm-link p { margin: 0; }
 /* 这一问会带上什么：输入框上方的一行，点开看细目 */
-.context-bar { flex: 0 0 auto; padding: var(--s-8) var(--s-24) 0; border-top: 1px solid var(--line); }
-.context-bar:empty::before { display: block; height: calc(var(--f-12) * 1.5 + var(--s-8)); content: ""; }
+.context-bar { flex: 0 0 auto; padding: var(--s-2) var(--s-24) 0; border-top: 1px solid var(--line); }
+.context-bar:empty::before { display: block; height: var(--s-24); content: ""; }
 .context-bar > * { width: min(var(--measure), 100%); margin-right: auto; margin-left: auto; }
-.context-bar + .composer { padding-top: var(--s-8); border-top: 0; }
+.context-bar + .composer { padding-top: var(--s-4); border-top: 0; }
 
 .composer { flex: 0 0 auto; padding: var(--s-16) var(--s-24); border-top: 1px solid var(--line); }
 .composer > * { width: min(var(--measure), 100%); margin-right: auto; margin-left: auto; }

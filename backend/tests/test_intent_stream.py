@@ -7,7 +7,6 @@ from uuid import uuid4
 import pytest
 
 from domain.intent import Plan, combined
-from infra.llm_client import _SINGLE_CALL
 from services.intent_stream import IntentStream
 from services.local_prompt import LocalPrompt, Material
 from tests.test_intent import Model, ROOT, start, use_model, QUESTION, ANSWER, COMPLETION
@@ -33,7 +32,7 @@ def test_chunk_utf8_json_surrogates_only_displays_closed_titles():
     assert not with_thinking
 
 
-def test_distinct_outputs_and_single_attempt_guards():
+def test_distinct_outputs_and_missing_directions():
     plan = Plan(with_first=True,with_directions=True,limit=2)
     rows = [dict(title=t,question=q) for t,q in [
         ("已建","另一个？"), ("重复",QUESTION), ("重复三",COMPLETION), ("分支","具体一点？"), ("方向","如何选择？"),
@@ -42,7 +41,6 @@ def test_distinct_outputs_and_single_attempt_guards():
                       asked=(QUESTION,),children=("已建",))
     assert result.completion == COMPLETION and result.first == "具体一点？"
     assert [item.title for item in result.branches] == ["方向","边界"]
-    assert all("INTENT_"+task+"_JSON\n" in _SINGLE_CALL for task in ("NAME","OPENING","COMBINED","CHAT","BRANCH","BRANCHES"))
     assert combined("branch",dict(completion=COMPLETION),Plan(with_directions=True)).missing == ("branches",)
 
 

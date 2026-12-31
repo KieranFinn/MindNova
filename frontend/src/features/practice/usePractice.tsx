@@ -1,14 +1,15 @@
+import { onPhone } from '../../shared/shell';
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useEvent } from '../../shared/useEvent';
 import { ApiError, isLost } from '../../shared/api/core';
 import { generatePractice, type Advance } from '../../shared/api/practice';
 import { preferences } from '../../shared/preferences';
-import { onPhone } from '../../shared/shell';
+import { automationMode } from '../../shared/automation';
 import type { Message } from '../../shared/types';
-import { AnalysisSettings, Disclosure } from '../analysis/AnalysisAccess';
+import { AnalysisSettings } from '../analysis/AnalysisAccess';
 import { TaskElapsed, useBackgroundAction } from '../analysis/BackgroundTasks';
 import { useConnection } from '../interactive/conversation';
-import { stage, type Practice } from './model';
+import { type Practice } from './model';
 import { keepPracticeInView, PracticeCard } from './PracticeCard';
 import { focusPractice } from './sync';
 import { paused, recipient } from './preferences';
@@ -18,12 +19,11 @@ import './practice.css';
 type More = { row:Practice; plan?:Advance };
 type Origin = { stopPreload?:()=>void; continuous?:boolean };
 const supplementPhase = '正在准备新例子，当前题可以继续。';
-const supplementPaths = '正在为新例子准备图解路径…';
 
 /** 已有练习只定位。生成由主动操作或成功保存的真实作答触发，不从挂载、预览或恢复调用模型。 */
 export function usePractice(message:Message, drawing:boolean) {
   const settings = useContext(AnalysisSettings);
-  const { practice,book,held,ask,cases } = useConnection();
+  const { practice,book,held,ask } = useConnection();
   const index = useSyncExternalStore(practice.subscribe,()=>practice.forMessage(message.id,message.revision ?? ''));
   const entries = index.entries;
   const latest = entries?.[0];
@@ -46,11 +46,9 @@ export function usePractice(message:Message, drawing:boolean) {
     if (latest) {
       const session = practice.read(latest);
       if (!session.get().error) void session.load();
-      if (book.attached(message.id).length) void cases.load(latest,true);
     }
-    if (book.attached(message.id).length) void book.load();
   });
-  const adding = access.running && (access.phase===supplementPhase || access.phase===supplementPaths);
+  const adding = access.running && access.phase===supplementPhase;
   const automatic = adding && !!origin.current?.continuous;
   const id = useId();
   const anchor = useRef<HTMLButtonElement>(null);
@@ -72,7 +70,7 @@ export function usePractice(message:Message, drawing:boolean) {
       choose(latest.id);
     }
   });
-  const note = drawing ? '正在生成这条回答的图解，完成后可按新图出题。' : !index.ready ? '正在读取本机练习…' : !ask ? '请等当前回答结束。' :
+  const note = drawing ? '等待图解完成' : !index.ready ? '正在读取本机练习…' : !ask ? '请等当前回答结束。' :
     access.target?.note ?? '正在读取出题模型…';
   const supplement = (access.target?.note ?? note)
     .replace('不发送作答记录','另带至多两个考点与出题方向，不发个人选项、成绩或用时');
@@ -96,7 +94,7 @@ export function usePractice(message:Message, drawing:boolean) {
   const start = useEvent(async (more?:More) => {
     if (!available || !index.ready || access.running || !message.revision) return;
     if (more && (latest?.id!==more.row.id || entry?.id!==more.row.id || practice.read(entry).get().row!==more.row ||
-        !(more.plan ? settings?.version===access.target?.version && !!recipient(settings) && !paused(more.row.id)
+        !(more.plan ? automationMode()==='explore' && settings?.version===access.target?.version && !!recipient(settings) && !paused(more.row.id)
           : more.row.extendable))) return;
     const here = origin.current;
     if (!here) return;
@@ -113,7 +111,7 @@ export function usePractice(message:Message, drawing:boolean) {
         previousId:latest?.id,modelVersion:work.version,
         refill:more ? {count:more.row.items.length,revision:more.row.revision,automatic:!!more.plan,
           ...(more.plan ?? {scope:'focus_once' as const})} : undefined,
-      },work.signal,()=>work.progress(more ? supplementPaths : '正在准备图解路径…'));
+      },work.signal);
       if (row.nodeId!==message.nodeId || row.messageId!==message.id || row.sourceRevision!==message.revision) {
         throw new Error('原回答已变动，请重新读取。');
       }
@@ -130,14 +128,8 @@ export function usePractice(message:Message, drawing:boolean) {
         }
       } else if (origin.current===here && more) {
         await practice.read(more.row).append(row);
-        if (origin.current===here && book.attached(message.id).length) void cases.load(row,true);
       } else if (origin.current===here) {
-        cases.back(message.id);
         practice.attach(row);
-        if (book.attached(message.id).length) {
-          void cases.load(row);
-          void book.load();
-        }
         choose(row.id);
         const source = latest ? host.current : anchor.current;
         const rect = source?.getBoundingClientRect();
@@ -164,25 +156,25 @@ export function usePractice(message:Message, drawing:boolean) {
   });
   const trigger = (!held || entry) && <>
     <button ref={anchor} className="text-button illustration-trigger" type="button"
-      aria-describedby={first && !access.running ? id : undefined}
+      aria-describedby={!onPhone && first && !access.running ? id : undefined}
       title={entry && !access.running ? '查看这条回答的练习' : index.error ? '重新读取本机练习' : undefined}
       disabled={access.running ? access.stopping : first && (!available || !index.ready)}
       onClick={()=>{
-        if (access.running) access.stop();
+        if (access.waiting) access.check();
+        else if (access.running) access.stop();
         else if (entry) { focusPractice(entry.nodeId,entry.id); locate(n=>n+1); }
         else if (index.error) void practice.load();
         else void start();
-      }}>{access.running ? access.stopping ? '正在停止…' : adding ? '停止补题':'停止生题' : entry ? '查看练习' : index.error ? '重读练习' : '生题'}</button>
+      }}>{access.waiting ? '核对生题回执' : access.running ? access.stopping ? '正在停止…' : adding ? '停止补题':'停止生题' : entry ? '查看练习' : index.error ? '重读练习' : '生题'}</button>
     {!onPhone && first && !access.running && <span role="tooltip" id={id} className="illustration-cost">{note}</span>}
   </>;
-  const feedback = access.running
+  const feedback = access.waiting ? <div className="answer-scene-progress" role="status">{access.phase}</div> : access.running
     ? <div className="answer-scene-progress">
-        <span role="status" title={automatic ? supplement : undefined}>
+        <span role="status" title={!onPhone && automatic ? supplement : undefined}>
           {access.stopping ? '正在停止…' : automatic ?
-            (access.phase===supplementPaths ? '正在关联图解…' : '正在准备下一批题…') : access.phase}
+            '正在准备下一批题…' : access.phase}
         </span>
         <TaskElapsed startedAt={access.startedAt} />
-        {!automatic && (adding ? <span className="practice-muted">{supplement}</span> : <Disclosure target={access.target} id={id} />)}
       </div>
     : (access.error || access.cancelled) && <div className="answer-scene-error" role={access.cancelled?'status':'alert'}>
         {access.error || '已停止生题。'}
@@ -195,22 +187,9 @@ export function usePractice(message:Message, drawing:boolean) {
       advance={prior===entry.id ? advance : undefined} previous={entry.id===latest?.id ? previous : undefined}
       frozen={held} next={enabled ? async()=>{ await start(); } : undefined}
       refill={enabled ? (row,plan)=>start({row,plan}) : undefined}
-      status={feedback} stop={access.running && !access.stopping ? access.stop : undefined}
+      status={feedback} stop={access.running && !access.stopping && !access.waiting ? access.stop : undefined}
       busy={access.running} adding={adding} note={note} supplement={supplement} cancelExtra={cancelExtra}
       modelVersion={access.target?.version} jump={jump} />
   </div>;
-  const linked = useEvent((reveal:boolean) => {
-    if (!entry) return;
-    const row = practice.read(entry).get().row;
-    void cases.load(entry,true);
-    if (!row || !reveal) return;
-    const { order,answers,misses } = stage(row.items,row);
-    const last = misses[misses.length-1];
-    if (last===undefined) return;
-    const index = order.slice(0,row.cursor).lastIndexOf(last);
-    if (index>=0) cases.show(row,last,answers[index],index+1,'auto');
-  });
-  const hint = first && !access.running && !held ? note : undefined;
-  const notice = onPhone && hint ? { id, hint, recipient: hint === access.target?.note ? access.target.recipient : undefined } : undefined;
-  return { trigger, hint, notice, running:access.running,status:entry ? null : feedback,content,linked,hasPractice:!!entry };
+  return {trigger,running:access.running,status:entry ? null : feedback,content};
 }

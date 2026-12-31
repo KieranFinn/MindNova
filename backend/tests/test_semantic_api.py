@@ -7,6 +7,7 @@ from sqlalchemy import text
 
 from app.main import app
 from infra.db import get_db
+from tests.legacy_graph import legacy_graph_client as client
 from tests.http_helpers import ask, new_region
 from tests.test_relations_api import everything, find, root, training
 

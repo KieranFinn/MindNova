@@ -1,8 +1,9 @@
-import { sidebarHidden, windowHidden } from '../../shared/shell';
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { AppModel } from '../../app/useApp';
 import { lightStyle, useLights, type Edge, type Light } from './lights';
 import './sideLights.css';
+import { sidebarHidden, windowHidden } from '../../shared/shell';
+import { useLamp } from '../companion/signals';
 
 export function EdgeGlow({ side, light }: { side:Edge; light:Light }) {
   return <span aria-hidden="true" className="suggestion-light" data-edge={side}
@@ -19,16 +20,16 @@ export function SideLights({ app }: { app:AppModel }) {
   const timers = useRef<Partial<Record<Edge,number>>>({});
   const left = inspiration.offer?.id;
   const right = intentEngine.mapNotice;
-  const blocked = !!(app.settingsOpen || app.replaying || app.graphFull || app.drawer || app.search || app.drag.held);
+  const blocked = !!(app.settingsOpen || app.replay || app.graphFull || app.drawer || app.search || app.drag.held);
   const folded = app.sides.folded;
-  useEffect(() => {
+  useLayoutEffect(() => {
     setLit({});
     return () => {
       Object.values(timers.current).forEach(clearTimeout);
       timers.current = {};
     };
   }, [node,region,blocked]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!lit.left && !lit.right) return;
     const stopVisible = () => {
       for (const side of ['left','right'] as const) {
@@ -41,7 +42,8 @@ export function SideLights({ app }: { app:AppModel }) {
     window.addEventListener('resize',stopVisible);
     return () => window.removeEventListener('resize',stopVisible);
   },[lit,folded.left,folded.right]);
-  useEffect(() => {
+  // 和首条可展示的变动一起绘制，不能等标题动画或整批预测结束。
+  useLayoutEffect(() => {
     function notify(side:Edge, key?:string) {
       const id = side + '/' + key;
       if (!key || seen.current.has(id)) return;
@@ -68,6 +70,8 @@ export function SideLights({ app }: { app:AppModel }) {
     notify('left',left);
     notify('right',right);
   }, [region,nodes,workspace.nodesLoading,blocked,lights,left,right]);
+  useLamp('left','left',blocked ? undefined : lit.left?.light, lit.left?.id);
+  useLamp('right','right',blocked ? undefined : lit.right?.light, lit.right?.id);
   if (blocked) return null;
   return <>{(['left','right'] as const).map(side => {
     const flash = lit[side];

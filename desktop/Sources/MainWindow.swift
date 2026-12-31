@@ -187,7 +187,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
                   !name.contains("/"), !name.contains(":"), !name.contains("\\"),
                   name.rangeOfCharacter(from: .controlCharacters) == nil else { return }
             guard text.utf8.count <= 1_048_576 else {
-                exportFailure("交互文件超过 1 MiB，未导出", "原内容仍保留在对话里。可以分开导出各张图解。")
+                exportFailure("交互文件超过 1 MiB，未导出", "原内容仍保留在对话里。请减少导出内容后重试。")
                 return
             }
             let data = Data(text.utf8)

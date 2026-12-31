@@ -2,6 +2,11 @@ import { expect, type Page } from '@playwright/test';
 import { currentTitle, openRegions } from './helpers';
 import type { LocalIntent } from '../src/shared/types';
 
+/** 彩蛋默认不醒。核对灯与桌宠同步时直接从已唤醒的状态开始。 */
+export const awake = (page: Page) => page.addInitScript(() => {
+  localStorage.setItem('mindnova.companion.v1', JSON.stringify({ awake: true }));
+});
+export const pet = (page: Page) => page.locator('.companion-visual');
 const options = (page: Page) => page.getByText('高级设置', { exact: true });
 const revision = (n: number) => n.toString().padStart(32, '0');
 const place = (page: Page) => page.getByRole('region', { name: '本机模型' });

@@ -69,9 +69,8 @@ class StudyStore(Protocol):
 # 回放锚点单独存放，只保留类型，撤回或删掉材料不会从此处恢复题干和参数。
 LABELS = {
     "practice.created": "生成练习", "practice.answered": "作答", "practice.hint": "查看提示",
-    "practice.disputed": "标记存疑", "practice.case": "查看案例", "practice.revealed": "查看解析",
-    "figure.predicted": "验证预测", "figure.created": "生成图解", "figure.experiment": "调整参数", "figure.revision": "更新图解",
-    "figure.case": "切换案例", "figure.checkpoint": "保存现场",
+    "practice.disputed": "标记存疑", "practice.revealed": "查看解析",
+    "studio.checkpoint": "保存图解步骤", "studio.prediction": "验证预测", "studio.review": "练习复看",
     "card.related": "关联知识", "card.unlinked": "撤销知识关联",
     "card.revised": "修订知识卡", "card.accepted": "采纳知识卡", "card.restored": "恢复知识卡",
     "card.locked": "更新卡片保护", "chat.sent": "提出问题",

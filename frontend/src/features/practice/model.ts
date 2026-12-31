@@ -19,7 +19,7 @@ export type Practice = Entry & Deck & Progress & {
 export type Change = { type:'pick'; choice:number } | { type:'retry'|'hint'|'reveal' } |
   { type:'dispute'; question:number };
 export type Save = {
-  requestId:string; kind:Change['type']; questionId?:string; optionId?:string; caseId?:string; caseStep?:number;
+  requestId:string; kind:Change['type']; questionId?:string; optionId?:string;
 };
 
 export function checkDeck(deck:Deck) {

@@ -11,6 +11,7 @@
 .star-switch > button:nth-child(-n+2)[aria-pressed=true] { border-bottom-color:currentColor; }
 .star-switch svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.45; }
 .star-switch button:nth-child(-n+2) circle { fill:currentColor; }
+.star-switch button[data-direction=down] svg { rotate:90deg; }
 .star-sizing { padding:calc(var(--s-6) / 2); border-radius:var(--r-10); margin-left:auto; background:var(--soft); }
 .star-sizing button { border:0; padding:var(--s-4) calc(var(--s-12) - 1px); border-radius:calc(var(--r-6) + 1px); font-weight:500; }
 .star-sizing button[aria-pressed=true] { color:var(--ink); background:var(--card); box-shadow:0 1px 3px var(--shadow); }
@@ -128,7 +129,7 @@
     transition-delay:105ms;
   }
   .stellar .graph-canvas:not([data-node-dragging]) .star-spot:hover .graph-node > :is(strong, span, svg) { opacity:1; transition:opacity .12s .22s; }
-  .stellar .graph-canvas:not([data-node-dragging]) .star-spot:hover .intent-shortcut { display:block; }
+  .stellar .graph-canvas:not([data-node-dragging]) .star-spot[data-tip]:hover .intent-shortcut { display:block; }
 }
 @media (prefers-reduced-motion:no-preference) {
   .star-spot.busy .graph-node { animation:star-pulse 1.5s ease-in-out infinite; }

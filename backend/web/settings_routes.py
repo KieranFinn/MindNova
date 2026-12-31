@@ -9,13 +9,14 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Res
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 
-from app.deps import get_database_path, get_operations, get_profile_service, get_settings_service
+from app.deps import get_database_path, get_operations, get_profile_service, get_region_service, get_settings_service
 from app.deps_study import get_embedded_intent
 from domain.model_profiles import ID, ModelProfiles
 from services.drafts import Drafts
 from services.embedded_intent import EmbeddedIntent
 from services.operations import Operations, Settle
 from services.profile_service import ProfileService
+from services.region_service import RegionService
 from services.settings_service import ConnectionCheck, SettingsService
 from web.errors import api_errors, http_error
 from web.run_task import run_task
@@ -76,9 +77,16 @@ async def get_model_settings(
     return _response(service, include_version, local)
 
 
-@router.get("/storage", response_model=StorageResponse)
-async def get_storage(database: str = Depends(get_database_path)):
-    return StorageResponse(database=database)
+@router.get("/storage", response_model=StorageResponse, response_model_exclude_none=True)
+async def get_storage(
+    response: Response, database: str = Depends(get_database_path), usage: bool = False,
+    service: RegionService = Depends(get_region_service),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        return StorageResponse(database=database, usage=await service.storage_usage() if usage else None)
+    except OSError:
+        raise HTTPException(503, "暂时无法读取本机占用，请刷新重试。") from None
 
 
 @router.put("/model", response_model=ModelSettingsResponse, response_model_exclude_none=True)
@@ -122,6 +130,8 @@ def _response(service: SettingsService, include_version: bool, local: EmbeddedIn
         model=settings.model,
         base_url=settings.base_url,
         key_origins=service.key_origins(),
+        # 判断当前实际对话模板，不能拿同一服务上其他模板的可用状态代替。
+        chat_ready=(settings.provider != "fake" and settings.ready) if service.real_only and include_version else None,
         local_intent=LocalResponse.model_validate(local.status()) if local and include_version else None,
         intent_source=state.intent_source if include_version else None,
         locked=state.locked,
@@ -201,25 +211,3 @@ def _public(state: ModelProfiles) -> ProfilesResponse:
         intent_source=state.intent_source,
         locked=state.locked, problem=state.problem,
     )
-
-
-@router.get("/graphic-packs")
-async def graphic_catalog(request: Request):
-    library = getattr(request.app.state, "graphics", None)
-    if library is None:
-        raise HTTPException(404, "当前环境没有可用的图形包源。")
-    return library.listing()
-
-
-@router.post("/graphic-packs/{key}")
-@router.delete("/graphic-packs/{key}")
-async def change_graphic_pack(key: str, request: Request):
-    library = getattr(request.app.state, "graphics", None)
-    if library is None or key not in library.catalog:
-        raise HTTPException(404, "没有这个可选图形包。")
-    try:
-        return await library.change(key, request.method == "POST")
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from None
-    except OSError:
-        raise HTTPException(503, "无法读取或保存图形包，请检查本机包源与目录权限。") from None

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { emulator, openAndroid, pickerPoint } from './android-device.mjs';
 import { htmlAnswer, htmlQuestion } from './android-html.mjs';
-import { figureAnswer, figureQuestion } from './android-figure.mjs';
+import { figureAnswer, figureQuestion, sortAnswer, sortQuestion } from './android-figure.mjs';
 import { checkText, exampleKey, localPort, modelName, questions, startModel, verify } from './android-model.mjs';
 
 const serial = 'emulator-5554';
@@ -104,7 +104,7 @@ test('文件选择器拒绝非系统窗口、禁用按钮和空坐标', () => {
   }
 });
 
-test('本机服务依次核对报告、HTML、三维讲解和练习，拒绝错引、串入其他区域和重复请求', async () => {
+test('本机服务依次核对报告、HTML、Studio 三维讲解、练习和快排，拒绝错引、串入其他区域和重复请求', async () => {
   const model = await startModel();
   try {
     assert.match(model.address, /^http:\/\/127\.0\.0\.1:\d+\/v1$/);
@@ -134,19 +134,21 @@ test('本机服务依次核对报告、HTML、三维讲解和练习，拒绝错�
     assert.deepEqual(model.counts, { denied: 1, accepted: 5, unexpected: 3 });
 
     assert.equal(await post(figureQuestion), figureAnswer);
-    const target = { question: figureQuestion, answer: figureAnswer };
-    const task = (name, extra = {}) => post(JSON.stringify({ history: [], target, ...extra }), exampleKey, name + '\n');
-    assert.equal(await task('DIAGRAM_JSON', { history: [{ question: htmlQuestion, answer: htmlAnswer }] }), 400);
-    const figure = JSON.parse(await task('DIAGRAM_JSON'));
-    assert.equal(figure.kind, 'scene');
-    assert.equal(await task('DIAGRAM_CASE_JSON', { figure: { ...figure, objects: [] } }), 400);
-    assert.deepEqual(figure.mel.steps.map(step => step.at), [0, 1, 2]);
-    const views = [{ view: 0, ...figure }];
-    const [item] = JSON.parse(await task('PRACTICE_JSON', { views })).items;
-    const exercises = [{ q: 1, question: item.prompt, answer: item.answer }];
-    const [route] = JSON.parse(await task('PRACTICE_PATHS_JSON', { views, exercises })).routes;
-    assert.deepEqual([route.q, route.view, route.answer], [1, 0, item.answer.text]);
-    assert.equal(await task('PRACTICE_PATHS_JSON', { views, exercises }), 400);
-    assert.deepEqual(model.counts, { denied: 1, accepted: 9, unexpected: 6 });
+    const scene = 'MindNova Studio Studio.scene';
+    const sort = 'MindNova Studio Studio.quickSort';
+    const task = (name, question, answer, extra = {}) => post(
+      JSON.stringify({ history: [], target: { question, answer }, summary: answer.replaceAll(/。(?!$)/g, '。 '), ...extra }), exampleKey, name);
+    const gradient = (name, data) => task(name, figureQuestion, figureAnswer, data);
+    assert.equal(await gradient(scene, { history: [{ question: htmlQuestion, answer: htmlAnswer }] }), 400);
+    assert.equal(await gradient(sort), 400);
+    assert.match(await gradient(scene), /<script>[\s\S]*Studio\.scene\([\s\S]*<\/script><\/body><\/html>$/);
+    assert.equal(await gradient(scene), 400);
+    const practice = JSON.parse(await gradient('PRACTICE_JSON\n', { summary: undefined, avoid: [] }));
+    assert.equal(practice.items[0].answer.text, '2.56');
+    assert.equal(await post(sortQuestion), sortAnswer);
+    assert.equal(await gradient(sort), 400);
+    assert.match(await task(sort, sortQuestion, sortAnswer), /Studio\.quickSort\(\{values:\[3,1,2\]/);
+    assert.equal(await task(sort, sortQuestion, sortAnswer), 400);
+    assert.deepEqual(model.counts, { denied: 1, accepted: 10, unexpected: 8 });
   } finally { await model.close(); }
 });

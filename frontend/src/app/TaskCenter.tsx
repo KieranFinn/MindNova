@@ -2,11 +2,23 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useEvent } from '../shared/useEvent';
 import { TaskElapsed, useTasks } from '../features/analysis/BackgroundTasks';
-import { clearTasks, labels, restoreTasks, stopTask, type Job } from '../features/analysis/taskRegistry';
+import { checkAgain, clearTasks, forgetReceipt, labels, restoreTasks, stopTask, type Job } from '../features/analysis/taskRegistry';
 import { Modal } from '../shared/Modal';
 import type { AppModel } from './useApp';
 
 const endings = { success: '已完成', failed: '未完成', cancelled: '已停止' };
+
+function PendingActions({ job }: { job: Job }) {
+  const [confirm, ask] = useState(false);
+  return confirm ? <div className="panel-description">
+    移除后将不再核对这次回执。它不会取消原任务，再次生成可能重复收费。
+    <button type="button" className="text-button" onClick={() => ask(false)}>保留</button>
+    <button type="button" className="text-button" onClick={() => forgetReceipt(job)}>确认移除</button>
+  </div> : <div>
+    <button type="button" className="text-button" onClick={() => checkAgain(job)}>重新核对回执</button>
+    <button type="button" className="text-button" onClick={() => ask(true)}>已自行核对，移除记录</button>
+  </div>;
+}
 
 export function TaskCenter({ app }: { app: AppModel }) {
   const tasks = useTasks();
@@ -40,7 +52,8 @@ export function TaskCenter({ app }: { app: AppModel }) {
     return () => clearTimeout(timer);
   }, [notice]);
   if (!tasks.length) return null;
-  const active = tasks.filter(job => !job.result);
+  const active = tasks.filter(job => !job.result && !job.waiting);
+  const pending = tasks.filter(job => job.waiting);
   const ended = tasks.filter(job => job.result);
   const latest = tasks[0];
   const failed = ended.filter(job => job.result?.status === "failed").length;
@@ -64,21 +77,22 @@ export function TaskCenter({ app }: { app: AppModel }) {
         {title(notice) || titles.current.get(notice.nodeId) || '后台任务'} · {labels[notice.kind]}{endings[notice.result.status]}
       </div>, app.shell.current.ownerDocument.body)}
     <button type="button" className="unsent-link task-launcher" onClick={() => { notify(undefined); show(true); }} aria-haspopup="dialog">
-      后台任务<span aria-live="polite">{active.length ? active.length + ' 项进行中' :
+      后台任务<span aria-live="polite">{active.length || pending.length ?
+        [active.length && active.length + ' 项进行中', pending.length && pending.length + ' 项待核对'].filter(Boolean).join(' · ') :
         failed && ended.length > 1 ? failed + " 项未完成" : labels[latest.kind] + (latest.result ? endings[latest.result.status] : '')}</span>
     </button>
     {open && <Modal title="后台任务" onClose={() => show(false)}>
       <p className="panel-description">切换会话后继续运行。退出应用会中断尚未保存的任务。</p>
       <div className="task-list">
-        {[...active, ...ended].map(job => {
+        {[...active, ...pending, ...ended].map(job => {
           const region = app.regions.find(r => r.id === job.regionId);
           const available = !!title(job) || (!!region && region.id !== app.activeRegionId);
           return <section className="task-item" key={job.key}>
             <div className="task-line">
               <strong>{labels[job.kind]}</strong>
-              {job.result ? <span>{endings[job.result.status]}</span> :
+              {job.waiting ? <span>待核对</span> : job.result ? <span>{endings[job.result.status]}</span> :
                 <TaskElapsed startedAt={job.startedAt} />}
-              {!job.result && <button type="button" className="text-button" disabled={job.stopping}
+              {!job.result && !job.waiting && <button type="button" className="text-button" disabled={job.stopping}
                 onClick={() => stopTask(job)}>停止</button>}
             </div>
             <button type="button" className="task-source" disabled={!available} onClick={() => void visit(job)}
@@ -87,6 +101,8 @@ export function TaskCenter({ app }: { app: AppModel }) {
             </button>
             <div className="panel-description">{job.result ? job.result.message :
               job.stopping ? '正在停止…' : job.phase}</div>
+            {!job.result && job.target?.recipient && <div className="panel-description">{job.target.recipient}</div>}
+            {job.waiting && <PendingActions job={job} />}
             {job.result?.status === 'failed' && available && <button type="button" className="text-button"
               onClick={() => void visit(job)}>回到原会话核对后重试</button>}
           </section>;
@@ -94,7 +110,7 @@ export function TaskCenter({ app }: { app: AppModel }) {
       </div>
       {!!ended.length && <button type="button" className="text-button" onClick={() => {
         clearTasks();
-        if (!active.length) show(false);
+        if (!active.length && !pending.length) show(false);
       }}>清除已结束记录</button>}
     </Modal>}
   </>;

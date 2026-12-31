@@ -102,10 +102,6 @@
 }
 .replay-finder input { width: min(20vw, 220px); }
 .replay-finder span { white-space: nowrap; }
-.replay-body .archive-board {
-  grid-area: graph; min-width: 0; overflow: auto; margin: var(--s-16) 0; padding: var(--s-16);
-  border-radius: var(--r-16); background: var(--bg);
-}
 .record-values { display: grid; gap: var(--s-4); width: 100%; }
 .record-values > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-8);
   padding: var(--s-8); border-radius: var(--r-6); background: var(--card); overflow-wrap: anywhere; }
@@ -120,7 +116,6 @@
 @media (max-width: 720px) {
   .replay-finder { order: 2; width: 100%; }
   .replay-finder input { flex: 1; }
-  .replay-body .archive-board { margin: var(--s-8); padding: var(--s-8); }
 }
 
 

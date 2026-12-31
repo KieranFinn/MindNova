@@ -24,9 +24,10 @@ def require_model_version(current: int, expected: int | None, *, started: bool =
 
 
 class ProfileService:
-    def __init__(self, store: ModelSettingsStore, probe: CapabilityProbe):
+    def __init__(self, store: ModelSettingsStore, probe: CapabilityProbe, *, real_only: bool = False):
         self.store = store
         self.probe = probe
+        self.real_only = real_only
 
     def current(self) -> ModelProfiles:
         return self.store.load_profiles()
@@ -59,6 +60,8 @@ class ProfileService:
         state = self._mutable(expected_version)
         old = state.find(profile_id)
         if provider == "fake":
+            if self.real_only:
+                raise ValueError("请先连接对话模型")
             if api_key or base_url or model:
                 raise ValueError("离线演示不需要网址、模型名和密钥")
             settings = replace(old.settings, provider="fake") if old else ModelSettings("fake", "", "")
@@ -72,7 +75,7 @@ class ProfileService:
         if old and (old.settings, old.output_limit, old.input_budget) == (settings, output_limit, input_budget):
             # 结构化检测与正式调用走同一条传输路径。切换流式后需要重新实测该路径。
             stream_changed = ("stream" in old.capabilities) != ("stream" in profile.capabilities)
-            verified = tuple(c for c in old.verified if c in capabilities and not (stream_changed and c == "structured"))
+            verified = tuple(c for c in old.verified if c in profile.capabilities and not (stream_changed and c == "structured"))
             profile = replace(profile, verified=verified)
         return self._save(state.with_profile(profile))
 
@@ -87,7 +90,10 @@ class ProfileService:
                intent_source: IntentSource | None = None) -> ModelProfiles:
         state = self._mutable(expected_version)
         for profile_id in {default_id, *tasks.values()}:
-            if not self._require(state, profile_id).settings.ready:
+            selected = self._require(state, profile_id).settings
+            if self.real_only and selected.provider == "fake":
+                raise ValueError("请为任务选择已连接的模型")
+            if not selected.ready:
                 raise ValueError("选中的模型还没有密钥，请先补齐设置")
         return self._save(replace(state, default_id=default_id, tasks=tasks,
                                   intent_source=intent_source or state.intent_source))
@@ -131,8 +137,6 @@ class ProfileClient:
     async def chat_stream(self, messages: list[LLMMessage], json_output: bool = False) -> AsyncIterator[str]:
         if "chat" not in self.profile.capabilities:
             raise LLMError("llm_unsupported", "这套模型未启用对话，请到「设置」里更换任务模型")
-        if json_output and "structured" not in self.profile.capabilities:
-            raise LLMError("llm_unsupported", "这套模型未启用结构化输出，请到「设置」里为这项任务选择支持结构化输出的模型")
         limit = self.profile.input_budget
         if limit is not None and CharTokenEstimator().estimate_messages(messages) > limit:
             raise LLMError("llm_budget", f"材料超过了这套模型的 {limit} token 输入预算，已停止发送")

@@ -3,6 +3,7 @@
 import pytest
 
 from domain.evidence import content_revision
+from tests.legacy_graph import legacy_graph_client as client
 from tests.http_helpers import ask, new_region
 from tests.test_relations_api import find, root
 from tests.test_semantic_api import endpoint, execute, rid

@@ -179,10 +179,11 @@ export function generate<T>(url: string, body: object, signal: AbortSignal, {
       if (!active()) return;
       const result = await request<Receipt>('/operations/' + requestId, 'GET', undefined, observer.signal)
         .catch(() => undefined);
-      if (!active() || (result && result.state !== 'running')) return;
+      if (!active()) return;
+      // 画面会先提交，此时回执已是做成，讲解还在写，所以先看阶段。
       const step = result?.phase;
       if (step && Object.keys(phases).includes(step)) phases[step]();
-      else timer = setTimeout(peek, 1500);
+      else if (!result || result.state === 'running') timer = setTimeout(peek, 600);
     };
     let timer = setTimeout(peek, 1200);
     try { return await response; }

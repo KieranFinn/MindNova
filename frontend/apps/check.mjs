@@ -4,6 +4,7 @@
 // 安卓只使用空白模拟器，退出时卸载本次测试包。动态分配的本机端口仅用于 WebView 和合成服务。
 // 如需固定端口，分别设置 MINDNOVA_ANDROID_WEBVIEW_PORT 和 MINDNOVA_ANDROID_MODEL_PORT。
 import { openAndroid } from './android-device.mjs';
+import { startModel, exampleKey, modelName, streamProbe } from './android-model.mjs';
 import { appReport } from './android-report.mjs';
 import { chromium, expect } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
@@ -92,8 +93,9 @@ const box = page.getByRole('textbox', { name: '输入消息' });
 // 系统键盘会异步改变 WebView 高度。真实点按前等落点稳定，切勿重试一次可能已发送的提问。
 async function press(name) {
   const button = page.getByRole('button', { name, exact: true });
-  if (phone && name === '发送') {
-    await box.blur();
+  if (phone && ['发送', '创建分支', '创建区域'].includes(name)) {
+    if (name === '发送') await box.blur();
+    else await page.locator('input:focus, textarea:focus').evaluateAll(inputs => inputs.forEach(el => el.blur()));
     await soon(button).toBeEnabled();
     await button.evaluate(element => new Promise((resolve, reject) => {
       let position = '', start = performance.now(), since = start;
@@ -133,11 +135,28 @@ const drawer = async (name) => {
   } else await soon(panel).not.toHaveClass(/drawer-open/);
 };
 
+const markdownText = '先读 $x^2$。\n\n```js\nconst row = "' + 'a'.repeat(280) + '";\n```\n\n'
+      + '**追加说明**\n\n- 分析输入\n- 检查输出\n\n'.repeat(60) + '最后一段';
+const mathText = '\\(E=mc^2\\)\n\n```python\ndef f(x):\n    return x\n```';
+const longText = '长问题' + '再长一点'.repeat(1000);
+const branchText = '光反应在哪里发生？';
+let probe;
 try {
-  await step('打开就能用，界面和引擎接上了', async () => {
+  await step('打开应用并连接隔离服务', async () => {
     await soon(page.locator('html')).toHaveAttribute('data-shell', platform);
     if (phone) {
-      await soon(page.locator('.settings-model')).toHaveText('离线演示');
+      const form = page.getByRole('region', { name: '连接模型' });
+      await soon(form).toBeVisible();
+      await soon(form.getByText('离线演示')).toHaveCount(0);
+      await picture('首次连接');
+      probe = await startModel([markdownText, mathText, longText, branchText]);
+      device.expose(probe.port);
+      await press('自定义');
+      await form.getByLabel('接口地址').fill(probe.address);
+      await form.getByLabel('API 密钥').fill(exampleKey);
+      await form.getByLabel('模型名称').fill(streamProbe);
+      await press('保存并继续');
+      await soon(page.locator('.settings-model')).toHaveText(streamProbe);
       await page.getByRole('button', { name: /创建第一个研究区域|打开区域栏|选择研究区域/ }).first().click();
     }
     const input = page.getByRole('textbox', { name: '区域名称' });
@@ -171,26 +190,24 @@ try {
           && checked.code.isConnected && checked.math.isConnected };
       };
     });
-    await send('先读 $x^2$。\n\n```js\nconst row = "' + 'a'.repeat(280) + '";\n```\n\n'
-      + '**追加说明**\n\n- 分析输入\n- 检查输出\n\n'.repeat(60) + '最后一段');
+    await send(markdownText);
     await soon(answers.last()).toContainText('最后一段');
     const { steps, retained } = await page.evaluate(() => window.checkStream());
     if (!retained) throw new Error('后文到达时公式或代码滚动位置丢失');
     if (steps < 4) throw new Error(`应该逐段出现，只看到 ${steps} 次变化`);
   });
   await step('公式和代码', async () => {
-    await send('\\(E=mc^2\\)\n\n```python\ndef f(x):\n    return x\n```');
+    await send(mathText);
     await soon(answers.last().locator('.katex')).toHaveCount(1);
     await soon(answers.last().locator('.hljs-keyword').first()).toHaveText('def');
     await picture('对话');
   });
   await step('停下来，半截还在，重新生成不重复提问', async () => {
-    // 离线回答和问题一样长；太短的话，慢的机器上还没按到“停止”就写完了
-    await box.fill(`长问题${'再长一点'.repeat(1000)}`);
+    await box.fill(longText);
     await press('发送');
-    await soon(page.locator('.streaming .markdown')).toContainText('离线回答');
+    await soon(page.locator('.streaming .markdown')).toContainText(phone ? '流式校验' : '离线回答');
     await press('停止');
-    await soon(page.locator('.message.assistant[data-status="interrupted"]')).toContainText('离线回答');
+    await soon(page.locator('.message.assistant[data-status="interrupted"]')).toContainText(phone ? '流式校验' : '离线回答');
     await press('重新生成');
     await soon(answers).toHaveCount(3);
     await soon(page.locator('.message.user')).toHaveCount(3);
@@ -200,8 +217,11 @@ try {
     await page.getByRole('textbox', { name: '分支标题' }).fill('光反应');
     await press('创建分支');
     await soon(page.locator('.breadcrumbs .current')).toHaveText('光反应');
-    await send('光反应在哪里发生？');
-    await soon(answers.last().locator('.receipt')).toContainText('来源路径 2 条消息');
+    await send(branchText);
+    const receipt = answers.last().locator('.receipt');
+    const folded = receipt.locator('> summary .receipt-toggle');
+    if (await folded.isVisible()) await folded.click();
+    await soon(receipt).toContainText('来源路径 2 条消息');
     await drawer('打开探索工具');
     await soon(page.locator('.react-flow__node')).toHaveCount(2);
     await picture('图谱');
@@ -226,7 +246,7 @@ try {
       await soon.poll(() => page.evaluate(() => innerWidth < innerHeight)).toBe(true);
     });
   }
-  await appReport({ device, step, drawer, press, picture, send, soon, phone });
+  await appReport({ probe, device, step, drawer, press, picture, send, soon, phone });
   if (!phone) {
     await step('快捷键', async () => {
       await page.keyboard.press('Escape');
@@ -241,7 +261,7 @@ try {
   }
   await step('备份，再从备份恢复，都走系统自己的选文件窗口', async () => {
     if (!phone) await press('数据与版本');
-    await press('备份对话…');
+    await press('导出完整备份');
     await saveBackup();
     if (phone) await press('关闭设置');
     else await page.keyboard.press('Escape');
@@ -264,7 +284,7 @@ try {
     if (phone) {
       await Promise.all([openBackup(), reload]);
       await soon(page.locator('html')).toHaveAttribute('data-shell', 'android');
-      await soon(page.locator('.settings-model')).toHaveText('离线演示');
+      await soon(page.locator('.settings-model')).toHaveText(modelName);
     } else await openBackup();
     await drawer('打开区域栏');
     const regions = page.getByRole('button', { name: '切换研究区域' });
@@ -281,7 +301,9 @@ try {
   if (!phone) console.log(await page.evaluate(() => document.body.innerText.slice(-600)).catch(() => '读不到页面'));
   process.exitCode = 1;
 } finally {
-  try { await step('退出后不留下东西', close); } catch (error) {
+  try { await step('退出后不留下东西', async () => {
+    try { await close(); } finally { await probe?.close(); }
+  }); } catch (error) {
     console.error(error.message);
     report(error);
     process.exitCode = 1;

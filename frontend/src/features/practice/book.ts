@@ -2,7 +2,7 @@ import { ApiError, errorText } from '../../shared/api/core';
 import { practiceById, practiceIndex, savePractice } from '../../shared/api/practice';
 import { checkPractice, stage, type Change, type Entry, type Practice, type Save } from './model';
 import { focusPractice, precedingWrite, prunePractice, recoverAttempt, releasePractice, rememberAttempt, trackPractice } from './sync';
-import { Changes } from '../interactive/session';
+import { Changes } from '../interactive/changes';
 
 type Snapshot = { row?:Practice; busy?:boolean; error?:string; conflict?:boolean; pending?:number };
 
@@ -61,7 +61,7 @@ class PracticeSession extends Changes {
     if (this.reading) this.set({row:this.value.row});
     this.reading = undefined;
   }
-  change(action:Change,caseId?:string,caseStep?:number) {
+  change(action:Change) {
     const { row,busy,error } = this.value;
     if (!row || busy || error) return;
     const question = action.type==='dispute' ? action.question : stage(row.items,row).current;
@@ -72,8 +72,6 @@ class PracticeSession extends Changes {
     if (action.type!=='retry') move.questionId=item.id;
     if (action.type==='pick') {
       move.optionId=item.options[action.choice].id;
-      move.caseId=caseId;
-      move.caseStep=caseStep;
     }
     return this.write(row,move);
   }

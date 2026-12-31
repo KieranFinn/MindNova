@@ -16,7 +16,7 @@ from domain.study import StudyChoice
 from infra.repositories import NodeRepository
 from services.errors import ConflictError
 from tests.conftest import create_region
-from tests.graphics_examples import quantitative, explanation
+from tests.test_web_illustration import HTML
 from tests.test_context_native import exchange, local, inspect
 from tests.test_intent import Model, start
 from tests.test_practice_coach import questions, pick, endpoint
@@ -74,7 +74,7 @@ async def test_specific_tasks_use_the_right_recipient_once(client, monkeypatch):
     del body["mode"]
     main = Model({})
     targets = {"coach":Model({"focus":1, "direction":"变式", "next":1}), "practice":Model(questions(0,INITIAL)),
-               "illustration":Model({**quantitative("function"), "mel":explanation("function")})}
+               "illustration":Model(HTML)}
     default = ModelProfiles.single(ModelSettings("openai","main","http://localhost:1"))
     profiles = ModelProfiles((*default.profiles, *(ModelProfile(k,k,ModelSettings("openai",k,"http://localhost:2"))
                                                    for k in targets)), tasks={k:k for k in targets})
@@ -98,12 +98,21 @@ async def test_specific_tasks_use_the_right_recipient_once(client, monkeypatch):
     assert targets["coach"].calls[0][0].startswith("PRACTICE_COACH_JSON\n")
     assert not (await client.post(dest,json=req)).json()["applied"]
     assert not any(t in str(targets["coach"].calls) for t in ("光源",node,row["id"]))
-    response = await client.post(f"/api/v1/nodes/{node}/illustrations",json={**body,"requestId":str(uuid4())})
+    response = await client.post(f"/api/v1/nodes/{node}/illustrations/studio",json={**body,"requestId":str(uuid4())})
     assert response.status_code == 200, response.text
+    notes = f"/api/v1/nodes/{node}/illustration-runs/{response.json()['id']}/notes"
+    scope = {"regionId":body["regionId"]}
+    note = dict(kind="review", requestId=str(uuid4()), practiceId=row["id"],
+                questionId=row["items"][row["orders"][0][0]]["id"], position=1,fields=[],look="观察",why="比较")
+    linked = await client.post(notes, json=note, params=scope)
+    assert linked.status_code == 200 and linked.json()==note, linked.text
+    other = dict(note, requestId=str(uuid4()), questionId=row["items"][row["orders"][0][-1]]["id"])
+    assert (await client.post(notes, json=other, params=scope)).status_code == 409
+    assert (await client.get(notes, params=scope)).json()==[note]
     assert not main.calls and [len(t.calls) for t in targets.values()] == [1,1,1]
     estimate = await client.post(f"/api/v1/nodes/{node}/context/estimate",json={"includePreview":True})
     rows = estimate.json()["preview"]["runs"]
     assert [(r["label"],r["model"]) for r in rows] == [
-        ("出题","practice"), ("练习分析","coach"), ("图解与讲解","illustration")]
+        ("出题","practice"), ("练习分析","coach"), ("Studio 图解","illustration")]
     assert all(0 <= r["firstMs"] <= r["elapsedMs"] and r["kind"] == "api" for r in rows)
     assert not main.calls

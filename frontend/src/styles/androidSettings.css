@@ -12,6 +12,12 @@
   flex: none; margin: 0; border-bottom: 1px solid var(--line);
 }
 [data-shell="android"] .modal-body:has(.settings-menu:not([hidden])) h2 { flex: 1; font-size: var(--f-16); }
+[data-shell="android"] .android-version {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s-8);
+  padding-bottom: var(--s-12); margin-bottom: var(--s-16); border-bottom: 1px solid var(--line);
+  font-size: var(--f-15); font-variant-numeric: tabular-nums;
+}
+[data-shell="android"] .android-version span { color: var(--ink-soft); }
 [data-shell="android"] .settings-panel {
   padding: var(--s-16); min-height: 0; scroll-padding-block: var(--s-16);
 }

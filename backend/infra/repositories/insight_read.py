@@ -4,10 +4,10 @@ from dataclasses import replace
 import json
 from weakref import WeakKeyDictionary
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 
 from domain.evidence import content_revision
-from domain.insights import KINDS, TurnHint, assess, measured
+from domain.insights import KINDS, TurnHint, assess
 from domain.practice_evidence import canonical, group
 from domain.study import StudyFact
 from infra.db import DBMessage, DBStep
@@ -24,8 +24,6 @@ _TOPICS = 6
 
 def _valid(fact: StudyFact) -> bool:
     e = fact.evidence
-    if fact.kind == "figure.experiment":
-        return measured(e)
     if not all(isinstance(e.get(k), str) and e[k] for k in ("questionId", "concept", "prompt")):
         return False
     if fact.kind != "practice.answered":
@@ -55,18 +53,13 @@ class InsightRead(SQLiteRepository):
                  .with_only_columns(Row.seq, Row.kind, Row.evidence, maintain_column_froms=True)
                  .order_by(Row.seq.desc()).limit(1024).subquery())
         text = json.dumps(topic, ensure_ascii=False)
-        query = (select(scope.c.seq).where(or_(scope.c.kind == "figure.experiment",
-                       func.instr(scope.c.evidence, text) > 0)).order_by(scope.c.seq.desc()).limit(32))
+        query = (select(scope.c.seq).where(func.instr(scope.c.evidence, text) > 0).order_by(scope.c.seq.desc()).limit(32))
         rows = await self._facts(region, node, list(await self.db.scalars(query)))
         current = group(first)
-        result, count = {}, 0
+        result = {}
         for seq in sorted(rows, reverse=True):
             fact = rows[seq]
-            if fact.kind == "figure.experiment":
-                if count >= 8:
-                    continue
-                count += 1
-            elif group(fact) == current and used < 16:
+            if group(fact) == current and used < 16:
                 used += 1
             else:
                 continue
@@ -82,22 +75,19 @@ class InsightRead(SQLiteRepository):
         index = _GROUPS.setdefault(self.db.get_bind(), OrderedDict())
         keys = {r.seq: (region, node, r.seq, r.source_revision, r.adoption, r.operation_id) for r in batch}
         incoming = await self._facts(region, node, [seq for seq, key in keys.items() if key not in index])
-        wanted, experiments = {}, []
+        wanted = {}
         for r in batch:
             key = keys[r.seq]
             if r.seq in incoming:
                 index[key] = group(incoming[r.seq])
-            if r.kind == "figure.experiment":
-                if len(experiments) < 8:
-                    experiments.append(r.seq)
-            elif scope := index.get(key):
+            if scope := index.get(key):
                 if scope in wanted or len(wanted) < _TOPICS:
                     bag = wanted.setdefault(scope, [])
                     if len(bag) < 16:
                         bag.append(r.seq)
         while len(index) > 2048:
             index.popitem(last=False)
-        targets = {seq for bag in wanted.values() for seq in bag} | set(experiments) if wanted else set()
+        targets = {seq for bag in wanted.values() for seq in bag}
         facts = {seq: f for seq, f in incoming.items() if seq in targets}
         facts.update(await self._facts(region, node, targets - facts.keys()))
         if wanted and len(batch) == _MAX_EVENTS and (first := facts.get(batch[0].seq)):
@@ -137,21 +127,18 @@ class InsightRead(SQLiteRepository):
                 DBMessage.id.in_({f.message_id for f in facts.values()}), DBMessage.status == "completed",
                 DBMessage.role == "assistant"))}
         turns = await self.turns(region, node, through, adoption)
-        groups, experiments = defaultdict(list), []
+        groups = defaultdict(list)
         live = {}
         for seq in sorted(facts):
             fact = facts[seq]
             if revisions.get(fact.message_id) != fact.source_revision:
                 continue
             live[seq] = fact
-            if fact.kind == "figure.experiment":
-                experiments.append(fact)
-            else:
-                groups[group(fact)].append(fact)
+            groups[group(fact)].append(fact)
         assessments = []
         for attempts in groups.values():
             try:
-                if item := assess(attempts, experiments, turns if attempts[-1].seq == latest else []):
+                if item := assess(attempts, turns if attempts[-1].seq == latest else []):
                     # 最新资料无法读懂或已被修订时，不能把上一项旧建议当成此刻的新问题。
                     assessments.append(item if item.latest == latest else replace(item, title="", prompt=""))
             except (ValueError, TypeError, IndexError, KeyError, AttributeError):

@@ -1,29 +1,34 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction, type ReactNode } from 'react';
-import { ApiError, errorText, getModelSettings, getStorage, saveModelSettings, testModelSettings } from '../../shared/api';
-import { CopyButton } from '../../shared/CopyButton';
+import { ApiError, errorText, getModelSettings, saveModelSettings, testModelSettings } from '../../shared/api';
+import { StorageManager } from './StorageManager';
 import { Hint } from '../../shared/Hint';
 import { useHints, type HintMode } from '../../shared/hints';
 import { Modal } from '../../shared/Modal';
 import { modelChanged } from '../../shared/modelRevision';
 import { localAddress, originOf, TASKS, usesLocalIntent } from '../../shared/profileTemplate';
-import { noMenuBar, onPhone, realModelOnly, tellShell } from '../../shared/shell';
+import { androidVersion, noMenuBar, onPhone, realModelOnly } from '../../shared/shell';
 import { APPEARANCES, applyTheme, readAppearance } from '../../shared/theme';
 import type { ModelSettings, ModelSettingsInput, ModelTask } from '../../shared/types';
+import { configure, finishes, float, useCompanion } from '../companion/signals';
+import { canFloat } from '../companion/window';
 import { localResources } from '../intent/preferences';
+import type { PredictionActivity } from '../intent/jobs';
 import { LocalIntentPanel } from './LocalIntentPanel';
-import { GraphicPacks } from './GraphicPacks';
 import { ModelPending } from './ModelPending';
 import { ProfileManager } from './ProfileManager';
 import { ConnectionFields } from './ConnectionFields';
 import { IntentPreferences } from './IntentPreferences';
+import { AutomationPreferences } from './AutomationPreferences';
 import { FontPreferences } from './FontPreferences';
 import { TextSizePreferences } from './TextSizePreferences';
 import { DEFAULT_PRESET } from './presets';
 import './settingsMenu.css';
 
 interface SettingsDialogProps {
+  activePredictions: () => PredictionActivity[];
   focus?: 'secret' | 'model' | 'intent' | 'storage';
   retrySettings?: () => void;
+  onClean: (id: string, revision: string) => Promise<void>;
   settings: ModelSettings | null;
   onSaved: Dispatch<SetStateAction<ModelSettings | null>>;
   onClose: () => void;
@@ -33,19 +38,20 @@ interface SettingsDialogProps {
 const pages = [
   ['model', '模型管理', 'M12 2 3 7v10l9 5 9-5V7l-9-5ZM3 7l9 5 9-5M12 12v10'],
   ['tasks', '任务分配', 'M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M10 4a2 2 0 1 1 0 4 2 2 0 0 1 0-4ZM16 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4ZM8 16a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z'],
+  ['automation', '自动化', 'M12 2 4 14h7l-1 8 10-13h-8l1-7Z'],
   ['intent', '意图识别', 'M3 10v4M7.5 6v12M12 3v18M16.5 7v10M21 10v4'],
-  ['graphics', '图形库', 'M12 2 2 7l10 5 10-5L12 2ZM2 12l10 5 10-5M2 17l10 5 10-5'],
   ['appearance', '外观与提示', 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18ZM12 3v18M16 6v12'],
   ['storage', '数据与版本', 'M3 6c0-4 18-4 18 0S3 10 3 6ZM3 6v12c0 4 18 4 18 0V6M3 12c0 4 18 4 18 0'],
 ] as const;
 type Section = typeof pages[number][0];
 
-export function SettingsDialog({ settings, retrySettings, onSaved, onClose, children, focus }: SettingsDialogProps) {
+export function SettingsDialog({ settings, retrySettings, onSaved, onClose, onClean, children, focus, activePredictions }: SettingsDialogProps) {
   const [selected, select] = useState<Section | undefined>(focus === 'secret' ? 'model' : focus);
   const [jump, point] = useState<'intent' | 'local' | 'templates'>();
   const [loaded, setLoaded] = useState(false);
   const [connection, resetConnection] = useState(0);
   const page = selected ?? 'model';
+  const version = page === 'storage' && androidVersion();
   const view = page === 'tasks' ? 'tasks' : page === 'model' && jump === 'templates' ? 'templates' : undefined;
   const panel = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLElement>(null);
@@ -89,7 +95,7 @@ export function SettingsDialog({ settings, retrySettings, onSaved, onClose, chil
     } : undefined}>
       <div className="settings-menu" data-index={!selected || undefined}>
         <nav ref={menu} aria-label="设置分类">
-          {pages.filter(([id]) => id !== 'graphics' || window.location.protocol === 'dmq:').map(([id, label, path]) => <button key={id} type="button" data-page={id}
+          {pages.map(([id, label, path]) => <button key={id} type="button" data-page={id}
             aria-current={id === page ? 'page' : undefined} onClick={() => go(id)}>
             <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none"
               stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>
@@ -115,37 +121,15 @@ export function SettingsDialog({ settings, retrySettings, onSaved, onClose, chil
             <ProfileManager settings={settings} view={view} focusIntent={jump === 'intent'} tab={templateBack}
               onSaved={profilesSaved} onManage={() => go('model', 'local')} onBack={() => go('model')} />
           </div>}
-          {page === 'intent' && <IntentPreferences settings={settings} onTasks={() => go('tasks', 'intent')} />}
-          {page === 'graphics' && <GraphicPacks />}
+          {page === 'automation' && <AutomationPreferences settings={settings} predictions={activePredictions()}
+            onIntent={() => go('intent')} onTasks={() => go('tasks')} />}
+          {page === 'intent' && <IntentPreferences settings={settings} onAutomation={() => go('automation')} onTasks={() => go('tasks', 'intent')} />}
           {page === 'appearance' && <Preferences />}
-          {page === 'storage' && <><StorageNote />{children}</>}
+          {version && <div className="android-version"><strong>当前版本</strong><span>{version}</span></div>}
+          {page === 'storage' && <><StorageManager onClean={onClean} />{children}</>}
         </div>
       </div>
     </Modal>
-  );
-}
-
-/** 让人知道自己的对话在哪个文件里，想备份或换电脑时找得到。 */
-function StorageNote() {
-  const [database, setDatabase] = useState('');
-  useEffect(() => {
-    getStorage().then((storage) => setDatabase(storage.database)).catch(() => undefined);
-  }, []);
-  if (!database) return null;
-  return (
-    <section className="storage-note">
-      <h3>数据</h3>
-      <p className="panel-description">{onPhone
-        ? '对话和研究资料保存在本机，卸载应用会一起删掉。换机前请备份并妥善保管。备份含私有资料，不含外部研究连接授权。'
-        : <>对话只存在这台电脑的这个文件里，删掉应用也不会丢。{!noMenuBar && <Hint id="settings.backup" inline>想留底，用菜单「文件」里的「备份对话」。</Hint>}</>}</p>
-      {noMenuBar && (
-        <div className="preset-row">
-          <button type="button" className="button secondary" onClick={() => tellShell({ kind: 'backup' })}>备份对话…</button>
-          <button type="button" className="button secondary" onClick={() => tellShell({ kind: 'restore' })}>从备份恢复…</button>
-        </div>
-      )}
-      {!onPhone && <p className="storage-path"><code>{database}</code><CopyButton text={() => database} label="复制路径" /></p>}
-    </section>
   );
 }
 
@@ -169,7 +153,10 @@ function Choices<T extends string>({ title, name, choices, current, disabled, ch
   </fieldset>;
 }
 
+const FINISHES = finishes.map((label, id) => ({ id:String(id), label }));
+
 function Preferences() {
+  const pet = useCompanion();
   const [theme, setTheme] = useState(readAppearance);
   const { mode, seen, setMode, forget } = useHints();
   return <>
@@ -178,11 +165,16 @@ function Preferences() {
     }} />
     {!noMenuBar && <FontPreferences />}
     <TextSizePreferences />
-    <Choices name="hints" title="说明文字" choices={HINT_MODES} current={mode} onPick={setMode}>
+    <Choices name="hints" title={onPhone ? '设置页说明文字' : '说明文字'} choices={HINT_MODES} current={mode} onPick={setMode}>
       <button type="button" className="text-button branch-button" disabled={mode !== 'first' || !Object.keys(seen).length} onClick={forget}>
         重新显示初次说明
       </button>
     </Choices>
+    {pet.awake && <Choices name="companion" title="桌宠 · 卫星材质" choices={FINISHES} current={String(pet.finish)}
+      onPick={value => configure({finish:Number(value)})}>
+      {canFloat && <button type="button" className="text-button" onClick={() => float(!pet.pinned)}>{pet.pinned ? '收回桌宠' : '悬浮到桌面'}</button>}
+      <button type="button" className="text-button branch-button" onClick={() => configure({awake:false})}>变回标志</button>
+    </Choices>}
   </>;
 }
 
@@ -216,11 +208,12 @@ export function ModelForm({ settings, onSaved, onProfiles, focus, first }: Model
   const [result, setResult] = useState<ModelResult | null>(null);
   const issue = fieldIssue(result);
   const locked = settings.locked || busy || stale;
-  const keyKnown = settings.keyOrigins.includes(originOf(baseUrl));
+  const keyKnown = settings.keyOrigins.includes(originOf(baseUrl))
+    && !(settings.chatReady === false && settings.provider !== 'fake' && originOf(settings.baseUrl) === originOf(baseUrl));
   const testing = useRef<AbortController | null>(null);
   useEffect(() => () => testing.current?.abort(), []);
   const assigned = (Object.keys(settings.taskModels ?? {}) as ModelTask[])
-    .filter(task => task !== 'intent' || !usesLocalIntent(settings)).map((task) => {
+    .filter(task => task !== 'relation' && (task !== 'intent' || !usesLocalIntent(settings))).map((task) => {
     const profile = settings.taskModels?.[task]?.profileName;
     return profile ? `${TASKS[task]}「${profile}」` : TASKS[task];
   });

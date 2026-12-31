@@ -136,8 +136,8 @@ class StudyRepository(SQLiteRepository):
         for start in range(0, len(ids), 500):
             rows = await self.db.execute(_scope(region_id).where(
                 Row.node_id == node_id, Row.seq.in_(ids[start:start + 500]),
-                Row.kind.in_(("practice.answered", "practice.hint", "practice.revealed", "figure.experiment")),
-                (Row.kind == "figure.experiment") | ~practice_disputed(region_id)))
+                Row.kind.in_(("practice.answered", "practice.hint", "practice.revealed")),
+                ~practice_disputed(region_id)))
             for row, at in rows:
                 fact = _unpack(row, at)
                 if fact and fact.actor == "user":
@@ -168,7 +168,7 @@ class StudyRepository(SQLiteRepository):
         if node_id:
             exists = bool(await self.db.scalar(select(Row.seq).where(
                 Row.region_id == region_id, Row.node_id == node_id,
-                Row.kind.in_(("practice.answered", "figure.experiment", "practice.hint", "practice.revealed"))).limit(1)))
+                Row.kind.in_(("practice.answered", "practice.hint", "practice.revealed"))).limit(1)))
         return StudyPolicy(region_id, bool(receiver and version == receiver), has_study=exists)
 
     async def preferences(self, region_id: str, receiver: str, chat: bool | None) -> None:

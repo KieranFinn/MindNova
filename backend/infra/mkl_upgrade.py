@@ -5,7 +5,6 @@ def ensure_mkl(conn) -> None:
     run = conn.exec_driver_sql
     run("DELETE FROM mkl_sources WHERE card_id NOT IN (SELECT id FROM knowledge_cards) "
         "OR message_id NOT IN (SELECT id FROM messages)")
-    run("DELETE FROM mel_sources WHERE case_id NOT IN (SELECT id FROM practice_cases)")
     run("DELETE FROM mkl_relations WHERE source_card NOT IN (SELECT id FROM knowledge_cards) "
         "OR target_card NOT IN (SELECT id FROM knowledge_cards) OR seq NOT IN (SELECT seq FROM study_facts)")
     run("DELETE FROM mkl_receipts WHERE NOT EXISTS (SELECT 1 FROM messages m JOIN nodes n ON n.id=m.node_id "
@@ -32,10 +31,8 @@ def ensure_mkl(conn) -> None:
         ("source", "AFTER UPDATE OF content,status ON messages WHEN OLD.status='completed' "
                    "AND (OLD.status<>NEW.status OR OLD.content<>NEW.content)",
          drop.format(where=f"source_card IN ({origin}) OR target_card IN ({origin})")),
-        ("case", "AFTER DELETE ON practice_cases", "DELETE FROM mel_sources WHERE case_id=OLD.id;"),
         ("record", "AFTER DELETE ON study_facts", "DELETE FROM mkl_relations WHERE seq=OLD.seq;"),
-        ("retire", "AFTER DELETE ON messages", "DELETE FROM mkl_receipts WHERE message_id=OLD.id; "
-         "DELETE FROM mel_sources WHERE case_id IN (SELECT id FROM practice_cases WHERE message_id=OLD.id);"),
+        ("retire", "AFTER DELETE ON messages", "DELETE FROM mkl_receipts WHERE message_id=OLD.id;"),
         ("replace", "AFTER UPDATE OF content,status ON messages WHEN OLD.status='completed' "
                     "AND (OLD.status<>NEW.status OR OLD.content<>NEW.content)",
          "DELETE FROM mkl_receipts WHERE message_id=OLD.id;"),

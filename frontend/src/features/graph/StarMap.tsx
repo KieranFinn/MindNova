@@ -13,9 +13,11 @@ import { useBranchView } from './useBranchView';
 import { useDirectionSwipe } from './useDirectionSwipe';
 import { MapPages } from './MapPages';
 import { onPhone } from '../../shared/shell';
+import { MapTools, type ToolSlots } from './MapTools';
 import './stars.css';
 
 type Props = ComponentProps<typeof GraphView> & {
+  toolSlots:ToolSlots; onTidy?:()=>void;
   full:boolean; tidy:number; transferring:boolean; pad?:BranchPad; parent?:Topic;
   leaveFull?:()=>void; hidePredictions?:()=>void;
 };
@@ -25,31 +27,6 @@ function initialPrefs():StarPrefs {
   let p:Partial<StarPrefs> | null = null;
   try { p=JSON.parse(preferences.getItem(key) || 'null'); } catch { /* 兼容已损坏的偏好 */ }
   return {layout:p?.layout==='orbit'?'orbit':'tree', size:p?.size==='large'||p?.size==='small'?p.size:'auto', axis:p?.axis!==false};
-}
-
-function MapSwitch({prefs,down,change}:{prefs:StarPrefs; down:boolean; change:(p:Partial<StarPrefs>)=>void}) {
-  return <div className="star-switch" role="group" aria-label="星图布局">
-    <button aria-pressed={prefs.layout==='tree'} title={down?'从上往下展开':'从左向右展开'}
-      data-direction={down?'down':'right'} onClick={()=>change({layout:'tree'})}>
-      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10H16M6 10C11 10 8 4 15 4M6 10C11 10 8 16 15 16"/>
-        <circle cx="3" cy="10" r="1.5"/>{[4,10,16].map(y=><circle key={y} cx="16" cy={y} r="1"/>)}</svg>树状脉络
-    </button>
-    <button aria-pressed={prefs.layout==='orbit'} onClick={()=>change({layout:'orbit'})}>
-      <svg viewBox="0 0 20 20" aria-hidden="true"><ellipse cx="10" cy="10" rx="10" ry="5" transform="rotate(-40 10 10)"/>
-        <circle cx="10" cy="10" r="1.75"/><circle cx="15" cy="3" r="1.5"/></svg>环形星轨
-    </button>
-    <div className="star-sizing" role="group" aria-label="节点大小">
-      {([['small','小球'],['auto','自适应'],['large','大球']] as const).map(([size,name])=>
-        <button key={size} aria-pressed={prefs.size===size} onClick={()=>change({size})}>{name}</button>)}
-    </div>
-    <select aria-label="节点大小" value={prefs.size} onChange={e=>change({size:e.target.value as StarPrefs['size']})}>
-      <option value="small">小球</option><option value="auto">自适应</option><option value="large">大球</option>
-    </select>
-    <button aria-label="聚焦轴" title="聚焦轴 · 突出当前路径" aria-pressed={prefs.axis} onClick={()=>change({axis:!prefs.axis})}>
-      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 14C11 14 8 5 15 5"/><circle cx="4" cy="14" r="2"/><circle cx="16" cy="5" r="2"/></svg>
-      <span>聚焦轴</span>
-    </button>
-  </div>;
 }
 
 /** 列表只发送短暂的路径提示，绝不改变选择、取景或面板开合。 */
@@ -115,7 +92,7 @@ function useStarPins(points:LayoutPosition[],layout:StarPlane,ready:boolean){
   }),[points,pins,layout]);
 }
 
-export function StarMap({full,tidy,transferring,pad,parent,leaveFull,hidePredictions,...props}:Props) {
+export function StarMap({toolSlots,onTidy,full,tidy,transferring,pad,parent,leaveFull,hidePredictions,...props}:Props) {
   const {box,size,frame,visible,dock,setDock}=useMapBox(true,full,true);
   const [prefs,setPrefs]=useState(initialPrefs);
   const tree=treePlane(size,full?'full':'side');
@@ -169,7 +146,7 @@ export function StarMap({full,tidy,transferring,pad,parent,leaveFull,hidePredict
     else (props.onMenu??props.spaces?.showMenu)?.(id,at);
   };
   return <>
-    <MapSwitch prefs={prefs} down={tree==='down'} change={change}/>
+    <MapTools slots={toolSlots} onTidy={onTidy} prefs={prefs} down={tree==='down'} change={change}/>
     {finding&&<FindNode nodes={Object.values({ ...props.nodes, ...props.spaces?.spaces.parked })} onClose={()=>find(false)}
       onSelect={id=>{
         find(false);

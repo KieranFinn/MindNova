@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { artifact, composer, createRegion, openRegions, send } from './helpers';
+import { artifact, composer, createRegion, openRegions, send, settingsPage } from './helpers';
 
 // 模型设置属于整台设备。同一时刻只让一个用例更改它。
 test.describe.configure({ mode: 'default' });
@@ -10,7 +10,7 @@ async function openProfiles(page: Page) {
   await openRegions(page);
   await page.getByRole('button', { name: /^设置/ }).click();
   const panel = page.getByRole('dialog', { name: '设置', exact: true });
-  if (page.viewportSize()!.width <= 680) await panel.getByRole('button', { name: '模型管理', exact:true }).click();
+  if (page.viewportSize()!.width <= 680) await settingsPage(page, '模型管理');
   await panel.getByRole('button', { name: '模型模板', exact:true }).click();
   await expect(panel.getByRole('button', { name: '新建模板' })).toBeVisible();
   return panel;
@@ -229,4 +229,149 @@ test('旧窗口保存前核对设置版本，重新加载后不带入旧密钥',
   await form.getByText('接入真正的模型', { exact: true }).click();
   await expect(form.getByLabel('API 密钥')).toHaveValue('');
   expect(await (await page.request.get('/api/v1/settings/model-profiles')).json()).toEqual(await other.json());
+});
+
+test('已保存连接从左下角和模板卡直接切换，保留草稿与独立任务，刷新后实际向选中的连接发问', async ({page}) => {
+  const calls:string[]=[];
+  const server = createServer(async (request, response) => {
+    let text = '';
+    for await (const chunk of request) text+=chunk;
+    const {model,stream}=JSON.parse(text);
+    const answer = request.headers.authorization === 'Bearer test-'+model ? '由 '+model+' 回答' : '密钥错误';
+    calls.push(model);
+    if(!stream) {
+      response.writeHead(200,{'Content-Type':'application/json'});
+      return response.end(JSON.stringify({choices:[{message:{role:'assistant',content:answer},finish_reason:'stop'}]}));
+    }
+    response.writeHead(200,{'Content-Type':'text/event-stream'});
+    const chunk={id:'test',object:'chat.completion.chunk',choices:[{index:0,delta:{content:answer},finish_reason:'stop'}]};
+    response.end('data: '+JSON.stringify(chunk)+'\n\ndata: [DONE]\n\n');
+  });
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const baseUrl='http://127.0.0.1:'+(server.address() as AddressInfo).port+'/v1';
+  const url='/api/v1/settings/model-profiles';
+  const read=async()=>(await page.request.get(url)).json();
+  const before=await read();
+  const assign=async (tasks:Record<string,string>)=> {
+    const res=await page.request.put('/api/v1/settings/model-tasks',{data:{
+      expectedVersion:(await read()).version, defaultId:before.defaultId, tasks,
+    }});
+    expect(res.ok(), await res.text()).toBe(true);
+  };
+  const models=['alpha-local','beta-local'];
+  try {
+    for(const model of models) {
+      const res=await page.request.put(url+'/'+model,{data:{name:'模板 '+model,model,baseUrl,
+        provider:'openai',apiKey:'test-'+model,capabilities:['chat','stream','structured'],expectedVersion:(await read()).version}});
+      expect(res.ok(),await res.text()).toBe(true);
+    }
+    await assign({chat:models[0],practice:models[0],intent:before.defaultId});
+    await page.goto('/');
+    await createRegion(page,'直接换已有连接');
+    await composer(page).fill('切换前的草稿');
+    const label=page.locator('.settings-model');
+    await expect(label).toHaveText(models[0]);
+    await label.click();
+    const list=page.getByRole('group',{name:'对话模型',exact:true});
+    await list.getByRole('button',{name:/beta-local/}).click();
+    await expect(label).toHaveText(models[1]);
+    await expect(composer(page)).toHaveValue('切换前的草稿');
+    expect((await read()).tasks).toEqual({chat:models[1],practice:models[0],intent:before.defaultId});
+    expect(calls).toEqual([]);
+    await page.reload();
+    await expect(label).toHaveText(models[1]);
+    await send(page,'第一问','由 beta-local 回答');
+    const panel=await openProfiles(page);
+    const first=panel.getByRole('article',{name:'模板 alpha-local'});
+    await first.getByRole('button',{name:'用于对话'}).click();
+    await expect(first.getByText('当前对话')).toBeVisible();
+    await panel.getByRole('button',{name:'关闭设置',exact:true}).click();
+    await expect(label).toHaveText(models[0]);
+    await send(page,'第二问','由 alpha-local 回答');
+    expect(calls).toEqual([models[1],models[0]]);
+    await page.setViewportSize({width:390,height:844});
+    await openRegions(page);
+    await label.click();
+    await expect(list.getByRole('button',{name:/beta-local/})).toBeInViewport();
+    await list.getByRole('button',{name:/beta-local/}).click();
+    await expect(label).toHaveText(models[1]);
+    expect(calls).toHaveLength(2);
+  } finally {
+    server.close();
+    await assign(before.tasks);
+    for (const model of models) {
+      const state=await read();
+      if(state.profiles.some((p:{id:string})=>p.id===model))
+        await page.request.delete(url+'/'+model+'?expectedVersion='+state.version);
+    }
+  }
+});
+
+test('主模型与轻量模型分开时，三轮追问只向选中的对话模型请求一次灵感', async ({page}) => {
+  const questions=['为什么前齿轮32齿，后齿轮16齿，踩一圈后轮转两圈？',
+    '可是它们连接的是同一条链条，为什么转速不一样？','我还是不理解，链条移动速度一样，为什么两个齿轮不是一样快？'];
+  const answers=['前后齿轮的齿数之比是二比一。','链条走过同样距离，小齿轮转过的角度更大。','链条同速，齿轮的角速度却可以不同。'];
+  const calls:{model:string; task:string}[]=[];
+  const server=createServer(async(req,res)=>{
+    let raw='';
+    for await(const part of req) raw+=part;
+    const {model,messages}=JSON.parse(raw);
+    const task=messages[0].content.split('\n')[0];
+    const turn=calls.filter(c=>c.model==='spark-main' && c.task!=='INSPIRATION_JSON').length;
+    calls.push({model,task});
+    const stray={title:'轻量干扰项',question:'两个齿轮如何转动？'};
+    const reply=task==='INSPIRATION_JSON' ? {title:'大小轮子',question:'给两个齿轮各画一个点，链条走过相同距离，哪个点转的圈数多？'}
+      : model==='spark-review' ? {topic:questions[turn-1],match:turn>1?1:0,drift:'主线',summary:{known:answers[turn-1]},spark:stray}
+      : model==='spark-next' ? {completion:'如何改变条件？',capsule:stray} : answers[turn];
+    const content=typeof reply==='string'?reply:JSON.stringify(reply);
+    res.writeHead(200,{'Content-Type':'text/event-stream'});
+    res.end('data: '+JSON.stringify({id:'mock',object:'chat.completion.chunk',model,
+      choices:[{index:0,delta:{content},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');
+  });
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+(server.address() as AddressInfo).port;
+  const url='/api/v1/settings/model-profiles';
+  const read=async()=>(await page.request.get(url)).json();
+  const before=await read();
+  const tasks={chat:'spark-main',intent:'spark-next',nodeContext:'spark-review'};
+  const assign=async (value:Record<string,string>)=> {
+    const result=await page.request.put('/api/v1/settings/model-tasks',{data:{
+      expectedVersion:(await read()).version,defaultId:before.defaultId,tasks:value,
+    }});
+    expect(result.ok(),await result.text()).toBe(true);
+  };
+  try {
+    for(const model of Object.values(tasks)){
+      const res=await page.request.put(url+'/'+model,{data:{name:model,model,baseUrl:origin+'/v1',
+        provider:'openai',capabilities:['chat','stream','structured'],expectedVersion:(await read()).version}});
+      expect(res.ok(),await res.text()).toBe(true);
+    }
+    await assign(tasks);
+    await page.addInitScript(value=>localStorage.setItem('mindnova.task.access.nodeContext',value),
+      JSON.stringify([(await read()).version,'nodeContext',tasks.nodeContext,origin,tasks.nodeContext]));
+    await page.goto('/');
+    await page.bringToFront();
+    await createRegion(page,'齿轮转速');
+    for(const [index,q] of questions.entries()) {
+      const sent=page.waitForRequest(r=>r.url().includes('/messages?stream='));
+      await send(page,q,answers[index]);
+      expect((await sent).postDataJSON().nodeReview).toMatchObject({source:'api',inspiration:true});
+      await expect.poll(()=>calls.filter(c=>c.task==='NODE_BASIS_JSON').length).toBe(index+1);
+      await expect(composer(page)).toHaveAttribute('placeholder','如何改变条件？');
+      await expect(page.getByText('轻量干扰项')).toHaveCount(0);
+    }
+    await expect(page.getByRole('button',{name:'在本对话预览追问 · 大小轮子'})).toBeVisible({timeout:9000});
+    expect(calls.filter(c=>c.task==='INSPIRATION_JSON').map(c=>c.model)).toEqual([tasks.chat]);
+    expect(calls.filter(c=>c.task==='NODE_BASIS_JSON').map(c=>c.model)).toEqual(Array(3).fill(tasks.nodeContext));
+    expect(calls.filter(c=>c.task==='INTENT_CHAT_JSON').map(c=>c.model)).toEqual(Array(3).fill(tasks.intent));
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    await assign(before.tasks);
+    for(const model of Object.values(tasks)) {
+      const state=await read();
+      if(state.profiles.some((p:{id:string})=>p.id===model))
+        await page.request.delete(url+'/'+model+'?expectedVersion='+state.version);
+    }
+  }
 });

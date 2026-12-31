@@ -187,8 +187,10 @@ async def intent(req: IntentRequest, job: Generation, service: IntentService = D
     src = req.source(job.node_id)
 
     async def infer(model, emit):
+        # 未启用笔记时，只有对话主模型本身在做补全才能合并生成灵感。
+        shared = not req.local_revision and job.profiles.for_task("intent") == job.profiles.chat
         plan = req.plan(with_first=req.with_first, with_directions=req.with_directions, limit=req.limit,
-                        automatic=req.automatic, capsule=req.capsule)
+                        automatic=req.automatic, capsule=req.capsule and shared)
         row = await service.infer(model, src, req.adoption_version, req.mode, req.selection, local, req.local_revision,
                                   plan, emit, occurrence=req.selection_occurrence)
         return row if req.selection else results.keep(src.region_id, row.id, row)

@@ -16,10 +16,10 @@ test('200 个节点的区域打开和切换都不卡', async ({ page }) => {
   }
   await page.reload();
   const focus = page.getByRole('group', { name: '星图显示范围' });
-  await expect(focus).toContainText('已收起');
+  await expect(focus).toContainText('全部 201 项');
   await expect(page.locator('.node-tree .tree-select')).toHaveCount(201);
   await expect(page.locator('.react-flow__node.selected')).toHaveAttribute('data-id', root.id);
-  await focus.getByRole('button', { name: '看全部' }).click();
+  await expect(page.locator('.graph-canvas .star-spot')).toHaveCount(201);
   await expect(page.locator('.react-flow__node')).toHaveCount(201);
   await openRegions(page);
   // 从点击到标题变化、画面更新完，在页面里计时，不算自动化工具的来回

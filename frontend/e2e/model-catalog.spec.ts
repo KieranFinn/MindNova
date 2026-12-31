@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
-import { createRegion, openRegions } from './helpers';
+import { createRegion, openRegions, settingsPage } from './helpers';
 
 const ollama = 'http://localhost:11434/v1';
 const studio = 'http://localhost:1234/v1';
@@ -181,7 +181,7 @@ test('窄屏模板仅编辑原件时带编号，复制与导入不自动访问�
   const long = 'model-' + 'x'.repeat(180);
   const { calls, unexpected } = await open(page, route => listing(route, [item(long)]));
   await page.setViewportSize({ width: 346, height: 740 });
-  await page.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '模型管理' }).click();
+  await settingsPage(page, '模型管理');
   await page.getByRole('button', { name: '模型模板' }).click();
   const panel = page.getByRole('dialog', { name: '设置', exact:true });
   const card = panel.getByRole('article', { name: profile.name });

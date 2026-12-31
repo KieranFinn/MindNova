@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { currentTitle, openRegions } from './helpers';
+import { currentTitle, openRegions, settingsPage } from './helpers';
 import type { LocalIntent } from '../src/shared/types';
 
 /** 彩蛋默认不醒。核对灯与桌宠同步时直接从已唤醒的状态开始。 */
@@ -15,13 +15,13 @@ const btn = (page: Page, name: string) => place(page).getByRole('button', { name
 async function settings(page: Page) {
   await openRegions(page);
   await page.getByRole('button', { name: /^设置/ }).click();
-  await page.getByRole('navigation',{name:'设置分类'}).getByRole('button',{name:'意图识别'}).click();
+  await settingsPage(page, '意图识别');
 }
 
 async function manage(page: Page) {
   await openRegions(page);
   await page.getByRole('button', { name: /^设置/ }).click();
-  await page.getByRole('navigation', {name:'设置分类'}).getByRole('button',{name:'模型管理'}).click();
+  await settingsPage(page, '模型管理');
   await btn(page, '管理').click();
   await expect(place(page)).toBeVisible();
 }

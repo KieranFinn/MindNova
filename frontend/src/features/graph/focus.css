@@ -36,38 +36,6 @@
 }
 .graph-canvas .react-flow__node.selected .graph-node .folded-count { color: inherit; }
 
-.map-toolbar {
-  display: grid;
-  flex: none;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: 32px;
-  align-items: center;
-  gap: var(--s-4);
-  margin-bottom: var(--s-8);
-}
-.map-actions {
-  align-self: stretch;
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  overflow-x: auto;
-  overscroll-behavior-inline: contain;
-  scrollbar-width: none;
-}
-.map-actions::-webkit-scrollbar { display: none; }
-.map-window, .map-toolbar .graph-actions { display: flex; align-items: center; flex: none; margin: 0; white-space: nowrap; }
-.map-toolbar .small-button { min-height: 28px; padding-inline: var(--s-4); }
-.map-toolbar .graph-actions :focus-visible { outline-offset: -2px; }
-@media (pointer: coarse) {
-  .map-toolbar { grid-template-rows: var(--touch); }
-  .map-toolbar .small-button { min-height: var(--touch); }
-}
-@media (min-width: 740px) {
-  .graph-full .map-toolbar { margin-bottom: var(--s-12); }
-  .graph-full .map-toolbar .small-button { min-height: 32px; padding-inline: var(--s-8); font-size: var(--f-13); }
-  .graph-full .map-toolbar .graph-actions .small-button { color: var(--ink-soft); }
-  .graph-full .map-toolbar .small-button:hover { color: var(--accent); }
-}
 @media (min-width: 740px) {
   .graph-full .graph-help { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
   .graph-full .graph-help p { margin-top: var(--s-12); }
@@ -122,6 +90,5 @@
 @media (max-height: 820px) {
   .graph-section.graph-full { padding-bottom: var(--s-8); }
   .graph-full .map-scope { padding-top: 0; min-height: 36px; }
-  .graph-full .map-toolbar { margin-bottom: var(--s-8); }
   .graph-full:not(.receiving):has(.overview-map) .graph-help { display: none; }
 }

@@ -44,6 +44,7 @@ test('区域和胶囊同时占满时，桌面和窄窗完整显示深路径、�
     await expect(item).toBeInViewport({ ratio: .99, timeout: 3000 });
     if (height >= 720) {
       await expect(side.locator('.settings-button')).toBeInViewport({ ratio: .99 });
+      await expect(side.locator('.chat-picker-toggle')).toBeInViewport({ ratio: .99 });
       expect(await side.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
     }
     await page.screenshot({ path: artifact('侧栏-路径-' + height + '.png') });

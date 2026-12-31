@@ -1,21 +1,15 @@
 import { limit, Pose, random } from './pose';
 import { DROP } from './route';
+import { follow, point, Shake } from './spring';
 import { isComposingKey, isSubmitKey } from '../../shared/keyboard';
 
 const {cos,sin,hypot,atan2,tanh,abs,round,PI}=Math;
 const TAU=2*PI;
 /** 指针离画布中心多近才会被注意到，屏幕像素。再远就不理会，不满屏追着看。 */
-const REACH=130;
+const REACH=260;
 const DOZE=180_000;
 /** 卫星最多离身子这么远，画布正好装得下。 */
 const LEASH=5.4;
-const point=()=>({x:0,y:0,vx:0,vy:0});
-function follow(p:ReturnType<typeof point>, x:number, y:number, spin:number, friction:number, dt:number) {
-  p.vx+=(spin*spin*(x-p.x)-2*friction*spin*p.vx)*dt;
-  p.vy+=(spin*spin*(y-p.y)-2*friction*spin*p.vy)*dt;
-  p.x+=p.vx*dt;
-  p.y+=p.vy*dt;
-}
 
 /** 主体、轨道与卫星使用各自的弹簧，按 120Hz 子步进。交互坐标和绘制坐标共用同一相机。 */
 export class Creature {
@@ -34,7 +28,9 @@ export class Creature {
   private release=1;
   private offset=point();
   private gaze={x:0,y:0,until:-1};
-  private pointer?:{x:number;y:number};
+  private pointer?:{x:number;y:number;at:number};
+  /** 指针在窗口里的速度，屏幕像素每秒。 */
+  private rush=0;
   private stirred=performance.now();
   private last?:{x:number;y:number};
   private heading={x:0,y:0};
@@ -46,6 +42,11 @@ export class Creature {
   private stroke=0;
   private lastPoke=-10;
   private pokes=0;
+  private petted=-1;
+  private shake=new Shake();
+  /** 卫星被攥着不放多久了，或者刚被抛出去。 */
+  private teased=0;
+  private flung=false;
   unit=.01;
   extent=3;
   /** 整体大小。标志长成桌宠时从小变大。 */
@@ -81,6 +82,15 @@ export class Creature {
       return (at+(hand-at)*reach)*zoom;
     };
     this.release=limit(this.release+dt/1.5);
+    if (this.flung && this.release>.55) {
+      this.flung=false;
+      this.pose.react('喜4',3,7);
+    }
+    if (this.drag?.part==='sat' && (this.teased+=dt)>3) {
+      this.teased=1.2;
+      this.pose.heart.feel('哀3');
+      if (this.pose.heart.mood===9) this.pose.play(9,0);
+    }
     if (this.drag?.part==='sat') follow(sat,this.gaze.x,this.gaze.y,34,.8,dt);
     else {
       follow(sat,orbit.x+target(0,b.i/10),orbit.y+target(1,b.j/10),
@@ -160,8 +170,9 @@ export class Creature {
     if (abs(radius-1.89*this.pose.body.c/10)<.34/(.5+ratio)) return 'ring';
   }
 
+  /** 连着戳：注意到、笑、痒、兴奋、够了。同一下在不同心情里意思不同。 */
   private poke(x:number,y:number) {
-    const {pose}=this;
+    const {pose}=this, {heart}=pose;
     this.pokes=pose.time-this.lastPoke<1.3 ? this.pokes+1 : 1;
     this.lastPoke=pose.time;
     this.squashAngle=atan2(y,x);
@@ -171,12 +182,13 @@ export class Creature {
     pose.velocity.r-=20*x;
     pose.velocity.b+=random(-50,50);
     pose.velocity.u+=28;
-    if (pose.mood===11) pose.play(11,9);
-    else if (this.pokes>=6) pose.play(10,1);
-    else if (this.pokes>=4) pose.play(4,0);
-    else if (this.pokes===3) pose.play(3,3);
-    else if (this.pokes===2) pose.play(3,0);
-    else pose.play(1,1);
+    const {pokes}=this;
+    if (pose.mood===11) pose.react('困-9',11,9);
+    else if (heart.mood===10) pose.react(pokes>2 ? '怒3' : '怒-2',10,pokes>2 ? undefined : 1);
+    else if (heart.mood===9) pose.react('哀-4爱3');
+    else if (heart.mood===5 && pokes<5) pose.react('爱1羞3',pokes>2 ? 7 : 5);
+    else if (pokes===3) pose.react('喜4',3,3);
+    else pose.react(['奇4','喜5奇-2','','兴7喜-5','兴3','怒6喜-6兴-6','怒5'][Math.min(pokes,7)-1]);
   }
 
   /** 只记下指针在哪，每帧用一次。画布挂在哪里都能感到有人靠近。 */
@@ -184,7 +196,10 @@ export class Creature {
     const abort=new AbortController(), options={signal:abort.signal,capture:true,passive:true};
     const see=(event:PointerEvent)=>{
       this.stirred=performance.now();
-      if (event.isPrimary) this.pointer={x:event.clientX,y:event.clientY};
+      if (!event.isPrimary) return;
+      const {clientX:x,clientY:y,timeStamp:at}=event, last=this.pointer;
+      this.rush=last ? hypot(x-last.x,y-last.y)*1000/Math.max(4,at-last.at) : 0;
+      this.pointer={x,y,at};
     };
     const lose=()=>{ this.pointer=undefined; };
     const lift=(event:PointerEvent)=>{ if (event.pointerType!=='mouse') lose(); };
@@ -195,6 +210,8 @@ export class Creature {
     window.addEventListener('pointercancel',lift,options);
     window.addEventListener('keydown',stir,options);
     window.addEventListener('wheel',stir,options);
+    // 悬浮窗感觉不到主窗口里的操作，灯有变化就说明用户还在忙，先不睡。
+    window.addEventListener('mindnova:companion',stir,options);
     window.addEventListener('blur',lose,{signal:abort.signal});
     canvas.ownerDocument.documentElement.addEventListener('pointerleave',lose,{signal:abort.signal});
     return ()=>{ lose(); abort.abort(); };
@@ -264,13 +281,16 @@ export class Creature {
   /** 在座位上和飞在外面时都能抓住它。手势绑在两处，指针捕获后不再跟丢。 */
   interact(seat:HTMLElement, canvas:HTMLCanvasElement) {
     const abort=new AbortController(), options={signal:abort.signal};
-    let last=0, vx=0, vy=0;
+    // 上一次事件的位置单独记，gaze 每帧都会被改写。
+    let last=0, vx=0, vy=0, lx=0, ly=0;
     const position=(event:PointerEvent)=>{
       const box=seat.getBoundingClientRect();
       const x=(event.clientX-box.left-box.width/2)*this.unit;
       const y=(box.height/2-event.clientY+box.top)*this.unit-this.offsetY;
+      const dx=x-lx, dy=y-ly;
+      [lx,ly]=[x,y];
       Object.assign(this.gaze,{x,y});
-      return {x,y};
+      return {x,y,dx,dy};
     };
     const on=<K extends keyof HTMLElementEventMap>(type:K,use:(event:HTMLElementEventMap[K])=>void)=>{
       for (const el of new Set<HTMLElement>([seat,canvas])) el.addEventListener(type,event=>{
@@ -283,24 +303,23 @@ export class Creature {
     on('pointerdown',event=>{
       if (!event.isPrimary || event.button!==0) return;
       const {x,y}=position(event), part=this.hit(x,y);
-      if (!part) return this.pose.play(1,6);
+      if (!part) return this.pose.react('奇4困-9',1,abs(x)>1.5 ? 6 : 1);
+      // 指针捕获只负责接收后续移动。抓住时也要阻止 WebKit 从标题栏开始拖选正文。
+      event.preventDefault();
       (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
       cursor('grabbing');
       this.drag={part,id:event.pointerId,start:this.pose.time,x,y,moved:false,angle:atan2(y-this.orbit.y,x-this.orbit.x)};
-      this.stroke=vx=vy=0;
+      this.stroke=vx=vy=this.teased=0;
+      this.shake.reset();
       last=event.timeStamp;
     });
     on('pointermove',event=>{
       if (!event.isPrimary) return;
-      const {drag,gaze,pose}=this;
-      const {x,y}=position(event);
-      const dx=x-gaze.x,dy=y-gaze.y;
+      const {drag,pose}=this;
+      const {x,y,dx,dy}=position(event);
       const dt=Math.max(4,event.timeStamp-last)/1000;
       last=event.timeStamp;
-      if (hypot(dx,dy)/dt<90) {
-        vx+=.4*(dx/dt-vx);
-        vy+=.4*(dy/dt-vy);
-      }
+      if (hypot(dx,dy)/dt<90) [vx,vy]=[vx+.4*(dx/dt-vx),vy+.4*(dy/dt-vy)];
       if (!drag) cursor(this.hit(x,y)?'grab':'default');
       if (drag?.part==='ring') {
         const angle=atan2(y-this.orbit.y,x-this.orbit.x);
@@ -310,11 +329,22 @@ export class Creature {
         this.turn-=delta;
         this.speed+=.35*(-delta/dt-this.speed);
         pose.velocity.r-=9*delta;
+      } else if (drag?.moved) {
+        if (this.shake.swing(dx,dy,dx/dt/this.unit,pose.time)) pose.react('惊9喜-5',8,9);
       } else if (drag?.part==='body' && hypot(x-this.center.x,y-this.center.y)>1.2) {
         drag.moved=true;
+        pose.heart.feel('惊2困-9');
+      } else if (!drag && event.pointerType==='mouse' && this.rush>1400 && !this.over && this.hit(x,y)==='body'
+        && pose.heart.energy[8]<.1 && pose.heart.mood!==5) {
+        // 指针猛地冲过来会吓到它，刚吓过或正被宠着时除外。
+        pose.react('惊3',8,0);
       } else if (!drag?.moved && this.hit(x,y)==='body' && hypot(dx,dy)<.6) {
         this.stroke=Math.min(4,this.stroke+hypot(dx,dy));
-        if (this.stroke>1.3 && pose.mood!==5) pose.play(5,2);
+        if (this.stroke>1.3 && pose.time-this.petted>.6) {
+          this.petted=pose.time;
+          pose.heart.feel('爱2怒-3哀-3惊-3羞-1困-2');
+          if (pose.heart.mood===5 && !(pose.acting && pose.mood===5)) pose.play(5,this.stroke>2.6 ? 3 : 2);
+        }
       }
     });
     const cancel=()=>{ this.drag=undefined; cursor(''); };
@@ -324,20 +354,30 @@ export class Creature {
       cancel();
       const duration=pose.time-drag.start;
       if (drag.part==='ring') {
-        this.speed=duration<.25 ? 13*Math.sign(drag.x||1) : limit(this.speed,-26,26);
-        pose.play(1,4);
+        const quick=duration<.25, fast=abs(this.speed);
+        this.speed=quick ? 13*Math.sign(drag.x||1) : limit(this.speed,-26,26);
+        pose.react(quick ? '奇3' : fast>13 ? '兴6' : '傲4');
       } else if (drag.part==='sat') {
-        if (duration<.25) pose.velocity.o+=260;
-        else {
+        if (duration<.25) {
+          pose.velocity.o+=260;
+          pose.react('奇3喜1',1,4);
+        } else {
           const scale=limit(15/(hypot(vx,vy)||1));
           this.satellite.vx=vx*scale;
           this.satellite.vy=vy*scale;
           this.release=0;
+          this.flung=hypot(vx,vy)/this.unit>350;
+          pose.heart.feel(this.flung ? '兴4哀-9' : '喜3哀-9');
         }
-        pose.play(1,4);
-      } else if (drag.moved) pose.play(3,0);
+      } else if (drag.moved) {
+        if (!this.shake.dizzy) pose.react(hypot(vx,vy)/this.unit>620 ? '兴6' : '喜4');
+      }
       else if (duration<.3) this.poke(drag.x-this.center.x,drag.y-this.center.y);
-      else if (this.stroke<.6) { pose.bounce(.35+limit(duration)); pose.play(3,7); }
+      else if (this.stroke<.6) {
+        pose.heart.feel(duration>.88 ? '兴6' : '喜4');
+        pose.bounce(.35+limit(duration/1.1));
+        if (pose.heart.mood===4) pose.play(4,8); else pose.play(3,7);
+      }
     });
     on('lostpointercapture',cancel);
     on('pointercancel',cancel);

@@ -86,7 +86,8 @@ export function registerPhoneIntent() {
       await drawer.tap();
       await page.locator('.settings-button').tap();
       const modal = page.getByRole('dialog', { name:'设置', exact:true });
-      await modal.locator('[data-page="intent"]').tap();
+      await modal.locator('[data-page="automation"]').tap();
+      await modal.locator('[data-tab="intent"]').tap();
       await modal.getByText('高级设置',{ exact:true }).tap();
       await modal.getByLabel('新思路名称补全').selectOption('click');
       await modal.getByLabel('新思路首问补全').selectOption('auto');
@@ -135,7 +136,7 @@ export function registerSelectionCases() {
       await send(page,question,'先看物体');
       await branch(page).click();
       const real=page.locator('.intent-map .graph-node[data-space-node]');
-      for(const name of ['横向脉络','环形星轨']){
+      for(const name of ['树状脉络','环形星轨']){
         await buttons(page,name).click();
         await expect(real).toHaveCount(3);
         for(const text of [root,'镜头','灯光'])await expect(real.filter({hasText:text})).toHaveCount(1);

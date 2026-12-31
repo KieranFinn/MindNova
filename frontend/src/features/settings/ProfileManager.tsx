@@ -1,5 +1,6 @@
 import { readEffect } from '../../shared/useRead';
 import { TaskPanel } from './TaskAssignments';
+import { selectChat, supportsChat } from './chatChoice';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import {
   ApiError, assignModelTasks, errorText, getModelProfiles, getModelSettings, removeModelProfile, saveModelProfile, testModelProfile,
@@ -92,7 +93,7 @@ export function ProfileManager({ settings, view, focusIntent, onManage, onSaved,
               onClick={page.kind === 'list' ? onBack : list}>‹ {page.kind === 'list' ? '返回模型管理' : '返回模板'}</button>
           </div>
           {state && page.kind === 'list' && <>
-            <Hint id="settings.profiles" className="panel-description">同一个服务可以保存多个型号。默认模型和每项任务的选择在「任务分配」中修改。</Hint>
+            <Hint id="settings.profiles" className="panel-description">「用于对话」会同时切换跟随对话的任务。其他任务可单独分配。</Hint>
             <div className="profile-tools">
               <button type="button" className="button secondary" disabled={busy || state.locked || !!stale}
                 onClick={() => go({ kind: 'import' })}>导入模板</button>
@@ -113,12 +114,15 @@ export function ProfileManager({ settings, view, focusIntent, onManage, onSaved,
                     {!p.ready && <span className="error-text">缺少密钥</span>}
                   </header>
                   <p className="panel-description">{p.provider === 'fake' ? (realModelOnly ? '尚未连接模型' : '离线演示') : `${p.model} · ${p.baseUrl}`}</p>
+                  {p.chatModel && <p className="panel-description">对话使用 {p.chatModel}，独立分配仍使用模板型号。</p>}
                   {p.provider !== 'fake' && <p className="profile-caps">
                     {p.capabilities.map((c) => <span key={c} className={p.verified.includes(c) ? 'result-ok' : ''}>
                       {CAPABILITIES[c]}{p.verified.includes(c) ? ' ✓' : ''}
                     </span>)}
                   </p>}
                   <div className="profile-actions">
+                    {!selected && supportsChat(p) && <button type="button" className="text-button branch-button"
+                      disabled={!mutable || !p.ready} onClick={() => void save(() => selectChat(state, p.id), '对话模型已切换')}>用于对话</button>}
                     <button type="button" className="text-button" disabled={!mutable}
                       onClick={() => go({ kind: 'edit', value: templateOf(p), previous: p })}>编辑</button>
                     {p.provider !== 'fake' && <button type="button" className="text-button" disabled={!mutable || !p.ready}

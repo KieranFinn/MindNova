@@ -1,0 +1,11 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); overflow: hidden; }
+.companion-desktop {
+  background: var(--bg); height: 100vh; padding: var(--s-24) var(--s-8) var(--s-8);
+  display: grid; grid-template-rows: minmax(0,1fr) auto;
+  user-select: none; -webkit-user-select: none;
+}
+.companion-desktop > span:last-child {
+  font: 550 var(--f-12)/1.6 var(--font-ui); text-align: center; color: var(--ink-soft);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}

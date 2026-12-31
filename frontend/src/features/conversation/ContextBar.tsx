@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Fold } from '../../shared/Fold';
 import type { ContextEstimate, Message } from '../../shared/types';
-import { lastTiming, previewLine, scopeNotice } from './receipt';
+import { answerTime, lastTiming, previewLine, scopeNotice } from './receipt';
 import { ContextDetails } from './ContextDetails';
 import { NodePreview } from './NodePreview';
 import { useStudyPolicy, StudyDisclosure } from './StudyDisclosure';
@@ -19,7 +19,7 @@ interface ContextBarProps {
   onNavigate: (nodeId:string, messageId?:string) => void;
 }
 
-/** 数字条是本次输入的估算。旁边的时间始终来自本节点最近一轮完整回执。 */
+/** 数字条是本次输入的估算。旁边只显示本节点最近一轮回答的总用时。 */
 export function ContextBar({ nodeId, studyRegion, access, estimate, messages, question, open, setOpen, onNavigate }: ContextBarProps) {
   const settings = useStudyPolicy(nodeId, studyRegion);
   const [delayed, delay] = useState(false);
@@ -37,7 +37,7 @@ export function ContextBar({ nodeId, studyRegion, access, estimate, messages, qu
   }, [nodeId]);
   const { used, limit, missing, preview, parts } = estimate;
   const { policy } = settings;
-  const timing = lastTiming(messages,nodeId);
+  const took = answerTime(messages,nodeId);
   const notice = scopeNotice(estimate) || (policy?.hasStudy && !policy.chat ? '学习记录仅本机' : '');
   const share = limit > 0 ? Math.max(0,Math.min(1, used / limit)) : 0;
   const usage = previewLine(estimate);
@@ -48,10 +48,7 @@ export function ContextBar({ nodeId, studyRegion, access, estimate, messages, qu
         <i aria-hidden="true" style={{transform:'scaleX('+share+')'}} />
         <span>{usage}</span>
       </span>
-      {timing && <span className="context-timing">
-        {timing.first && <span>上次首字 {timing.first}</span>}
-        {timing.elapsed && <span>{timing.first ? '全程' : '上次全程'} {timing.elapsed}</span>}
-      </span>}
+      {took && <span className="context-timing">本次回答 {took}</span>}
       {notice && <span className="context-notice" role={missing ? 'status' : undefined}>{notice}</span>}
     </button>
   );

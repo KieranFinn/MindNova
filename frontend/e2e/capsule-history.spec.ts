@@ -80,8 +80,10 @@ test('超过 20 条仍可按标题和正文找回原对话与草稿，收纳和�
   await createRegion(page, '光和影子');
   await expect(rail(page).locator('.capsule-list')).toBeHidden();
   await fresh(page).click();
-  await expect(rail(page).getByRole('button', { name: '新胶囊参考研究区域' })).toContainText('先写问题');
+  const ask = rail(page).getByRole('button', { name: '问', exact: true });
+  await expect(ask).toBeDisabled();
   await fresh(page).fill(name);
+  await expect(ask).toBeEnabled();
   await fresh(page).press('Enter');
   await expect(answers(page)).toHaveCount(1);
   await send(page, '只在对话中出现的天文钟');

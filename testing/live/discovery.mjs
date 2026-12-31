@@ -7,9 +7,9 @@ export async function discovery({ page, expect, graph, wait, shot, start, ask, b
   const endpoint = '/api/v1/regions/' + region.id;
   const first = '梯度下降为什么出现损失曲线震荡？';
   await ask(first + '用三步分析学习率过大时参数跨过最优点的原因，每步用数字编号，150字内。');
-  await button('添加同级起点', graph).click();
-  await page.getByRole('textbox', { name: '同级主题' }).fill('小批量梯度噪声');
-  await button('创建起点').click();
+  await button('新思路', page.locator('.tree-section')).click();
+  await page.getByRole('textbox', { name: '思路名称' }).fill('小批量梯度噪声');
+  await button('开始对话').click();
   await expect(page.locator('.breadcrumbs button.current')).toHaveText('小批量梯度噪声');
   await ask(first + '在小批量样本产生梯度噪声的情况下，严格按 1. 观察 2. 验证 3. 调整 的编号格式给诊断流程，150字内。');
   await shot('01 共同现象与两种机制');
@@ -29,48 +29,21 @@ export async function discovery({ page, expect, graph, wait, shot, start, ask, b
   };
   const dialog = page.getByRole('dialog');
   const modal = name => button(name, dialog).click();
-  const panel = page.getByRole('region', { name: '寻找联系' });
-  const step = name => button(name, graph).click();
   const incomplete = [];
-  await step('寻找联系');
-  await button('判断类型', panel).click();
-  await expect(dialog).toContainText('可能收费');
-  assert.ok(!requests.some(url => url.endsWith('/relations/analyze')));
-  await shot('02 核对即将发出的原话');
-  const judgment = await calls('/relations/analyze', () => modal('确认判断一次'));
-  if (judgment) {
-    assert.equal(judgment.calls, 1);
-    await expect(dialog).toHaveAccessibleName('关系建议');
-    assert.deepEqual(await (await page.request.get(endpoint + '/relations')).json(), []);
-    await shot('03 真实判断仍需采纳');
-  } else incomplete.push('关系判断');
-  await modal('返回线索');
-  await button('关闭寻找联系', panel).click();
-  await step('知识层级');
-  await step('管理分组');
-  await modal('根据问答自动分组');
-  await modal('预览分组');
-  await expect(dialog).toContainText('1 个候选组');
-  await modal('请模型建议名称');
-  await expect(dialog).toContainText('可能收费');
-  await shot('04 选中后才向模型请求命名');
-  const result = await calls('/groups/name', () => modal('确认调用一次'));
-  const groupName = dialog.getByRole('textbox', { name: '第1组名称' });
-  if (result?.items?.[0]?.name) {
-    await expect(groupName).toHaveValue(result.items[0].name);
-    assert.equal(Object.keys(result.items[0].reasons).length, 2);
-    await dialog.getByText(/原文与依据/).click();
-  } else {
-    console.log('模型未给出有充分依据的名称，改为人工填写');
-    await groupName.fill('损失震荡的诊断');
-    if (!result) incomplete.push('分组命名');
-  }
-  await shot('05 逐个成员核对原文');
-  await modal('采用分组');
-  await expect(graph.locator('.topic-group')).toHaveCount(1);
-  await step('探索路径');
   await expect(graph.locator('.react-flow__node')).toHaveCount(2);
-  await button('图示').click();
+  // 回答可能直接以编号列表开头。先选文字进入图示，再对整段对话查找候选。
+  const line = page.locator('.message.assistant[data-status="completed"]').last()
+    .locator('.markdown :is(p, li)').first();
+  await line.scrollIntoViewIfNeeded();
+  const rect = await line.boundingBox();
+  assert.ok(rect);
+  await page.mouse.move(rect.x + 1, rect.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(rect.x + Math.min(72, rect.width - 1), rect.y + 12, { steps: 6 });
+  await page.mouse.up();
+  const toolbar = page.getByRole('toolbar', { name: '选中文字的操作' });
+  assert.ok(await calls('/diagrams/preview', () => button('画图', toolbar).click()));
+  assert.ok(await calls('/diagrams/preview', () => modal('查看全部候选')));
   await dialog.locator('.diagram-option').first().click();
   await dialog.getByLabel('图种').selectOption('flow');
   await dialog.getByLabel('绘制方式').selectOption('model');
@@ -88,8 +61,9 @@ export async function discovery({ page, expect, graph, wait, shot, start, ask, b
   await modal('导出 HTML');
   await (await download).saveAs(process.env.LIVE_RECORD + '/图示导出.html');
   await modal('关闭图示');
-  await step('寻找联系');
-  await button('融合这两个', panel).click();
+  await button('融合', graph).click();
+  await dialog.getByRole('radio', {name}).check();
+  assert.ok(await calls('/merges/preview', () => modal('融合')));
   const distilled = await calls('/merges/preview', () => modal('请模型提炼要点'));
   if (!distilled) {
     incomplete.push('提炼要点');
@@ -110,8 +84,7 @@ export async function discovery({ page, expect, graph, wait, shot, start, ask, b
     assert.ok(nodes.some(n => n.title === name));
     await shot('09 保留两个来源并查看融合摘要');
   }
-  for (const suffix of ['/relations/analyze', '/groups/name', '/merges/apply']) {
-    assert.equal(requests.filter(path => path.endsWith(suffix)).length, 1);
-  }
+  assert.equal(requests.filter(path => path.endsWith('/merges/preview')).length, distilled ? 2 : 3);
+  assert.equal(requests.filter(path => path.endsWith('/merges/apply')).length, 1);
   assert.deepEqual(incomplete, [], '以下项目未通过');
 }

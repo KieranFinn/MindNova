@@ -9,6 +9,11 @@ val shared = rootDir.resolve("../build/android")
 val productVersion = rootDir.resolve("../VERSION").readText().trim()
 val (major, minor, patch) = productVersion.split(".").map { it.toInt() }
 
+// 统一使用根目录 VERSION。此前独立编号的 Android 包已经发到 1027000，
+// 以统一版本首个构建为基准延续递增序列，避免老用户升级时被判降级。
+val releaseNumber = major * 1_000_000 + minor * 1000 + patch
+val androidBuild = 1_027_001 + (releaseNumber - 1_025_002)
+
 android {
     namespace = "local.deepmind.query"
     compileSdk = 36
@@ -17,7 +22,7 @@ android {
         applicationId = "io.github.kieranfinn.deepmindquery"
         minSdk = 26
         targetSdk = 36
-        versionCode = (findProperty("versionCode") as String?)?.toInt() ?: (major * 1_000_000 + minor * 1000 + patch)
+        versionCode = (findProperty("versionCode") as String?)?.toInt() ?: androidBuild
         versionName = productVersion
         // 默认保留两种 ABI。单独给 arm64 手机打包时，Chaquopy 也只打入对应的扩展。
         ndk {

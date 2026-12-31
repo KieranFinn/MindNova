@@ -26,7 +26,7 @@
 }
 [data-shell="android"] .brand-row > div { display: flex; margin-right: auto; }
 [data-shell="android"] .brand-row { min-height: 56px; justify-content: space-between; }
-[data-shell="android"] :is(.drawer-close, .settings-button) { min-height: var(--touch); }
+[data-shell="android"] :is(.drawer-close, .settings-button, .chat-choices button, .chat-picker-toggle, .settings-tabs button) { min-height: var(--touch); }
 [data-shell="android"] .drawer-close {
   flex: none; width: var(--touch); border-radius: var(--r-full); font-size: var(--f-24);
 }
@@ -37,7 +37,7 @@
   padding: var(--s-8) var(--s-16); min-height: 52px;
   font-size: var(--f-14); column-gap: var(--s-12);
 }
-[data-shell="android"] .settings-button .settings-model {
+[data-shell="android"] .settings-row .settings-model {
   min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
 [data-shell="android"] .left-sidebar .region-section { padding-top: 0; padding-bottom: var(--s-12); }
@@ -114,7 +114,7 @@
   [data-shell="android"] .app-shell:not([data-dock]) .left-sidebar:has(.tree-section) :is(.region-list, .capsule-list) {
     max-height: clamp(93px, 32dvh, 170px);
   }
-  [data-shell="android"] .app-shell:not([data-dock]) .left-sidebar:has(.tree-section) > .settings-button {
+  [data-shell="android"] .app-shell:not([data-dock]) .left-sidebar:has(.tree-section) > .settings-row .settings-button {
     min-height: var(--touch); padding-block: 0;
   }
 }

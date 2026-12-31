@@ -3,7 +3,7 @@ import { answers, composer, currentTitle, selectTreeNode, send } from './helpers
 import { settings, open, options } from './embeddedIntent';
 import { branch, buttons, nodes } from './intentModel';
 
-test('不限方向分页可选，降低上限保留草稿，恢复上限和重开都不重复请求', async ({page}) => {
+test('不限方向在主图全部可选，降低上限保留草稿，恢复上限和重开都不重复请求', async ({page}) => {
   await page.setViewportSize({width:1320,height:760});
   await open(page,true);
   const counts:(number|null)[]=[];
@@ -25,8 +25,8 @@ test('不限方向分页可选，降低上限保留草稿，恢复上限和重�
   await answers(page).last().getByRole('button',{name:'从这里分支'}).click();
   const chips = page.getByRole('group',{name:'预测方向'}).locator('button[title]');
   await expect(chips).toHaveCount(19);
-  await page.getByRole('button',{name:'下一组预测'}).click();
-  await expect(page.getByRole('button',{name:'上一组预测'})).toBeEnabled();
+  await expect(nodes(page)).toHaveCount(19);
+  await expect(nodes(page).last()).toBeInViewport();
   await chips.last().click();
   await expect(composer(page)).toHaveAttribute('placeholder','怎样检验第19项？');
   await expect(page.locator('.intent-map')).toContainText('子主题19');
@@ -35,6 +35,7 @@ test('不限方向分页可选，降低上限保留草稿，恢复上限和重�
   await composer(page).fill('我的第十九项草稿');
   await change('2');
   await expect(chips).toHaveCount(2);
+  await expect(nodes(page)).toHaveCount(2);
   await expect(composer(page)).toHaveValue('我的第十九项草稿');
   await change('unlimited');
   await expect(chips).toHaveCount(19);

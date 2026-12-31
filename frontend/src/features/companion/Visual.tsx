@@ -6,7 +6,9 @@ import { destination, HOME, type Place } from './route';
 import { useCompanion, useLiveLamps } from './signals';
 import './visual.css';
 
-let done:object | undefined;
+let done:number | undefined;
+/** 过了这么久才露面，就不再回应当时的心情。 */
+const STALE = 3000;
 
 /** 接住桌宠的地方。画布由各处轮流使用，这里只提供大小、灯色和要做的动作。 */
 export const Visual = memo(function Visual({place}:{place:Place}) {
@@ -24,9 +26,9 @@ export const Visual = memo(function Visual({place}:{place:Place}) {
   },[place,fresh]);
   useLayoutEffect(()=>think({finish,lamp:primary,stage,look}),[finish,primary,stage,look]);
   useLayoutEffect(()=>{
-    if (!cue || cue===done) return;
-    done=cue;
-    perform(cue.act);
+    if (!cue || cue.id===done) return;
+    done=cue.id;
+    if (!cue.level || performance.now()-cue.at<STALE) perform(cue);
   },[cue]);
   return <span ref={host} className="companion-visual" data-place={place.split(':')[0]}
     data-stage={primary?.stage ?? 'off'} data-lights={lights.map(l=>l.stage).join(' ')}

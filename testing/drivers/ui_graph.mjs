@@ -1,4 +1,4 @@
-// 抽象、图谱、灵感胶囊、寻找联系、融合和回放：在界面上怎么做。
+// 抽象、图谱、灵感胶囊、融合和回放：在界面上怎么做。
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const graphOf = (page) => page.locator('.graph-section');
 const nodeOf = (page, id) => graphOf(page).locator(`.react-flow__node[data-id="${id}"]`);
@@ -131,7 +131,7 @@ export const graph = {
     await page.getByTestId('tree-node-' + id).locator('.tree-select').click({ button: 'right' });
     const menu = page.getByRole('group', { name: '整理思路' });
     const { sent, response } = await ui.saved('PUT', /^\/nodes\/[^/]+\/space$/, () =>
-      button(menu, to === 'main' ? '移回思维星图' : '暂存到自由区').click());
+      button(menu, to === 'main' ? '移回图谱' : '暂存到自由区').click());
     const { before, after } = sent;
     if (new URL(response.url()).pathname !== '/api/v1/nodes/' + id + '/space'
         || before.placement === to || after.placement !== to || before.parent !== after.parent
@@ -151,7 +151,8 @@ export const graph = {
   },
   async 'graph.tidy'(ui) {
     await toGraph(ui);
-    await ui.saved('DELETE', /\/layout$/, () => button(ui.page, '重新整理').click());
+    await button(graphOf(ui.page), '图谱选项').click();
+    await ui.saved('DELETE', /\/layout$/, () => button(ui.page.locator('.map-menu'), '重新整理').click());
   },
   async 'capsule.create'(ui, { text }) {
     const box = ui.page.getByRole('region', { name: '灵感胶囊' }).getByRole('textbox', { name: '新的灵感' });
@@ -197,21 +198,6 @@ export const graph = {
     await expandCapsules(ui.page);
     await pillOf(ui.page, id).locator('.capsule-title').waitFor();
     return { version: sent.expectedVersion };
-  },
-  async 'relations.preview'(ui) {
-    await toGraph(ui);
-    const { body } = await ui.saved('POST', /\/relations\/preview$/, () => button(graphOf(ui.page), '寻找联系').click());
-    await ui.page.locator('.relations-coverage').waitFor();
-    return body;
-  },
-  async 'relations.jump'(ui) {
-    await ui.page.getByRole('region', { name: '寻找联系' }).locator('.relation-quote').first().click();
-    await ui.page.locator('.message.highlighted').waitFor();
-    return { messageId: (await ui.look()).highlighted };
-  },
-  async 'relations.close'(ui) {
-    await button(ui.page, '关闭寻找联系').click();
-    await ui.page.getByRole('region', { name: '寻找联系' }).waitFor({ state: 'detached' });
   },
   async 'merge.preview'(ui, { targetId }, id) {
     const { body } = await ui.saved('POST', /\/merges\/preview$/, () => meet(ui, id, targetId, 'merge'));

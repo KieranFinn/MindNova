@@ -96,9 +96,10 @@ class EmbeddedIntent:
             self.check(revision)
             if not self.target:
                 self.problem = None
+            # 本机语法用 null 表示主动留空。缺字段仍交给逐项校验。
+            if "branches" in data and data["branches"] is None:
+                data["branches"] = []
             if "review" in sent and prompt.review:
-                if "branches" in data and data["branches"] is None:
-                    data["branches"] = []
                 if prompt.review.initial_state and isinstance(data.get("note"), dict):
                     # 首问只有一次判断。尚缺材料的请求也不能凭空记作已取得进展。
                     data["note"]["drift"] = {"继续":"主线", "结束":"闲聊"}.get(data.get("state"), "不确定")
@@ -131,6 +132,10 @@ class EmbeddedIntent:
     async def predict_drift(self, request, revision: str, memory_gb: int, idle_seconds: int) -> dict:
         """短判别排在后台笔记前，和输入框共用一份本机模型。"""
         return await self.understand(request, revision, memory_gb, idle_seconds, priority=3)
+
+    async def predict_feeling(self, request, revision: str, memory_gb: int, idle_seconds: int) -> dict:
+        """只为桌宠服务，和后台笔记同级，不打断任何正事。"""
+        return await self.understand(request, revision, memory_gb, idle_seconds)
 
     async def practice(self, request: Callable[[float], dict], revision: str, memory_gb: int, idle_seconds: int) -> dict:
         return await self.understand(request, revision, memory_gb, idle_seconds, priority=3)

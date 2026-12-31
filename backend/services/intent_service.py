@@ -200,7 +200,7 @@ class IntentService:
 
         if isinstance(emit, IntentStream):
             emit.exclude(asked, await existing())
-        allow = plan.capsule and mode == "chat" and src.region_id != CAPSULES and not snap.personal
+        allow = not embedded and plan.capsule and mode == "chat" and src.region_id != CAPSULES and not snap.personal
         labels = [name for enabled, name in (
             (mode == "chat", "对话补全"),
             (mode == "branch" or plan.with_first, "分支首问"),
@@ -222,7 +222,7 @@ class IntentService:
             data = None
             try:
                 with measure(src.node_id, src.message_id, label, local=local) as timing:
-                    data, allow = await local.predict(request, local_revision, model.guard, emit)
+                    data, _ = await local.predict(request, local_revision, model.guard, emit)
                     if timing and joined and "note" not in data:
                         timing.label = label.removesuffix(" · 节点整理")
             finally:
@@ -237,8 +237,8 @@ class IntentService:
                 task += "\n" + direction_rule(plan)
             if mode == "branches" or plan.with_directions:
                 task += "\n" + BACKGROUND
-            if mode == "chat" and not allow:
-                task += "\n本次不生成灵感，capsule 填 null。"
+            if mode == "chat" and not allow and not merged:
+                task = '沿当前对话预测用户最可能接着说的一句话。输出 {"completion":"短句"或null}。'
             prompt = f"INTENT_{'COMBINED' if merged else mode.upper()}_JSON\n{_COMMON}\n{task}"
             data, has_history, limited = await _ask(model, plan, material, prompt, extra, local, local_revision, emit,
                                            src.node_id, src.message_id, label, join, review)

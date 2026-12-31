@@ -47,6 +47,8 @@ final class WebBridge: NSObject, WKURLSchemeHandler {
     private let files: URL
     private let engine: Engine
     private var transfers: [ObjectIdentifier: Transfer] = [:]
+    var saveBackup: ((@escaping (Int) -> Void) -> Void)?
+    private var backupTask: WKURLSchemeTask?
     private var activity: NSObjectProtocol?
 
     init(files: URL, engine: Engine) {
@@ -63,10 +65,21 @@ final class WebBridge: NSObject, WKURLSchemeHandler {
             return task.didFailWithError(URLError(.unsupportedURL))
         }
         let path = url.path
-        if path.hasPrefix("/api/") || path == PreviewPages.registration || path == LocalFonts.path {
+        if path.hasPrefix("/api/") || path == PreviewPages.registration || path == LocalFonts.path || path == "/_inline/backup" {
             // 令牌只注入本窗口主文档，不进入引擎或模型请求。
             guard request.value(forHTTPHeaderField: "X-MindNova-Client") == client else {
                 return reply(to: task, status: 403, type: "text/plain", body: Data())
+            }
+            if path == "/_inline/backup" {
+                guard request.httpMethod == "POST", backupTask == nil, let saveBackup else {
+                    return reply(to: task, status: 409, type: "text/plain", body: Data())
+                }
+                backupTask = task
+                return saveBackup { [weak self] status in
+                    guard let self, self.backupTask === task else { return }
+                    self.backupTask = nil
+                    self.reply(to: task, status: status, type: "text/plain", body: status == 200 ? Data("saved".utf8) : Data())
+                }
             }
             if path == LocalFonts.path {
                 guard request.httpMethod == "GET" else {
@@ -85,6 +98,7 @@ final class WebBridge: NSObject, WKURLSchemeHandler {
     }
 
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {
+        if backupTask === task { backupTask = nil }
         remove(ObjectIdentifier(task))?.request?.cancel()
     }
 

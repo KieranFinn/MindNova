@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { changesThings, composer, createRegion, currentTitle, send } from './helpers';
+import { moods } from '../src/features/companion/moves';
+import { answers, changesThings, composer, createRegion, currentTitle, send } from './helpers';
 import { awake, canvas, header, mark, pet, settled } from './companionPage';
 
 test.use({viewport:{width:1440,height:900},reducedMotion:'no-preference'});
@@ -24,12 +25,14 @@ test('可以拎到窗口任何地方，不会被切掉，松手自己飞回来',
   const body=canvas(header(page)), home=(await body.boundingBox())!;
   const x=home.x+home.width/2, y=home.y+home.height/2;
   const centre=async()=>{ const b=(await body.boundingBox())!; return [b.x+b.width/2,b.y+b.height/2]; };
+  const selected=()=>page.evaluate(()=>window.getSelection()?.toString() ?? '');
   await page.mouse.move(x,y);
   await page.mouse.down();
   // 依次经过标题栏、左栏、正文底部和右边的图谱。
   for (const [i,[tx,ty]] of [[x-60,y+6],[140,430],[700,820],[1300,450]].entries()) {
     await page.mouse.move(tx,ty,{steps:12});
     await expect.poll(async()=>{ const [cx,cy]=await centre(); return Math.hypot(cx-tx,cy-ty); }).toBeLessThan(26);
+    expect(await selected()).toBe('');
     // 在最上层，没有任何容器能裁掉它，四周也留足了圆环和卫星的余地。
     expect(await body.evaluate(el=>el.matches(':popover-open'))).toBe(true);
     expect((await body.boundingBox())!.width).toBeGreaterThan(200);
@@ -40,6 +43,13 @@ test('可以拎到窗口任何地方，不会被切掉，松手自己飞回来',
   await expect.poll(()=>body.evaluate(el=>el.hasAttribute('popover'))).toBe(false);
   // 松手的位置正好在图谱上，不能误点到底下的东西。
   await expect(currentTitle(page)).toHaveText('没有空气墙');
+  expect(await selected()).toBe('');
+  const line=(await answers(page).last().locator('.markdown p').first().boundingBox())!;
+  await page.mouse.move(line.x+2,line.y+10);
+  await page.mouse.down();
+  await page.mouse.move(line.x+84,line.y+10,{steps:6});
+  await page.mouse.up();
+  expect((await selected()).length).toBeGreaterThan(0);
   expect(problems).toEqual([]);
 });
 
@@ -128,15 +138,19 @@ test('只在指针靠近时盯着看，离远不理会，戳它会回应，切�
   const x=box.x+box.width/2, y=box.y+box.height/2;
   await page.mouse.move(x-400,y+400);
   await expect(eye).not.toHaveAttribute('data-watching');
-  await page.mouse.move(x-160,y+20);
+  await page.mouse.move(x-290,y+20);
   await page.waitForTimeout(200);
   await expect(eye).not.toHaveAttribute('data-watching');
-  await page.mouse.move(x-60,y+30);
+  await page.mouse.move(x-160,y+30);
   await expect(eye).toHaveAttribute('data-watching');
   await page.mouse.move(x-400,y+400);
   await expect(eye).not.toHaveAttribute('data-watching');
+  // 猛地冲过去会吓到它，先慢慢靠近。
+  await page.mouse.move(x-30,y+10);
+  await page.waitForTimeout(300);
   await page.mouse.click(x,y);
-  await expect(eye).toHaveAttribute('data-act','歪头');
+  // 第一下总是好奇，具体动作按当时的强弱来定。
+  await expect(eye).toHaveAttribute('data-act',new RegExp(moods[1].moves.map(m=>m.name).join('|')));
   await eye.evaluate(el=>{ (el as HTMLElement).dataset.same='yes'; });
   await createRegion(page,'另一处');
   await expect(eye).toHaveAttribute('data-same','yes');
@@ -167,7 +181,7 @@ test('没有 WebGL 时仍显示标志，窄窗标题不会被挤出去',async({p
   await awake(page);
   await page.addInitScript(()=>{
     const original=HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext=function(name:string,...args:unknown[]){
+    HTMLCanvasElement.prototype.getContext=function(this:HTMLCanvasElement,name:string,...args:unknown[]){
       return name==='webgl' ? null : Reflect.apply(original,this,[name,...args]);
     } as typeof original;
   });

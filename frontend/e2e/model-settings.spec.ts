@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { answers, artifact, composer, createRegion, openRegions, send } from './helpers';
+import { answers, artifact, composer, createRegion, openRegions, send, settingsPage } from './helpers';
 
 // 本文件写入同一个隔离模型设置，不能让几个服务的参数互相覆盖。
 test.describe.configure({ mode: 'default' });
@@ -53,7 +53,7 @@ test('在设置里接入模型：测试连接、保存、对话、切回离线',
   await expect(dialog.getByText(/旧型号/)).toHaveCount(0);
   await dialog.getByRole('button', { name: '数据与版本' }).click();
   await expect(dialog.locator('.storage-path')).toContainText('e2e.db');
-  await dialog.getByRole('button', { name: '模型管理' }).click();
+  await settingsPage(page, '模型管理');
   await page.screenshot({ path: artifact('settings.png') });
 
   // 在输入框里拖选文字、松手时滑到对话框外面，不能把填到一半的设置关掉
@@ -200,6 +200,14 @@ test('Mac 空库只连模型和提问，重新打开直接续写，旧记录未�
     await expect(page.locator('.first-info')).toContainText('本机服务');
     await expect(page.locator('.first-info')).not.toContainText('可能收费');
     await question.fill('为什么秋天树叶会变黄？');
+    const dot = page.getByRole('button', { name: '对话快捷设置', exact: true });
+    await dot.press('Enter');
+    const quick = page.getByRole('dialog', { name: '对话快捷设置' });
+    await expect(quick).toBeInViewport({ ratio: 1 });
+    await expect(quick.getByRole('button', { name: '对话模型 · stub-model' })).toBeVisible();
+    await dot.click();
+    await expect(quick).toBeHidden();
+    await expect(question).toHaveValue('为什么秋天树叶会变黄？');
     await page.reload();
     await expect(question).toHaveValue('为什么秋天树叶会变黄？');
     await expect(form).toHaveCount(0);

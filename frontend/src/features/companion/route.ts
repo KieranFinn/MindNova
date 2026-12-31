@@ -6,9 +6,10 @@ export const HOME = 'home';
 /** 找正在接收拖放的位置，不指名某个节点。 */
 export const DROP = '@drop';
 
-// 只收有含义的动作，数字对应动作谱里的情绪与序号。
+// 只收有含义的动作，数字对应动作谱里的情绪与序号，后面是随之起伏的心情。答错只歪头，不难过。
 export const acts = {
-  hatch:[3,8], wave:[3,4], joy:[3,7], smile:[3,0], nod:[3,1], tilt:[1,1], wink:[6,4], peek:[1,7], gasp:[8,1],
+  hatch:[3,8,'喜5'], wave:[3,4,'喜3'], joy:[3,7,'喜7'], smile:[3,0,'喜3'], nod:[3,1,'喜4'],
+  tilt:[1,1,'奇3'], wink:[6,4,'傲3'], peek:[1,7,'奇3'], gasp:[8,1,'惊2'],
 } as const;
 export type Act = keyof typeof acts;
 

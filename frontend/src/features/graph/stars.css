@@ -1,33 +1,4 @@
-.star-map:has(.star-switch) { container: stars / inline-size; }
-.star-switch, .star-switch button, .star-sizing {
-  display:flex; align-items:center; flex:none; white-space:nowrap;
-}
-.star-switch { gap:var(--s-16); padding:var(--s-6) var(--s-12) var(--s-4); font-size:var(--f-12); color:var(--ink-soft); }
-.star-switch button {
-  gap:calc(var(--s-4) + 1px); padding:var(--s-6) 0; font-weight:600; color:inherit;
-  border-bottom:2px solid transparent; transition:color .16s,border-color .2s;
-}
-.star-switch button:hover, .star-switch button[aria-pressed=true] { color:var(--accent); }
-.star-switch > button:nth-child(-n+2)[aria-pressed=true] { border-bottom-color:currentColor; }
-.star-switch svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.45; }
-.star-switch button:nth-child(-n+2) circle { fill:currentColor; }
-.star-switch button[data-direction=down] svg { rotate:90deg; }
-.star-sizing { padding:calc(var(--s-6) / 2); border-radius:var(--r-10); margin-left:auto; background:var(--soft); }
-.star-sizing button { border:0; padding:var(--s-4) calc(var(--s-12) - 1px); border-radius:calc(var(--r-6) + 1px); font-weight:500; }
-.star-sizing button[aria-pressed=true] { color:var(--ink); background:var(--card); box-shadow:0 1px 3px var(--shadow); }
-.star-switch select { display:none; color:var(--ink-soft); background-color:var(--soft); font:inherit; border:0; margin-left:auto; padding:var(--s-4); border-radius:calc(var(--r-6) + 1px); }
-@container stars (max-width: 495px) {
-  .star-switch { gap:calc(var(--s-12) - 1px); padding-inline:calc(var(--s-8) + 1px); }
-  .star-sizing { display:none; }
-  .star-switch select { display:block; }
-}
-@container stars (max-width: 359px) {
-  .star-switch button span { display:none; }
-}
-@container stars (max-width: 303px) {
-  .star-switch button:nth-child(-n+2) svg { display:none; }
-  .star-switch { flex-wrap:wrap; gap:var(--s-4) var(--s-8); }
-}
+.star-map { container: stars / inline-size; }
 .star-tools { padding-bottom:var(--s-4); }
 .star-tools button[aria-pressed=true] { background:var(--accent-soft); }
 .star-tools button[aria-pressed=false] { font-weight:500; color:var(--muted); }

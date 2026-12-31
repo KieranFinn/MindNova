@@ -1,6 +1,5 @@
-import { expandRegions } from './helpers';
 import { expect, test, type Page } from '@playwright/test';
-import { addRoot, composer, createRegion, currentTitle, nodeId, nodeMenu, regionId, selectTreeNode, send } from './helpers';
+import { addRoot, composer, createRegion, currentTitle, expandRegions, mapOption, nodeId, nodeMenu, regionId, selectTreeNode, send } from './helpers';
 
 const node = (page: Page, title: string) => page.locator('.graph-canvas .react-flow__node').filter({ has: page.getByText(title, { exact: true }) });
 const area = (page: Page) => page.getByRole('region', { name: '区域自由区' });
@@ -179,6 +178,7 @@ test('拖出自由区时切到另一区域，旧区域失败不能抹掉已打�
     await expandRegions(page);
     await page.getByTestId(`region-${next}`).locator('.region-select').click();
     await expect(currentTitle(page)).toHaveText('保留坐标');
+    await button(page, '手动位置').click();
     await expect.poll(() => drawnAt(page, '保留坐标')).toEqual([keep.x, keep.y]);
   } finally {
     release.resolve();
@@ -206,7 +206,13 @@ test('整理失败只还原原位，等待时又拖动过的节点保留最新�
   expect((await page.request.put(layout, { data: { positions: [first, kept] } })).ok()).toBe(true);
   await page.reload();
   await button(page, '全屏').click();
+  // 接口写入的旧坐标没有布局标记，只有明确切换手动视图时才应使用。
+  await expect(button(page, '树状脉络')).toHaveAttribute('data-direction', 'right');
+  const home = await drawnAt(page, '手动摆放');
+  expect(home).not.toEqual([first.x, first.y]);
+  await button(page, '手动位置').click();
   await expect.poll(() => drawnAt(page, '手动摆放')).toEqual([first.x, first.y]);
+  await expect.poll(() => drawnAt(page, '不动')).toEqual([kept.x, kept.y]);
   const release = Promise.withResolvers<void>();
   const requests: string[] = [];
   await page.route(/\/(?:layout|space)$/, async route => {
@@ -218,12 +224,12 @@ test('整理失败只还原原位，等待时又拖动过的节点保留最新�
   });
   const saved = page.waitForResponse(r => r.url().endsWith('/nodes/' + first.nodeId + '/space') && r.request().method() === 'PUT');
   try {
-    await button(page, '重新整理').click();
-    await expect.poll(() => drawnAt(page, '手动摆放')).toEqual([0, 0]);
+    await mapOption(page, '重新整理');
+    await expect.poll(() => drawnAt(page, '手动摆放')).toEqual(home);
     await expect.poll(() => requests).toEqual(['DELETE']);
     const box = (await node(page, '手动摆放').boundingBox())!;
     await drag(page, '手动摆放', { x: box.x + box.width / 2 + 55, y: box.y + box.height / 2 + 100 });
-    await expect.poll(async () => (await drawnAt(page, '手动摆放'))[0]).toBeGreaterThan(30);
+    await expect.poll(async () => (await drawnAt(page, '手动摆放'))[0] - home[0]).toBeGreaterThan(30);
     expect(requests).toEqual(['DELETE']);
   } finally {
     release.resolve();
@@ -235,8 +241,8 @@ test('整理失败只还原原位，等待时又拖动过的节点保留最新�
   expect(before.point).toEqual({ x: first.x, y: first.y });
   expect(after.point).toEqual({ x: expect.any(Number), y: expect.any(Number) });
   const moved = [Math.round(after.point.x), Math.round(after.point.y)];
-  expect(moved[0]).toBeGreaterThan(30);
-  expect(moved[1]).toBeGreaterThan(60);
+  expect(moved[0] - home[0]).toBeGreaterThan(30);
+  expect(moved[1] - home[1]).toBeGreaterThan(60);
   expect(requests).toEqual(['DELETE', 'PUT']);
   await expect.poll(() => drawnAt(page, '不动')).toEqual([kept.x, kept.y]);
   await expect.poll(() => drawnAt(page, '手动摆放')).toEqual(moved);
@@ -244,6 +250,7 @@ test('整理失败只还原原位，等待时又拖动过的节点保留最新�
     nodeId: first.nodeId, ...after.point,
   });
   await page.reload();
+  await button(page, '手动位置').click();
   await expect.poll(() => drawnAt(page, '不动')).toEqual([kept.x, kept.y]);
   await expect.poll(() => drawnAt(page, '手动摆放')).toEqual(moved);
 });

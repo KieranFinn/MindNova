@@ -26,6 +26,7 @@ export const estimateContext = (
 export type ReviewBudget = {
   source:'local' | 'api'; localRevision?:string; window:number; memoryGb:number; idleSeconds:number;
   joinPrediction?: boolean;
+  inspiration?: boolean;
   readAhead?: { chat:boolean; first:boolean; directions:boolean; capsule:boolean; limit:number | null };
 };
 

@@ -129,7 +129,8 @@ test('分栏在极限处不重复写入，拖动可撤回，复位和窗口缩�
   await width(720);
   await grip.press('Home');
   await width(350);
-  await grip.dblclick();
+  // 分隔线中间是收起按钮，在上段双击复位。
+  await grip.dblclick({position:{x:box.width/2,y:160}});
   await width(720);
   await page.setViewportSize({ width: 656, height: 850 });
   const seat = page.locator('.conversation-seat:not([hidden])');

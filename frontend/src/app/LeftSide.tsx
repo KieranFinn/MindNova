@@ -4,6 +4,7 @@ import { NodeTree } from '../features/region/NodeTree';
 import { RegionList } from '../features/region/RegionList';
 import { UpdateNotice } from '../features/update/UpdateNotice';
 import { Sidebar } from './Sidebar';
+import { ChatPicker } from '../features/settings/ChatPicker';
 import type { AppModel } from './useApp';
 
 /** 左栏：研究区域、灵感胶囊、思维脉络。 */
@@ -12,8 +13,10 @@ export function LeftSide({ app }: { app: AppModel }) {
   return (
     <Sidebar
       drawer={app.drawer}
-      modelLabel={!settings ? (app.retrySettings ? '读取失败' : '正在读取…') : app.needsModel ? '连接模型' : settings.provider !== 'fake' ? settings.model :
-        Object.values(settings.taskModels ?? {}).some((task) => task.provider === 'openai') ? '离线对话 · 任务另配' : '离线演示'}
+      modelPicker={<ChatPicker settings={settings} manage={() => app.setSettingsOpen('model')}
+        saved={next => app.setSettings(old => ({ ...next, localIntent:old?.localIntent ?? next.localIntent }))}
+        label={!settings ? (app.retrySettings ? '读取失败' : '正在读取…') : app.needsModel ? '连接模型' : settings.provider !== 'fake' ? settings.model :
+          Object.values(settings.taskModels ?? {}).some((task) => task.provider === 'openai') ? '离线对话 · 任务另配' : '离线演示'} />}
       onOpenSettings={() => app.setSettingsOpen(true)}
       onClose={() => app.setDrawer(null)}
       notice={(

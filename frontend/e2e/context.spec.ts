@@ -24,7 +24,9 @@ test('监督条：发之前就看得到会带什么，打字停下来才算，�
   await send(page, '步长怎么选');
   await expect(meter(page)).toHaveText(/^[1-9][\d,]* \/ 16,000$/);
   await expect(line(page).locator('i')).toBeVisible();
-  await expect(line(page)).toContainText(/上次首字 .*全程 /);
+  // 只留一个整轮用时，首字和模型请求的细分在展开后看。
+  await expect(line(page).locator('.context-timing')).toHaveText(/^本次回答 [\d.]+ 秒$/);
+  await expect(line(page)).not.toContainText('首字');
   await line(page).click();
   await expect(page.locator('.node-runs .run-row').first()).toContainText('对话回答');
   await expect(page.locator('.node-runs .run-row').first()).toContainText('模型请求');
@@ -70,7 +72,14 @@ test('监督条：发之前就看得到会带什么，打字停下来才算，�
   const receipt = page.locator('.receipt').last();
   await expect(receipt).toHaveText('依据：来源路径 2 条消息');
   await receipt.locator(':scope > summary').click();
-  const source = receipt.locator('.audit-quote').filter({ hasText: '监督条 · 提问' });
+  await expect(receipt.locator('.audit-source > summary').filter({hasText:'本次提问'})).toBeVisible();
+  await expect(receipt.locator('.audit-quote')).toHaveCount(0);
+  const group = receipt.locator('.audit-source').filter({ hasText: '监督条' });
+  await group.locator(':scope > summary').click();
+  await expect(group.locator('.audit-item')).toHaveCount(2);
+  await expect(group.locator('.audit-quote')).toHaveCount(0);
+  await group.locator('.audit-item > summary').filter({hasText:'提问'}).press('Enter');
+  const source = group.locator('.audit-quote');
   await expect(source).toContainText('步长怎么选');
   await expect(receipt.locator('.audit-cost')).not.toBeVisible();
   await receipt.getByText('诊断', {exact: true}).click();
@@ -119,6 +128,29 @@ test('上下文收起即停止交互，途中反向展开保留位置，减少�
   await trigger.press('Enter');
   await expect(rows(page)).not.toHaveCount(0);
   await expect(details).not.toHaveAttribute('open');
+});
+
+test('依据按节点收纳同一对话的六条历史消息，按需查看一条原文', async ({page}) => {
+  await page.goto('/');
+  await createRegion(page, '四轮齿比');
+  for (const question of ['什么是齿比？', '前盘齿数增加会怎样？', '后轮转几圈？', '前后都是32齿呢？']) {
+    await send(page, question);
+  }
+  const receipt = page.locator('.audit-receipt').last();
+  await receipt.locator(':scope > summary').click();
+  const sources = receipt.locator('.audit-source > summary');
+  await expect(sources).toHaveText(['本次提问', '本节点 · 6 条']);
+  await expect(receipt.locator('.audit-quote')).toHaveCount(0);
+  await sources.first().click();
+  await expect(receipt.locator('.audit-quote')).toContainText('前后都是32齿呢？');
+  await sources.first().click();
+  await sources.last().click();
+  await expect(receipt.locator('.audit-item')).toHaveCount(6);
+  await expect(receipt.locator('.audit-quote')).toHaveCount(0);
+  await receipt.locator('.audit-item > summary').filter({hasText:'提问 · #3'}).click();
+  await expect(receipt.locator('.audit-quote')).toContainText('前盘齿数增加会怎样？');
+  await receipt.locator('.audit-quote').click();
+  await expect(page.locator('.message.user.highlighted')).toContainText('前盘齿数增加会怎样？');
 });
 
 test('依据回执折返复用正文，收完释放，后续重开不遗留禁用状态', async ({ page }) => {
@@ -241,7 +273,7 @@ test('展开显示整理进度、学习反馈与按来源计时，更新不重�
   await expect(pair.locator('summary > span > span').last()).toHaveCSS('white-space','nowrap');
   await pair.locator('summary').click();
   await expect(pair.locator('summary > span > span').last()).toHaveCSS('white-space','pre-wrap');
-  await expect(line(page)).toContainText('上次首字');
+  await expect(line(page)).toContainText('本次回答');
   for (const item of [line(page),preview]) {
     await expect.poll(()=>item.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
   }

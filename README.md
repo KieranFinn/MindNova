@@ -5,11 +5,11 @@
 <p align="center">
   <a href="docs/features/windows.md#安装与更新"><img src="docs/images/button-windows.png" height="40" alt="Windows 版安装方法"></a>
   <a href="#安装"><img src="docs/images/button-mac.png" height="40" alt="Mac 版安装方法"></a>
-  <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.26.0/MindNova-1.26.0-arm64.apk"><img src="docs/images/button-android.png" height="40" alt="下载安卓版 1.26.0 · ARM64 APK"></a>
+  <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2-1027001/MindNova-1.25.2-1027001-arm64.apk"><img src="docs/images/button-android.png" height="40" alt="下载安卓版 1.25.2 · ARM64 APK"></a>
 </p>
 
 <p align="center">
-  Android 8.0+ · <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.26.0/MindNova-1.26.0-arm64.apk">下载 1.26.0（ARM64 · 36.4 MB）</a> · <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.26.0/SHA256SUMS.txt">SHA-256</a> · <a href="https://github.com/KieranFinn/MindNova/tree/android-1.26.0-src">安卓源码</a><br>
+  Android 8.0+ · <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2-1027001/MindNova-1.25.2-1027001-arm64.apk">下载 1.25.2（ARM64 · 构建 1027001）</a> · <a href="https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2-1027001/SHA256SUMS.txt">SHA-256</a> · <a href="https://github.com/KieranFinn/MindNova/tree/android-1.25.2-1027001-src">安卓源码</a><br>
   下载后打开 APK，按手机提示确认安装。更新请直接覆盖安装，保留原有资料。
 </p>
 
@@ -21,7 +21,7 @@
 
 [Android 使用手册和 3 段实录](docs/features/android.md)　·　[图解与讲解](docs/features/figures.md)
 
-Android 1.27.0 本地版与 Mac 共用星轨桌面图标和 [Studio 图解](docs/features/figures.md)。小屏先聚焦分支来源，再沿原星图展开预测方向。上方下载链接仍为公开版 1.26.0。
+Mac 和 Android 共用版本 **1.25.2**。新版 Android 的构建号为 **1027001**，可覆盖安装同签名的旧包。两端均支持 [Studio 图解](docs/features/figures.md) 和[对话快捷设置](docs/features/models.md#对话快捷设置)。
 
 基础手册收录 80 段视频，合计 13 分 30 秒。每项功能都配有案例、独立短片、操作步骤和结果核对。下载仓库后，打开 `docs/guide/index.html` 即可离线检索和播放。
 
@@ -44,7 +44,7 @@ MindNova 有 Mac、Windows 和安卓三个版本。对话库默认保存在本�
 
 ## 在回答下方点「图解」或「生题」
 
-Android 1.27.0 和 Mac 本地开发版点击[图解](docs/features/figures.md)会在当前回答下生成一份 Studio 交互演示。首次生成最多调用一次模型。再次点击回到已有图解。默认按讲解长短调整播放节奏，给读完后看图留出时间。可拖动、分段循环，有预测题时可先猜再看原因。点「记住这步」保存位置和已应用的参数，点「问这一步」把问题追加到草稿。
+在 Mac 和 Android 上点击[图解](docs/features/figures.md)会在当前回答下生成一份 Studio 交互演示。首次生成最多调用一次模型。再次点击回到已有图解。默认按讲解长短调整播放节奏，给读完后看图留出时间。可拖动、分段循环，有预测题时可先猜再看原因。点「记住这步」保存位置和已应用的参数，点「问这一步」把问题追加到草稿。
 
 点「生题」可以直接练习。答题后可把同一回答的图解步骤关联到题目，复看时回到那一步。旧版演示录像中的图解对比、图形包和案例菜单不适用于此版本。
 
@@ -60,7 +60,7 @@ Mac 本地版生成期间可以切换会话。点左栏「设置」上方的[后
 
 **Windows 10 / 11 x64** 请看 [Windows 安装与源码构建](docs/features/windows.md)。Windows 版请使用主分支提供的版本。[正式发布页](https://github.com/KieranFinn/MindNova/releases/latest)可能仍是早期版本，下载时请核对版本号。
 
-**Android 8.0 及以上**　64 位 ARM 手机和模拟器可[下载安卓版 1.26.0](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.26.0/MindNova-1.26.0-arm64.apk)。更新前请先备份，遇到签名冲突请保留旧应用。详见[安卓安装与更新](docs/features/android.md#安装与更新)。
+**Android 8.0 及以上**　64 位 ARM 手机和模拟器可[下载安卓版 1.25.2](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2-1027001/MindNova-1.25.2-1027001-arm64.apk)。更新前请先备份，遇到签名冲突请保留旧应用。详见[安卓安装与更新](docs/features/android.md#安装与更新)。
 
 手机上长按回答可引用原句或直接开始分支。宽表、公式和代码可以单独横向滑动。横屏可以并排看图和讲解、对照上题解析和新题。图谱分组与分区字号见[手机操作](docs/features/android.md#在手机上操作)。
 
@@ -128,9 +128,9 @@ Mac 1.21.0 在输入框上方显示[上下文用量条](docs/features/context.md
 
 在 Apple Silicon Mac 上，自动建议与节点整理都用内置模型时，可在回答输出期间[预读长回答](docs/features/models.md#回答预读)。无需更换聊天模型。
 
-在「设置 → 意图识别」中配置补全行为和运行策略。点顶部的当前模型，直达「任务分配」的意图识别一行。点「从这里分支」，灰字与虚节点随模型输出出现。在「高级设置 → 资源上限」可调整虚节点数量。Mac 本机版也可以选中表头、标题、正文或普通代码，点「就这句分支」。划词预测只暂存最近一次，详见[划词与草稿](docs/features/models.md#划词与草稿)。点虚节点查看首问，等文字完整后按 Tab 或 Enter 填入，修改后再发。桌面开发版支持[桌面快捷键](docs/features/models.md#划词与草稿)。安卓可[长按滑动](docs/features/android.md#在手机上操作)接受或拒绝一条预测。切到别处再回来，仍可接着改。补全、新思路和分支可以共用[当前节点的进展](docs/features/context.md#节点笔记)。Mac 1.20.1 在作答保存后自动更新获准的[本机学习反馈](docs/features/context.md#练习与本机补全)。回到旧回答划词时，会取用当时保存且仍获准的背景。详见[发送键与意图设置](docs/features/models.md#发送键与意图设置)和[图解导出与容量](docs/features/figures.md#导出和容量)。
+在「设置 → 智能辅助 → 意图识别」中配置补全行为和运行策略。点顶部的当前模型，直达「任务分配」的意图识别一行。点「从这里分支」，灰字与虚节点随模型输出出现。在「高级设置 → 资源上限」可调整虚节点数量。Mac 本机版也可以选中表头、标题、正文或普通代码，点「就这句分支」。划词预测只暂存最近一次，详见[划词与草稿](docs/features/models.md#划词与草稿)。点虚节点查看首问，等文字完整后按 Tab 或 Enter 填入，修改后再发。桌面开发版支持[桌面快捷键](docs/features/models.md#划词与草稿)。安卓可[长按滑动](docs/features/android.md#在手机上操作)接受或拒绝一条预测。切到别处再回来，仍可接着改。补全、新思路和分支可以共用[当前节点的进展](docs/features/context.md#节点笔记)。Mac 1.20.1 在作答保存后自动更新获准的[本机学习反馈](docs/features/context.md#练习与本机补全)。回到旧回答划词时，会取用当时保存且仍获准的背景。详见[发送键与意图设置](docs/features/models.md#发送键与意图设置)和[图解步骤复看](docs/features/figures.md#完整讲解)。
 
-在「设置 → 模型管理」选择 OpenAI、DeepSeek 或「自定义」。Ollama、LM Studio 和其他兼容服务通过「自定义」连接。可手动获取列表或直接输入型号。查看[模型连接、下载和费用](docs/features/models.md)。
+在「设置 → 模型 → 模型管理」选择 OpenAI、DeepSeek 或「自定义」。Ollama、LM Studio 和其他兼容服务通过「自定义」连接。可手动获取列表或直接输入型号。查看[模型连接、下载和费用](docs/features/models.md)。
 
 [查看本次带了哪些上文](docs/features/context.md) · [回看学习记录](docs/languages/mkl.md) · [接入外部讨论](docs/features/research.md)
 
@@ -143,6 +143,8 @@ Mac 1.21.0 在输入框上方显示[上下文用量条](docs/features/context.md
 想再向上走一层，可以对区域中的全部起点再次执行「向上归纳」。开始前可检查起点和接收材料的模型，生成中可以停止。若有起点增删、改名或增加了问答，需重新核对。虚线方向不会参与下次归纳，打开时也不会自动提问。
 
 ## 灵感胶囊
+
+探索模式下，左栏还可能出现一条[灵感虚影](docs/features/models.md#灵感虚影)。它由当前对话模型生成，符合条件时可能额外收费。点它只预览，确认补全才会填进空输入框，已有草稿不会被覆盖。
 
 点左栏「灵感胶囊」输入框展开列表，写下问题后按回车就能聊。输入框左侧只留展开和收起的小箭头。最近记录从标题开始，点标题继续对话。
 
@@ -159,7 +161,7 @@ Mac 1.21.0 在输入框上方显示[上下文用量条](docs/features/context.md
 
 Mac 开发版的本机话题判断随提问开始，生成回答时就能亮起紫灯。若两轮提问转向同一件新事情，回答保存后可在输入框上方确认把这两轮移到自由区。详见[话题偏移](docs/features/models.md#话题偏移)。
 
-点击「从这里分支」保留侧栏开合状态。侧栏收起时，新建议会在对应窗口边缘亮起一道暖金色光带。「设置 → 意图识别 → 自定义光效」可逐项预览和调整左右光带与发送键各阶段的灯效。
+点击「从这里分支」保留侧栏开合状态。侧栏收起时，新建议会在对应窗口边缘亮起一道暖金色光带。「设置 → 智能辅助 → 意图识别 → 自定义光效」可逐项预览和调整左右光带与发送键各阶段的灯效。
 
 当前 Mac 开发版的左栏显示最近 20 条。点「更早的灵感」可按标题或对话内容搜索，取回后继续原对话。旧版曾在队列满时自动删除最早的胶囊，已删除的内容无法通过搜索恢复。
 
@@ -194,7 +196,7 @@ Mac 版可用滚轮平移，按住 ⌘ 或 Ctrl 滚动缩放。按 Tab 进入画
 
 ## 接入真正的模型
 
-在「设置 → 模型管理」中更换服务或型号，点「保存模型设置」。需要验证时可手动点「测试连接」，此操作会请求一次模型。
+在「设置 → 模型 → 模型管理」中更换服务或型号，点「保存模型设置」。需要验证时可手动点「测试连接」，此操作会请求一次模型。
 
 「模型管理」可以安装本机 Qwen、复制连接模板、测试能力。复制模板不会复制密钥。打开「设置 → [任务分配](docs/features/models.md#任务分配)」可分别选择对话、意图识别、整理节点、练习分析和图解等任务使用的模型。
 

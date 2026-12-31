@@ -68,6 +68,14 @@ export const GraphCanvas = memo(function GraphCanvas({
   const LiveMap = cards && !preview ? ExploreMap : StarMap;
   const steps = useMemo(() => ancestorPath(nodes, activeNodeId).length, [nodes, activeNodeId]);
   const tip = useTip();
+  const [layout, setLayout] = useState<HTMLDivElement | null>(null);
+  const [more, setMore] = useState<HTMLDivElement | null>(null);
+  const canTidy = !preview && (nodeCount > 1 || positions.length > 0);
+  const tidyUp = () => {
+    forgetMap(regionId);
+    reset(count => count + 1);
+    if (positions.length) void attempt(onTidy);
+  };
 
   const drawn = actions.spaces.onMap;
   const over = actions.drag.held?.over === 'graph' || (drop && drag.held?.over?.kind === 'graph');
@@ -106,17 +114,14 @@ export const GraphCanvas = memo(function GraphCanvas({
         setFull(false);
       }}
     >
-      <div className="map-toolbar">
+      <div className="map-toolbar"><div className="map-row">
+        <div className="map-slot" ref={setLayout} />
         <div className="map-actions">
           {nodeCount > 0 && (
             <div className="graph-actions">
               <span className="map-roots"><RootActions onOpen={onRootAction} /></span>
               {nodeCount > 1 && <button className="small-button" disabled={!here} title={tip('把当前节点和另一个放在一起，长出新节点')} aria-label="⋎ 融合" onClick={onPartner}>{onPhone ? '融合' : '⋎ 融合'}</button>}
-              {!preview && (nodeCount > 1 || positions.length > 0) && <button className="small-button" aria-label="重新整理" onClick={() => {
-                forgetMap(regionId);
-                reset(count => count + 1);
-                if (positions.length) void attempt(onTidy);
-              }}>{onPhone ? '整理' : '重新整理'}</button>}
+              {cards && canTidy && <button className="small-button" aria-label="重新整理" onClick={tidyUp}>整理</button>}
             </div>
           )}
         </div>
@@ -142,12 +147,14 @@ export const GraphCanvas = memo(function GraphCanvas({
           }}>{onPhone ? <svg aria-hidden="true" viewBox="0 0 24 24">
             <path d={full ? 'M4 9h5V4m6 0v5h5m0 6h-5v5m-6 0v-5H4' : 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5'} />
           </svg> : full ? '退出全屏' : '全屏'}</button>
+          <div className="map-slot" ref={setMore} />
         </div>
-      </div>
+      </div></div>
       {error && <div className="inline-error" role="alert"><span>{error}</span></div>}
       <div className="graph-place">
         <div className="star-map" data-space="graph">
         <LiveMap key={regionId} full={full} showResearch followSelection={!preview} transferring={drop || actions.drag.held?.origin === 'list'}
+          toolSlots={{layout, more}} onTidy={canTidy ? tidyUp : undefined}
           leaveFull={()=>setFull(false)}
           {...(preview && here ? { pad:preview, parent:nodes[here], hidePredictions:()=>showAll(true) } : {})}
           scene={regionId} viewportKey={mapKey} tidy={tidy}

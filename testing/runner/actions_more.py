@@ -1,4 +1,4 @@
-"""追问、报告、灵感胶囊、图谱、寻找联系、融合。"""
+"""追问、报告、灵感胶囊、图谱、融合。"""
 
 from typing import Any
 
@@ -177,47 +177,6 @@ class Tidy:
 
     def settle(run: Run, step: Step, result: dict[str, Any]):
         run.world.tidy(step.target)
-
-
-# ── 寻找联系 ──
-
-@action("relations.preview")
-class Relations:
-    """只看不改：前后整个库一样，由统一的核对来保证。"""
-
-    def api(run: Run, step: Step):
-        return run.api.call("POST", f"/regions/{step.data['region']}/relations/preview", {"focusId": step.real, "limit": 50})
-
-    def settle(run: Run, step: Step, result: dict[str, Any]):
-        region = run.n(step.data["region"])
-        for item in result["items"]:
-            for side in ("from", "to"):
-                for quote in item["evidence"][side]:
-                    node, message = run.n(quote["nodeId"]), run.n(quote["messageId"])
-                    said = next((entry for entry in run.world.messages.get(node, []) if entry["id"] == message), None)
-                    if run.world.nodes[node]["region"] != region or said is None or said["status"] != "completed":
-                        raise ValueError(f"原话的出处不对：{node} {message}")
-                    text = run.text_of(message)
-                    if quote["quote"] not in text or not text[quote["start"]:quote["end"]].strip():
-                        raise ValueError(f"原话在 {message} 里找不到")
-        wanted = step.data.get("finds")
-        if wanted is not None and wanted not in [run.n(item["toId"]) for item in result["items"]]:
-            raise ValueError(f"应当找到 {wanted}")
-
-
-@action("relations.jump", drivers=("ui",))
-class RelationJump:
-    def settle(run: Run, step: Step, result: dict[str, Any]):
-        run.came_from = run.focused
-        run.focus(home_of(run, result["messageId"]))
-
-
-@action("relations.close", drivers=("ui",))
-class RelationClose:
-    """关掉清单，回到出发的节点。"""
-
-    def settle(run: Run, step: Step, result: dict[str, Any]):
-        run.focus(run.came_from or run.focused)
 
 
 # ── 融合 ──

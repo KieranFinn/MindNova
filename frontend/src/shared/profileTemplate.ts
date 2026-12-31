@@ -27,7 +27,9 @@ export function installedRevision(local: ModelSettings['localIntent']) {
 
 export function profileFor(state: ModelProfiles, task: ModelTask) {
   const id = state.tasks[task] ?? (['embedding','nodeContext','coach'].includes(task) ? undefined : state.tasks.chat ?? state.defaultId);
-  return state.profiles.find((profile) => profile.id === id);
+  const profile = state.profiles.find(item => item.id === id);
+  return profile?.chatModel && (task === 'chat' || !state.tasks[task])
+    ? { ...profile, model: profile.chatModel, verified: [] } : profile;
 }
 
 /** 保存已确认，刷新请求失败时也可立即切换界面。只传递快捷设置需要的字段。 */
@@ -44,7 +46,7 @@ export function settingsFrom(state: ModelProfiles): ModelSettings {
     provider: chat.provider, model: chat.model, baseUrl: chat.baseUrl,
     chatReady: chat.provider !== 'fake' && chat.ready, keyOrigins: chat.hasKey ? [originOf(chat.baseUrl)] : [],
     version: state.version, profileName: chat.name, problem: state.problem ?? undefined, locked: state.locked, taskModels,
-    intentSource: state.intentSource,
+    intentSource: state.intentSource, chatQuick: state.chatQuick,
   };
 }
 

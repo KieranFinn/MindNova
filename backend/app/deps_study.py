@@ -3,6 +3,7 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.deps import get_llm_client, get_operations, get_model_profiles, get_settings_store
+from app.node_inspiration import Suggestions
 from app.node_reviews import NodeReviews
 from app.light_tasks import once
 from app.sync_owner import SyncOwner
@@ -53,6 +54,13 @@ def get_sync_owner(db: AsyncSession = Depends(get_db), service: ResearchService 
 
 def get_insights(db: AsyncSession = Depends(get_db)) -> InsightService:
     return InsightService(InspirationRepository(db), NodeRepository(db), SQLAlchemyUnitOfWork(db))
+
+
+def get_suggestions(request: Request, db: AsyncSession = Depends(get_db), service=Depends(get_insights),
+                    profiles=Depends(get_model_profiles), local=Depends(get_embedded_intent)) -> Suggestions:
+    reviews = getattr(request.app.state, "node_reviews", None)
+    sparks = reviews.sparks if reviews and not reviews.closed else None
+    return Suggestions(db, service, sparks, profiles, local)
 
 
 def get_study(db: AsyncSession = Depends(get_db), profiles: ModelProfiles = Depends(get_model_profiles)) -> StudyService:

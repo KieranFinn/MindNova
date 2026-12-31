@@ -38,6 +38,19 @@
 .settings-menu nav [aria-current] { color: var(--accent); background: var(--accent-soft); font-weight: 650; }
 .settings-menu nav button span, .settings-menu .settings-return { display: none; }
 .settings-panel { padding: var(--s-8) var(--s-8) var(--s-8) var(--s-4); outline: none; }
+.settings-tabs { display: flex; gap: var(--s-2); width: fit-content; max-width: 100%; margin-bottom: var(--s-16); padding: var(--s-2); border-radius: var(--r-10); background: var(--soft); }
+.settings-tabs button {
+  min-height: 32px;
+  padding: 0 var(--s-16);
+  border-radius: var(--r-6);
+  color: var(--ink-soft);
+  font-size: var(--f-13);
+  font-weight: 550;
+  transition: color var(--t-quick), background-color var(--t-quick);
+}
+.settings-tabs button:hover { color: var(--accent); }
+.settings-tabs button[aria-pressed=true] { background: var(--card); color: var(--accent); box-shadow: 0 1px 3px var(--shadow); }
+:is([data-theme=workshop], [data-theme=hologram]) .settings-tabs button[aria-pressed=true] { background: var(--accent-soft); }
 .font-preferences { min-width: 0; }
 .font-picker, .font-tools, .font-remove {
   width: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-4) var(--s-12);
@@ -80,7 +93,7 @@
   .size-row { grid-template-columns: 5.5em minmax(0, 1fr) 5.7em; gap: var(--s-8); }
   .size-row [data-size-sample] { display: none; }
 }
-.settings-panel > :not([hidden], button) { animation: settings-enter var(--t-move) var(--ease); }
+.settings-panel > :not([hidden], button, .settings-tabs) { animation: settings-enter var(--t-move) var(--ease); }
 @keyframes settings-enter {
   from { opacity: .3; transform: translateY(4px); }
 }
@@ -93,7 +106,9 @@
   .settings-menu .settings-return { display: inline-flex; align-items: center; gap: var(--s-4); margin-bottom: var(--s-12); }
   .settings-return span { font-size: var(--f-18); line-height: 1; }
   .settings-panel { padding: var(--s-4); }
+  .settings-tabs { width: auto; }
+  .settings-tabs button { flex: 1; min-height: var(--touch); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .settings-panel > :not([hidden], button) { animation: none; }
+  .settings-panel > :not([hidden], button, .settings-tabs) { animation: none; }
 }

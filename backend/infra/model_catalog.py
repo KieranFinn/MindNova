@@ -12,6 +12,7 @@ from domain.ports import LLMError
 _MAX_BYTES = 2 * 1024 * 1024
 _MAX_MODELS = 2048
 _INVALID = "服务返回的模型列表无法识别。请核对接口地址，或手动填写模型名称。"
+_EFFORTS = frozenset({"minimal", "low", "medium", "high", "xhigh", "max"})
 
 
 def _number(value: object) -> int | None:
@@ -28,7 +29,28 @@ def _label(value: object, secret: str | None, limit: int = 200) -> str | None:
     return value
 
 
-def _model(row: dict, secret: str | None, native: bool) -> ListedModel | None:
+def _reasoning(row: dict, secret: str | None) -> tuple[tuple[str, ...], str | None]:
+    """只认目录声明的档位，忽略展示文案、未知档位和未声明的默认值。"""
+    if row.get("supports_reasoning") is False:
+        return (), None
+    nested = row.get("effort")
+    effort = nested if isinstance(nested, dict) else {}
+    for levels in (effort.get("supported_levels"), row.get("reasoning_supported_efforts"),
+                   row.get("supported_reasoning_levels")):
+        if not isinstance(levels, list):
+            continue
+        accepted: list[str] = []
+        for entry in levels[:32]:
+            level = _label(entry.get("effort") if isinstance(entry, dict) else entry, secret, 16)
+            if level in _EFFORTS and level not in accepted:
+                accepted.append(level)
+        if accepted:
+            default = effort.get("default_level", row.get("reasoning_default_effort"))
+            return tuple(accepted), default if default in accepted else None
+    return (), None
+
+
+def _model(row: dict, secret: str | None, native: bool, url: str) -> ListedModel | None:
     identity = row.get("name") or row.get("model") if native else row.get("id")
     name = _label(identity, secret)
     if not name:
@@ -38,15 +60,25 @@ def _model(row: dict, secret: str | None, native: bool) -> ListedModel | None:
         details = {}
     capabilities = row.get("capabilities")
     vector = isinstance(capabilities, list) and "embedding" in capabilities and "completion" not in capabilities
+    levels, default = ((), None) if native or vector else _reasoning(row, secret)
+    # 关闭使用独立的 thinking.type。只有已验证过的服务与型号组合才开放，
+    # 避免把未知来源的同名模型或只提供思考档位的 Kimi 当成可关闭。
+    direct = url.lower().rstrip("/") in ("https://api.deepseek.com", "https://api.deepseek.com/v1")
+    can_disable = bool(levels) and (
+        (direct and name in ("deepseek-flash", "deepseek-v4-pro"))
+        or (row.get("owned_by") == "workbuddy" and name == "deepseek-v4.1-flash")
+    )
     return ListedModel(
         name, _number(row.get("size")) if native else None,
         _label(details.get("parameter_size"), secret, 24), _label(details.get("quantization_level"), secret, 24),
         _number(row.get("context_window")) or _number(row.get("context_length")),
         bool(row.get("remote_host") or row.get("remote_model") or re.search(r"[:-]cloud$", name, re.I)), vector,
+        max_output_tokens=_number(row.get("max_output_tokens")),
+        reasoning_efforts=levels, default_effort=default, can_disable_thinking=can_disable,
     )
 
 
-def _parse(raw: bytes, secret: str | None, native: bool) -> ModelCatalog:
+def _parse(raw: bytes, secret: str | None, native: bool, url: str = "") -> ModelCatalog:
     try:
         body = json.loads(raw)
     except (ValueError, RecursionError):
@@ -57,7 +89,7 @@ def _parse(raw: bytes, secret: str | None, native: bool) -> ModelCatalog:
     found: dict[str, ListedModel] = {}
     partial = bool(body.get("has_more"))
     for row in rows:
-        item = _model(row, secret, native) if isinstance(row, dict) else None
+        item = _model(row, secret, native, url) if isinstance(row, dict) else None
         if not item:
             partial = True
         elif item.id not in found:
@@ -111,7 +143,7 @@ async def read_catalog(url: str, key: str | None) -> ModelCatalog:
                             if len(buf) + len(chunk) > _MAX_BYTES:
                                 raise LLMError("catalog_size", "列表超过 2 MB，请手动填写模型名称。")
                             buf.extend(chunk)
-                    return await asyncio.to_thread(_parse, bytes(buf), key, native)
+                    return await asyncio.to_thread(_parse, bytes(buf), key, native, url)
     except (TimeoutError, TimeoutException):
         raise LLMError("catalog_timeout", "读取模型列表超时，请检查服务后刷新。") from None
     except (HTTPError, OSError, ValueError, UnicodeError):

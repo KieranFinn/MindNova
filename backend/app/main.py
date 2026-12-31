@@ -13,6 +13,7 @@ from services.settings_service import SettingsService
 from web import (
     analysis_routes,
     capsule_routes,
+    companion_routes,
     conversation_routes,
     diagram_routes,
     drift_routes,
@@ -61,6 +62,7 @@ for module in (
     inspiration_routes,
     intent_routes,
     drift_routes,
+    companion_routes,
     study_routes,
     diagram_routes,
     illustration_routes,

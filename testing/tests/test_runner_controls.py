@@ -92,7 +92,7 @@ def test_retry_selects_only_failing_pairs_and_registered_subtasks():
         {"task":"rules", "status":"passed"}, {"task":"runner", "status":"failed"}], failures=[])
     only = cli._retry_plan(source)
     assert only["tasks"] == ["runner"] and only["instances"] == [] and not only["budget"]["logicalCalls"]
-    for item in ("CORE-BRANCH-001", "GRAPH-H05"):
+    for item in ("CORE-BRANCH-001", "GRAPH-P01"):
         source["failures"].append({"caseId":item, "platform":"api" if item.startswith("CORE") else "browser"})
     pairs = cli._retry_plan(source)
     assert pairs["tasks"] == ["runner"] and len(pairs["instances"]) == 2

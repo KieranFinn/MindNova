@@ -3,13 +3,16 @@ import OSLog
 import UniformTypeIdentifiers
 @preconcurrency import WebKit
 
-/// 唯一的窗口。界面一直铺到窗口顶端，和系统自带的应用一样；标题栏的颜色跟着主题走。
+/// 工作区主窗口。界面一直铺到窗口顶端，标题栏的颜色跟着主题走。
 @MainActor
 final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     let window: NSWindow
     let web: WKWebView
     let bridge: WebBridge
     let drag: WindowDrag
+    private let files: URL
+    private(set) var companion: CompanionPanel?
+    private var companionClosing = false
     private let strip: DragStrip
     private let engine: Engine
     private let startup = Logger(subsystem: "local.deepmind-query", category: "Startup")
@@ -21,20 +24,21 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     var installUpdate: () -> Void = {}
     /// 下面两件事会打断人，自动测试时换成别的做法。
     var openLink: (URL) -> Void = { NSWorkspace.shared.open($0) }
-    lazy var chooseWhereToSave: (String, @escaping (URL) -> Void) -> Void = { [window] name, save in
+    lazy var chooseWhereToSave: (String, @escaping (URL?) -> Void) -> Void = { [window] name, save in
         let panel = NSSavePanel()
         if name.lowercased().hasSuffix(".html") { panel.allowedContentTypes = [.html] }
         if name.lowercased().hasSuffix(".db") {
             panel.message = "备份包含对话和私有研究资料，未加密。请保存在私人位置。恢复后外部工具需重新配对。"
         }
         panel.nameFieldStringValue = name
-        panel.beginSheetModal(for: window) { if $0 == .OK, let url = panel.url { save(url) } }
+        panel.beginSheetModal(for: window) { save($0 == .OK ? panel.url : nil) }
     }
     private static let backgroundKey = "windowBackground", darkKey = "windowIsDark", zoomKey = "pageZoom"
     private static let systemKey = "windowFollowsSystem"
 
     init(engine: Engine, files: URL, store: WKWebsiteDataStore? = nil) {
         self.engine = engine
+        self.files = files
         bridge = WebBridge(files: files, engine: engine)
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = store ?? .default()
@@ -109,6 +113,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     }
 
     func load() {
+        retractCompanion()
         loadID += 1
         awaitingHome = true
         retryHome.isHidden = true
@@ -164,12 +169,39 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
     // MARK: 界面发来的消息
 
+    private func retractCompanion() {
+        companion?.didRetract = nil
+        companion?.close()
+        companion = nil
+    }
+
+    private func updateCompanion(_ raw: Any?) {
+        if raw is NSNull { retractCompanion(); return }
+        guard !companionClosing, let state = CompanionState(raw) else { return }
+        if let companion { companion.show(state); return }
+        let panel = CompanionPanel(files: files, owner: window)
+        panel.didRetract = { [weak self] in
+            guard let self else { return }
+            self.companion = nil
+            // 主页面收到收回事件前，丢弃在途的旧灯效，避免刚关闭又自动弹出。
+            self.companionClosing = true
+            self.web.evaluateJavaScript("window.dispatchEvent(new Event('mindnova:companion-closed'))") { [weak self] _, _ in
+                self?.companionClosing = false
+            }
+        }
+        companion = panel
+        panel.show(state)
+    }
+
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.webView === web, message.frameInfo.isMainFrame,
               message.frameInfo.request.url?.scheme == WebBridge.scheme,
               message.frameInfo.request.url?.host == WebBridge.home.host,
               let body = message.body as? [String: Any] else { return }
         switch body["kind"] as? String {
+        case "companion":
+            guard !awaitingHome, message.frameInfo.request.url == WebBridge.home else { return }
+            updateCompanion(body["state"])
         case "theme":
             guard let background = body["background"] as? String, let dark = body["dark"] as? Bool else { return }
             UserDefaults.standard.set(background, forKey: Self.backgroundKey)
@@ -192,6 +224,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
             }
             let data = Data(text.utf8)
             chooseWhereToSave(name) { [weak self] target in
+                guard let target else { return }
                 do { try data.write(to: target, options: .atomic) }
                 catch { self?.exportFailure("没能保存交互图", error.localizedDescription) }
             }
@@ -296,6 +329,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
                     return self.exportFailure("没能导出", diagram ? "这张图示可能已经被删除" : "这个区域可能已经被删除")
                 }
                 self.chooseWhereToSave(name.replacingOccurrences(of: "/", with: "-")) { target in
+                    guard let target else { return }
                     do { try body.write(to: target, options: .atomic) }
                     catch { self.exportFailure("没能保存", error.localizedDescription) }
                 }

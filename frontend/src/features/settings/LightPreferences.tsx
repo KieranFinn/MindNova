@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Ring } from '../conversation/ComposerAction';
+import { ActionIcon, Ring } from '../conversation/ComposerAction';
 import { EdgeGlow } from '../intent/SideLights';
 import { drift, edge, lightStyle, palette, setLight, stages, useLights, type Light, type Stage } from '../intent/lights';
 import { useIntentOption } from '../intent/preferences';
@@ -41,7 +41,9 @@ function LightEditor({defaultColor}:{defaultColor:string}) {
         {isEdge ? <EdgeGlow key={stage+version} side={stage} light={item}/> :
           <span className="composer-action" data-signal={drift(stage)?'off':stage}>
             <Ring key={stage+version} stage={stage} light={item}/>
-            <span className="send-button" aria-hidden="true">{stage==='answering'?'■':'↑'}</span>
+            <span className="send-button" aria-hidden="true" data-disabled={stage === 'failed' || undefined}>
+              <ActionIcon action={stage === 'answering' ? 'stop' : 'send'} />
+            </span>
           </span>}
         <span>{stages[stage]}</span><span className="lamp-repeat">↻ 重播</span>
       </button>

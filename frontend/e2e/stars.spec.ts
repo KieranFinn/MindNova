@@ -40,11 +40,16 @@ test('实际分支沿树生长，悬停列表只高亮路径，图上悬停才�
   await expect(graph.locator('.star-ring')).toHaveCount(1);
   await expect(graph.locator('.star-spot')).toHaveCount(4);
   await expect(currentTitle(page)).toHaveText('明暗');
+  await button(page,'图谱选项').click();
   await button(page,'聚焦轴').click();
   await expect(graph.locator('.react-flow__edge.active-path')).toHaveCount(0);
   await page.reload();
   await expect(button(page,'环形星轨')).toHaveAttribute('aria-pressed','true');
+  await button(page,'图谱选项').click();
   await expect(button(page,'聚焦轴')).toHaveAttribute('aria-pressed','false');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.map-menu')).toHaveCount(0);
+  await expect(button(page,'图谱选项')).toBeFocused();
   await expect(graph.locator('.star-spot')).toHaveCount(4);
 });
 
@@ -89,10 +94,16 @@ test('73 个节点的区域在四种主题、侧栏和全屏均保留整棵树�
     expect(background.includes('gradient')).toBe(['workshop','hologram'].includes(theme));
   }
   await button(page,'全屏').click();
+  await button(page,'图谱选项').click();
   await button(page,'大球').click();
+  await expect(button(page,'大球')).toHaveAttribute('aria-pressed','true');
+  await page.keyboard.press('Escape');
   await check();
   await button(page,'树状脉络').click();
+  await button(page,'图谱选项').click();
   await button(page,'小球').click();
+  await expect(button(page,'小球')).toHaveAttribute('aria-pressed','true');
+  await page.keyboard.press('Escape');
   await check();
   await button(page,'退出全屏').click();
   await check();

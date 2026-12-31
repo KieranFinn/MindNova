@@ -205,7 +205,13 @@ test('设置在手机逐层返回，软键盘不挡输入，换字号再打开�
   await expect(page.locator('body')).toHaveAttribute('data-large-map-text', '');
   await page.getByRole('button', { name: '打开探索工具' }).tap();
   const tabs = page.locator('.star-switch > button');
-  await expect(tabs).toHaveCount(3);
+  await expect(tabs).toHaveCount(2);
+  await page.getByRole('button', {name:'图谱选项'}).tap();
+  const options = page.getByRole('group', {name:'图谱选项内容'});
+  await expect(options).toBeInViewport({ratio:.95});
+  await options.getByRole('button', { name:'小球' }).tap();
+  await expect(options.getByRole('button', {name:'小球'})).toHaveAttribute('aria-pressed','true');
+  await page.getByRole('button', {name:'图谱选项'}).tap();
   await expect(page.getByLabel('图谱视图')).toHaveCount(0);
   await expect.poll(() => tabs.evaluateAll(items => items.every(item => item.scrollWidth <= item.clientWidth + 1))).toBe(true);
   await back(page);

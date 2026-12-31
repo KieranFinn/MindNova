@@ -89,6 +89,10 @@ class ListedModel:
     context_window: int | None = None
     cloud: bool = False
     embedding_only: bool = False
+    max_output_tokens: int | None = None
+    reasoning_efforts: tuple[str, ...] = ()
+    default_effort: str | None = None
+    can_disable_thinking: bool = False
 
 
 @dataclass(frozen=True)

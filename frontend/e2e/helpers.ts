@@ -136,3 +136,27 @@ export async function nodeMenu(page: Page, title: string) {
   await expect(menu).toBeVisible();
   return menu;
 }
+
+const SETTINGS = { 模型管理: '模型', 任务分配: '模型', 自动化: '智能辅助', 意图识别: '智能辅助' } as const;
+/** 设置里先选大类，再切到其中一页。窄窗口从目录进入时同样适用。 */
+export async function settingsPage(page: Page, name: keyof typeof SETTINGS) {
+  const dialog = page.getByRole('dialog', { name: '设置', exact: true });
+  const back = dialog.getByRole('button', { name: '返回设置' });
+  const tab = dialog.locator('.settings-tabs').getByRole('button', { name, exact: true });
+  const nav = dialog.getByRole('navigation', { name: '设置分类' });
+  await expect(nav.or(back).first()).toBeVisible();
+  if (!await tab.isVisible()) {
+    if (!await nav.isVisible()) await back.click();
+    await nav.getByRole('button', { name: SETTINGS[name], exact: true }).click();
+  }
+  await tab.click();
+}
+
+/** 不常用的图谱选项收在「⋯」里。整理之后菜单自己收起，其他选项点完再收。 */
+export async function mapOption(page: Page, name: '重新整理' | '聚焦轴' | '小球' | '自适应' | '大球') {
+  const more = page.getByRole('button', { name: '图谱选项', exact: true });
+  await more.click();
+  await page.locator('.map-menu').getByRole('button', { name, exact: true }).click();
+  if (name !== '重新整理') await more.click();
+  await expect(page.locator('.map-menu')).toHaveCount(0);
+}

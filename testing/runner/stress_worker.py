@@ -145,7 +145,6 @@ class Attempt:
         self.metrics.update(self.step("graph.verify", "history", lambda: act.graph(run, region, bool(baseline))))
         self.step("ui.visit", "driver", lambda: self.browser(region, baseline))
         self.step("ui.replay", "history", lambda: self.replay(region))
-        self.metrics.update(self.step("relations.preview", "business", lambda: act.relation(run, region)))
         self.metrics.update(self.step("chat.send", "business", lambda: act.chat(
             run, region.nodes[0], identifier(self.seed, "long-chat"), "继续分析最后一轮的损失曲线。",
         )))

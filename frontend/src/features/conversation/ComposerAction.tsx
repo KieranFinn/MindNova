@@ -24,6 +24,13 @@ const signals = {
 };
 type Signal = keyof typeof signals;
 
+export function ActionIcon({ action }: { action: Action }) {
+  return <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.05" aria-hidden="true">
+    {actions[action].icon}
+  </svg>;
+}
+
 /** 设置里的样灯与真实发送键共用相同的图层。 */
 export function Ring({ stage, light }: { stage:Stage; light:Light }) {
   if (!light.enabled) return null;
@@ -51,7 +58,7 @@ export function ComposerAction({ action, state, disabled, warning, run, pulse }:
   useEffect(() => hover ? sendKey.onPointerLeave : undefined, [hover]);
   const shooed = useRef(false);
   const pressed = useRef<Action>();
-  const { icon, name } = actions[action];
+  const { name } = actions[action];
   const help = action === 'fill' ? '补全到输入框，仍可修改' : action === 'stop' ? '停止回答 (Esc)' : name;
   const signal = state === 'failed' && warning ? warning : signals[state];
   const label = [signal, help].filter(Boolean).join(' · ');
@@ -73,10 +80,7 @@ export function ComposerAction({ action, state, disabled, warning, run, pulse }:
         if (event.detail && (event.detail > (again ? 2 : 1) || changed)) return;
         run();
       }}>
-      <svg key={action} width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.05" aria-hidden="true">
-        {icon}
-      </svg>
+      <ActionIcon key={action} action={action} />
       {sending && <Perch place="send"/>}
     </button>
   </div>;

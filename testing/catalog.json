@@ -5,9 +5,6 @@
     "full-offline": { "note": "固定案例，加上现有的全部检查和这台电脑能跑的原生自测。不联网，不花钱", "includes": ["regression"], "tasks": ["rules", "runner", "backend", "unit", "browser", "native"] }
   },
   "cases": {
-    "GRAPH-R04": { "suites": ["regression"], "risk": "P0" },
-    "GRAPH-R06": { "suites": ["regression"], "risk": "P0" },
-    "GRAPH-H05": { "suites": ["regression"], "risk": "P0" },
     "GRAPH-P01": { "suites": ["regression"], "risk": "P0" },
     "CORE-BRANCH-001": { "suites": ["smoke"], "risk": "P0" },
     "CORE-JOURNEY-001": { "suites": ["regression"], "risk": "P0" },

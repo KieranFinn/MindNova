@@ -3,11 +3,11 @@
 import json
 import os
 import tempfile
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from threading import RLock
 
-from domain.model_profiles import ModelProfile, ModelProfiles
+from domain.model_profiles import ChatChoice, ModelProfile, ModelProfiles
 from domain.model_settings import ModelSettings
 from domain.ports import ProfileVersionError
 
@@ -63,6 +63,7 @@ class FileModelSettingsStore:
         return ModelProfile(
             raw["id"], raw["name"], self._settings(raw), raw.get("input_budget"), raw.get("output_limit"),
             tuple(raw["capabilities"]), verified,
+            tuple(ChatChoice(**item) for item in raw.get("chat_choices", ())),
         )
 
     def load_profiles(self) -> ModelProfiles:
@@ -93,12 +94,14 @@ class FileModelSettingsStore:
             profiles = self.load_profiles()
             if expected_version is not None and profiles.version != expected_version:
                 raise ProfileVersionError("配置改变了，请重新打开设置")
-            old = profiles.chat
+            old = profiles.chat_template
             if settings.provider == "fake":
                 profiles = replace(profiles, default_id=old.id, tasks={})
                 new = ModelProfile(old.id, old.name, settings, old.input_budget, old.output_limit)
+            elif settings == profiles.chat.settings:
+                new = old
             else:
-                new = replace(old, settings=settings, verified=old.verified if old.settings == settings else ())
+                new = replace(old, settings=settings, verified=(), chat_choices=())
             self.save_profiles(profiles.with_profile(new))
 
     def _encode(self, profile: ModelProfile) -> dict:
@@ -112,6 +115,7 @@ class FileModelSettingsStore:
             "input_budget": profile.input_budget, "output_limit": profile.output_limit,
             "capabilities": profile.capabilities, "verified": profile.verified,
             "json_object_tested": "structured" in profile.verified,
+            **({"chat_choices": [asdict(c) for c in profile.chat_choices]} if profile.chat_choices else {}),
         }
 
     def save_profiles(self, profiles: ModelProfiles) -> ModelProfiles:

@@ -1,0 +1,125 @@
+/* 图谱上方只有一行：左边切布局，中间是对节点做的事，右边是看图的方式。 */
+.map-toolbar {
+  container: tools / inline-size;
+  position: relative;
+  flex: none;
+  margin-bottom: var(--s-8);
+}
+.map-toolbar:has(.map-menu) { z-index: var(--z-popover); }
+.map-row { display: flex; align-items: center; gap: var(--s-8); min-height: 32px; }
+.map-slot { display: contents; }
+.map-actions {
+  align-self: stretch;
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+}
+.map-actions::-webkit-scrollbar { display: none; }
+.map-window, .map-toolbar .graph-actions { display: flex; align-items: center; flex: none; margin: 0; white-space: nowrap; }
+.map-toolbar .small-button { min-height: 28px; padding-inline: var(--s-4); }
+.map-toolbar .graph-actions :focus-visible { outline-offset: -2px; }
+
+.star-switch { display: flex; flex: none; gap: var(--s-2); padding: var(--s-2); border-radius: var(--r-10); background: var(--soft); white-space: nowrap; }
+.star-switch button {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  min-height: 28px;
+  padding: 0 var(--s-8);
+  border-radius: var(--r-6);
+  color: var(--ink-soft);
+  font-size: var(--f-13);
+  font-weight: 550;
+  transition: color var(--t-quick), background-color var(--t-quick);
+}
+.star-switch button:hover { color: var(--accent); }
+.star-switch button[aria-pressed=true] { color: var(--accent); background: var(--card); box-shadow: 0 1px 3px var(--shadow); }
+:is([data-theme=workshop], [data-theme=hologram]) :is(.star-switch, .star-sizing) button[aria-pressed=true] { background: var(--accent-soft); }
+.star-switch svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.45; }
+.star-switch circle { fill: currentColor; }
+.star-switch button[data-direction=down] svg { rotate: 90deg; }
+/* 放不下时只写出选中的那个，另一个留图标，名字在提示和读屏里都还在。 */
+@container tools (max-width: 330px) {
+  .star-switch button[aria-pressed=false] span { display: none; }
+}
+@container tools (max-width: 290px) {
+  .star-switch button span { display: none; }
+}
+@container tools (min-width: 331px) {
+  .star-switch button svg { display: none; }
+}
+@container tools (min-width: 520px) {
+  .star-switch button svg { display: block; }
+}
+@media (max-width: 999px), (max-height: 679px) {
+  .graph-section:not(.graph-full) .star-switch button span { display: none; }
+  .graph-section:not(.graph-full) .star-switch button svg { display: block; }
+}
+
+/* 左栏收起或窄屏时，图内多出「新思路」和「向上归纳」。一行放不下就让操作另起一行，不藏在边缘外面。 */
+@container tools (max-width: 460px) {
+  .app-shell[data-fold-left] .map-row { flex-wrap: wrap; justify-content: space-between; }
+  .app-shell[data-fold-left] .map-actions { order: 1; flex-basis: 100%; }
+}
+@media (max-width: 999px), (max-height: 679px) {
+  @container tools (max-width: 460px) {
+    .map-row { flex-wrap: wrap; justify-content: space-between; }
+    .map-actions { order: 1; flex-basis: 100%; }
+  }
+}
+
+.map-more { position: relative; }
+.map-more > .small-button { min-width: 28px; font-weight: 700; text-align: center; }
+.map-more > [aria-expanded=true] { background: var(--accent-soft); }
+.map-menu {
+  position: absolute;
+  z-index: var(--z-popover);
+  top: calc(100% + var(--s-4));
+  right: 0;
+  display: grid;
+  gap: var(--s-4);
+  width: 232px;
+  padding: var(--s-8);
+  border: 1px solid var(--line);
+  border-radius: var(--r-10);
+  background: var(--card);
+  color: var(--ink);
+  font-size: var(--f-13);
+  white-space: normal;
+  box-shadow: 0 8px 28px var(--shadow);
+  animation: fade-in var(--t-quick) var(--ease);
+}
+.map-menu-label, .map-menu small { color: var(--muted); font-size: var(--f-12); font-weight: 400; }
+.map-menu-label { padding-inline: var(--s-8); }
+.star-sizing { display: flex; gap: var(--s-2); margin-bottom: var(--s-4); padding: var(--s-2); border-radius: var(--r-10); background: var(--soft); }
+.star-sizing button { flex: 1; min-height: 28px; border-radius: var(--r-6); color: var(--ink-soft); }
+.star-sizing button[aria-pressed=true] { background: var(--card); color: var(--accent); font-weight: 600; box-shadow: 0 1px 3px var(--shadow); }
+.map-menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-8);
+  padding: var(--s-8);
+  border-radius: var(--r-6);
+  text-align: left;
+}
+.map-menu-row:hover { background: var(--accent-soft); color: var(--accent); }
+.map-menu-row small { display: block; }
+.map-menu-check { color: var(--accent); font-weight: 700; }
+@media (pointer: coarse) {
+  .map-row { min-height: var(--touch); }
+  .map-toolbar .small-button, .star-switch button, .star-sizing button { min-height: var(--touch); }
+}
+@media (min-width: 740px) {
+  .graph-full .map-toolbar { margin-bottom: var(--s-12); }
+  .graph-full .map-toolbar .small-button { min-height: 32px; padding-inline: var(--s-8); }
+  .graph-full .map-toolbar .graph-actions .small-button { color: var(--ink-soft); }
+  .graph-full .map-toolbar .small-button:hover { color: var(--accent); }
+}
+@media (max-height: 820px) {
+  .graph-full .map-toolbar { margin-bottom: var(--s-8); }
+}

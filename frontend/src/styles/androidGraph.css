@@ -3,35 +3,25 @@
   container: phone-graph / inline-size;
   padding: var(--s-8) var(--s-8) var(--s-12);
 }
-[data-shell="android"] .graph-section .map-toolbar {
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto;
-  row-gap: 0;
-  margin-bottom: var(--s-4);
+[data-shell="android"] .map-toolbar { margin-bottom: var(--s-4); }
+[data-shell="android"] .map-row { gap: var(--s-4); }
+[data-shell="android"] .star-switch button { min-width: var(--touch); min-height: var(--touch); justify-content: center; }
+[data-shell="android"] .map-menu {
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 100px);
+  overflow-y: auto;
 }
-[data-shell="android"] .star-switch {
-  padding: 0 var(--s-8); gap: var(--s-8); align-items: center;
-  font-size: min(var(--f-12), max(var(--s-12), 4.4cqi)); flex-wrap: nowrap;
-  overflow: auto hidden; scrollbar-width: none;
-}
-[data-shell="android"] .star-switch button { min-height: var(--touch); gap: var(--s-4); font-weight: 500; }
-[data-shell="android"] .star-switch > button:last-child { justify-content: center; min-width: var(--touch); }
-[data-shell="android"] .star-switch select { min-height: var(--touch); min-width: 0; background: transparent; }
-[data-shell="android"] .star-switch button svg { width: 15px; height: 15px; }
-[data-shell="android"] .star-switch > button[aria-pressed=true] { border-bottom-width: 1px; }
-@container stars (max-width: 370px) {
-  [data-shell="android"] .star-switch button:nth-child(-n+2) svg { display: none; }
+[data-shell="android"] .map-menu small { display: none; }
+@container tools (max-width: 460px) {
+  [data-shell="android"] .map-row:has(.star-switch) { flex-wrap: nowrap; }
+  [data-shell="android"] .map-row:has(.star-switch) .map-actions { order: 0; flex-basis: 0; }
   [data-shell="android"] .star-switch button span { display: none; }
+  [data-shell="android"] .star-switch button svg { display: block; }
 }
-@container stars (max-width: 281px) {
-  [data-shell="android"] .star-switch { gap: var(--s-4); padding-inline: var(--s-4); }
-}
-[data-shell="android"] .map-window { grid-column: 2; grid-row: 1; }
 [data-shell="android"] .map-window svg {
   display: block; margin: auto; width: 19px; height: 19px;
   stroke: currentColor; fill: none; stroke-width: 1.55; stroke-linecap: round; stroke-linejoin: round;
 }
-[data-shell="android"] .map-actions { grid-column: 1; grid-row: 1; }
 [data-shell="android"] .map-actions .graph-actions {
   flex: 1; justify-content: flex-start; gap: var(--s-4);
 }

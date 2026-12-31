@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { forward, test } from './graphics';
-import { answers, branchLast, createRegion, selectTreeNode, send } from './helpers';
+import { answers, branchLast, createRegion, selectTreeNode, send, settingsPage } from './helpers';
 
 test.use({ example:'practice', reducedMotion:'reduce' });
 
@@ -90,7 +90,7 @@ test('专注与辅助模式暂停分析和连续补题，仍可手动补题并�
   const card=await open(page);
   const change=async(name:string)=>{
     await page.getByRole('button',{name:/^设置/}).click();
-    await page.getByRole('navigation',{name:'设置分类'}).getByRole('button',{name:'自动化'}).click();
+    await settingsPage(page,'自动化');
     await page.getByRole('radio',{name}).check();
     await page.getByRole('button',{name:'关闭设置'}).click();
   };

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { artifact, createRegion, currentTitle, regionId, send, rootAction } from './helpers';
+import { artifact, branchLast, createRegion, currentTitle, regionId, send, rootAction } from './helpers';
 
 const dialog = (page: Page) => page.getByRole('dialog', { name: '向上归纳' });
 
@@ -88,7 +88,7 @@ test('采用前由实线标出原起点，虚线指向两个待探索方向，�
   await expect(page.locator('.node-tree .tree-row')).toHaveCount(1);
 });
 
-test('添加同级再向上抽象，窄栏仍能看全六个节点，刷新后也能直接选中最初的起点', async ({ page }) => {
+test('向上归纳后添加同级和分支，窄栏仍能看全六个节点，刷新后也能直接选中最初的起点', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto('/');
   await createRegion(page, '梯度下降');
@@ -107,8 +107,13 @@ test('添加同级再向上抽象，窄栏仍能看全六个节点，刷新后�
     const outside = () => cards.evaluateAll(items => {
       const bounds = items[0].closest('.graph-canvas')!.getBoundingClientRect();
       return items.filter(item => {
-        const rect = item.getBoundingClientRect();
-        return rect.left < bounds.left || rect.right > bounds.right || rect.top < bounds.top || rect.bottom > bounds.bottom;
+        // 透明定位框留有悬停展开的空间。检查实际可点范围、星点和标题。
+        const parts = item.querySelectorAll('.star-spot, .star-spot .graph-node, .star-caption');
+        return parts.length !== 3 || Array.from(parts).some(part => {
+          const rect = part.getBoundingClientRect();
+          return !rect.width || !rect.height || rect.left < bounds.left || rect.right > bounds.right ||
+            rect.top < bounds.top || rect.bottom > bounds.bottom;
+        });
       }).map(item => (item as HTMLElement).innerText.split('\n')[0]);
     });
     await expect.poll(outside, { timeout: 2700, message: stage + '，画布外的节点' }).toEqual([]);
@@ -124,10 +129,14 @@ test('添加同级再向上抽象，窄栏仍能看全六个节点，刷新后�
   await page.getByRole('textbox', { name: '思路名称' }).fill('模型评估');
   await page.getByRole('button', { name: '开始对话' }).click();
   await check('模型评估', 5, '同级');
-  await lift();
-  await check('机器学习', 6, '再次抽象');
+  await rootAction(page, '向上归纳');
+  await expect(dialog(page).getByRole('button', { name: '开始归纳' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await send(page, '怎么评估泛化能力？');
+  await branchLast(page, '交叉验证');
+  await check('交叉验证', 6, '新增分支');
   await page.reload();
-  await check('机器学习', 6, '重新打开');
+  await check('交叉验证', 6, '重新打开');
   await cards.filter({ hasText: '梯度下降' }).click();
-  await expect(page.locator('.breadcrumbs button')).toHaveText(['机器学习', '优化方法', '梯度下降']);
+  await expect(page.locator('.breadcrumbs button')).toHaveText(['优化方法', '梯度下降']);
 });

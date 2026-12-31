@@ -6,8 +6,7 @@ import { SettingsDialog } from '../features/panels';
 
 interface SidebarProps {
   drawer: Drawer;
-  /** 当前用的是哪个模型，点一下就能换。 */
-  modelLabel: string;
+  modelPicker: ReactNode;
   onOpenSettings: () => void;
   onClose: () => void;
   /** 有新版时的提醒，放在设置上面。 */
@@ -15,7 +14,7 @@ interface SidebarProps {
   children: ReactNode;
 }
 
-export function Sidebar({ drawer, modelLabel, onOpenSettings, onClose, notice, children }: SidebarProps) {
+export function Sidebar({ drawer, modelPicker, onOpenSettings, onClose, notice, children }: SidebarProps) {
   const side = useDrawerSide('left', drawer);
   return (
     <aside {...side} aria-label="研究区域与思维脉络">
@@ -25,9 +24,10 @@ export function Sidebar({ drawer, modelLabel, onOpenSettings, onClose, notice, c
       </div>
       {children}
       <div className="sidebar-foot">{notice}</div>
-      <button className="settings-button" {...SettingsDialog.intent} onClick={onOpenSettings}>
-        <span>设置</span><span className="settings-model">{modelLabel}</span>
-      </button>
+      <div className="settings-row">
+        <button className="settings-button" {...SettingsDialog.intent} onClick={onOpenSettings}>设置</button>
+        {modelPicker}
+      </div>
     </aside>
   );
 }

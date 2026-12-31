@@ -13,8 +13,13 @@ test('起点刚抽象完就能看见父节点和全部三个同级节点', async
   await expect.poll(async () => cards.evaluateAll(items => {
     const box = items[0].closest('.graph-canvas')!.getBoundingClientRect();
     return items.filter(item => {
-      const rect = item.getBoundingClientRect();
-      return rect.left >= box.left && rect.right <= box.right && rect.top >= box.top && rect.bottom <= box.bottom;
+      // 星图用透明卡片定位，实际命中区域、星点和标题都要落在画布里。
+      const parts = item.querySelectorAll('.star-spot, .star-spot .graph-node, .star-caption');
+      return parts.length === 3 && Array.from(parts).every(el => {
+        const rect = el.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && rect.left >= box.left && rect.right <= box.right &&
+          rect.top >= box.top && rect.bottom <= box.bottom;
+      });
     }).length;
   }), { timeout: 3000 }).toBe(4);
   await expect(page.locator('.react-flow__node.virtual')).toHaveCount(2);
@@ -250,7 +255,7 @@ test('四套外观下，选中虚节点到答完都保持虚线，确认时才�
   await createRegion(page, '梯度下降');
   const graph = page.locator('.graph-section');
   const candidate = graph.locator('.react-flow__node').filter({ hasText: '牛顿法' });
-  const outline = candidate.locator('.node-outline rect');
+  const dot = candidate.locator('.star-spot .graph-node');
   const wire = graph.locator('.react-flow__edge.virtual.active-path .react-flow__edge-path');
   await rootAction(page, '向上归纳');
   await page.getByRole('button', { name: '开始归纳' }).click();
@@ -259,7 +264,7 @@ test('四套外观下，选中虚节点到答完都保持虚线，确认时才�
   await expect(candidate).toHaveClass(/selected/);
   await expect(candidate).toContainText('待探索');
 
-  const paint = () => candidate.locator('.graph-node').evaluate(card => {
+  const paint = () => dot.evaluate(card => {
     const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
     function rgb(value: string) {
       ctx.fillStyle = value;
@@ -272,16 +277,17 @@ test('四套外观下，选中虚节点到答完都保持虚线，确认时才�
     }
     const style = getComputedStyle(card);
     const bg = style.backgroundColor;
-    const contrast = (color: string) => {
-      const a = luminance(color), b = luminance(bg);
+    const contrast = (color: string, background = bg) => {
+      const a = luminance(color), b = luminance(background);
       return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
     };
-    const solid = style.getPropertyValue('--accent').trim();
-    const edge = card.querySelector('rect');
+    const solid = style.getPropertyValue('--pigment').trim();
+    const caption = getComputedStyle(card.parentElement!.querySelector('.star-caption')!).color;
     return {
       filled: rgb(bg).join() === rgb(solid).join(), title: contrast(style.color),
       meta: contrast(getComputedStyle(card.querySelector('.graph-node-meta')!).color),
-      outline: edge ? contrast(getComputedStyle(edge).stroke) : null,
+      outline: contrast(style.borderTopColor),
+      caption: Math.min(...['--bg','--side'].map(key => contrast(caption, style.getPropertyValue(key).trim()))),
     };
   });
   for (const theme of ['工坊', '全息', '档案', '明亮']) {
@@ -293,14 +299,19 @@ test('四套外观下，选中虚节点到答完都保持虚线，确认时才�
     await expect(radio).toBeChecked();
     await dialog.getByRole('button', { name: '关闭设置' }).click();
     await expect(page.locator('html[data-shifting]')).toHaveCount(0);
-    await expect(outline).not.toHaveCSS('stroke-dasharray', 'none');
+    await expect(dot).toHaveCSS('border-top-style', 'dashed');
     await expect(wire).not.toHaveCSS('stroke-dasharray', 'none');
     const colors = await paint();
     console.log('选中虚节点', theme, colors);
     await graph.screenshot({ path: artifact('待探索-' + theme + '.png') });
     expect(colors.filled).toBe(false);
-    expect(Math.min(colors.title, colors.meta)).toBeGreaterThanOrEqual(4.5);
     expect(colors.outline).toBeGreaterThanOrEqual(3);
+    expect(colors.caption).toBeGreaterThanOrEqual(4.5);
+    await dot.hover();
+    await expect(dot.locator('.graph-node-meta')).toHaveCSS('opacity', '1');
+    const expanded = await paint();
+    expect(Math.min(expanded.title, expanded.meta)).toBeGreaterThanOrEqual(4.5);
+    await page.mouse.move(0, 0);
   }
   await composer(page).press('Tab');
   await send(page, (await composer(page).inputValue()) + ' 请举例。');
@@ -310,7 +321,7 @@ test('四套外观下，选中虚节点到答完都保持虚线，确认时才�
   await graph.screenshot({ path: artifact('回答后待确认.png') });
   await page.getByRole('button', { name: '确认关联' }).click();
   await expect(candidate).not.toHaveClass(/virtual/);
-  await expect(outline).toHaveCount(0);
+  await expect(dot).toHaveCSS('border-top-style', 'none');
   await expect(graph.locator('.react-flow__edge.virtual')).toHaveCount(1);
   await expect.poll(async () => (await paint()).filled).toBe(true);
   await graph.screenshot({ path: artifact('确认后已转实.png') });

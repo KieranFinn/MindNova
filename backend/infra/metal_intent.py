@@ -39,6 +39,7 @@ class MetalIntent:
         self.startup_ms = 0
         self.usage: InferenceUsage | None = None
         self.can_prepare = False
+        self.can_feel = False
         self.reader: str | None = None
 
     def stage(self) -> str:
@@ -147,6 +148,7 @@ class MetalIntent:
             raise LocalFailure(_FAILED)
         self.capacity = info["capacity"]
         self.can_prepare = info.get("readAhead") is True
+        self.can_feel = info.get("feeling") is True
         self.memory_gb = memory_gb
         self.variant = variant
         self.load_ms = info["loadMs"]
@@ -199,6 +201,9 @@ class MetalIntent:
             valid()
             payload = await anyio.to_thread.run_sync(request, scale)
             valid()
+            if payload.get("mode") == "feeling" and not self.can_feel:
+                # 旧核心遇到不认识的任务会退出，连带丢掉已载入的权重。
+                return {}, payload
             if payload.get("prepare"):
                 # 旧核心不认识预读命令，不能把半截输入误当成完整请求。
                 if not self.can_prepare or any(p < 5 for p in self.queue.values()):

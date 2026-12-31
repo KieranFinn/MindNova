@@ -1,15 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
 import { open, options, settings } from './embeddedIntent';
-import { answers, artifact, composer, createRegion, openRegions, send } from './helpers';
+import { answers, artifact, composer, createRegion, openRegions, send, settingsPage } from './helpers';
 import { test as reportTest, offer } from './report-session';
 
-const modes = (page: Page) => page.getByRole('navigation', {name:'设置分类'}).getByRole('button', {name:'自动化'});
+const modes = (page: Page) => settingsPage(page, '自动化');
 const choose = (page: Page, name: string) => page.getByRole('radio', {name}).check();
 const close = (page: Page) => page.getByRole('button',{name:'关闭设置'}).click();
 async function automation(page: Page) {
   await openRegions(page);
   await page.getByRole('button',{name:/^设置/}).click();
-  await modes(page).click();
+  await modes(page);
 }
 async function chat(page: Page, text: string) {
   const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/messages?stream='));
@@ -25,7 +25,7 @@ test('模式限制实际预测和随问整理，保留手写、已关闭项和�
   await options(page).click();
   await page.getByLabel('子节点方向预测').selectOption('auto');
   await page.getByRole('switch',{name:'灵感胶囊虚影'}).click();
-  await modes(page).click();
+  await modes(page);
   await expect(page.getByRole('radio',{name:'探索模式'})).toBeChecked();
   await expect(page.locator('.automation-effective')).toContainText('预生成方向');
   await page.screenshot({path:artifact('automation.png'),animations:'disabled'});
@@ -89,7 +89,7 @@ test('窄窗切换模式不授权已分配的 API，失效的版本授权不能�
   expect(await page.locator('.settings-panel').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
   await page.screenshot({path:artifact('automation-phone.png'),animations:'disabled'});
   await page.getByRole('button',{name:'返回设置'}).click();
-  await expect(modes(page)).toBeVisible();
+  await expect(page.getByRole('navigation', {name:'设置分类'}).getByRole('button', {name:'智能辅助'})).toBeVisible();
   expect(await page.evaluate(()=>[localStorage.getItem('mindnova.task.access.coach'),
     localStorage.getItem('mindnova.task.access.nodeContext'),localStorage.getItem('mindnova.intent.mode')]))
     .toEqual([null,JSON.stringify([-10,'nodeContext','复核','https://example.invalid','review']),'branch']);

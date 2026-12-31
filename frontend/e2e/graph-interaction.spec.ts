@@ -1,20 +1,20 @@
 import { expect, test, type Page } from '@playwright/test';
-import { wheelPolicy } from './graph-wheel';
-import { addRoot, createRegion, currentTitle, nodeActions, nodeId, regionId, selectTreeNode, send } from './helpers';
-
+import { checkAddedRoot, graphCoordinates, dragAndTidy, wheelPolicy } from './graph-wheel';
+import { androidChannel } from './androidChannel';
+import { addRoot, branchLast, createRegion, currentTitle, nodeActions, nodeId, regionId, selectTreeNode, send, mapOption } from './helpers';
 const graph = (page: Page) => page.locator('.graph-section');
 const board = (page: Page) => graph(page).locator('.graph-canvas');
 const click = (page: Page, name: string) => graph(page).getByRole('button', { name, exact: true }).click();
 const card = (page: Page, text: string) => board(page).locator('.react-flow__node:not(.leaving)').filter({ hasText: text });
-async function coordinates(page: Page) {
-  return board(page).locator('.react-flow__node:not(.leaving)').evaluateAll(nodes => Object.fromEntries(nodes.map(node => {
-    const { x, y } = node.getBoundingClientRect();
-    return [node.getAttribute('data-id'), [getComputedStyle(node).transform, Math.round(x), Math.round(y)]];
-  })));
-}
+const coordinates = (page: Page) => graphCoordinates(board(page));
 
-test('十三项收纳胶囊并放入自由区，侧栏和全屏中其余卡片的画布坐标及屏幕位置稳定', async ({ page }) => {
+test('十三项收纳胶囊并放入自由区，星图保留顺序并在侧栏和全屏分别还原画布和屏幕坐标', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  // 固定用户可调的自由区比例，避免收进第一项时挤小星图，造成跨尺寸比较。
+  await page.addInitScript(() => {
+    localStorage.setItem('mindnova_hints', '{"mode":"always"}');
+    for (const slot of ['map', 'full']) localStorage.setItem('mindnova.shelf.' + slot, '0.15');
+  });
   await page.goto('/');
   const title = '初始研究';
   await createRegion(page, title);
@@ -32,18 +32,27 @@ test('十三项收纳胶囊并放入自由区，侧栏和全屏中其余卡片�
   await expect(page.locator('.message.assistant[data-status="completed"]')).toHaveCount(1);
   await selectTreeNode(page, title);
   const before = await coordinates(page);
+  await click(page, '全屏');
+  const full = await coordinates(page);
+  await click(page, '退出全屏');
+  await expect.poll(() => coordinates(page)).toEqual(before);
   await page.locator('.capsule-row .capsule').filter({ hasText: text }).click({ button: 'right' });
   await page.getByRole('button', { name: '在图谱展开' }).click();
   await expect(board(page)).toHaveAttribute('data-node-count', '14');
-  expect(await coordinates(page)).toMatchObject(before);
+  await checkAddedRoot(board(page), before);
+  const added = await coordinates(page);
   await click(page, '全屏');
   await expect(card(page, text)).toBeInViewport();
-  const full = await coordinates(page);
-  delete full[(await card(page, text).getAttribute('data-id'))!];
+  await checkAddedRoot(board(page), full);
+  const addedFull = await coordinates(page);
+  await click(page, '退出全屏');
+  await expect.poll(() => coordinates(page)).toEqual(added);
+  await click(page, '全屏');
+  await expect.poll(() => coordinates(page)).toEqual(addedFull);
   await card(page, text).click({ button: 'right' });
   await page.getByRole('button', { name: '暂存到自由区' }).click();
   await expect(board(page)).toHaveAttribute('data-node-count', '13');
-  expect(await coordinates(page)).toEqual(full);
+  await expect.poll(() => coordinates(page)).toEqual(full);
   await click(page, '退出全屏');
   await expect.poll(() => coordinates(page)).toEqual(before);
   expect(await (await page.request.get(url + '/layout')).json()).toEqual({ positions: [] });
@@ -52,20 +61,12 @@ test('十三项收纳胶囊并放入自由区，侧栏和全屏中其余卡片�
   await click(page, '全屏');
   const earlier = await coordinates(page);
   await addRoot(page, '新风向');
-  expect(await coordinates(page)).toMatchObject(earlier);
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  const point = card(page, '新风向');
-  const frames = await point.evaluateHandle(el => {
-    const seen = new Set([getComputedStyle(el).transform]);
-    const observer = new MutationObserver(() => seen.add(getComputedStyle(el).transform));
-    observer.observe(el, { attributes: true, attributeFilter: ['style'] });
-    return () => {
-      if (seen.size > 2) observer.disconnect();
-      return seen.size;
-    };
-  });
-  await click(page, '重新整理');
-  await expect.poll(() => frames.evaluate(count => count())).toBeGreaterThan(2);
+  await expect(board(page)).toHaveAttribute('data-node-count', '14');
+  await checkAddedRoot(board(page), earlier);
+  const automatic = await coordinates(page);
+  await dragAndTidy(page, card(page, '新风向'));
+  await expect.poll(() => coordinates(page)).toEqual(automatic);
+  await expect.poll(async () => (await page.request.get(url + '/layout')).json()).toEqual({ positions: [] });
 });
 
 test('图谱工具栏只有一行，滚轮平移、修饰键缩放，两种星图布局均可用', async ({ page }) => {
@@ -83,7 +84,7 @@ test('图谱工具栏只有一行，滚轮平移、修饰键缩放，两种星�
     // 侧栏用 ResizeObserver 在下一帧收拢，不能拿旧窗口的坐标作基线。
     await board(page).evaluate(() => new Promise<void>(ok => requestAnimationFrame(() => requestAnimationFrame(() => ok()))));
     const before = await positions();
-    expect(before).toHaveLength(2);
+    expect(before).toHaveLength(3);
     expect(before[0][1]).toBe(before[1][1]);
     await expect(graph(page).getByRole('group', { name: '图谱视图' })).toHaveCount(0);
     await expect(graph(page).getByRole('button', { name: /^(思维星图|知识层级|关系网|寻找联系)$/ })).toHaveCount(0);
@@ -129,11 +130,12 @@ test('主画布只有一个停靠点，移动焦点不切换对话，Shift+F10 �
 test('回答分支拖到目标时提示层级固定，空对话没有无效落点，双方有内容时保留融合和延伸', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
-  await createRegion(page, '投影方向');
+  await createRegion(page, '光源');
   await send(page, '怎样测量光源的高度');
-  const id = await nodeId(page, '投影方向');
-  expect((await page.request.post('/api/v1/nodes/' + id + '/children', { data: { title: '投影长度' } })).ok()).toBeTruthy();
-  await page.reload();
+  await branchLast(page, '投影方向');
+  await send(page, '光源高度影响方向吗');
+  await selectTreeNode(page, '光源');
+  await branchLast(page, '投影长度');
   const carry = async () => {
     const from = (await card(page, '投影长度').boundingBox())!;
     const to = (await card(page, '投影方向').boundingBox())!;
@@ -179,7 +181,8 @@ test('回答分支拖到目标时提示层级固定，空对话没有无效落�
   await expect(board(page).locator('.graph-carry, [data-zone]')).toHaveCount(0);
 });
 
-test('中英文节点按词折行且字号一致，实际高度随行数变化，长数字保住轮次', async ({ page }) => {
+test('安卓聚焦卡片中英文节点按词折行且字号一致，实际高度随行数变化，长数字保住轮次', async ({ page }) => {
+  await androidChannel(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   const titles = ['风速', '初始化能不能代替缩放', 'Pre-LN 为什么更好训练', '海岸样方的观察结果能不能用于内陆植物的研究'];
@@ -189,6 +192,7 @@ test('中英文节点按词折行且字号一致，实际高度随行数变化�
   const nodes = titles.map((title, i) => ({ ...root, title, id: i ? 'row-' + i : root.id, rounds: 123456 }));
   await page.route('**' + url, route => route.fulfill({ json: nodes }));
   await page.reload();
+  await click(page, '聚焦卡片');
   await expect(board(page).locator('.graph-node')).toHaveCount(titles.length);
   const labels = await Promise.all(titles.map(text => card(page, text).evaluate(node => {
     const el = node.querySelector<HTMLElement>('.graph-node')!;
@@ -222,7 +226,8 @@ test('中英文节点按词折行且字号一致，实际高度随行数变化�
   }
 });
 
-test('稳定的侧栏全图跨过聚焦阈值时不收起已有节点，可主动切换聚焦和全图', async ({ page }) => {
+test('桌面侧栏增加到 32 个起点时保留完整星图与原有顺序，切换星轨后可还原', async ({ page }) => {
+  await page.setViewportSize({width:1440, height:1280});
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   await createRegion(page, '连续观测');
@@ -238,14 +243,14 @@ test('稳定的侧栏全图跨过聚焦阈值时不收起已有节点，可主�
   const before = await coordinates(page);
   await addRoot(page, '新的样本');
   await expect(board(page)).toHaveAttribute('data-node-count', '32');
+  await checkAddedRoot(board(page), before);
   const after = await coordinates(page);
-  for (const [id, point] of Object.entries(before)) expect(after[id][0]).toEqual(point[0]);
-  await click(page, '聚焦当前');
-  await expect(board(page)).not.toHaveAttribute('data-node-count', '32');
-  await click(page, '看全部');
+  await click(page, '环形星轨');
   await expect(board(page)).toHaveAttribute('data-node-count', '32');
+  await expect.poll(() => coordinates(page)).not.toEqual(after);
+  await click(page, '树状脉络');
+  await expect.poll(() => coordinates(page)).toEqual(after);
 });
-
 const cached = (page: Page) => page.evaluate(() => localStorage.getItem('mindnova_map_spots_v1') ?? '');
 test('重开后按尺寸恢复增量星图，不写标题到偏好，不将自动坐标存为手调点', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -291,6 +296,7 @@ test('重开后按尺寸恢复增量星图，不写标题到偏好，不将自�
 
 test('旧手调坐标可以切回，删除节点与区域清除各尺寸下的缓存，整理后不再复现旧位置', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('mindnova_hints', '{"mode":"always"}'));
   await page.goto('/');
   const title = '边缘距离';
   await createRegion(page, title);
@@ -298,6 +304,7 @@ test('旧手调坐标可以切回，删除节点与区域清除各尺寸下的�
   const url = '/api/v1/regions/' + region + '/layout';
   await addRoot(page, '二号对照');
   await addRoot(page, '三号对照');
+  await send(page, '保留这一项');
   const point = { nodeId: await nodeId(page, title), x: 25, y: 34 };
   const deleted = await nodeId(page, '二号对照');
   await expect.poll(() => cached(page)).toContain(deleted);
@@ -320,10 +327,11 @@ test('旧手调坐标可以切回，删除节点与区域清除各尺寸下的�
   await expect.poll(() => cached(page)).not.toContain(deleted);
   expect((await (await page.request.get(url)).json()).positions).toEqual([point]);
   const reset = page.waitForResponse(r => r.url().endsWith('/layout') && r.request().method() === 'DELETE');
-  await click(page, '重新整理');
+  await mapOption(page, '重新整理');
   expect((await reset).ok()).toBeTruthy();
   await expect(graph(page).getByRole('button',{name:'手动位置'})).toHaveCount(0);
   await expect.poll(drawn).not.toEqual([point.x,point.y]);
+  await expect(board(page)).toHaveAttribute('data-node-count', '2');
   const automatic=await drawn();
   await page.reload();
   await expect.poll(drawn).toEqual(automatic);
@@ -333,7 +341,6 @@ test('旧手调坐标可以切回，删除节点与区域清除各尺寸下的�
   await page.getByRole('button', { name: '确认删除' }).click();
   await expect.poll(() => cached(page)).not.toContain(region);
 });
-
 async function openMany(page: Page, title: string, waitForCanvas = false) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
@@ -361,33 +368,31 @@ async function openMany(page: Page, title: string, waitForCanvas = false) {
   await expect(currentTitle(page)).toHaveText(title);
 }
 
-test('窄栏首次打开大区域，即使先绘制了空画布，也仍从聚焦开始', async ({ page }) => {
+test('桌面侧栏先画出空画布后仍能展示所有星点，定位不遗漏末项', async ({ page }) => {
   await openMany(page, '等清单再显示', true);
-  await expect(graph(page).getByRole('button', { name: '看全部', exact: true })).toBeVisible();
-  const count = Number(await board(page).getAttribute('data-node-count'));
-  expect(count).toBeGreaterThan(0);
-  expect(count).toBeLessThan(65);
-  await click(page, '看全部');
+  await expect(board(page)).toHaveAttribute('data-node-count', '65');
+  await expect(board(page).locator('.star-spot')).toHaveCount(65);
+  await selectTreeNode(page, '样方63');
+  await expect(card(page,'样方63').locator('.graph-node')).toBeInViewport();
   await expect(board(page)).toHaveAttribute('data-node-count', '65');
 });
 
-test('全图和聚焦分别保留缩放，来回切换不覆盖另一边的镜头', async ({ page }) => {
+test('大星图侧栏和全屏分别保留缩放，来回切换不覆盖另一边的镜头', async ({ page }) => {
   await openMany(page, '分别查看两种范围');
   const view = () => board(page).locator('.react-flow__viewport').evaluate(el => getComputedStyle(el).transform);
-  await click(page, '看全部');
   await expect(board(page)).toHaveAttribute('data-node-count', '65');
   const initial = await view();
   await click(page, '放大');
   await expect.poll(view).not.toEqual(initial);
-  const full = await view();
-  await click(page, '聚焦当前');
-  await expect(board(page)).not.toHaveAttribute('data-node-count', '65');
+  const side = await view();
+  await click(page, '全屏');
+  await expect.poll(view).not.toEqual(side);
   const local = await view();
   await click(page, '缩小');
   await expect.poll(view).not.toEqual(local);
-  const compact = await view();
-  await click(page, '看全部');
+  const full = await view();
+  await click(page, '退出全屏');
+  await expect.poll(view).toEqual(side);
+  await click(page, '全屏');
   await expect.poll(view).toEqual(full);
-  await click(page, '聚焦当前');
-  await expect.poll(view).toEqual(compact);
 });

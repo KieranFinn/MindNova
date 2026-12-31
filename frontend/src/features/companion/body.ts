@@ -1,4 +1,4 @@
-import type { Act } from './route';
+import type { Cue } from './signals';
 import type { Mind, Player } from './player';
 
 // 全应用只有一张画布。界面各处轮流接住它，没人接时留一会儿再释放。
@@ -44,4 +44,6 @@ export function lend(host:HTMLElement, touchable:boolean, fresh:boolean) {
 /** 醒来之前，标志有几分立体。 */
 export const grow = (depth:number) => withPlayer(player=>player.grow(depth));
 export const think = (mind:Mind) => withPlayer(player=>player.think(mind));
-export const perform = (act:Act) => withPlayer(player=>player.act(act));
+export const perform = ({name,level}:Cue) => withPlayer(player=>{
+  if (level) player.feel(name,level); else player.act(name);
+});

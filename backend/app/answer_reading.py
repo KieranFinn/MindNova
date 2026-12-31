@@ -31,7 +31,7 @@ class AnswerReading:
         self.mode = "chat" if options["chat"] else "branch" if options["first"] else "branches"
         self.plan = Plan(automatic=True, with_first=options["chat"] and options["first"],
                          with_directions=options["directions"] and self.mode != "branches",
-                         limit=options["limit"], capsule=options["capsule"], window=budget["window"],
+                         limit=options["limit"], capsule=False, window=budget["window"],
                          memory_gb=budget["memory_gb"], idle_seconds=budget["idle_seconds"])
         self.tasks = tasks
         self.chunks = []

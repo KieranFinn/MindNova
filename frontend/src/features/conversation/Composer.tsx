@@ -15,6 +15,8 @@ export interface ComposerControls {
   /** 正在用离线演示模型，回答不是真的。 */
   offline: boolean;
   modelWait?: ReactNode;
+  quickSettings?: ReactNode;
+  quickSaving?: boolean;
   summaryNote?: string;
   /** 数字一变就把光标放进输入框：新建分支、引用之后可以直接打字。 */
   focusRequest: number;
@@ -58,7 +60,7 @@ function StreamingHint({ text }: { text: string }) {
 }
 
 export const Composer = memo(function Composer({
-  pulse, phoneDraft,
+  pulse, phoneDraft, quickSettings, quickSaving,
   value, suggestedQuestion, inspiration, waitingForHistory, generating, error, settingsError, offline, modelWait, summaryNote, focusRequest,
   onChange, onSend, onCancel, onOpenSettings, references, mode, intent, branch, source, disclosure,
 }: ComposerProps) {
@@ -69,7 +71,7 @@ export const Composer = memo(function Composer({
   const suggestion = generating ? null : prompt?.trim();
   const ghost = !value && suggestion;
   const partial = !!(ghost && intent?.partial && !suggestedQuestion && !inspiration);
-  const canSend = !modelWait && !waitingForHistory && !generating && !!value.trim();
+  const canSend = !quickSaving && !modelWait && !waitingForHistory && !generating && !!value.trim();
   const waiting = !!intent?.busy && !generating;
   const stopPrediction = intent?.stop ?? intent?.dismiss;
   const action = generating ? 'stop' : ghost && !partial ? 'fill' : waiting && !value ? 'predict' : branch ? 'branch' : 'send';
@@ -171,6 +173,7 @@ export const Composer = memo(function Composer({
         />
         {partial && ghost && <StreamingHint text={ghost}/>}
         {dismiss && <DismissPrediction stop={waiting} onClick={dismiss} />}
+        {quickSettings}
         </div>
         </div>
         <ComposerAction action={action} state={signal} warning={intent?.warning} run={act} pulse={pulse}

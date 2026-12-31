@@ -1,3 +1,4 @@
+import { mapOption } from './helpers';
 import { expect, test, type Page } from '@playwright/test';
 import { addRoot, artifact, changesThings, composer, createRegion, currentTitle, nodeActions, nodeId, regionId, selectTreeNode, send } from './helpers';
 
@@ -88,7 +89,9 @@ test('融合：拖上去停留，挑几条，下面长出新节点；原来两�
   await send(page, '接着往下想');
   await expect(page.locator('.receipt').last()).toHaveText('依据：融合摘要');
   await page.locator('.audit-receipt > summary').last().click();
-  await page.locator('.audit-quote').filter({ hasText: '融合开头' }).click();
+  const opening = page.locator('.audit-source').filter({ hasText: '融合开头' });
+  await opening.locator(':scope > summary').click();
+  await opening.locator('.audit-quote').click();
   await expect(page.getByRole('region', { name: '融合摘要' })).toBeInViewport();
 
   await page.getByRole('region', { name: '融合摘要' }).getByRole('button', { name: /小批量 #1/ }).click();
@@ -253,7 +256,7 @@ test('融合：没停够、按 Esc、没放进落区，都不改图', async ({ p
   await page.mouse.up();
   await expect.poll(() => sent).toEqual(['nodes/*/space']);
   const saved = page.waitForResponse(r => r.url().endsWith('/layout') && r.request().method() === 'DELETE');
-  await page.getByRole('button', { name: '重新整理' }).click();
+  await mapOption(page, '重新整理');
   await expect.poll(() => spot(page, '反悔')).toBe(seat);
   const reset = await saved;
   expect(reset.ok()).toBe(true);
@@ -299,7 +302,7 @@ test('融合：点下去新节点马上长出来；停止或没写成就收回�
   await dropOn(page, 'merge');
   await (await pickBoth(page)).click();
   await expect(currentTitle(page)).toHaveText('没写成 ＋ 小批量', { timeout: 400 });
-  await expect(node(page, '没写成 ＋ 小批量')).toContainText('正在融合');
+  await expect(node(page, '没写成 ＋ 小批量').locator('.star-spot.busy .waiting')).toHaveAttribute('aria-label', '正在融合');
   await expect(page.getByText('正在把挑好的 2 条写成一段开头')).toBeVisible();
   await selectTreeNode(page, '没写成'); // 写的这几秒，来源也先别动，免得白写
   await expect(composer(page)).toHaveCount(0);

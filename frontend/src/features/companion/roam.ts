@@ -1,7 +1,8 @@
-import { calm } from '../../shared/motion';
 import { onPhone } from '../../shared/shell';
+import { calm } from '../../shared/motion';
 import { DROP, HOME, destination, drop, enqueue, pick, release, touch, visible, type Act, type Place, type Route, type Visit } from './route';
-import { useCompanion } from './signals';
+import type { Felt } from './feelings';
+import { act as cueAct, felt, useCompanion } from './signals';
 
 // 功能侧只说发生了什么。没唤醒或悬浮在桌面时一律忽略，不改变任何业务状态。
 const OUT = 180;
@@ -34,9 +35,14 @@ function lookAfter() {
   },1200);
 }
 
-/** 没露面时不补演，错过就错过了。 */
+/** 没露面时不补演，错过就错过了。悬浮在桌面时由浮窗接着做。 */
 export function act(name:Act) {
-  if (standing && useCompanion.getState().awake) useCompanion.setState({ cue:{ act:name } });
+  const { awake, pinned } = useCompanion.getState();
+  if (awake && (standing || pinned)) useCompanion.setState({ cue:cueAct(name) });
+}
+/** 用户刚说的话里带着什么心情。发问时标题栏可能正在重建，几秒内露面仍会回应。 */
+export function feel(value:Felt) {
+  if (useCompanion.getState().awake) useCompanion.setState({ cue:felt(value) });
 }
 
 function arrive() {
@@ -45,7 +51,7 @@ function arrive() {
   if (!state.awake || state.pinned) return;
   const next = destination(state);
   // 动作跟着位置走。对方还没露出来就先留着，看得见了再做。
-  useCompanion.setState({ at:next.place, leaving:false, cue:next.act && { act:next.act } });
+  useCompanion.setState({ at:next.place, leaving:false, cue:next.act && cueAct(next.act) });
   lookAfter();
 }
 
@@ -77,11 +83,11 @@ function change(edit:(route:Route)=>Partial<Route>) {
 
 /** 用户正在做的事，手离开就调 leave。给了时长会自己结束。 */
 export function visit(key:string, next:Visit, ms?:number) {
-  const { map, at } = useCompanion.getState();
+  const { map, at, pinned } = useCompanion.getState();
   clearTimeout(expiry.get(key));
   expiry.delete(key);
   // 图谱收着时不凭空消失，在原位表示一下就好。
-  if (next.act && (at === next.place || (!map && !next.away && next.place.startsWith('node:')))) act(next.act);
+  if (next.act && (at === next.place || (pinned && !next.quick) || (!map && !next.away && next.place.startsWith('node:')))) act(next.act);
   change(route=>touch(route,key,next));
   if (ms) expiry.set(key,setTimeout(()=>leave(key), next.away && !map ? 1600 : ms));
 }

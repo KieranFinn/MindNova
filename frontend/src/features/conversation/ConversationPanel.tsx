@@ -207,6 +207,8 @@ export function ConversationPanel(props: ConversationPanelProps) {
       )}
       {!branch && !held && merge?.kind !== 'writing' && props.drift?.banner}
       {!branch && !held && merge?.kind !== 'writing' && <Composer
+        quickSettings={props.quickSettings}
+        quickSaving={props.quickSaving}
         phoneDraft={props.phoneDraft}
         pulse={props.drift?.pulse}
         intent={suggestNext && (!engine?.opening || opening) ? engine?.inline : undefined}

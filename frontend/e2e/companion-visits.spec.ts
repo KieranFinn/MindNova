@@ -1,8 +1,14 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Route } from '@playwright/test';
 import { answers, artifact, branchLast, composer, createRegion, currentTitle, rootAction, send } from './helpers';
 import { awake, canvas, header, mark, node, open, pet, settled } from './companionPage';
 
 test.use({viewport:{width:1440,height:900},reducedMotion:'no-preference'});
+
+function ideaPost(route:Route) {
+  if (!route.request().url().endsWith('/suggest')) return {ok:true};
+  const {answer,token}=route.request().postDataJSON();
+  return {answer,token,title:'方向变化',question:'如何验证？'};
+}
 
 test('选中节点后跟到图谱，原位变回标志，开始写字或收起图谱就回来',async({page})=>{
   await awake(page);
@@ -136,7 +142,7 @@ test('切到别的对话时上一处的灵感先离队，切回来继续等',asy
   await awake(page);
   let first='';
   await page.route('**/nodes/*/inspiration**',route=>{
-    if (route.request().method()==='POST') return route.fulfill({json:{ok:true}});
+    if (route.request().method()==='POST') return route.fulfill({json:ideaPost(route)});
     const owner=/nodes\/([^/]+)\/inspiration/.exec(route.request().url())![1];
     first ||= owner;
     return route.fulfill({json:{enabled:true,through:4,candidate:owner!==first ? null : {
@@ -191,7 +197,7 @@ test('侧栏收起时来了新方向就去虚节点上等，打开并点它才�
 test('两侧都收着时按先来后到排队，看完灵感再去等新方向',async({page})=>{
   await awake(page);
   await page.addInitScript(()=>localStorage.setItem('mindnova.intent.policy.v1',JSON.stringify({map:'auto'})));
-  await page.route('**/nodes/*/inspiration**',route=>route.fulfill({json:route.request().method()==='POST' ? {ok:true} : {
+  await page.route('**/nodes/*/inspiration**',route=>route.fulfill({json:route.request().method()==='POST' ? ideaPost(route) : {
     enabled:true,through:4,candidate:{
       token:'b'.repeat(32),kind:'contrast',title:'方向变化',prompt:'如何验证？',why:'',check:'',
       expiresAt:new Date(Date.now()+60000).toISOString(),evidence:[{seq:1,label:'光'},{seq:2,label:'角'}],
@@ -219,7 +225,7 @@ test('两侧都收着时按先来后到排队，看完灵感再去等新方向',
 
 test('灵感胶囊的虚项也能接住它，点开才回来',async({page})=>{
   await awake(page);
-  await page.route('**/nodes/*/inspiration**',route=>route.fulfill({json:route.request().method()==='POST' ? {ok:true} : {
+  await page.route('**/nodes/*/inspiration**',route=>route.fulfill({json:route.request().method()==='POST' ? ideaPost(route) : {
     enabled:true,through:4,candidate:{
       token:'c'.repeat(32),kind:'contrast',title:'方向变化',prompt:'如何验证？',why:'',check:'',
       expiresAt:new Date(Date.now()+60000).toISOString(),evidence:[{seq:1,label:'光'},{seq:2,label:'角'}],

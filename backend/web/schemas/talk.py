@@ -84,6 +84,7 @@ class ReadAhead(ApiModel):
 class ReviewBudget(ApiModel):
     model_config = ConfigDict(extra="forbid")
     source: Literal["local", "api"]
+    inspiration: bool = Field(False, strict=True)
     join_prediction: bool = Field(False, strict=True)
     read_ahead: ReadAhead | None = None
     local_revision: str | None = Field(None, pattern=r"^[0-9a-f]{32}$")

@@ -15,6 +15,28 @@ TASKS = get_args(Task)
 CHAT: tuple[Capability, ...] = ("chat", "stream", "structured")
 MAX_PROFILES = 32
 ID = r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+Effort = Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+
+
+@dataclass(frozen=True)
+class ChatChoice:
+    """模板内按型号记住的正式对话偏好，不携带连接凭据。"""
+    model: str
+    effort: Effort | None = None
+    input_budget: int | None = None
+    context_window: int | None = None
+    max_output_tokens: int | None = None
+
+    def __post_init__(self):
+        if not isinstance(self.model, str) or not self.model.strip() or len(self.model) > 200 or not self.model.isprintable():
+            raise ValueError("请检查对话型号")
+        if self.effort is not None and self.effort not in get_args(Effort):
+            raise ValueError("请检查思考程度")
+        for limit in (self.context_window, self.max_output_tokens):
+            if limit is not None and (type(limit) is not int or not 0 < limit < 2**53):
+                raise ValueError("请检查模型窗口或输出上限")
+        if self.input_budget is not None and (type(self.input_budget) is not int or not 128 <= self.input_budget <= 2_000_000):
+            raise ValueError("输入预算应在 128 至 2,000,000 之间")
 
 
 def required(task: Task) -> Capability:
@@ -33,8 +55,11 @@ class ModelProfile:
     output_limit: int | None = None
     capabilities: tuple[Capability, ...] = CHAT
     verified: tuple[Capability, ...] = ()
+    chat_choices: tuple[ChatChoice, ...] = ()
 
     def __post_init__(self) -> None:
+        if len(self.chat_choices) > 64 or len({c.model for c in self.chat_choices}) != len(self.chat_choices):
+            raise ValueError("对话偏好记录无效")
         if not re.fullmatch(ID, self.id):
             raise ValueError("模型编号格式不正确")
         if not self.name.strip() or len(self.name) > 64:
@@ -57,6 +82,28 @@ class ModelProfile:
 
     def connection(self) -> ModelSettings:
         return replace(self.settings, use_stream="stream" in self.capabilities, output_limit=self.output_limit)
+
+    @property
+    def choice(self) -> ChatChoice | None:
+        return self.chat_choices[0] if self.chat_choices else None
+
+    def for_chat(self) -> "ModelProfile":
+        # 独立分配的任务仍拿原模板。只有对话与跟随它的任务使用刚选的型号。
+        if not self.choice or self.choice.model == self.settings.model:
+            return self
+        return replace(self, settings=replace(self.settings, model=self.choice.model), verified=())
+
+    def available_input(self) -> int | None:
+        window = self.choice.context_window if self.choice else None
+        if not window:
+            return None
+        reserve = self.output_limit or max(1, min(8192, window // 8))
+        return window - reserve
+
+    def default_budget(self, fallback: int) -> int:
+        limit = self.available_input()
+        budget = self.input_budget or fallback
+        return min(budget, limit) if limit is not None else budget
 
 
 @dataclass(frozen=True)
@@ -98,14 +145,27 @@ class ModelProfiles:
         return next((profile for profile in self.profiles if profile.id == profile_id), None)
 
     @property
-    def chat(self) -> ModelProfile:
+    def chat_template(self) -> ModelProfile:
         profile = self.find(self.tasks.get("chat", self.default_id))
         assert profile is not None
         return profile
 
+    @property
+    def chat(self) -> ModelProfile:
+        return self.chat_template.for_chat()
+
+    def answer(self, fallback: int) -> ModelProfile:
+        profile = self.chat
+        if not profile.choice:
+            return profile
+        budget = profile.choice.input_budget or profile.default_budget(fallback)
+        return replace(profile, input_budget=budget)
+
     def for_task(self, task: Task) -> ModelProfile | None:
         if task not in TASKS:
             raise ValueError("不认识这项任务")
+        if task == "chat":
+            return self.chat
         if profile_id := self.tasks.get(task):
             return self.find(profile_id)
         return None if task in ("embedding", "nodeContext", "coach") else self.chat

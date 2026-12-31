@@ -10,11 +10,29 @@ final class DataActions: NSObject {
     init(engine: Engine, main: MainWindow) {
         self.engine = engine
         self.main = main
+        super.init()
+        main.bridge.saveBackup = { [weak self] reply in
+            guard let self else { return reply(503) }
+            self.chooseBackup { result in
+                switch result {
+                case .success: reply(200)
+                case .failure: reply(422)
+                case nil: reply(204)
+                }
+            }
+        }
     }
 
     @objc func backUp(_ sender: Any?) {
+        chooseBackup { [weak self] outcome in
+            if let outcome { self?.report(outcome) }
+        }
+    }
+
+    private func chooseBackup(_ finish: @escaping (Outcome?) -> Void) {
         main.chooseWhereToSave("MindNova 备份 \(Self.today()).db") { [weak self] url in
-            self?.backUp(to: url) { self?.report($0) }
+            guard let url else { return finish(nil) }
+            self?.backUp(to: url) { finish($0) }
         }
     }
 
@@ -71,7 +89,9 @@ final class DataActions: NSObject {
 
     private static func currentDatabase(_ file: URL) -> Bool {
         let current = Edition.data.appendingPathComponent(Edition.preview ? "preview.db" : "deep_mind.db")
-        return file.resolvingSymlinksInPath().path == current.resolvingSymlinksInPath().path
+        let path = file.resolvingSymlinksInPath().path
+        let db = current.resolvingSymlinksInPath().path
+        return ["", "-wal", "-shm", "-journal"].contains { path == db + $0 }
     }
 
     /// 在目标所在卷先备妥私有副本，再一次换入。写入失败时不截断用户选中的旧备份。

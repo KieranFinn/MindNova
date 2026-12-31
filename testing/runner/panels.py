@@ -6,7 +6,7 @@ LABELS = {
     "openBrowserMs": "打开浏览器", "loadNodesMs": "读取节点", "inputToRenderMs": "输入到画面刷新",
     "layoutColdMs": "首次排版", "layoutHotMs": "重复排版", "switchMs": "切换节点",
     "replayOpenMs": "打开回放", "seekMs": "回放跳转", "framesBuildMs": "构建回放帧",
-    "frameSeekMs": "定位历史帧", "relationPreviewMs": "预览联系", "firstDeltaMs": "首段回答",
+    "frameSeekMs": "定位历史帧", "firstDeltaMs": "首段回答",
     "endMs": "回答完成", "saveMs": "保存并读回", "backupMs": "备份", "restoreMs": "恢复",
     "historySteps": "历史步数", "domNodes": "主图 DOM 元素", "replayDomNodes": "回放 DOM 元素",
     "peakRssMiB": "进程树峰值", "positionDriftPx": "位置偏差", "sampledCpuMs": "CPU 采样累计",

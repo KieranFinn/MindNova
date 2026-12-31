@@ -3,7 +3,8 @@ import { automationMode, useAutomation } from '../../shared/automation';
 import { permits } from '../../shared/taskPermission';
 import { preferences } from '../../shared/preferences';
 import { installedRevision, localAddress, modelLabel, originOf, usesLocalIntent } from '../../shared/profileTemplate';
-import type { ModelSettings } from '../../shared/types';
+import type { ConversationNode, ModelSettings } from '../../shared/types';
+import { ready } from '../inspiration/interval';
 
 const KEY = 'mindnova.intent.mode';
 type IntentOption = 'light' | 'question' | 'directions' | 'ideas';
@@ -131,11 +132,12 @@ function policy(settings: ModelSettings | null, mode: Value, raw: string | null,
 }
 
 /** 只在实际提交且允许自动预测时附带整理预算。本机未就绪就略过。 */
-export function reviewBudget(settings: ModelSettings | null, version: number) {
+export function reviewBudget(settings: ModelSettings | null, version: number, node?:ConversationNode) {
   if (!settings || version !== settings.version || saved() !== 'auto' || automationMode() !== 'explore') return;
   const plan = policy(settings, 'auto', snapshot(), false, false, preferences.getItem('mindnova.intent.ideas') !== 'off');
   if (!plan.chat && !plan.autoFirst && !plan.autoMap && !plan.name && !plan.opening) return;
-  const budget = { ...plan.resources, window:plan.backgroundWindow };
+  const budget = { ...plan.resources, window:plan.backgroundWindow,
+    inspiration:!!node && plan.chat && plan.ideas && ready(node,undefined,1) };
   if (settings.taskModels?.nodeContext) {
     if (permits(settings,'nodeContext')) return { ...budget, source:'api' as const };
     return;
@@ -143,10 +145,19 @@ export function reviewBudget(settings: ModelSettings | null, version: number) {
   const localRevision = !settings.localIntent?.target && installedRevision(settings.localIntent);
   if (localRevision) {
     const readAhead = plan.embedded && (plan.chat || plan.autoFirst || plan.autoMap)
-      ? { chat:plan.chat, first:plan.autoFirst, directions:plan.autoMap, capsule:plan.ideas, limit:plan.limit }
+      ? { chat:plan.chat, first:plan.autoFirst, directions:plan.autoMap, capsule:false, limit:plan.limit }
       : undefined;
     return { ...budget, source:'local' as const, localRevision, readAhead };
   }
+}
+
+/** 桌宠感知心情时可以借用的本机模型。回答后本来就要用它补全才借，专注模式和关闭意图识别时不借。 */
+export function spareModel(settings: ModelSettings | null) {
+  if (!settings || saved() === 'off' || automationMode() === 'focus' || !usesLocalIntent(settings)) return;
+  const localRevision = !settings.localIntent?.target && installedRevision(settings.localIntent);
+  if (!localRevision) return;
+  const { memoryGb, idleSeconds } = localResources(settings);
+  return { localRevision, memoryGb, idleSeconds };
 }
 
 export function useIntentPolicy(settings: ModelSettings | null) {

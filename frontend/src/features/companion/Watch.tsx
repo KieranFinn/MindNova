@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useStore } from 'zustand';
+import { useShallow } from 'zustand/react/shallow';
 import type { AppModel } from '../../app/useApp';
 import { choose, follow, forget, goHome, leave, placeBranch, show, visit, wait, waiting } from './roam';
+import { useListening } from './listen';
 import { HOME } from './route';
 import { useCompanion } from './signals';
 
@@ -39,6 +41,7 @@ function useArrival(place:'idea'|'branch', id:string|undefined, open:()=>boolean
 function Watch({app}:{app:AppModel}) {
   const {nodes,activeNodeId:active,activeRegionId:region,merging,workspace} = app;
   const {pad,mapNotice} = app.intentEngine;
+  useListening(app);
   const spot = (id:string) => at(app.actions.spaces.owners.get(id) ?? id);
 
   // 图谱收起、换成别的页或被图解盖住时，它就回来。
@@ -118,7 +121,8 @@ function Watch({app}:{app:AppModel}) {
   return null;
 }
 
-/** 从现有状态推断它该去哪，不发请求、不改业务数据。没唤醒时整块不运行。 */
+/** 从现有状态推断它该去哪，不改业务数据。没唤醒时整块不运行。悬浮后不再走动，仍听着用户说话，收回时重新认路。 */
 export function CompanionWatch({app}:{app:AppModel}) {
-  return useCompanion(s=>s.awake && !s.pinned) ? <Watch app={app}/> : null;
+  const {awake,pinned} = useCompanion(useShallow(({awake,pinned})=>({awake,pinned})));
+  return awake ? <Watch key={String(pinned)} app={app}/> : null;
 }

@@ -42,6 +42,18 @@ export function duration(ms?:number) {
   return ms < 1000 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(2) + ' 秒';
 }
 
+/** 给人看的整轮用时，一位小数就够。新的一问还没答完，或者没有记录，就不显示。 */
+export function answerTime(messages:Message[], nodeId:string) {
+  const last = messages.filter(message => message.nodeId === nodeId).pop();
+  if (last?.role !== 'assistant' || last.status !== 'completed') return '';
+  const ms = lastTiming(messages,nodeId)?.audit.elapsedMs;
+  if (ms === undefined || !Number.isFinite(ms) || ms < 0) return '';
+  const seconds = Math.max(.1, Math.round(ms / 100) / 10);
+  if (seconds < 60) return seconds.toFixed(1) + ' 秒';
+  const whole = Math.round(ms / 1000);
+  return Math.floor(whole / 60) + ' 分 ' + whole % 60 + ' 秒';
+}
+
 /** 用量条只读完成回执。明细也显示最近一次实际调用的中断或拒绝，未发送不计。 */
 export function lastTiming(messages:Message[], nodeId:string, includeInterrupted=false) {
   for (let i=messages.length-1; i>=0; i--) {

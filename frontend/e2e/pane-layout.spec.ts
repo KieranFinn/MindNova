@@ -207,9 +207,11 @@ test('极限尺寸仍能新建区域和访问设置，失焦撤销调宽', async
   const bottom = page.locator('.settings-button');
   await bottom.scrollIntoViewIfNeeded();
   await expect(bottom).toBeInViewport({ratio:.98});
+  await expect(side.locator('.chat-picker-toggle')).toBeInViewport({ratio:.98});
   await page.setViewportSize({width:1380,height:920});
   await expect(name).toHaveValue('一次尚未创建的区域，准备等明天再提问');
   await expect(bottom).toBeInViewport({ratio:.98});
+  await expect(side.locator('.chat-picker-toggle')).toBeInViewport({ratio:.98});
   await expect(page.locator('.tree-shelf')).toBeInViewport({ratio:.98});
 });
 

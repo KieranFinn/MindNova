@@ -10,6 +10,7 @@ from domain.model_profiles import Capability, IntentSource, ModelProfile, ModelP
 from domain.model_settings import ModelSettings, Provider
 from domain.ports import CapabilityProbe, LLMClient, LLMError, ModelSettingsStore, ProfileVersionError
 from services.errors import ConflictError, NotFoundError
+from services.chat_quick import select
 from services.settings_service import ConnectionCheck, bound_key
 from services.tokens import CharTokenEstimator
 
@@ -72,6 +73,16 @@ class ProfileService:
             if not settings.ready:
                 raise ValueError("请填写这个地址对应的 API 密钥")
         profile = ModelProfile(profile_id, name.strip(), settings, input_budget, output_limit, tuple(capabilities))
+        if old and settings == old.settings and provider == "openai" and "chat" in capabilities:
+            choices = old.chat_choices
+            if output_limit and output_limit != old.output_limit and old.choice:
+                if old.choice.max_output_tokens and output_limit > old.choice.max_output_tokens:
+                    raise ValueError("输出上限超过当前对话型号的最大输出，请调低上限或另建模板")
+                if old.choice.context_window and output_limit + 128 > old.choice.context_window:
+                    raise ValueError("请为当前对话型号保留至少 128 token 输入空间")
+            if (input_budget, output_limit) != (old.input_budget, old.output_limit):
+                choices = tuple(replace(c, input_budget=None) for c in choices)
+            profile = replace(profile, chat_choices=choices)
         if old and (old.settings, old.output_limit, old.input_budget) == (settings, output_limit, input_budget):
             # 结构化检测与正式调用走同一条传输路径。切换流式后需要重新实测该路径。
             stream_changed = ("stream" in old.capabilities) != ("stream" in profile.capabilities)
@@ -85,6 +96,11 @@ class ProfileService:
         if state.default_id == profile_id or profile_id in state.tasks.values():
             raise ConflictError("这套模型正在使用，先更改默认模型和任务分配再删除", "profile_in_use")
         return self._save(replace(state, profiles=tuple(p for p in state.profiles if p.id != profile_id)))
+
+    def quick(self, expected_version: int, profile_id: str, **change) -> ModelProfiles:
+        state = self._mutable(expected_version)
+        updated = select(state, self._require(state, profile_id), change)
+        return self._save(updated) if updated != state else state
 
     def assign(self, expected_version: int, default_id: str, tasks: dict[Task, str],
                intent_source: IntentSource | None = None) -> ModelProfiles:

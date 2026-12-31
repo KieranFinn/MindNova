@@ -94,6 +94,11 @@ test('光效逐项预览、独立保存与恢复，预览不预测',async ({page
   await stage.selectOption('left');
   await expect(color).toHaveValue('gold');
   await expect(duration).toHaveValue('1000');
+  await stage.selectOption('failed');
+  const sample = page.locator('.lamp-preview [data-signal=failed]');
+  await expect(sample.locator('.send-button[data-disabled] svg')).toBeVisible();
+  await expect(sample.locator('.intent-light')).toBeVisible();
+  await expect(sample).not.toContainText('!');
   await stage.selectOption('answering');
   await expect(page.getByRole('switch',{name:'启用此光效'})).not.toBeChecked();
   await stage.selectOption('first');
@@ -219,6 +224,10 @@ test('左侧收起时到达的灵感提示不会冒充用户已读',async ({page
   });
   let shown = 0;
   await page.route('**/nodes/*/inspiration**',async route=>{
+    if (route.request().url().endsWith('/suggest')) {
+      const {answer,token}=route.request().postDataJSON();
+      return route.fulfill({json:{answer,token,title:'方向变化',question:'如何验证？'}});
+    }
     if (route.request().method() === 'POST') {
       shown++;
       return route.fulfill({json:{ok:true}});

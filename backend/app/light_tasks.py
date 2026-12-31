@@ -8,7 +8,7 @@ from services.answer_context import AnswerModel
 from services.errors import ConflictError
 
 
-async def once(task: Literal["nodeContext", "coach"], scope: str, region: str, version: int,
+async def once(task: Literal["nodeContext", "coach", "chat"], scope: str, region: str, version: int,
                profiles, settings, client, operations, work: Callable[[AnswerModel], Awaitable[bool]]) -> bool:
     profile = profiles.for_task(task)
     if (not profile or profile.settings.provider != "openai" or not profile.settings.ready

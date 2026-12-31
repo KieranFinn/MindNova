@@ -127,7 +127,7 @@ for (const stage of ['还在生成', '旧清单晚到', '已完成但读不回']
       const response = await route.fetch();
       expect(await response.text()).toContain('event: done');
       const path = new URL(route.request().url()).pathname;
-      await page.route('**' + path, async lookup => {
+      await page.route(url => url.pathname === path && url.searchParams.get('regionId') === region, async lookup => {
         const messages = await lookup.fetch();
         const rows = await messages.json();
         expect(rows).toHaveLength(2);

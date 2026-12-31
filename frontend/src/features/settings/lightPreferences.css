@@ -6,7 +6,6 @@
   background: var(--bg); border-radius: var(--r-10); overflow: hidden; font-size: var(--f-13); color: var(--ink);
 }
 .lamp-preview .composer-action { pointer-events: none; }
-.lamp-preview .send-button { font-size: var(--f-18); }
 .lamp-repeat { color: var(--accent); font-size: var(--f-12); }
 .lamp-tone, .lamp-foot { display: flex; align-items: center; gap: var(--s-8); flex-wrap: wrap; }
 .lamp-tone { max-width: 100%; }

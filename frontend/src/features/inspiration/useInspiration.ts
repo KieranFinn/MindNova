@@ -1,21 +1,26 @@
 import { useStore, type StoreApi } from 'zustand';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { noteIdea, readIdea, type Activity, type Idea, type Scope } from '../../shared/api/inspiration';
+import { noteIdea, readIdea, suggestIdea, type Activity, type Idea, type Scope } from '../../shared/api/inspiration';
 import { useAppStore } from '../../shared/store';
 import { watchStudy } from '../../shared/studySelection';
 import type { ConversationNode } from '../../shared/types';
 import { useEvent } from '../../shared/useEvent';
 import { useQuiet } from './useQuiet';
+import { ready, mark } from './interval';
+
+type Suggestion = { title:string; question:string };
 
 interface Options {
   /** 同一轮的模型联想只可借用空闲展示位，不能替代有证据的候选。 */
-  related?: { title: string; notice: boolean; open: () => void; dismiss: () => void };
+  related?: { cached?: Suggestion | null; notice: boolean; open: (item:Suggestion) => void; dismiss: () => void };
   regionId: string | null;
   node?: ConversationNode;
   drafts: StoreApi<Record<string, string>>;
   paused: boolean;
   // 回答的实际编号随重试变化。收纳批次与节点编号一样重要。
   answer?: string;
+  receiver?: string;
+  version: number;
   focus: () => void;
   setDraft: (nodeId: string, text: string) => void;
   canPrefill: (nodeId: string) => boolean;
@@ -55,11 +60,11 @@ function valid(idea: Idea, through: number) {
 }
 
 /** 不创建临时对话、节点或草稿。只有主动补全会调用 setDraft，撤销关联永远不改正文。 */
-export function useInspiration({ node, regionId, drafts, answer, paused, focus, setDraft, canPrefill, related }: Options) {
+export function useInspiration({ node, regionId, drafts, answer, receiver, version, paused, focus, setDraft, canPrefill, related }: Options) {
   const nodeId = node?.id;
   const key = regionId && nodeId && answer && regionId === node?.regionId && !node.virtual && !node.lockedBy
-    ? JSON.stringify([regionId, nodeId, node.adoptionVersion, node.parentId, node.sources, node.rounds, answer]) : '';
-  const [result, set] = useState<{ key: string; ticket?: Ticket; available?: boolean }>();
+    ? JSON.stringify([regionId, nodeId, node.adoptionVersion, node.parentId, node.sources, node.rounds, answer, receiver]) : '';
+  const [result, set] = useState<{ key: string; ticket?: Ticket; available?: boolean; spark?:Suggestion }>();
   const [stage, enter] = useState<'rest' | 'preview' | 'draft'>('rest');
   // 常态只看有没有草稿。补全后才逐字核对，保证引用的确是用户自己编辑的这一份。
   const draft = useStore(drafts, texts => {
@@ -71,7 +76,8 @@ export function useInspiration({ node, regionId, drafts, answer, paused, focus, 
   const seen = useRef(new Set<string>());
   const pending = useRef(new Map<string, Promise<void>>());
   const ticket = key && result?.key === key ? result.ticket : undefined;
-  const waiting = result?.key !== key || !!ticket || Boolean(related && result.available);
+  const suggested = result?.key === key && result.available ? result.spark ?? related?.cached : undefined;
+  const waiting = result?.key !== key || !!ticket || !!(related && suggested);
   const { rail, composing, idle, defer } = useQuiet(Boolean(key && waiting && !paused && !draft && stage === 'rest'));
   const notify = useEvent((item: Ticket, action: Activity) => {
     const { token } = item.idea;
@@ -109,32 +115,60 @@ export function useInspiration({ node, regionId, drafts, answer, paused, focus, 
   });
   useLayoutEffect(invalidate, [key, invalidate]);
   useEffect(() => watchStudy(invalidate, 'mindnova:inspiration', 'focus'), [invalidate]);
+  useEffect(() => {
+    const reviewed = (event:Event) => {
+      if ((event as CustomEvent).detail === nodeId && !ticket && !result?.spark) {
+        set(undefined);
+        refresh(n=>n+1);
+      }
+    };
+    window.addEventListener('mindnova:node-reviewed', reviewed);
+    return () => window.removeEventListener('mindnova:node-reviewed', reviewed);
+  },[nodeId,ticket,result?.spark]);
 
   useEffect(() => {
-    if (!idle || !regionId || !nodeId || !key || result?.key === key || !canPrefill(nodeId)) return;
+    if (!idle || !regionId || !nodeId || !node || !answer || version < 0 || !key || result?.key === key || !canPrefill(nodeId)) return;
     const controller = new AbortController();
     const scope = { regionId, nodeId };
     const current = () => !controller.signal.aborted && sameView(scope);
-    const load = async () => {
+    let timer:number | undefined;
+    const load = async (attempt=0) => {
       try {
-        const { enabled, candidate: idea, through } = await readIdea(scope, controller.signal);
+        const { enabled, candidate: idea, through, eligible, pending } = await readIdea(scope, controller.signal);
         if (!current()) return;
         const deadline = idea && Date.parse(idea.expiresAt);
-        if (enabled === true && idea && deadline && deadline > Date.now() && valid(idea, through) &&
-            !['dismiss', 'reject', 'sent'].some(event => seen.current.has(event + '/' + idea.token))) {
-          set({ key, ticket: { ...scope, key, idea, deadline } });
+        if (enabled === true && !idea && !eligible) {
+          if (pending && attempt < 12) {
+            timer = window.setTimeout(() => void load(attempt+1), Math.min(1600,350+attempt*200));
+            return;
+          }
+          set({ key, available:true });
           return;
         }
-        if (enabled === true && !idea) {
-          set({ key, available: true });
-          return;
+        const permitted = idea ? deadline && deadline > Date.now() && valid(idea, through) &&
+          !['dismiss', 'reject', 'sent'].some(event => seen.current.has(event + '/' + idea.token)) : eligible === answer;
+        if (enabled === true && permitted && ready(node, idea?.token ?? answer) && canPrefill(nodeId)) {
+          const spark = await suggestIdea(scope, answer, version, idea?.token, controller.signal);
+          if (!current()) return;
+          if (spark.answer === answer && (spark.token ?? undefined) === idea?.token &&
+              spark.title?.trim() && spark.question?.trim() && canPrefill(nodeId)) {
+            const { title, question } = spark;
+            if (idea && deadline && deadline > Date.now()) {
+              set({ key, ticket: { ...scope, key, idea:{...idea,title,prompt:question}, deadline } });
+              return;
+            }
+            if (!idea) {
+              set({ key, available:true, spark:{ title, question } });
+              return;
+            }
+          }
         }
       } catch { /* 暂时读不到可靠依据时安静退出。 */ }
       if (current()) set({ key });
     };
     void load();
-    return () => controller.abort();
-  }, [idle, key, regionId, nodeId, result?.key, revision, canPrefill]);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [idle, key, regionId, nodeId, result?.key, revision, canPrefill,answer,version,node]);
 
   useEffect(() => {
     if (!ticket) return;
@@ -212,18 +246,25 @@ export function useInspiration({ node, regionId, drafts, answer, paused, focus, 
     };
   }, [ticket, stage, paused, close, complete, typed, remove, validNow]);
   const offer = useMemo(() => {
-    if (idle && related && !ticket && result?.key === key && result.available) {
-      return { id:related.notice ? key + '/' + related.title : undefined, title: related.title, defer, shown: () => undefined, dismiss: related.dismiss,
+    if (!idle || !node) return;
+    if (related && suggested && !ticket && answer && ready(node,answer)) {
+      return { id:result?.spark || related.notice ? key + '/' + suggested.title : undefined, title: suggested.title, defer,
+        shown: () => mark(node,answer), dismiss: () => { mark(node,answer,true); related.dismiss(); },
         open: () => {
-          if (!composing.current && nodeId && canPrefill(nodeId)) related.open();
+          if (!composing.current && nodeId && canPrefill(nodeId)) {
+            mark(node,answer,true);
+            related.open(suggested);
+          }
         } };
     }
-    if (!idle || !ticket || ticket.deadline <= Date.now()) return;
+    if (!ticket || ticket.deadline <= Date.now() || !ready(node,ticket.idea.token)) return;
     return {
       id:ticket.idea.token, title: ticket.idea.title, defer,
-      shown: () => shown(ticket), open: () => open(ticket), dismiss: () => remove(ticket, 'dismiss'),
+      shown: () => { mark(node,ticket.idea.token); shown(ticket); },
+      open: () => { mark(node,ticket.idea.token); open(ticket); },
+      dismiss: () => { mark(node,ticket.idea.token,true); remove(ticket, 'dismiss'); },
     };
-  }, [ticket, idle, shown, open, remove, defer, related, key, result, nodeId, composing, canPrefill]);
+  }, [ticket, idle, shown, open, remove, defer, related, suggested, key, result, nodeId, composing, canPrefill,node,answer]);
   return { rail, offer, preview, close, take };
 }
 export type Inspiration = ReturnType<typeof useInspiration>;

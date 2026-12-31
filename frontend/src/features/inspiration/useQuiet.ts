@@ -5,10 +5,11 @@ const GAP = 1600;
 const tools = '.practice-card,.interactive-board,.figure-body,.html-page';
 const editor = 'input, textarea, [contenteditable=true], [role=textbox]';
 
-/** 列表已经需要滚动时不再占用一行。首帧还要复核加上虚影后的实际高度。 */
+/** 列表本身可滚动。只要放下虚影后还看得见一整行真实记录，就能显示。 */
 export function crowded(rail: Element) {
-  const list = rail.querySelector('.capsule-list');
-  return !!list && list.scrollHeight > list.clientHeight + 1;
+  const list = rail.querySelector('.capsule-list:not([hidden])');
+  const row = list?.querySelector<HTMLElement>('.capsule-row:not(.leaving)');
+  return !!list && !!row && list.clientHeight < row.offsetHeight;
 }
 
 /** 只在间歇检查当前操作面，跳过离屏题、隐藏的固定对话和非全屏 HTML。 */

@@ -1,6 +1,7 @@
 """灵感是临时投影，不写灵感胶囊队列。动作与实际消息只在同节点、同收纳批次内关联。"""
 import json
 import logging
+from dataclasses import replace
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.sqlite import insert
@@ -48,6 +49,10 @@ def _allowed(item: Assessment, history: list[Trace]) -> bool:
 
 
 class InspirationRepository(InsightRead):
+    def __init__(self, db, prompt_for=None):
+        super().__init__(db)
+        self.prompt_for = prompt_for
+
     async def configure(self, region_id: str, observe: bool | None, enabled: bool | None) -> None:
         fields = {k: v for k, v in (("observe", observe), ("enabled", enabled)) if v is not None}
         if fields:
@@ -118,6 +123,9 @@ class InspirationRepository(InsightRead):
             async with self.db.begin_nested():
                 reading = await self.snapshot(node, through=through)
                 item = reading.candidate
+                if item and item.token == token and self.prompt_for:
+                    if prompt := self.prompt_for(node.id, token):
+                        item = replace(item, prompt=prompt)
                 if not item or item.token != token or not relevant_edit(item, question.content):
                     return
                 row = await self._row(node, reading, item)

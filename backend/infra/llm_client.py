@@ -11,6 +11,7 @@ from app.config import settings
 from domain.abstraction import title_key
 from domain.illustration_run import usage
 from domain.message import OFFLINE_NOTE, LLMMessage
+from domain.model_profiles import Effort
 from domain.model_settings import ModelSettings
 from domain.ports import LLMClient, LLMError, LLMOutputLimit
 from infra.thinking_filter import ThinkingFilter
@@ -147,16 +148,23 @@ class OpenAILLMClient:
 
     def __init__(
         self, api_key: str, model: str, base_url: str,
-        output_limit: int | None = None, use_stream: bool = True,
+        output_limit: int | None = None, use_stream: bool = True, *, effort: Effort | None = None,
     ):
         self.api_key = api_key
         self.model = model
         self.base_url = base_url
         self.output_limit = output_limit
         self.use_stream = use_stream
+        self.effort = effort
 
     async def chat_stream(self, messages: list[LLMMessage], json_output: bool = False) -> AsyncIterator[str]:
         payload = {"model": self.model, "messages": normalize_messages(messages), "stream": self.use_stream}
+        if self.effort == "none":
+            payload["thinking"] = {"type": "disabled"}
+        elif self.effort:
+            payload["reasoning_effort"] = self.effort
+            if self.model in ("deepseek-flash", "deepseek-v4-pro", "deepseek-v4.1-flash"):
+                payload["thinking"] = {"type": "enabled"}
         # 推理模型还会从输出预算扣除思考词元。遵守用户的模板上限，未设置时交给服务商。
         if self.output_limit is not None:
             payload["max_tokens"] = self.output_limit
@@ -223,7 +231,7 @@ class UnconfiguredLLMClient:
         yield ""  # 让函数成为异步生成器
 
 
-def client_for(model_settings: ModelSettings) -> LLMClient:
+def client_for(model_settings: ModelSettings, *, effort: Effort | None = None) -> LLMClient:
     if model_settings.provider == "fake":
         if settings.mindnova_real_model_only:
             return UnconfiguredLLMClient()
@@ -233,7 +241,7 @@ def client_for(model_settings: ModelSettings) -> LLMClient:
     # 本机服务不校验密钥，但客户端要求非空
     return OpenAILLMClient(
         model_settings.api_key or "local", model_settings.model, model_settings.base_url,
-        model_settings.output_limit, model_settings.use_stream,
+        model_settings.output_limit, model_settings.use_stream, effort=effort,
     )
 
 

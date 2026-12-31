@@ -11,13 +11,15 @@ export async function appReport({ probe, device, step, drawer, press, picture, s
   const section = async name => {
     const back = dialog.getByRole('button', { name: '返回设置', exact: true });
     if (await back.isVisible()) await back.click();
-    await dialog.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name }).click();
+    await dialog.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name, exact: true }).click();
   };
   const openSettings = async () => {
     await drawer('打开区域栏');
     await page.locator('.settings-button').click();
     await soon(dialog).toBeVisible();
-    await section('模型管理');
+    await section('模型');
+    const tabs = dialog.getByRole('group', { name: '模型设置', exact: true });
+    await soon(tabs.getByRole('button', { name: '模型管理', exact: true })).toHaveAttribute('aria-pressed', 'true');
   };
   const model = probe ?? await startModel();
   try {

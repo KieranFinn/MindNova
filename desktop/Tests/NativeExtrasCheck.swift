@@ -9,9 +9,14 @@ extension AppCheck {
         let connection = env["DATABASE_URL"] ?? ""
         let db = String(connection.dropFirst(scheme.count))
         let paths = [db, env["MODEL_SETTINGS_PATH"] ?? ""]
-        let prefix = folder.resolvingSymlinksInPath().path + "/"
-        guard connection.hasPrefix(scheme), paths.allSatisfy({
-            !$0.isEmpty && URL(fileURLWithPath: $0).resolvingSymlinksInPath().path.hasPrefix(prefix)
+        // model.json 首次保存前还不存在。先解析已存在的目录，避免 /private/var 和 /var 的别名误判。
+        let root = folder.resolvingSymlinksInPath().path
+        guard connection.hasPrefix(scheme), paths.allSatisfy({ path in
+            guard path.hasPrefix("/") else { return false }
+            let file = URL(fileURLWithPath: path)
+            return file.deletingLastPathComponent().resolvingSymlinksInPath().path == root
+                && !["", ".", ".."].contains(file.lastPathComponent)
+                && (try? FileManager.default.destinationOfSymbolicLink(atPath: path)) == nil
         }) else { return expect(false, "额外检查只能使用临时库和临时模型设置") }
 
         await step("单独打开演练区域，关闭说明文字仍会提示离线状态和删除影响") {
@@ -257,7 +262,10 @@ extension AppCheck {
         };
         const hints = () => JSON.parse(localStorage.getItem('mindnova_hints') || '{"mode":"first","seen":{}}');
         const seen = key => !!hints().seen[key];
-        const settingsPage = async key => (await until(() => modal()?.querySelector('nav [data-page="' + key + '"]'))).click();
+        const settingsPage = async key => {
+          (await until(() => modal()?.querySelector('nav [data-page="' + (key === 'tasks' ? 'model' : key) + '"]'))).click();
+          if (key === 'tasks') (await until(() => modal()?.querySelector('[data-tab="tasks"]'))).click();
+        };
         const templates = async () => (await until(() => modal()?.querySelector('.model-heading button'))).click();
         const settings = async () => {
           (await until(() => $('.settings-button'))).click();

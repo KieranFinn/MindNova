@@ -6,6 +6,7 @@ from typing import AsyncIterator, Awaitable, Callable, Literal
 from domain.model_settings import ModelCatalog, ModelSettings, Provider, is_local_address, origin_of, validate_endpoint
 from domain.ports import LLMClient, LLMError, ModelSettingsStore, ProfileVersionError
 from services.errors import ConflictError, NotFoundError
+from services.chat_quick import remember
 
 CatalogReader = Callable[[str, str | None], Awaitable[ModelCatalog]]
 _LOCAL_PRESETS = {"http://localhost:11434/v1", "http://localhost:1234/v1"}
@@ -104,6 +105,8 @@ class SettingsService:
             raise LLMError("catalog_unavailable", "当前引擎不提供模型列表，请手动填写模型名称。")
         result = await self.read_catalog(url, key)
         snapshot()
+        if scope == "chat" and not api_key and url == state.chat.settings.base_url.rstrip("/"):
+            remember(state, result)
         return result
 
     def save(

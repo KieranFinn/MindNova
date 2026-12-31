@@ -1,3 +1,4 @@
+import { ChatControls } from './ChatControls';
 import { Companion } from '../features/companion/Companion';
 import { useStore } from 'zustand';
 import { Hint } from '../shared/Hint';
@@ -28,7 +29,7 @@ export function Welcome({ loading, error, app, panes, onRetry }: WelcomeProps) {
   const local = realModelOnly && settings && localAddress(settings.baseUrl);
   const draft = useStore(composer.drafts, texts => texts[FIRST] ?? '');
   const send = () => {
-    if (!draft.trim() || !settings) return;
+    if (!draft.trim() || !settings || app.quickSaving) return;
     const pending = startStudy(draft.trim());
     void pending?.then(saved => {
       if (saved && composer.getDraft(FIRST) === draft) composer.setDraft(FIRST, '');
@@ -65,14 +66,17 @@ export function Welcome({ loading, error, app, panes, onRetry }: WelcomeProps) {
       <form className="welcome-content" onSubmit={event => { event.preventDefault(); send(); }}>
         <h1><label htmlFor="first-question">想弄明白什么？</label></h1>
         <div className="first-composer">
-          <textarea id="first-question" rows={3} autoFocus={!onPhone} enterKeyHint={onPhone ? 'enter' : undefined} value={draft}
-            placeholder="写下你的第一个问题…" onChange={e => composer.setDraft(FIRST, e.target.value)}
-            onKeyDown={e => {
-              if (onPhone || !isSubmitKey(e.nativeEvent)) return;
-              e.preventDefault();
-              if (!e.repeat) send();
-            }} />
-          <button className="button primary" type="submit" disabled={!settings || !draft.trim()}>提问</button>
+          <div className="draft-entry">
+            <textarea id="first-question" rows={3} autoFocus={!onPhone} enterKeyHint={onPhone ? 'enter' : undefined} value={draft}
+              placeholder="写下你的第一个问题…" onChange={e => composer.setDraft(FIRST, e.target.value)}
+              onKeyDown={e => {
+                if (onPhone || !isSubmitKey(e.nativeEvent)) return;
+                e.preventDefault();
+                if (!e.repeat) send();
+              }} />
+            <ChatControls app={app} />
+          </div>
+          <button className="button primary" type="submit" disabled={!settings || app.quickSaving || !draft.trim()}>提问</button>
         </div>
         {!settings ? <ModelPending retry={app.retrySettings} /> : <div className="first-info">
           <Hint id="welcome.about" inline>{onPhone ? '提问后创建研究区域' : '回车提问，自动创建研究区域。'}</Hint>

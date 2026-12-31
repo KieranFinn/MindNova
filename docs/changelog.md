@@ -4,6 +4,15 @@
 
 版本号怎么加：改样式、修毛病加最后一段（1.1.001 → 1.1.002）；加了新功能才加中间一段（1.1.002 → 1.2）；大改才加第一段。
 
+## 1.25.2
+
+Mac 和 Android 统一版本。Android 构建 1027001，可覆盖同签名的旧版 1.25.2、1.26.x 和本地 1.27.0。[下载 ARM64 安装包](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2-1027001/MindNova-1.25.2-1027001-arm64.apk) · [SHA-256](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2-1027001/SHA256SUMS.txt) · [对应源码](https://github.com/KieranFinn/MindNova/tree/android-1.25.2-1027001-src)
+
+- 在侧栏直接切换连接，在首问、对话和分支输入框调整型号、思考程度和输入预算。上下文用量条显示本轮回答用时。
+- 探索模式可根据讨论进度或练习记录生成[灵感虚影](features/models.md#灵感虚影)。使用对话模型时可能额外收费。
+- 输入建议避免短暂显示重复问题，连续发问时先确认节点空闲再清空草稿。图谱选项收起节点大小、聚焦轴和整理操作。
+- 合入下列 Android 历史构建的功能，包括 Studio 图解、步骤复看和练习关联。此前的 Android 版本号保留用于识别旧包。
+
 ## 1.27.0
 
 Android 本地版，未发布到 GitHub。
@@ -28,7 +37,7 @@ Android · [下载 1.26.0](https://github.com/KieranFinn/MindNova/raw/refs/tags/
 - 按住图谱中已经生成的预测虚节点 1 秒，左滑接受，右滑拒绝，松手生效。滑回原位可取消，轻点仍可预览首问。
 - 接受时创建分支，首问留待确认。拒绝只移除所选方向，已编辑的标题和问题仍能在草稿里找回。详见[手机操作](features/android.md#在手机上操作)。
 
-## 1.25.2
+### 早期 Android 1.25.2（构建 1025002）
 
 Android · [下载 1.25.2](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2/MindNova-1.25.2-arm64.apk) · [核对安装包](https://github.com/KieranFinn/MindNova/raw/refs/tags/android-1.25.2/SHA256SUMS.txt)
 
@@ -210,7 +219,7 @@ Android · [下载 1.25.2](https://github.com/KieranFinn/MindNova/raw/refs/tags/
 
 ## 1.17.2
 
-- Mac 本地构建对明确的递推计算要求可重算的图与讲解。选择理由的常见格式问题在本机整理，无法确定的内容可在原处[只补讲解理由](features/figures.md#动态模型与讲解)。未发布到远端。
+- Mac 本地构建对明确的递推计算要求可重算的图与讲解。选择理由的常见格式问题在本机整理，无法确定的内容可在原处只补讲解理由。未发布到远端。
 
 - Mac 本地图解增加[先猜再验证](features/figures.md#先猜再验证)。规则计算、讲解与个人实验记录按编号核对。可拖动画布下沿调高度，中键或 Option 拖动画面。连续运动按讲解步骤合并，原始计算和存档保留。
 

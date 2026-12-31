@@ -2,6 +2,7 @@ import { createContext, useContext, useLayoutEffect, useMemo } from 'react';
 import { create } from 'zustand';
 import { preferences } from '../../shared/preferences';
 import { drift, edge, stages, type Light, type Stage } from '../intent/lights';
+import type { Felt, Feeling } from './feelings';
 import { HOME, start, type Act, type Place, type Route } from './route';
 
 export type Lamp = Omit<Light,'enabled'> & { stage:Stage; id:number; /** 亮起的时刻，呼吸从这里对齐。 */ at?:number };
@@ -19,18 +20,23 @@ function load() {
 
 type Preferences = ReturnType<typeof load>;
 type Slot = 'base' | 'drift' | 'left' | 'right';
+/** 要它做的一件事：指定的动作，或对用户心情的回应。编号用来只做一次。 */
+export type Cue = { id:number; at:number } & ({ name:Act; level:0 } | { name:Feeling; level:Felt['level'] });
+let beat = 0;
+export const act = (name:Act):Cue => ({ id:++beat, at:performance.now(), name, level:0 });
+export const felt = ({feeling,level}:Felt):Cue => ({ id:++beat, at:performance.now(), name:feeling, level });
 type Companion = Preferences & Route & {
   /** 身子此刻所在。淡出期间仍是旧位置。 */
   at:Place; leaving:boolean;
   pinned:boolean;
-  cue?:{ act:Act };
+  cue?:Cue;
   lit:Partial<Record<Slot,Lamp>>;
 };
 const asleep = { ...start, at:HOME, leaving:false, pinned:false, cue:undefined };
 export const useCompanion = create<Companion>(()=>({...load(), ...asleep, lit:{}}));
 export function configure(change:Partial<Preferences>) {
   const reset = change.awake === undefined ? {} : asleep;
-  useCompanion.setState({...reset,...change,...(change.awake ? {cue:{act:'hatch'}} : {})});
+  useCompanion.setState({...reset,...change,...(change.awake ? {cue:act('hatch')} : {})});
   const {finish,awake} = useCompanion.getState();
   preferences.setItem(key,JSON.stringify({finish,awake}));
 }

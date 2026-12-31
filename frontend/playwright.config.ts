@@ -26,11 +26,12 @@ export default defineConfig({
     { name: 'first-run', testMatch: 'first-run.spec.ts' },
     // 新增的普通测试自动进入主组。独占环境的测试按后面的依赖顺序运行。
     { name: 'main', testMatch: '**/*.spec.ts',
-      testIgnore: ['first-run.spec.ts', 'model-settings.spec.ts', 'model-profiles.spec.ts', 'intent.spec.ts', 'speed.spec.ts'], dependencies: ['first-run'] },
+      testIgnore: ['first-run.spec.ts', 'model-settings.spec.ts', 'model-profiles.spec.ts', 'chat-quick.spec.ts', 'intent.spec.ts', 'speed.spec.ts'], dependencies: ['first-run'] },
     // 会改动全局的模型设置，等别人都跑完再跑
     { name: 'settings', testMatch: 'model-settings.spec.ts', dependencies: ['main'] },
     { name: 'profiles', testMatch: 'model-profiles.spec.ts', dependencies: ['settings'] },
-    { name: 'intent', testMatch: 'intent.spec.ts', dependencies: ['profiles'] },
+    { name: 'quick', testMatch: 'chat-quick.spec.ts', dependencies: ['profiles'] },
+    { name: 'intent', testMatch: 'intent.spec.ts', dependencies: ['quick'] },
     // 测快慢要独占电脑，和别的测试一起跑就量不准
     { name: 'speed', testMatch: 'speed.spec.ts', dependencies: ['intent'] },
   ],

@@ -6,7 +6,7 @@ import { predictions, type Part } from './jobs';
 import { bindAnswer, viewKey, type Mode } from './model';
 import { clearPrediction, directions, ensurePage, findPage, ownsSelection, proof, readBook, reconnectEdits, saveBook, wasRemoved, type Book, type Next, type Page } from './notebook';
 import { useStudyAccess, useStudyRefresh } from './useStudyAccess';
-import { useIntentPolicy } from './preferences';
+import { reviewBudget, useIntentPolicy } from './preferences';
 
 type RequestOptions = {
   automatic?: boolean; selection?: string; occurrence?: number; studyStamp?: string; recover?: boolean;
@@ -111,7 +111,8 @@ export function useChatPrediction(settings:ModelSettings|null, nodes:Record<stri
     if (map) parts.push('map');
     const input = { ...binding.input, ...resources, mode, localRevision, automatic, limit,
       window:automatic ? policy.backgroundWindow : resources.window,
-      capsule:ideas && branches, withFirst:!!(next && question), withDirections:!!(map && mode !== 'branches') };
+      capsule:ideas && branches && !embedded && !reviewBudget(settings,version),
+      withFirst:!!(next && question), withDirections:!!(map && mode !== 'branches') };
     jobs.run({
       key, node:source.id, parts, studyStamp, selection:!!selection, priority:!automatic ? 0 : next ? 1 : 2,
       send:(signal,preview) => predictIntent(input,signal,preview),
@@ -125,11 +126,12 @@ export function useChatPrediction(settings:ModelSettings|null, nodes:Record<stri
           const study = result.studyProof && answer.revision ? {proof:result.studyProof,nodeId:source.id,
             messageId:answer.id,revision:answer.revision,regionId:source.regionId,adoptionVersion:source.adoptionVersion ?? null} : undefined;
           if (next && !skipped.includes('chat')) {
-            if (ideas && result.capsule && visibleOwner() === source.id &&
+            if (input.capsule && result.capsule && visibleOwner() === source.id &&
                 (data.next?.proof !== rev || data.next.capsule?.title !== result.capsule.title)) {
               newIdea.current = key;
             }
-            data.next = { model, study, proof:rev, text:result.completion, capsule:ideas ? result.capsule : null };
+            data.next = { model, study, proof:rev, text:result.completion,
+              ...(input.capsule && result.capsule ? { capsule:result.capsule, fromChatModel:true } : {}) };
             delete data.opening;
           }
           if (!question && !map) return;
@@ -156,6 +158,8 @@ export function useChatPrediction(settings:ModelSettings|null, nodes:Record<stri
               !previous?.some(old => old.title === row.title && old.question === row.question))) {
               arrival.current = {id, page:saved.id, automatic};
             }
+            // 本机没给方向时，保留首问，下次打开只补方向。用户用完或拒绝后的 [] 仍表示已处理。
+            if (embedded && !saved.rows.length) delete saved.rows;
           }
           if (!saved.first && !saved.rows?.length && !skipped.length) saved.empty = true;
           else delete saved.empty;

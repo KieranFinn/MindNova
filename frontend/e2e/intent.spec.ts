@@ -2,7 +2,7 @@ import { checkPartialDirection, registerPhoneIntent, registerSelectionCases } fr
 import { expect, test, type Page } from '@playwright/test';
 import { wheelPolicy } from './graph-wheel';
 import { phrase, next, question, answer, ideas, related, buttons, branch, nodes, wait, fixture, count, checkPendingSelection, checkRenderedSelection } from './intentModel';
-import { answers, artifact, composer, createRegion, currentTitle, regionId, rootAction, selectRegion, selectTreeNode, selectText, send } from './helpers';
+import { answers, artifact, composer, createRegion, currentTitle, regionId, rootAction, selectRegion, selectTreeNode, selectText, send, settingsPage } from './helpers';
 
 // 使用临时数据库和本机合成服务，经过正式 HTTP 流、锚点和模型回执。整组独占实验引擎的模型配置。
 test.describe.configure({ mode:'default' });
@@ -215,7 +215,7 @@ test('只预测分支与全部关闭均即时生效，方向出错仍能使用�
   await fixture(page,async calls=>{
     const choose=async (name:string)=>{
       await page.getByRole('button',{name:/^设置/}).click();
-      await page.getByRole('navigation',{name:'设置分类'}).getByRole('button',{name:'意图识别'}).click();
+      await settingsPage(page, '意图识别');
       const group=page.getByRole('group',{name:'意图建议'});
       await group.getByText(name,{exact:true}).click();
       await expect(group.getByRole('radio',{name,exact:true})).toBeChecked();
@@ -354,7 +354,7 @@ test('用户开启后合并预生成，新思路参考当前问答，独立首�
   await fixture(page,async calls=>{
     await createRegion(page,'光与曝光');
     await page.getByRole('button',{name:/^设置/}).click();
-    await page.getByRole('navigation',{name:'设置分类'}).getByRole('button',{name:'意图识别'}).click();
+    await settingsPage(page, '意图识别');
     await page.screenshot({path:artifact('settings-overview.png')});
     await page.getByText('高级设置',{exact:true}).click();
     await expect(page.getByLabel('分支首问补全')).toHaveValue('click');

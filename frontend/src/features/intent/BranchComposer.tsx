@@ -112,6 +112,7 @@ export function BranchComposer({ pad, controls, note }: Props) {
     <span role="status" data-warning={!!pad.failure || undefined} title={note}>{status}</span>
   </div>;
   return <Composer
+    quickSettings={controls.quickSettings} quickSaving={controls.quickSaving}
     phoneDraft={controls.phoneDraft && controls.phoneDraft+'/'+draftKey}
     offline={controls.offline} modelWait={controls.modelWait} onOpenSettings={controls.onOpenSettings}
     onCancel={pad.close} focusRequest={pad.focus} references={toolbar}

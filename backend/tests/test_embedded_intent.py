@@ -91,6 +91,34 @@ async def test_private_only_request_body_and_install_never_changes_chat(client, 
     assert local.runtime.unloads == 2
 
 
+@pytest.mark.parametrize("mode", ["branch", "branches"])
+async def test_local_no_directions_is_valid_with_or_without_first_question(client, store, mode):
+    node, body = await start(client)
+    network = Model({"completion": "network"})
+    use_model(network)
+    local = await activate(store)
+    app.dependency_overrides[get_embedded_intent] = lambda: local
+
+    async def predict(variant, make, guard, **policy):
+        guard()
+        sent = make(1)
+        assert "没有值得深入的方向就填 null" in sent["system"]
+        result = {"state": "继续", "branches": None, "background": None}
+        if mode == "branch":
+            result["completion"] = "如何验证这个判断？"
+        return result, sent
+
+    local.runtime.predict = predict
+    response = await request(client, node, body, mode=mode, withDirections=mode == "branch",
+                             localRevision=local.choice.revision, selection=ANSWER[:6])
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["branches"] == [] and not data.get("missing")
+    if mode == "branch":
+        assert data["completion"] == "如何验证这个判断？"
+    assert not network.calls
+
+
 async def test_inference_receipt_scope_source_and_never_online_fallback(client, store):
     node, body = await start(client)
     network = Model({"completion": "network"})

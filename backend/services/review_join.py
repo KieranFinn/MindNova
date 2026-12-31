@@ -21,6 +21,8 @@ def note_from(prompt: ReviewPrompt, output: dict) -> dict | None:
         raw = local_decision(raw)
     question = turn.question.content.strip()
     proposed = [output.get("completion"), output.get("first")]
+    if isinstance(raw.get("spark"), dict):
+        proposed.append(raw["spark"].get("question"))
     for item in (output.get("branches"), [output.get("capsule")]):
         if isinstance(item, list):
             proposed.extend(i.get("question") for i in item if isinstance(i, dict))

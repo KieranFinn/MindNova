@@ -18,10 +18,10 @@ def observed(lines="", state="passed"):
     return Evidence(run, raw, "run.html")
 
 
-def test_knowledge_graph_has_28_nonempty_checks_plus_four_root_flows():
+def test_graph_has_complete_nonempty_checks_for_each_section():
     ids = [row[0] for row in CRITERIA]
-    assert len(ids) == len(set(ids)) == 32
-    for prefix, count in {"A": 4, "R": 9, "H": 6, "M": 5, "C": 3, "P": 3, "S": 2}.items():
+    assert len(ids) == len(set(ids)) == 20
+    for prefix, count in {"A": 4, "G": 3, "M": 5, "C": 3, "P": 3, "S": 2}.items():
         assert [k for k in ids if k.startswith(prefix)] == [f"{prefix}{i:02d}" for i in range(1, count + 1)]
     for _, _, *proof in CRITERIA:
         assert proof and all(item.split()[0] in {"n", "b", "a", "r", "v"} for item in proof)
@@ -50,5 +50,5 @@ def test_links_target_the_correct_recording_log_line_native_chapter_and_case():
     report = data.assemble()
     report["coverage"] = "输入<script>bad</script>"
     html = render(report)
-    assert "<script" not in html and "0/28" in html and "未验证 Android" in html
+    assert "<script" not in html and "0/16</strong><span>图谱验收" in html and "未验证 Android" in html
     assert "default-src 'none'" in html

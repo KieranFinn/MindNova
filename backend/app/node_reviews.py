@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.answer_reading import AnswerReading
 from app.deps import get_operations
 from app.light_tasks import once
+from app.node_inspiration import Sparks, eligible as allow_inspiration
 from domain.context_policy import STRATEGY, pairs
 from domain.evidence import content_revision
 from domain.local_intent import ReviewInterrupted
@@ -84,7 +85,7 @@ async def _apply(db, original, data, study=None):
     if (not current or current.identity != original.identity or current.prior != original.prior or current.monitor != original.monitor
             or current.history != original.history):
         return False
-    return await BasisRepository(db).advance(original.node.id, updated)
+    return updated if await BasisRepository(db).advance(original.node.id, updated) else False
 
 
 @dataclass(frozen=True)
@@ -149,6 +150,7 @@ class NodeReviews:
         self.joins: dict[tuple, ReviewJoin] = {}
         self.previews: dict[tuple, asyncio.Task[_Preview | None]] = {}
         self.readers: set[asyncio.Task] = set()
+        self.sparks = Sparks()
         self.closed = False
 
     def preview(self, bind, node_id, request_id):
@@ -268,6 +270,8 @@ class NodeReviews:
                 if not pending:
                     return
                 message_id, identity, plan = pending
+                updated = None
+                inspire = False
                 rev = plan["local_revision"]
                 try:
                     if settings.load_profiles() != profiles:
@@ -276,6 +280,7 @@ class NodeReviews:
                         study = StudyContext(StudyRepository(db), profiles)
                         item = await _read(db, node_id, message_id, recipient(rev, "", profiles.version), study=study)
                         if item and not item.current and _ticket(item.node, item.target) == identity:
+                            inspire = await allow_inspiration(db, item, plan)
                             await db.rollback()
                             task = self.previews.get((db.bind, node_id, item.target.answer.request_id))
                             early = await task if task else None
@@ -295,7 +300,7 @@ class NodeReviews:
                                     if early.stage:
                                         data["cue"] = decision["cue"]
                             if settings.load_profiles() == profiles and local.check(rev):
-                                await _apply(db, item, data, study)
+                                updated = await _apply(db, item, data, study)
                 except ReviewInterrupted:
                     # 让已在队列中的前台请求先运行。复用刚刚核验过的权重。
                     continue
@@ -303,7 +308,10 @@ class NodeReviews:
                     await db.rollback()
                     log.info("跳过失效或不完整的本机节点整理 (%s)", type(exc).__name__)
                 await store.finish(node_id, message_id)
+                should_offer = updated and inspire and not await store.pending(node_id)
                 await db.commit()
+                if should_offer and not self.closed:
+                    self.sparks.publish(db.bind, item, updated, plan, profiles)
 
     async def _remote(self, sessions, event, profiles, settings, client, plan, join=None):
         profile = profiles.for_task("nodeContext")
@@ -313,27 +321,37 @@ class NodeReviews:
             item = await _read(db, event.node_id, event.message_id, target)
             if not item or item.current:
                 return
+            inspire = await allow_inspiration(db, item, plan)
             await db.rollback()
             prompt = ReviewPrompt(item, min(plan["window"], 16384))
             if join:
                 data = await join.offer(prompt)
                 if join.claimed:
                     # 这次请求已经使用意图任务的回执。失败、取消或缺少 note 都不另行收费。
-                    if data and settings.load_profiles() == profiles and await _apply(db, item, data):
+                    if data and settings.load_profiles() == profiles and (updated := await _apply(db, item, data)):
                         await db.commit()
+                        if inspire:
+                            self.sparks.publish(db.bind, item, updated, plan, profiles)
                     return
 
+            result = updated = None
             async def create(model):
+                nonlocal result, updated
                 with measure(event.node_id, event.message_id, "节点整理", profile=model.profile):
                     result = await prompt.ask(model)
                 model.guard()
-                return await _apply(db, item, result)
+                updated = await _apply(db, item, result)
+                return bool(updated)
 
-            await once("nodeContext", event.message_id, item.node.region_id, profiles.version,
+            saved = await once("nodeContext", event.message_id, item.node.region_id, profiles.version,
                        profiles, settings, client, await get_operations(db), create)
+            if saved and updated and inspire and not self.closed:
+                self.sparks.publish(db.bind, item, updated, plan, profiles)
 
     async def close(self):
         self.closed = True
+        self.sparks.entries.clear()
+        self.sparks.results.clear()
         running = [*self.tasks.values(), *self.previews.values(), *self.readers]
         self.previews.clear()
         for task in running:

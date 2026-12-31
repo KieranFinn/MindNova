@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { answers, artifact, composer, send } from './helpers';
+import { answers, artifact, composer, send, settingsPage } from './helpers';
 import { legacyPractice, studySuggestions } from './intentStudy';
 import { awake, revision, pet as companion, place, btn, settings, manage, open, options } from './embeddedIntent';
 
@@ -139,8 +139,7 @@ test('内存释放与删除分开，窄窗保留输入，删除后不自动恢�
   await btn(page, '删除 Q4_K_M').click();
   await btn(page, '确认删除').click();
   await expect(section).toContainText('等待模型');
-  await page.getByRole('button', {name:'返回设置'}).click();
-  await page.getByRole('button', {name:'任务分配', exact:true}).click();
+  await settingsPage(page, '任务分配');
   await expect(page.getByRole('combobox',{name:'意图识别'}).locator('option:checked')).toContainText('未就绪');
   await expect(page.getByRole('button', {name:'保存分配'})).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -288,7 +287,6 @@ test('从意图页定位到唯一的任务分配，切换 API 保留本机模型
   await expect(page.getByRole('combobox',{name:'推理来源'})).toHaveCount(0);
   await current.click();
   const intent=page.getByRole('combobox',{name:'意图识别'});
-  const nav=page.getByRole('navigation',{name:'设置分类'});
   await expect(intent).toBeFocused();
   await expect(intent).toHaveValue('@local');
   await intent.selectOption('second');
@@ -297,7 +295,7 @@ test('从意图页定位到唯一的任务分配，切换 API 保留本机模型
   await intent.selectOption('@local');
   await expect(page.getByRole('button',{name:'保存分配'})).toHaveCount(0);
   await intent.selectOption('second');
-  await nav.getByRole('button',{name:'意图识别'}).click();
+  await settingsPage(page, '意图识别');
   await expect(current).toContainText('Qwen3.5-2B');
   await current.click();
   await expect(intent).toHaveValue('second');
@@ -310,7 +308,7 @@ test('从意图页定位到唯一的任务分配，切换 API 保留本机模型
   for (const name of ['节点整理','练习分析']) {
     await expect(page.getByRole('combobox',{name}).locator('option:checked')).toContainText('Qwen3.5-2B');
   }
-  await nav.getByRole('button',{name:'意图识别'}).click();
+  await settingsPage(page, '意图识别');
   await expect(current).toContainText('API · sample');
   await current.click();
   await intent.selectOption('@local');

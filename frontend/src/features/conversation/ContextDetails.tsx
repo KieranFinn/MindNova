@@ -85,11 +85,34 @@ function entryLabel(entry: ReceiptExcerpt) {
   if (entry.kind === 'question') return '本次提问';
   const side = entry.role === 'user' ? '提问' : '回答';
   const kind = entry.kind === 'turn' ? side : entry.kind === 'excerpt' ? side + '摘录' : labels[entry.kind];
-  return [entry.title, kind, entry.seq && '#' + entry.seq].filter(Boolean).join(' · ');
+  return [kind, entry.seq && '#' + entry.seq].filter(Boolean).join(' · ');
+}
+
+// 按节点编号而非标题归类。同名分支分别保留，当前问题和融合开头独立呈现。
+function sources(entries: ReceiptExcerpt[], here: string) {
+  const groups = new Map<string, { title: string; items: ReceiptExcerpt[] }>();
+  for (const entry of entries) {
+    const separate = entry.kind === 'question' || entry.kind === 'opening';
+    const key = (separate ? entry.kind : 'node') + ':' + entry.nodeId;
+    const title = separate ? entryLabel(entry) : entry.nodeId === here ? '本节点' : entry.title || '来源节点';
+    const group = groups.get(key) ?? { title, items: [] };
+    group.items.push(entry);
+    groups.set(key, group);
+  }
+  return groups;
+}
+
+function Quote({ entry, onNavigate }: { entry: ReceiptExcerpt; onNavigate: ReceiptProps['onNavigate'] }) {
+  const { nodeId, messageId, quote, revision, start, end } = entry;
+  const span = revision && start !== null && end !== null ? { revision, start, end } : undefined;
+  return <button type="button" className="audit-quote"
+    onClick={() => onNavigate(nodeId, messageId ?? 'merge-opening', span ? quote : undefined, span)}>
+    {quote && <span>{quote}{entry.shortened && '…'}</span>}
+    <span>定位原文 ↗</span>
+  </button>;
 }
 
 function Submitted({ trace, message, onNavigate }: ReceiptProps) {
-  const [limit, setLimit] = useState(9);
   const [changes, refresh] = useState(0);
   const model = useModelRevision();
   useEffect(() => {
@@ -102,17 +125,17 @@ function Submitted({ trace, message, onNavigate }: ReceiptProps) {
   if (error) return <div role="alert">{error}<button type="button" className="text-button" onClick={retry}>重新核对</button></div>;
   if (!data) return <div role="status">正在核对原文…</div>;
   return <>
-    <p>以下是发给{trace.audit?.receiver}的内容节选。模型实际采用了哪些内容无法确认。</p>
-    {data.entries.slice(0, limit).map((entry, index) => {
-      const { nodeId, messageId, quote, revision, start, end } = entry;
-      const span = revision && start !== null && end !== null ? { revision, start, end } : undefined;
-      return <button key={index} type="button" className="audit-quote"
-        onClick={() => onNavigate(nodeId, messageId ?? 'merge-opening', span ? quote : undefined, span)}>
-        <span>{entryLabel(entry)} ↗</span>
-        {quote && <span>{quote}{entry.shortened && '…'}</span>}
-      </button>;
+    {Array.from(sources(data.entries, message.nodeId), ([key, { title, items }]) => {
+      const one = items.length === 1;
+      const first = entryLabel(items[0]);
+      const label = !one ? title + ' · ' + items.length + ' 条' : title === first ? title : title + ' · ' + first;
+      return <LazyDetails key={key} title={label} className="audit-source" release>
+        {() => one ? <Quote entry={items[0]} onNavigate={onNavigate} /> : items.map((entry, index) =>
+          <LazyDetails key={index} title={entryLabel(entry)} className="audit-item" release>
+            {() => <Quote entry={entry} onNavigate={onNavigate} />}
+          </LazyDetails>)}
+      </LazyDetails>;
     })}
-    {data.entries.length > limit && <button className="text-button" type="button" onClick={() => setLimit(limit + 18)}>查看更多原文</button>}
     {!!trace.referenceIds?.length && <p>历史参考仅授权当次使用，这里不重新读取。</p>}
     {!!data.unavailable && <p>{data.unavailable} 项来源已变化或无法核对，已略去。</p>}
   </>;

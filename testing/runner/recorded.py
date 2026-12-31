@@ -20,7 +20,7 @@ from testing.runner.sandbox import Blocked, check_root, inside
 EXPECTED = {
     "roots": ("起点抽象与虚节点确认", (1, 2, 3, 4, 5, 6, 7, 8)),
     "analysis": ("三轮提问、追问建议、学习记录与报告引用", (1, 2, 3, 4, 5)),
-    "discovery": ("寻找联系、分组命名、图示与融合", (1, 2, 3, 4, 5, 7, 8, 9)),
+    "discovery": ("图示与融合", (1, 7, 8, 9)),
 }
 
 

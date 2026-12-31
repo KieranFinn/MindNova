@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from testing.runner import actions, actions_more, actions_recovery, actions_tools  # noqa: F401  导入就登记了全部动作
-from testing.runner import actions_knowledge, actions_views  # noqa: F401
+from testing.runner import actions_knowledge  # noqa: F401
 from testing.runner.bindings import refs
 from testing.runner.checks import CHECKS
 from testing.runner.registry import ACTIONS, KIND_OF, find

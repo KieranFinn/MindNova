@@ -55,7 +55,7 @@ def _idea(item: Assessment | None):
     if not item:
         return None
     expiry = (item.at + WINDOW).replace(tzinfo=timezone.utc)
-    return {"token": item.token, "title": item.title, "prompt": item.prompt, "check": item.check,
+    return {"token": item.token, "topic": item.topic, "title": item.title, "prompt": item.prompt, "check": item.check,
             "why": item.observed + item.inference, "kind": item.state, "expiresAt": expiry.isoformat(),
             "evidence": [anchor(f) for f in item.support]}
 

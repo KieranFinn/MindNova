@@ -9,6 +9,7 @@ from domain.node import Node
 from domain.node_digest import Topic, clean, digest, update_topics, validated
 from domain.node_drift import Drift
 from domain.node_overview import Overview, maintain
+from domain.inspiration import Step, trail
 from domain.operation import fingerprint_of
 from domain.study import LearningSignal
 
@@ -69,6 +70,7 @@ class Basis:
     background: str
     fork: str
     drift: Drift = Drift()
+    trail: tuple[Step, ...] = ()
 
     @property
     def summary(self) -> str:
@@ -81,8 +83,9 @@ class Basis:
         # 旧版只有一段进展。兼容读取，不在升级时访问或改写原对话。
         overview = Overview.load(data.pop("overview", {"known": data.pop("summary", "")}))
         drift = Drift.load(data.pop("drift", {}))
+        steps = Step.load(data.pop("trail", ()))
         value = cls(**{**data, "topics": topics, "references": tuple(raw["references"]), "overview": overview,
-                       "drift": drift})
+                       "drift": drift, "trail": steps})
         if len(topics) > 5 or len({t.id for t in topics}) != len(topics) or not value.references:
             raise ValueError
         for entry in topics:
@@ -216,9 +219,11 @@ class Snapshot:
             # 与新基线一起提交。恰在本轮首次确认的建议留到下一周期。
             if state.rounds % 5 == 0 and state.baseline and state.second and state.second != self.target.key:
                 state = state.clear()
+        steps = trail(prior.trail if prior else (), previous, topics, prior.overview if prior else Overview(),
+                      overview, question, allowed=on_topic and not self.personal, question_id=self.target.question.id)
         return Basis(scope_of(self.node), self.receiver, self.target.answer.seq, self.target.key,
                      (*refs, stamp(self.target)), initial, question, answer, overview, topics,
-                     background, self.origin.proof if self.origin else "", state)
+                     background, self.origin.proof if self.origin else "", state, steps)
 
 
 class BasisStore(Protocol):

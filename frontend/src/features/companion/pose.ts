@@ -1,3 +1,4 @@
+import { Heart } from './heart.ts';
 import { moods } from './moves.ts';
 import type { Stage } from '../intent/lights';
 
@@ -10,6 +11,9 @@ export const cues:Record<Stage, [number, number, number?]> = {
   idle:[0,0], working:[2,7], ready:[2,9], failed:[2,8], answering:[2,5],
   first:[1,1], second:[1,5], left:[1,0,-1], right:[1,0,1],
 };
+// 闲着时每种情绪被抽中的份数。安静的最多，低落和发火只偶尔有。困倦留给睡着以后。
+const lots = [6,3,3,3,2,2,2,2,1,1,1,0].flatMap((count,mood)=>Array<number>(count).fill(mood));
+const pick = (count:number) => Math.floor(Math.random()*count);
 export type Expression = { mood:number; move?:number };
 type Wave = { value:number; amplitude:number; frequency:number; cosine:boolean };
 const rest:Record<string,number> = { e:10,g:10,c:10,d:10,z:10,o:3.5 };
@@ -39,8 +43,13 @@ export class Pose {
   private watching = false;
   private still = false;
   private dozing = false;
+  /** 此刻的心情。灯没有事要说时，神情由它决定。 */
+  readonly heart = new Heart();
   /** 由戳按或功能触发，不是闲着时自己动的。 */
   manual = false;
+  /** 闲着时自己找的事，有人靠近就放下。 */
+  whim = false;
+  private recent:number[] = [];
 
   private readonly changed:(e:Expression)=>void;
   private readonly particles:(key:string,count:number)=>void;
@@ -84,15 +93,17 @@ export class Pose {
     this.steps=move===undefined ? undefined : {
       time:0,at:0,remaining:moods[mood].moves[move].steps.split('/'),rate:rate ?? moods[mood].tempo,
     };
-    this.nextAction=this.time+(this.manual ? random(1,2) : random(6,14));
+    this.nextAction=this.time+this.pause();
     this.changed({mood,move});
   }
 
   /** 每批只响应一次。短提示结束时回到仍在亮的灯，不重放“已有建议”。 */
   signal(stage?:Stage, animate=true, duration=0) {
-    this.manual=this.dozing=false;
+    this.manual=this.dozing=this.whim=false;
     this.stage=stage;
     if (this.still) return;
+    // 心情还没过去时先顾着心情，「已有建议」亮起的那一下照样提醒。
+    if (this.open && this.heart.mood && !(animate && stage==='ready')) return this.begin(this.heart.mood);
     if (!stage) return this.begin(0);
     const [mood,move,direction=1]=cues[stage];
     const side=stage==='left'||stage==='right';
@@ -108,9 +119,25 @@ export class Pose {
 
   play(mood:number,move?:number) {
     this.manual=true;
-    this.dozing=false;
+    this.dozing=this.whim=false;
     this.begin(mood,move);
   }
+
+  /** 心情随之起落，再按此刻的强弱做一个动作。也可以指定这一下做什么。 */
+  react(change:string, mood?:number, move?:number) {
+    this.heart.feel(change);
+    const next=mood ?? this.heart.mood;
+    this.play(next,move ?? this.choose(next));
+  }
+  /** 越强烈，越靠近那一列的最后一个动作。近来做过的先不重复。 */
+  private choose(mood:number) {
+    const strength=mood ? this.heart.energy[mood] : Math.random(), most=mood===11 ? 8 : 9;
+    let move=limit(Math.round(strength*9+random(-2.6,1.6)),0,most);
+    while (this.recent.includes(mood*10+move)) move=(move+1)%(most+1);
+    this.remember(mood,move);
+    return move;
+  }
+  private remember(mood:number, move:number) { this.recent=[mood*10+move,...this.recent].slice(0,5); }
 
   /** 还没醒时保持标志的姿态，只留弹性，不眨眼也不做动作。 */
   hush(on:boolean) {
@@ -122,9 +149,15 @@ export class Pose {
   }
 
   private get idle() { return !this.stage || this.stage==='idle'; }
+  /** 建议会一直亮到用户处理，期间照样过自己的。其余的灯在提醒事情，先顾着灯。 */
+  private get open() { return this.idle || this.stage==='ready'; }
+  /** 手上没事时该有的神情。 */
+  private get home() { return this.open && this.heart.mood || (this.stage ? cues[this.stage][0] : 0); }
+  /** 有心情时动得勤一些。 */
+  private pause() { return this.manual ? random(1,2) : this.open && this.heart.mood && !this.dozing ? random(2,5) : random(6,14); }
   /** 有人靠近时专心看着，先放下闲着的小动作。灯和用户引起的动作照常做完。 */
   attend(on:boolean) {
-    if (on && !this.watching && this.steps && !this.manual && this.idle) this.settle();
+    if (on && !this.watching && this.steps && !this.manual && (this.idle || this.whim)) this.relax();
     if (!on && this.watching) this.nextAction=Math.max(this.nextAction,this.time+random(2,5));
     this.watching=on;
   }
@@ -132,9 +165,29 @@ export class Pose {
   doze(on:boolean) {
     if (on===this.dozing || (on && (this.acting || !this.idle))) return;
     if (!on) return this.play(11,9);
-    this.manual=false;
+    this.manual=this.whim=false;
     this.dozing=true;
     this.begin(11,1);
+  }
+
+  /** 自己找的事做完或被打断，回到平静或仍亮着的灯。睡着时接着睡。 */
+  private relax() {
+    if (this.dozing) this.settle();
+    else this.signal(this.stage,false);
+  }
+  /** 没人动它时随机找点事做，有心情就顺着心情。睡着时只在困倦里挑，不含最后的惊醒。 */
+  private wander() {
+    let mood=this.dozing ? 11 : this.heart.mood, move:number;
+    if (mood && !this.dozing) move=this.choose(mood);
+    else {
+      do {
+        if (!this.dozing) mood=lots[pick(lots.length)];
+        move=pick(this.dozing ? 9 : 10);
+      } while (this.recent.includes(mood*10+move));
+      this.remember(mood,move);
+    }
+    this.whim=true;
+    this.begin(mood,move,Math.random()<.5 ? -1 : 1);
   }
 
   private settle() {
@@ -142,20 +195,19 @@ export class Pose {
     this.target={...this.base};
     this.eyes=0;
     this.changed({ mood:this.mood });
-    this.nextAction=this.time+(this.manual ? random(1,2) : random(6,14));
+    this.nextAction=this.time+this.pause();
     for (const key of 'rhnt') this.body[key] -= Math.round(this.body[key]/10/TAU)*TAU*10;
   }
 
   private advance(dt:number) {
     const action=this.steps;
     if (!action) {
+      // 心情淡了或换了，神情随之改变，不必等到下一个动作。
+      if (!this.manual && !this.dozing && this.mood!==this.home) return this.signal(this.stage,false);
       if (this.time < this.nextAction) return;
       if (this.manual) return this.signal(this.stage,false);
       if (this.stage==='working' || this.stage==='answering') this.signal(this.stage,true);
-      else if (this.idle && !this.watching) {
-        // 睡着后的动作不含最后一个惊醒，平时只做前几个安静的。
-        this.begin(this.mood,Math.floor(Math.random()*(this.dozing ? 9 : 5)),Math.random()<.5 ? -1 : 1);
-      }
+      else if (this.open && !this.watching) this.wander();
       return;
     }
     action.time+=dt*action.rate;
@@ -163,7 +215,7 @@ export class Pose {
       const part=action.remaining.shift();
       if (!part) {
         if (this.stage && this.manual) return this.signal(this.stage,false);
-        return this.settle();
+        return this.whim ? this.relax() : this.settle();
       }
       action.at+=parseFloat(part)/10;
       this.read(part.replace(/^[\d.]+/,''),this.target);
@@ -172,7 +224,10 @@ export class Pose {
 
   tick(dt:number, gazeX:number, gazeY:number, stroke:number, squeeze:number, held:boolean) {
     this.time+=dt;
-    if (!this.still) this.advance(dt);
+    if (!this.still) {
+      this.heart.fade(dt);
+      this.advance(dt);
+    }
     const body=this.body, v=this.velocity;
     // 做动作时只用余光，有人在身边时才多分些注意力。
     const glance=this.watching ? .6 : .15;

@@ -57,12 +57,12 @@
   transition: background-color var(--t-quick), color var(--t-quick), transform var(--t-move) var(--ease-settle);
 }
 .send-button svg { pointer-events: none; }
-.send-button:disabled {
+.send-button:disabled, .send-button[data-disabled] {
   opacity: 1;
   background: color-mix(in srgb, var(--accent) 14%, var(--card));
   color: var(--muted);
 }
-.send-button:not(:disabled):hover { background: var(--accent-hover); }
+.send-button:not(:disabled,[data-disabled]):hover { background: var(--accent-hover); }
 .send-button[data-action="predict"] { color: var(--accent); background: var(--accent-soft); }
 .send-button[data-action="predict"]:hover { color: var(--on-accent); }
 .composer-action:has(:focus-visible) .intent-light { opacity: 0; }
@@ -103,7 +103,7 @@
   font: 700 var(--base-12, var(--f-12))/1 system-ui, sans-serif;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .send-button:not(:disabled):active { transform: scale(.93); transition-duration: var(--t-press); }
+  .send-button:not(:disabled,[data-disabled]):active { transform: scale(.93); transition-duration: var(--t-press); }
   .send-button svg { animation: key-appear var(--t-move) var(--ease-settle); }
   .intent-light[data-motion="breath"]::after {
     animation: intent-breath var(--lamp-time) ease-in-out infinite;

@@ -49,6 +49,11 @@ class IntentStream:
         def question(row, done, field):
             text = one_question(_text(row.get(field), 20 if self.mode == "name" else 240))
             complete = isinstance(done.get(field), str)
+            # 模型可能逐字复述上轮提问。在出现不同的正文前，不把将被去重的前缀闪给用户。
+            if not complete and self.mode == "chat" and field == "completion" and text:
+                prefix = intent_key(text)
+                if not prefix or any(old.startswith(prefix) for old in self.asked):
+                    return "", False
             if complete:
                 key = intent_key(text)
                 if not key or key in known or key in titles:

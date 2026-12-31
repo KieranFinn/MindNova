@@ -87,6 +87,8 @@ test('思维脉络用方向键和菜单操作，默认取消删除，可以从�
   await send(page,'什么是气压？');
   await branchLast(page,'气压梯度');
   await send(page,'梯度如何改变风速？');
+  const lastReply = (await answers(page).last().locator('.markdown p').first().innerText()).trim();
+  expect(lastReply).toBeTruthy();
   const list=tree(page);
   await expect(list.locator('button[tabindex="0"]')).toHaveCount(1);
   const child=list.getByRole('button',{name:'气压梯度',exact:true});
@@ -115,7 +117,7 @@ test('思维脉络用方向键和菜单操作，默认取消删除，可以从�
   await page.keyboard.press('Enter');
   await nodeActions(page,'风的形成');
   await button(page,'从最近回答分支').click();
-  await expect(page.locator('.intent-source')).toContainText('梯度如何改变风速');
+  await expect(page.locator('.intent-source')).toContainText(lastReply);
   await expect(composer(page)).toBeFocused();
   await expect(list.locator('.tree-row')).toHaveCount(2);
   await composer(page).fill('地形会改变风速吗？');
@@ -136,7 +138,9 @@ test('独立收栏跨重开，1100 像素附近不跳动，小窗抽屉不改变
   const resize=async(width:number)=>{
     await page.setViewportSize({width,height:780});
     await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
-    return page.locator('.conversation-panel').evaluate(el=>el.clientWidth);
+    // 等待分栏的 ResizeObserver 与下一帧布局都已应用。
+    return page.locator('.conversation-panel').evaluate(el=>new Promise<number>(resolve=>
+      requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(el.clientWidth)))));
   };
   expect(Math.abs(await resize(1100)-await resize(1099))).toBeLessThan(4);
   await button(page,'收起区域栏').click();

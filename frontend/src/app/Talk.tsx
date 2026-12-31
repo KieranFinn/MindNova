@@ -10,6 +10,7 @@ import { ModelPending } from '../features/settings/ModelPending';
 import { localAddress } from '../shared/profileTemplate';
 import type { Message } from '../shared/types';
 import type { AppModel } from './useApp';
+import { ChatControls } from './ChatControls';
 import { Welcome } from './Welcome';
 import { useNodeDrift } from '../features/intent/useNodeDrift';
 
@@ -79,6 +80,8 @@ function ActiveTalk({ app, parked = false, drift }: { app: AppModel; parked?: bo
       drift={drift}
       node={node}
       parked={parked}
+      quickSettings={!parked && <ChatControls app={app} />}
+      quickSaving={app.quickSaving}
       phoneDraft={onPhone && !parked && !app.drawer && !app.settingsOpen && !app.graphFull && !app.dock.selected
         ? node.id : undefined}
       nodes={app.nodes}

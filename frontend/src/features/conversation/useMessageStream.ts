@@ -37,7 +37,7 @@ export const completedRounds = (messages: Message[]) =>
   messages.filter(item => item.role === 'assistant' && item.status === 'completed').length;
 
 interface StreamCallbacks {
-  review?: (version: number) => import('../../shared/api').ReviewBudget | undefined;
+  review?: (version: number, nodeId:string) => import('../../shared/api').ReviewBudget | undefined;
   retain: (nodeId: string) => boolean;
   owner: (nodeId:string) => string|undefined;
   /** 持久化的消息与轮数在同一帧显示，避免图谱仍以旧轮次开始预览。 */
@@ -172,7 +172,7 @@ export function useMessageStream({ onRounds, onSettled, onRejected, forAnswer, r
       }
       if (controller.signal.aborted || live.current[nodeId]?.requestId !== requestId) throw new DOMException('已停止', 'AbortError');
       await whenFree(() => {
-        const budget = review?.(version);
+        const budget = review?.(version, nodeId);
         const nodeReview = budget && { ...budget, joinPrediction:onAnswer ? true : undefined,
           readAhead:onAnswer ? budget.readAhead : undefined };
         return sendMessage(nodeId, content, requestId, text => {
@@ -224,6 +224,8 @@ export function useMessageStream({ onRounds, onSettled, onRejected, forAnswer, r
   });
 
   const cancel = useCallback((nodeId: string) => controllers.current.get(nodeId)?.abort(), []);
+  /** 直接看真正的流状态，不等界面重画。 */
+  const busy = useCallback((nodeId: string) => live.current[nodeId]?.status === 'generating', []);
 
   /** 同一次重试复用原提问，历史手动引用交由上层拒绝，避免引用节点中后来的一轮对话。 */
   const prepareRetry = useEvent((nodeId: string, requestId?: string, owner?: ConversationNode) => {
@@ -241,6 +243,7 @@ export function useMessageStream({ onRounds, onSettled, onRejected, forAnswer, r
     if (!prompt) return;
     const prior = question?.context;
     if (prior?.referenceIds?.length) return { restricted: true } as const;
+
     const source = same?.inspiration;
     const inspiration = source && owner?.id === nodeId && owner.regionId === source.regionId
       && (owner.adoptionVersion ?? null) === source.adoptionVersion ? source : undefined;
@@ -260,5 +263,5 @@ export function useMessageStream({ onRounds, onSettled, onRejected, forAnswer, r
     };
   }, []);
 
-  return { pages, streams, loadMessages, send, cancel, prepareRetry, forget };
+  return { pages, streams, loadMessages, send, cancel, busy, prepareRetry, forget };
 }

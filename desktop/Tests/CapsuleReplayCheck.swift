@@ -152,25 +152,6 @@ extension AppCheck {
             try await shot("胶囊-再次收纳回放")
             try await page("await capsuleCase.exitReplay()")
         }
-        await step("未配向量时仍能按原文查找，关闭线索不写入关系或历史") {
-            try await page("""
-                const {hit, graph, pick, check} = capsuleCase;
-                const panel = () => $('.relations:not(.leaving)');
-                await hit('寻找联系', graph);
-                await pick('[aria-label="寻找方式"]', 'topic');
-                await until(() => panel()?.textContent.includes('没有选择本机向量模型') &&
-                  panel().querySelectorAll('.relation-quote').length === 2);
-                check(panel().textContent.includes('梯度下降'), '未显示共同词项的原话');
-                """)
-            try await shot("胶囊-原文查找")
-            try await page("""
-                const {hit, get, check, timeline} = capsuleCase;
-                await hit('关闭寻找联系');
-                await until(() => !$('.relations:not(.leaving)'));
-                check(!(await get('relations')).length && JSON.stringify(await get('timeline')) === timeline,
-                  '未确认的联系不应写入区域');
-                """)
-        }
         await step("从首轮回答点两次同一追问只建一个分支，仅继承首轮上下文") {
             try await page("""
                 const s = capsuleCase, {hit, check, get, read} = s;
@@ -183,6 +164,7 @@ extension AppCheck {
                 const nodes = await get('nodes'), child = nodes.find(n => n.parentId === s.node);
                 check(nodes.length === 3 && child?.sources.some(src => src.kind === 'branch' && src.through === s.rows[1]),
                   '建议开出重复分支或没有锚定所选回答');
+                s.child = child.id;
                 const turns = await read('nodes/' + child.id + '/messages'), trace = turns[1]?.context;
                 check(turns.length === 2 && turns[0].content === question && trace?.inheritedMessages === 2 &&
                   !trace.ownMessages && !trace.referenceIds?.length && !trace.knowledgeIds.length,
@@ -194,39 +176,44 @@ extension AppCheck {
                 await until(() => capsuleCase.title() === capsuleCase.question); await answered(2);
                 """)
         }
-        await step("有分支依赖时阻止退回，整支暂存到自由区，再移回星图") {
+        await step("有分支依赖时阻止退回和暂存父节点，子节点可以往返自由区") {
             try await page("""
-                const s = capsuleCase, {hit, modal, messages, check} = s;
+                const {messages, check} = capsuleCase;
                 await send('收纳后的第三问'); await answered(3);
                 const trace = (await messages()).at(-1).context;
                 check(trace.ownMessages === 4 && !trace.inheritedMessages && !trace.referenceIds?.length &&
                   !trace.knowledgeIds.length, '再次收纳后不应继承别的起点或沿用旧授权');
-                await hit('退回胶囊');
                 """)
             try await waitForAnalysis()
             try await page("""
-                const s = capsuleCase, {hit, modal, check} = s;
-                await hit('确认撤回', modal);
-                await until(() => modal()?.querySelector('[role="alert"]')?.innerText.includes('分支或来源依赖') &&
-                    byText('暂存到自由区', modal()));
-                check(!s.pill() && (await s.adopted()).placement === 'main', '不能撤回时擅自移动了节点');
+                const s = capsuleCase, {hit, check, adopted} = s;
+                const back = await until(() => byText('退回胶囊'));
+                check(back.disabled && back.title.includes('请先处理子节点'), '有分支的胶囊应明确提示不能退回');
+                await hit('节点操作 ' + s.question);
+                const menu = await until(() => $('.space-menu'));
+                check(byText('暂存到自由区', menu)?.disabled, '有分支的胶囊不能整支暂存');
+                check(!s.pill() && (await adopted()).placement === 'main', '不能撤回时擅自移动了节点');
                 """)
             try await shot("胶囊-撤回保护")
             try await page("""
-                const {hit, modal, adopted, pill} = capsuleCase;
-                await hit('暂存到自由区', modal);
-                await until(() => !modal() && $('.free-shelf .count-badge')?.textContent.trim() === '2');
-                await until(async () => !pill() && (await adopted()).placement === 'independent');
-                await answered(3);
+                const s = capsuleCase, {hit, adopted, check, get} = s;
+                $('.space-menu').dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
+                await until(() => !$('.space-menu'));
+                const row = await until(() => $('[data-testid="tree-node-' + s.child + '"]'));
+                row.querySelector('.tree-action').click();
+                await hit('暂存到自由区', () => $('.space-menu'));
+                await until(() => $('.tree-shelf [data-testid="tree-node-' + s.child + '"]'));
+                await until(async () => (await get('nodes')).some(n => n.id === s.child && n.placement === 'independent'));
+                check((await adopted()).placement === 'main', '暂存分支不应移动上层');
                 """)
             try await shot("胶囊-自由区")
             try await page("""
-                const {hit, adopted, check, get} = capsuleCase;
-                const row = await until(() => $('.tree-shelf [data-testid="tree-node-' + capsuleCase.node + '"]'));
+                const s = capsuleCase, {hit, check, get} = s;
+                const row = await until(() => $('.tree-shelf [data-testid="tree-node-' + s.child + '"]'));
                 row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 130, clientY: 360 }));
-                await hit('移回思维星图');
-                await until(() => !$('.tree-shelf [data-testid="tree-node-' + capsuleCase.node + '"]'));
-                await until(async () => (await adopted()).placement === 'main');
+                await hit('移回图谱', () => $('.space-menu'));
+                await until(() => !$('.tree-shelf [data-testid="tree-node-' + s.child + '"]'));
+                await until(async () => (await get('nodes')).some(n => n.id === s.child && n.placement === 'main' && n.parentId === s.node));
                 const changes = (await get('timeline')).filter(e => e.kind === 'placement');
                 check(changes.map(e => e.data.to).join() === 'independent,main', '移入、移出自由区的记录不完整');
                 """)
@@ -270,13 +257,6 @@ extension AppCheck {
           });
           target.scrollIntoView({block: 'nearest'}); target.click();
         };
-        const pick = async (selector, value) => {
-          const input = await until(() => {
-            const field = $(selector);
-            return field && !field.disabled && [...field.options].some(o => o.value === value) && field;
-          });
-          input.value = value; input.dispatchEvent(new Event('change', {bubbles: true}));
-        };
         const adopt = async () => {
           await hit('放进「' + s.topic + '」→');
           await until(() => !modal() && byText('退回胶囊') && !pill());
@@ -319,7 +299,7 @@ extension AppCheck {
           await until(() => !$('.replay'));
           check(JSON.stringify(await get('timeline')) === s.timeline, '回放不应写入历史');
         };
-        Object.assign(s, {check, read, get, hit, pick, graph, modal, fresh, title, pill, messages, adopted, adopt, replay, exitReplay});
+        Object.assign(s, {check, read, get, hit, graph, modal, fresh, title, pill, messages, adopted, adopt, replay, exitReplay});
         """
     }
 

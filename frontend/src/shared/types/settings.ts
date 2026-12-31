@@ -17,6 +17,13 @@ export interface LocalIntent {
 }
 
 export interface ModelSettings {
+  chatQuick?: {
+    profileId: string;
+    effort?: string;
+    inputBudget?: number;
+    defaultBudget: number;
+    outputLimit?: number;
+  };
   localIntent?: LocalIntent;
   intentSource?: IntentSource;
   version?: number;
@@ -30,6 +37,15 @@ export interface ModelSettings {
   locked: boolean;
   problem?: string;
   taskModels?: Partial<Record<ModelTask, Pick<ModelSettings, 'model' | 'baseUrl' | 'provider' | 'profileName'>>>;
+}
+
+export interface ChatQuickInput {
+  expectedVersion: number;
+  profileId: string;
+  model?: string;
+  effort?: string | null;
+  inputBudget?: number | null;
+  contextWindow?: number;
 }
 
 export type ModelTask = 'chat' | 'summary' | 'intent' | 'nodeContext' | 'coach' | 'illustration' | 'practice' | 'abstract' | 'followUps' | 'report' | 'merge' | 'relation' | 'diagram' | 'embedding';
@@ -46,6 +62,7 @@ export interface ProfileTemplate {
 }
 
 export interface ModelProfile extends ProfileTemplate {
+  chatModel?: string;
   id: string;
   verified: Capability[];
   ready: boolean;
@@ -54,6 +71,7 @@ export interface ModelProfile extends ProfileTemplate {
 
 export type TaskAssignments = Partial<Record<ModelTask, string>>;
 export interface ModelProfiles {
+  chatQuick?: ModelSettings['chatQuick'];
   profiles: ModelProfile[];
   defaultId: string;
   tasks: TaskAssignments;
@@ -79,6 +97,10 @@ export type CatalogRequest = { expectedVersion: number; baseUrl: string } & (
 
 export interface ListedModel {
   id: string;
+  maxOutputTokens?: number;
+  reasoningEfforts?: string[];
+  defaultEffort?: string;
+  canDisableThinking?: boolean;
   sizeBytes?: number;
   parameters?: string;
   quantization?: string;

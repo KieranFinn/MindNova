@@ -12,9 +12,15 @@ Mac 主窗口专用的 `GET /_inline/font-families` 由原生外壳直接处理�
 
 ## Mac 桌宠消息
 
-主窗口顶层文档用 `mindnova:host` 发送 `{kind:"companion",state}`。传 `null` 收回浮窗。其余消息由 `CompanionState` 核对字段和取值，校验通过后才向独立浮窗派发 `mindnova:companion`。外观状态只包含 `theme`、`finish`、`paused` 和 `lights`，其中 `paused` 目前固定为 `false`。每盏灯包含 `stage`、`color`、`motion`、`ms`、`strength`、`length` 和本次显示序号 `id`。
+主窗口顶层文档用 `mindnova:host` 发送 `{kind:"companion",state}`。传 `null` 收回浮窗。其余消息由 `CompanionState` 核对字段和取值，校验通过后才向独立浮窗派发 `mindnova:companion`。状态只包含 `theme`、`finish`、`paused`、`lights` 和 `cue`，其中 `paused` 目前固定为 `false`。每盏灯包含 `stage`、`color`、`motion`、`ms`、`strength`、`length` 和本次显示序号 `id`。`cue` 是最近一次要做的动作或对用户心情的回应，没有时为 `null`，否则是 `{id, name, level}`：`name` 取 `route.ts` 的动作名时 `level` 为 0，取 `feelings.ts` 的心情名时为 1 至 3。同一个 `id` 只做一次。不传原话。
 
 浮窗只加载包内资源，不能访问引擎或取得主窗口令牌。浮窗自行关闭或加载失败时，主窗口收到 `mindnova:companion-closed`。设计边界见[设计说明](../DESIGN.md)中的桌宠一条。
+
+## 桌宠感知心情
+
+| 接口 | 作用 |
+|---|---|
+| `POST /companion/feeling` | 传 `{text, localRevision, memoryGb?, idleSeconds?}`，`text` 为 1 至 2000 字。用已选定的本机模型判断这句话的心情，返回 `{feeling, level}`，`level` 为 1 至 3。没有本机模型、版本已变、模型繁忙让位或没看出来时返回 `{}`。不读对话，不写记录，不改用 API |
 
 ## 区域和节点
 
@@ -247,7 +253,9 @@ Mac 客户端展开时可选传 `includePreview: true`。本机计划额外返�
 
 `POST /nodes/{node_id}/intent/idea` 接收 `{requestId, regionId, modelVersion, purpose, title, origin?, localRevision?, window?, memoryGb?, idleSeconds?, automatic?}`。`name` 为当前节点建议独立方向，`opening` 为刚建成的空白起点建议首问。没有 `origin` 时使用区域和主题名。若附 `origin:{nodeId,messageId,revision}`，只能引用本区域内发起操作时的最新回答。命名可参考获准问答和进展，首问只额外参考已整理的进展和轨迹。返回前再次核对来源，变化时拒绝过期结果。
 
-节点提问可以附带 `nodeReview:{source,localRevision?,window?,memoryGb?,idleSeconds?,joinPrediction?,readAhead?}`。应用仅在[自动整理获准](features/models.md#任务分配)时随正式提问发送。`source: "local"` 需要当前本机选择号，`source: "api"` 需要显式指定 `nodeContext` 任务并带有效配置版本。省略整项不安排后台整理。不会在输入时调用。后台整理失败保留原问答和已有笔记，不转交其他模型。
+节点提问可以附带 `nodeReview:{source,localRevision?,window?,memoryGb?,idleSeconds?,joinPrediction?,readAhead?,inspiration?}`。应用仅在[自动整理获准](features/models.md#任务分配)时随正式提问发送。`source: "local"` 需要当前本机选择号，`source: "api"` 需要显式指定 `nodeContext` 任务并带有效配置版本。省略整项不安排后台整理。不会在输入时调用。后台整理失败保留原问答和已有笔记，不转交其他模型。
+
+`inspiration` 为可选布尔值，默认关闭。开启后仍需通过观察与提示权限及[节点筛选](features/models.md#灵感虚影)。节点整理仅登记机会，不生成灵感。内置模型及独立轻量模型的补全响应不采纳 `capsule`，旧版预读请求的同名开关不再生效。未启用整理时，只有与对话同一模板的 API 补全可以一并生成灵感。
 
 可选 `readAhead:{chat,first,directions,capsule,limit?}` 描述本轮已启用的自动建议。前四项为布尔值，`limit` 接受 2、4、8 或 null，省略时为 4。仅同轮本机合并任务可用，不能指定正文或缓存标识。省略、核心不支持或预读失败时按原流程处理。预读不生成建议、笔记和额外 API 请求。正式推理返回的本机 `usage.reusedTokens` 是 `inputTokens` 中已复用的部分，缺省视为零。
 
@@ -376,6 +384,7 @@ Android 和 Mac 的 Studio 预览在隔离文档内提供 `MN`，不修改原 HT
 |---|---|
 | `GET /settings/model` | 当前的模型设置。只说哪些地址已有密钥（`keyOrigins`），不返回密钥。只允许真实模型的窗口传 `includeVersion=true` 时，`chatReady` 表示当前对话模板具备所需配置，不代表联网验证成功 |
 | `POST /settings/model/catalog` | 只读服务提供的型号列表，不写入配置，不测试聊天能力 |
+| `PUT /settings/model/quick` | 保存[对话快捷设置](#对话快捷设置)，返回当前对话配置和版本 |
 | `GET /settings/local-intent` | Apple Silicon 应用的本机意图偏好、模型文件与运行状态 |
 | `POST /settings/local-intent` | 管理权重和推理进程，不改变聊天连接或任务分配 |
 | `PUT /settings/model` | 保存。`{"provider", "model", "base_url", "api_key"}`，`provider` 是 `fake` 或 `openai`。Android 正式窗口只允许 `openai`，也禁止创建或分配演示模板 |
@@ -396,7 +405,15 @@ Android 和 Mac 的 Studio 预览在隔离文档内提供 `MN`，不修改原 HT
 
 请求 `{scope, baseUrl, expectedVersion, profileId?, apiKey?}`。当前界面仅手动请求 `chat` 或 `template`。兼容旧客户端的 `local` 只接受 `http://localhost:11434/v1` 和 `http://localhost:1234/v1`，且不能带密钥。`chat` 关联当前主模型，`template` 可指定正在编辑的 `profileId`，复制或新建省略。手填密钥优先。只允许复用所选连接同源密钥或该来源的环境凭据。
 
-返回 `{source, models, partial}`，`source` 为 `ollama` 或 `openai`。每项含 `id, cloud, embeddingOnly` 及可选的 `sizeBytes, parameters, quantization, contextWindow`。若服务标示还有下一页、条目不合法或超过 2048 项，`partial` 为真。响应上限 2 MiB。请求地址和密钥校验失败返回 422，模板失效返回 404，版本冲突或锁定返回 409，服务错误返回 502。失败时仍可手填。目录接口禁止跳转和缓存。
+返回 `{source, models, partial}`，`source` 为 `ollama` 或 `openai`。每项含 `id, cloud, embeddingOnly` 及可选的 `sizeBytes, parameters, quantization, contextWindow, maxOutputTokens, reasoningEfforts, defaultEffort, canDisableThinking`。兼容 DeepSeek 的 `effort.supported_levels` 和 WorkBuddy 的 `reasoning_supported_efforts` 或 `supported_reasoning_levels`。未声明的能力不推断为可用。若服务标示还有下一页、条目不合法或超过 2048 项，`partial` 为真。响应上限 2 MiB。请求地址和密钥校验失败返回 422，模板失效返回 404，版本冲突或锁定返回 409，服务错误返回 502。失败时仍可手填。目录接口禁止跳转和 HTTP 缓存。
+
+### 对话快捷设置
+
+`GET /settings/model?includeVersion=true` 和模板列表可返回 `chatQuick`，包含 `profileId, defaultBudget` 和可选的 `effort, inputBudget, outputLimit`。对话设置中的 `model` 是实际型号，模板列表中的 `model` 是原型号，不同时另有 `chatModel`。旧文件无偏好时沿用原配置。
+
+`PUT /settings/model/quick` 必填 `expectedVersion, profileId`。换模板只传这两项。修改当前模板可附 `model, effort, inputBudget, contextWindow`。未传的偏好沿用目标型号的记忆，`effort` 或 `inputBudget` 传 `null` 恢复默认。预算为 128 至 2,000,000 的整数，受[回答预留空间](features/models.md#对话快捷设置)限制。每个模板保留最近选择的 64 个型号。常规档位发送为 `reasoning_effort`，已支持关闭的型号用 `none` 转为 `thinking.type=disabled` 并省略强度。
+
+新型号和显式思考档位须匹配最近一次以当前已保存连接读取的 `chat` 目录。前端同一配置可复用一分钟，服务端校验有效期十分钟。可随时恢复原模板型号。目录过期或窗口不匹配返回 409 `catalog_changed`，需刷新目录。版本冲突、锁定返回 409，缺失模板返回 404，非法档位或超预算返回 422。失败不自动重试或代发问题。
 
 ### 本机意图模型
 
@@ -525,7 +542,8 @@ Android 和 Mac 的 Studio 预览在隔离文档内提供 `MN`，不修改原 HT
 | `GET /nodes/{node_id}/knowledge/units` | 用 `regionId` 读取本节点的作答与 Studio 预测记录，返回 `schemaVersion`、`units`、`truncated`。仅保留此只读入口，缺少权限或节点已移动时不返回记录 |
 | `GET /nodes/{node_id}/study` | 当前区域学习记录的聊天授权、接收方与模型配置版本 |
 | `PUT /nodes/{node_id}/study` | 用 `regionId`、`modelVersion` 和 `chat` 控制聊天能否参考学习记录。旧摘录偏好不再生效 |
-| `GET /nodes/{node_id}/inspiration` | 传 `regionId` 读当前可展示的候选和设置。无合适机会可为空 |
+| `GET /nodes/{node_id}/inspiration` | 传 `regionId` 只读当前练习依据 `candidate` 和设置。无练习候选时可附 `eligible`，值为回答编号和正文版本以 `/` 拼接。读取不触发模型。练习原有的标题及问题字段用于兼容，当前界面只展示主模型结果 |
+| `POST /nodes/{node_id}/inspiration/suggest` | 传 `regionId`、`modelVersion` 和 `answer`（回答编号/正文版本）。练习还须传 `token`。后端重新取证，同一依据至多请求一次当前对话模型，可能收费。成功返回 `{answer,token,title,question}`，无建议返回 `{}`。过期、冲突或错误时客户端静默放弃 |
 | `PUT /nodes/{node_id}/inspiration` | 在所属区域用 `observe`、`enabled` 分别调整观察与提示 |
 | `POST /nodes/{node_id}/inspiration` | 传 `regionId`、`token`、`action`。支持展示、打开、填入、忽略、否决和撤销否决，不替用户发问 |
 | `GET /nodes/{node_id}/reflection` | 传 `regionId` 读取变化及出处。点击、生成和播放不构成独立掌握证据 |

@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Res
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 
-from app.deps import get_database_path, get_operations, get_profile_service, get_region_service, get_settings_service
+from app.deps import get_database_path, get_operations, get_profile_service, get_region_service, get_settings_service, get_default_budget
 from app.deps_study import get_embedded_intent
 from domain.model_profiles import ID, ModelProfiles
 from services.drafts import Drafts
@@ -22,7 +22,7 @@ from web.errors import api_errors, http_error
 from web.run_task import run_task
 from web.schemas.settings import (
     CatalogRequest, CatalogResponse, ConnectionCheckResponse, ConnectionRequest, ModelSettingsRequest, ModelSettingsResponse,
-    LocalRequest, LocalResponse,
+    ChatQuickRequest, ChatQuickResponse, LocalRequest, LocalResponse,
     ProbeRequest, ProfileRequest, ProfileResponse, ProfilesResponse, StorageResponse, TaskModelResponse, TaskRequest,
 )
 
@@ -99,11 +99,21 @@ async def save_model_settings(
     return _response(service, req.expected_version is not None, local)
 
 
-@router.post("/model/catalog", response_model=CatalogResponse, response_model_exclude_none=True)
+@router.post("/model/catalog", response_model=CatalogResponse, response_model_exclude_none=True,
+             response_model_exclude_defaults=True)
 async def model_catalog(req: CatalogRequest, response: Response, service: SettingsService = Depends(get_settings_service)):
     response.headers["Cache-Control"] = "no-store"
     with api_errors(model_errors=True):
         return await service.catalog(**req.model_dump())
+
+
+@router.put("/model/quick", response_model=ModelSettingsResponse, response_model_exclude_none=True)
+async def save_chat_quick(
+    req: ChatQuickRequest, local: Local, profiles: ProfileService = Depends(get_profile_service),
+    service: SettingsService = Depends(get_settings_service),
+):
+    profiles.quick(**req.model_dump(exclude_unset=True))
+    return _response(service, True, local)
 
 
 @router.post("/model/test", response_model=ConnectionCheckResponse)
@@ -122,12 +132,25 @@ async def test_model_settings(
     )
 
 
+def _quick(state: ModelProfiles) -> ChatQuickResponse | None:
+    profile = state.chat_template
+    if profile.settings.provider != "openai":
+        return None
+    choice = profile.choice
+    return ChatQuickResponse(
+        profile_id=profile.id, default_budget=profile.default_budget(get_default_budget()),
+        input_budget=choice.input_budget if choice else None, output_limit=profile.output_limit,
+        effort=choice.effort if choice else None,
+    )
+
+
 def _response(service: SettingsService, include_version: bool, local: EmbeddedIntent | None = None) -> ModelSettingsResponse:
     state = service.store.load_profiles()
     settings = state.chat.settings
     return ModelSettingsResponse(
         provider=settings.provider,
         model=settings.model,
+        chat_quick=_quick(state) if include_version else None,
         base_url=settings.base_url,
         key_origins=service.key_origins(),
         # 判断当前实际对话模板，不能拿同一服务上其他模板的可用状态代替。
@@ -200,6 +223,7 @@ def _public(state: ModelProfiles) -> ProfilesResponse:
     items = [
         ProfileResponse(
             id=item.id, name=item.name, provider=item.settings.provider, model=item.settings.model,
+            chat_model=item.choice.model if item.choice and item.choice.model != item.settings.model else None,
             base_url=item.settings.base_url, input_budget=item.input_budget, output_limit=item.output_limit,
             capabilities=list(item.capabilities), verified=list(item.verified),
             ready=item.settings.ready, has_key=bool(item.settings.api_key),
@@ -207,6 +231,7 @@ def _public(state: ModelProfiles) -> ProfilesResponse:
         for item in state.profiles
     ]
     return ProfilesResponse(
+        chat_quick=_quick(state),
         profiles=items, default_id=state.default_id, tasks=dict(state.tasks), version=state.version,
         intent_source=state.intent_source,
         locked=state.locked, problem=state.problem,

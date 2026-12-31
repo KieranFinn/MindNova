@@ -28,6 +28,7 @@ export interface Next {
   text: string | null;
   dismissed?: true;
   capsule?: Forecast['capsule'];
+  fromChatModel?: true;
 }
 export interface Book {
   scope: string;

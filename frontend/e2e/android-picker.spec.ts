@@ -4,18 +4,19 @@ import { androidChannel } from './androidChannel';
 test.use({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
 const back = (page: Page) => page.evaluate(() => window.dispatchEvent(new CustomEvent('shell', { detail: 'back' })));
 
-async function settings(page: Page, section: string) {
+async function intentSettings(page: Page) {
   await androidChannel(page);
   await page.route('**/api/v1/regions', route => route.fulfill({ json: { regions: [] } }));
   await page.route('**/api/v1/capsules', route => route.fulfill({ json: [] }));
   await page.goto('/');
   await page.getByRole('button', { name: '打开区域栏' }).tap();
   await page.locator('.settings-button').tap();
-  await page.locator('[data-page="' + section + '"]').tap();
+  await page.locator('[data-page="automation"]').tap();
+  await page.locator('[data-tab="intent"]').tap();
 }
 
 test('安卓光效分组、选择及逐层返回，四个主题都跟随应用', async ({ page }) => {
-  await settings(page, 'intent');
+  await intentSettings(page);
   await page.getByText('自定义光效', { exact: true }).tap();
   const field = page.getByLabel('提示场景', { exact: true });
   const sheet = page.getByRole('dialog', { name: '提示场景', exact: true });
@@ -42,7 +43,7 @@ test('安卓光效分组、选择及逐层返回，四个主题都跟随应用',
 });
 
 test('安卓横屏选择不串值，取消、重复选中不触发变更，键盘只提交一次', async ({ page }) => {
-  await settings(page, 'intent');
+  await intentSettings(page);
   await page.getByText('高级设置', { exact:true }).tap();
   const field = page.getByLabel('虚节点数量', { exact:true });
   const before = await field.inputValue();
@@ -67,7 +68,7 @@ test('安卓横屏选择不串值，取消、重复选中不触发变更，键�
 });
 
 test('安卓自选颜色可以预览后放弃，确定后才写入当前光效', async ({ page }) => {
-  await settings(page, 'intent');
+  await intentSettings(page);
   await page.getByText('自定义光效', { exact: true }).tap();
   const color = page.locator('.lamp-swatch input');
   const before = await color.inputValue();

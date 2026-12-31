@@ -1,3 +1,4 @@
+import { mapOption } from './helpers';
 import { expect, test } from '@playwright/test';
 import {
   rootAction, artifact, branchLast, createRegion, nodeActions, nodeId, openRegions, regionId, selectRegion, selectTreeNode, send,
@@ -90,7 +91,7 @@ test('T6 图谱联动、祖先高亮、拖拽持久化、整理与删除', async
 
   const beforeNodes = await (await page.request.get(`/api/v1/regions/${rid}/nodes`)).json();
   const reorganized = page.waitForResponse((item) => item.url().endsWith(`/regions/${rid}/layout`) && item.request().method() === 'DELETE');
-  await page.getByRole('button', { name: '重新整理' }).click();
+  await mapOption(page, '重新整理');
   expect((await reorganized).status()).toBe(200);
   const afterNodes = await (await page.request.get(`/api/v1/regions/${rid}/nodes`)).json();
   expect(afterNodes.map((node: { id: string; parentId: string }) => [node.id, node.parentId])).toEqual(

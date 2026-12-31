@@ -115,7 +115,7 @@ export function SectionDivider({part, compact, expand}: Props) {
     function observe() {
       observer.disconnect();
       changes.disconnect();
-      fixed = Array.from(side.querySelectorAll(':scope > :is(.brand-row,.sidebar-foot,.settings-button)'));
+      fixed = Array.from(side.querySelectorAll(':scope > :is(.brand-row,.sidebar-foot,.settings-row)'));
       other = side.querySelector<HTMLElement>(region ? '.capsule-section' : '.region-section');
       if (other) observer.observe(other);
       for (const el of [side, panel, ...fixed, ...Array.from(panel.children),

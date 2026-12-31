@@ -68,6 +68,9 @@ class ReviewPrompt:
         return "\n".join(fields)
 
     def _relation(self):
+        if self.initial_state:
+            return ("这是第一轮，尚无研究主题。凡是有具体问题、求知或请教，关系都填相关，"
+                    "用本次提问建立主题。仅有问候或客套话才填寒暄。")
         prompt = ("判断本次用户问题和原研究主题的关系。一般追问、举例、换说法、条件变化都选相关。"
                   "打招呼选寒暄。仅在完全无关时选无关，direction 写新主题。")
         state = self.snapshot.prior.drift if self.snapshot.prior else self.snapshot.monitor

@@ -144,6 +144,46 @@ test('很久没人理会打瞌睡，有动静便惊醒，正忙时不睡',()=>{
   assert.equal(moods[pose.mood].name,'思考');
 });
 
+test('没人动它时从各种情绪里随机做动作，做完回到原来的样子',()=>{
+  for (const [stage,home] of [[undefined,0],['ready',2]] as const) {
+    const {pose,changes,tick} = player();
+    pose.signal(stage,false);
+    const from = changes.length;
+    run(tick,7200);
+    const seen = changes.slice(from), whims = seen.filter(e=>e.move!==undefined);
+    // 每个动作后面都回到平静或仍亮着的灯，不会停在别的情绪里。
+    for (const [i,{move}] of seen.entries()) {
+      if (move===undefined) assert.equal(seen[i].mood,home);
+      else assert.ok(i===seen.length-1 || seen[i+1].move===undefined);
+    }
+    const count = moods.map((_,mood)=>whims.filter(e=>e.mood===mood).length);
+    assert.ok(count.slice(0,11).every(Boolean),'十一种情绪都会出现');
+    assert.equal(count[11],0,'醒着时不做困倦的动作');
+    assert.ok(count[0]>count[8]+count[9]+count[10],'安静的比低落发火的多');
+    const names = whims.map(({mood,move})=>mood*10+move!);
+    assert.ok(names.every((name,i)=>!names.slice(Math.max(0,i-5),i).includes(name)),'近来做过的不重复');
+    assert.ok(new Set(names).size>80);
+  }
+  // 正在识别、预测失败和偏移提醒时不自己玩。
+  for (const stage of ['working','answering','failed','first','second'] as const) {
+    const {pose,changes,tick} = player();
+    pose.signal(stage);
+    run(tick,300);
+    assert.ok(changes.every(({mood,move})=>mood===cues[stage][0] && (move===undefined || move===cues[stage][1])),stage);
+  }
+});
+
+test('自己玩到一半有人靠近，就停下来看着，恢复原来的神情',()=>{
+  const {pose,tick} = player();
+  pose.signal('ready',false);
+  while (!pose.whim) tick();
+  assert.ok(pose.acting);
+  pose.attend(true);
+  assert.deepEqual([pose.acting,pose.whim,moods[pose.mood].name],[false,false,'思考']);
+  run(tick,60);
+  assert.equal(pose.acting,false);
+});
+
 test('呼吸亮度沿用发送键和光带的关键帧，强度按比例缩放',()=>{
   const near = (value:number, expected:number) => assert.ok(Math.abs(value-expected)<1e-9,value+' ≠ '+expected);
   const lamp = {stage:'working' as const,motion:'breath' as const,ms:1600,strength:100};

@@ -20,7 +20,7 @@ _DEEP = re.compile(r"反例|证伪|推翻|验证|刻意|特例|反过来|反向|
 _REVIEW = re.compile(r"(?<!我的)(?<!我)(?:题目|试题|答案|题干|选项|材料|讲解|解析|教材|图解|原文|标注).{0,20}"
                      r"(?:写错|出错|不对|有误|错误|矛盾|错了|不一致|有问题|缺少|漏了|错的)|"
                      r"(?:answer|question|explanation|source).{0,20}(?:wrong|incorrect|unclear|inconsistent)", re.I)
-_CONFUSED = re.compile(r"没明白|没想明白|没看懂|没懂|不明白|搞不清|没弄清|搞不懂|不清楚|不懂|分不清|还是不|"
+_CONFUSED = re.compile(r"没明白|没想明白|没看懂|没懂|不明白|搞不清|没弄清|搞不懂|不清楚|不懂|分不清|不理解|没理解|还是不(?:会|懂|明白|清楚)|"
                        r"卡住|卡在|混淆|confused|still stuck|don't understand", re.I)
 _SOLVED = re.compile(r"明白了|搞懂了|想通了|我懂了|会了|已经解决|understood|makes sense|got it", re.I)
 _SENSITIVE = re.compile(r"(?:https?://|[@<>]|[a-z\d_-]{30,}|密码|密钥|身份证|电话|手机号|口令|"
@@ -202,9 +202,9 @@ def assess(attempts: list[StudyFact], turns: list[TurnHint]) -> Assessment | Non
             return outcome("contrast", "两道不同的题首次独立作答时，选择都与题解不同。",
                            link + "可能需要对照同一个条件，也可能是题意有歧义。",
                            "只改一个条件，先判断结论会不会变化。", [last, current],
-                           f"「{short}」在哪一步分岔？",
-                           f"关于「{topic}」，把「{left}」和「{right}」放在一起，从哪一步开始要检查同一个条件？"
-                           "请只改其中一个条件，先让我判断，再解释为什么。")
+                           f"「{short}」要看哪个条件？",
+                           f"把「{left}」和「{right}」放在一起看，判断「{topic}」时，两题都要留意什么？"
+                           "请先标出各自的关键条件，换一个条件让我猜，再解释原因。")
         variation = current.evidence.get("mode") in ("变式", "迁移", "探索", "辨析", "复验")
         independent = len(terms(left) ^ terms(right)) >= 3
         if variation and independent:

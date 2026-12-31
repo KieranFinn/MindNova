@@ -1,3 +1,4 @@
+import { failureText } from './jobs';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { useAppStore } from '../../shared/store';
@@ -5,14 +6,13 @@ import type { Anchor, ConversationNode, Message, ModelSettings, Region } from '.
 import { useEvent } from '../../shared/useEvent';
 import { useInspiration } from '../inspiration/useInspiration';
 import { bindAnswer } from './model';
-import { failureText } from './jobs';
 import { clearBook, forgetOldSelections, proof } from './notebook';
 import { branchPlan } from './preferences';
 import { useBranchPad } from './useBranchPad';
 import { useChatPrediction } from './useChatPrediction';
 
 interface Options {
-  evidence: Parameters<typeof useInspiration>[0];
+  evidence: Omit<Parameters<typeof useInspiration>[0], 'version'>;
   owner?: ConversationNode;
   nodes: Record<string, ConversationNode>;
   messages?: Message[];
@@ -59,26 +59,27 @@ export function useIntentEngine(options: Options) {
   const empty = owner && !owner.virtual && !owner.lockedBy && !owner.rounds && !messages?.length;
   const intro = empty && !opening ? thought : undefined;
   const [dismissed, hide] = useState<string>();
-  const [chosen, choose] = useState<string>();
+  const [chosen, choose] = useState<{key:string; model:string; cached:boolean; title:string; question:string}>();
   const [folded, fold] = useState<string>();
   const key = intro?.key ?? bound?.key;
-  const idea = ideas && current?.capsule;
-  const picked = !!(idea && chosen && chosen === key);
+  const idea = ideas && chosen && chosen.key === key && chosen.model === model &&
+    (!chosen.cached || current?.capsule?.question === chosen.question) ? chosen : undefined;
+  const picked = !!idea;
   const related = useMemo(() => {
-    if (!idea || !key || picked || folded === key || pad || !owner) return;
+    if (!ideas || !key || picked || folded === key || pad || !owner) return;
     return {
-      title:idea.title, notice:flow.newIdea === key,
-      open:() => {
+      cached:current?.fromChatModel ? current.capsule : null, notice:flow.newIdea === key,
+      open:(item:{title:string;question:string}) => {
         if (!isHere(owner.id) || !evidence.canPrefill(owner.id)) return;
         hide(undefined);
-        choose(key);
+        choose({key,model,cached:item === current?.capsule,title:item.title,question:item.question});
         evidence.focus();
       },
       dismiss:()=>fold(key),
     };
-  },[idea,key,picked,folded,pad,owner,evidence.canPrefill,evidence.focus,isHere,flow.newIdea]);
+  },[ideas,current?.capsule,current?.fromChatModel,key,model,picked,folded,pad,owner,evidence.canPrefill,evidence.focus,isHere,flow.newIdea]);
   const inspiration = useInspiration({ ...evidence, paused:evidence.paused || !!pad || !ideas,
-    answer:ideas ? evidence.answer : undefined, related });
+    answer:ideas ? evidence.answer : undefined, receiver:model, version, related });
   const text = opening?.text ?? (picked && idea ? idea.question : intro?.text ?? current?.text ?? pending?.frame?.completion);
   // 只在进入会话或把已有草稿清空时检查一次。新回答走原来的完成回调，切换时不预生成分支。
   const typed = useStore(evidence.drafts, texts => !!(owner && texts[owner.id]));
@@ -99,9 +100,9 @@ export function useIntentEngine(options: Options) {
     const timer = window.setTimeout(() => { visit.current = wake; recover(); },280);
     return () => window.clearTimeout(timer);
   },[wake,bound?.key,blocked,occupied,jobs,recover]);
-  const partial = !!(opening?.partial || intro?.partial || pending && !pending.frame?.complete);
-  const busy = !!(opening?.busy || pending || intro?.busy);
-  const failure = (bound && jobs.failure(bound.key,'chat')) || (intro && jobs.failure(intro.key,'opening'));
+  const partial = !!(opening?.partial || !picked && (intro?.partial || pending && !pending.frame?.complete));
+  const busy = !!(opening?.busy || !picked && (pending || intro?.busy));
+  const failure = !picked && ((bound && jobs.failure(bound.key,'chat')) || (intro && jobs.failure(intro.key,'opening')));
   const failed = !!failure;
   const dismiss = useEvent(() => {
     if (opening) return opening.dismiss();
@@ -125,7 +126,7 @@ export function useIntentEngine(options: Options) {
     if (picked) { choose(undefined); fold(key); }
   });
   const inline: InlineHint | undefined = !pad && !inspiration.preview && (opening || key && key !== dismissed) && (text || busy || failed)
-    ? { text, partial, related:picked && idea ? idea.title : undefined, busy, failed, warning:failureText(failure), dismiss, fill } : undefined;
+    ? { text, partial, related:picked && idea ? idea.title : undefined, busy, failed, warning:failureText(failure || undefined), dismiss, fill } : undefined;
   const note = target && (first || mapping) ? branchPlan(first,mapping) + target.to + (target.local ? '' : '，可能收费。') : undefined;
   const trigger = useMemo(() => ({ active:pad?.anchor.messageId, open, note }), [pad?.anchor.messageId,open,note]);
   const disclosure = target && (chat || owner?.regionId !== 'capsules' && (autoFirst || autoMap))

@@ -156,7 +156,11 @@ test('父节点只调星图坐标仍能保存、撤销，子节点和归属不�
   await branchLast(page, '手调分支');
   const id = await regionId(page, '手调思路');
   const read = async () => (await page.request.get('/api/v1/regions/' + id + '/nodes')).json();
+  // 切到新分支的乐观界面可能早于落库，先核对父子关系再记录撤销基线。
+  await expect.poll(read).toHaveLength(2);
   const before = await read();
+  const root = before.find((n: { title:string }) => n.title === '手调思路');
+  expect(before).toContainEqual(expect.objectContaining({title:'手调分支', parentId:root.id}));
   const point = page.locator('.star-map').getByRole('option', { name: /手调思路/ });
   const change = () => page.waitForResponse(r => r.url().endsWith('/space') && r.request().method() === 'PUT');
   const moved = change();

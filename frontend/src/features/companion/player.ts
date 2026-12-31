@@ -4,6 +4,7 @@ import { createGlass } from './glass';
 import { Pose } from './pose';
 import type { Lamp } from './signals';
 import type { Stage } from '../intent/lights';
+import { effects, type Feeling } from './feelings';
 import { acts, type Act } from './route';
 import { moods } from './moves';
 
@@ -24,6 +25,8 @@ export function createPlayer(canvas:HTMLCanvasElement) {
   let mind:Mind={finish:0}, visible=false, hands=false, frame=0, last=0, opened=-1e4, began=0;
   // 醒之前随点击一级级长出体积。tint 是标志的主题色，醒来后慢慢换成心情的颜色。
   let grown=1, growing=1, tint=0;
+  // 液体此刻的颜色，慢慢追上心情，换情绪时不会突然跳色。
+  let tone:number[]|undefined;
   let loose=false, bound:HTMLElement|null=null;
   let glass:ReturnType<typeof createGlass>;
   let colors:ReturnType<typeof palette>;
@@ -47,10 +50,10 @@ export function createPlayer(canvas:HTMLCanvasElement) {
   }
 
   const sparks=new Set<Animation>();
-  // 只有被戳到或替用户高兴时才冒星星，灯引起的动作不往页面上撒东西。
+  // 被戳到、替用户高兴或自己玩时才冒星星，灯引起的动作不往页面上撒东西。
   function emit(symbol:string,count:number) {
     const host=canvas.parentElement;
-    if (!host || stopped() || !pet.pose.manual) return;
+    if (!host || stopped() || !(pet.pose.manual || pet.pose.whim)) return;
     const {pose,unit,center,offsetY}=pet;
     const scale=pose.body.z/10/unit;
     for (let i=0;i<count;i++) {
@@ -82,7 +85,7 @@ export function createPlayer(canvas:HTMLCanvasElement) {
     // 灯亮一分，液面涨一分，卫星也亮一分。
     const light=lamp ? stopped() ? lamp.strength/200 : glow(lamp,performance.now()-began) : 0;
     const share=lamp ? lamp.strength/100*(.4+.6*light) : 0;
-    const liquid=blend(blend(tones[mood],hue,share),surface.accent,tint);
+    const liquid=blend(blend(stopped() || !tone ? tones[mood] : tone,hue,share),surface.accent,tint);
     const calmGlow=.3+.16*Math.sin(time*(1+moods[mood].tempo));
     const energy=pet.dormant ? .3*grown : stopped() ? .3+light : Math.min(1.6,(lamp ? .2+1.1*light : calmGlow)+body['%']/10);
     const face=pet.dormant ? 0 : stopped() ? 1 : Math.min(1,Math.max(0,(performance.now()-opened)/260));
@@ -123,14 +126,6 @@ export function createPlayer(canvas:HTMLCanvasElement) {
   // 标志里的球比桌宠小一圈，长大的过程先慢后快再慢。
   const size=()=>.7125+.2875*grown*grown*(3-2*grown);
 
-  function play(name:Act) {
-    if (name==='hatch') awaken=false;
-    if (stopped()) return;
-    if (name==='hatch') opened=performance.now()+240;
-    const [mood,move]=acts[name];
-    pet.pose.play(mood,move);
-  }
-
   function animate(now:number) {
     frame=0;
     if (!shown() || !glass || stopped()) return;
@@ -138,11 +133,14 @@ export function createPlayer(canvas:HTMLCanvasElement) {
     const elapsed=last ? now-last : 16;
     if (last && elapsed<32) return;
     last=now;
-    // 恢复时要等画布真正可见。预热或后台加载的时间不占用变身动画。
+    // 手机上冷启动、回到前台或打开抽屉，等实际露面再变身。只重演动作，不给心情重复加分。
     if (awaken && pet.free && !pet.dormant) {
+      awaken=false;
       grown=0;
       tint=1;
-      play('hatch');
+      opened=performance.now()+240;
+      const [mood,move]=acts.hatch;
+      pet.pose.play(mood,move);
     }
     pet.attend(seat(),mind.look);
     const watching=pet.near>.2 ? '' : undefined;
@@ -153,6 +151,8 @@ export function createPlayer(canvas:HTMLCanvasElement) {
     if (!pet.dormant) tint=Math.max(0,tint-dt*.8);
     pet.size=size();
     for (let i=0;i<steps;i++) pet.tick(dt/steps);
+    const mood=colors.moods[pet.pose.mood];
+    tone=blend(tone ?? mood,mood,Math.min(1,dt*4));
     if (pet.free) lift(!pet.resting);
     canvas.style.pointerEvents=loose && pet.over ? 'auto' : '';
     draw();
@@ -216,8 +216,7 @@ export function createPlayer(canvas:HTMLCanvasElement) {
     if (stopped()) {
       awaken=false;
       for (let i=0;i<60;i++) pet.tick(1/120);
-    }
-    else {
+    } else {
       unsense=pet.sense(canvas);
       if (hands && canvas.parentElement) unbind=pet.interact(canvas.parentElement,canvas);
     }
@@ -283,7 +282,21 @@ export function createPlayer(canvas:HTMLCanvasElement) {
       if (!pet.dormant) tint=0;
       refresh();
     },
-    act:play,
+    /** 用户的话里带着心情，它跟着有反应。 */
+    feel(feeling:Feeling, level:1|2|3) {
+      if (stopped() || pet.dormant) return;
+      awaken=false;
+      pet.pose.heart.ease();
+      pet.pose.react(effects[feeling][level-1]);
+    },
+    act(name:Act) {
+      awaken=false;
+      if (stopped()) return;
+      // 从标志里出来时先是一颗空玻璃球，随后睁眼。
+      if (name==='hatch') opened=performance.now()+240;
+      const [mood,move,change]=acts[name];
+      pet.pose.react(change,mood,move);
+    },
     dispose() {
       stop();
       unbind?.();

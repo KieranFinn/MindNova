@@ -69,6 +69,68 @@ async def test_stale_after_catalog_returns(client, monkeypatch):
     assert (await client.post(CATALOG, json=body)).status_code == 409
 
 
+async def test_deepseek_efforts_reach_catalog_response(client, monkeypatch):
+    service = "https://api.deepseek.com"
+    http_client = httpx2.AsyncClient
+
+    async def stub(request):
+        assert request.method == "GET" and str(request.url) == service + "/models"
+        rows = [{
+            "id": name, "context_window": 1048576, "max_output_tokens": 393216,
+            "effort": {"supported_levels": ["low", "high", "max"], "default_level": "high"},
+        } for name in ("deepseek-flash", "deepseek-v4-pro")]
+        rows.append({"id": "unlisted-capabilities"})
+        raw = json.dumps({"data": rows}).encode()
+        return httpx2.Response(200, stream=httpx2.ByteStream(raw))
+
+    monkeypatch.setattr(model_catalog, "AsyncClient",
+                        lambda **opts: http_client(transport=httpx2.MockTransport(stub), **opts))
+    response = await client.post(CATALOG, json={
+        "expectedVersion": 0, "scope": "chat", "baseUrl": service, "apiKey": KEY,
+    })
+    assert response.status_code == 200
+    assert KEY not in response.text
+    flash, pro, legacy = response.json()["models"]
+    for model in (flash, pro):
+        assert model["contextWindow"] == 1048576 and model["maxOutputTokens"] == 393216
+        assert model["reasoningEfforts"] == ["low", "high", "max"]
+        assert model["defaultEffort"] == "high" and model["canDisableThinking"] is True
+    assert legacy == {"id": "unlisted-capabilities", "cloud": False, "embeddingOnly": False}
+
+
+def test_workbuddy_levels_and_model_specific_off_switch():
+    data = {"data": [
+        {"id": "kimi-k3.2-flash", "only_reasoning": True, "owned_by": "workbuddy",
+         "reasoning_supported_efforts": ["low", "medium", "high", "xhigh", "max"],
+         "reasoning_default_effort": "high", "context_length": 1000000, "max_output_tokens": 128000},
+        {"id": "deepseek-v4.1-flash", "only_reasoning": True, "owned_by": "workbuddy",
+         "supported_reasoning_levels": [{"effort": level} for level in ("low", "high", "max")],
+         "reasoning_default_effort": "high"},
+    ]}
+    kimi, deepseek = _parse(json.dumps(data).encode(), KEY, False, "http://127.0.0.1:7864/v1").models
+    assert kimi.reasoning_efforts == ("low", "medium", "high", "xhigh", "max")
+    assert kimi.context_window == 1000000 and kimi.max_output_tokens == 128000
+    assert deepseek.reasoning_efforts == ("low", "high", "max")
+    assert kimi.default_effort == deepseek.default_effort == "high"
+    assert not kimi.can_disable_thinking and deepseek.can_disable_thinking
+
+
+def test_untrusted_levels_never_expose_secrets_or_unsupported_options():
+    data = {"data": [
+        {"id": "deepseek-flash", "effort": {"supported_levels": [
+            None, False, "low", "low", {}, [], "none", "attack", KEY, "max",
+        ], "default_level": KEY}, "max_output_tokens": True, "can_disable_thinking": True},
+        {"id": "deepseek-v4.1-flash", "owned_by": "unknown", "reasoning_default_effort": "high",
+         "reasoning_supported_efforts": ["low"], "max_output_tokens": 2**53},
+        {"id": "disabled", "supports_reasoning": False, "reasoning_supported_efforts": ["low"]},
+        {"id": "bad", "effort": ["max"], "supported_reasoning_levels": "low", "max_output_tokens": -1},
+    ]}
+    result = _parse(json.dumps(data).encode(), KEY, False, "https://other.example/v1")
+    assert KEY not in repr(result)
+    assert [m.reasoning_efforts for m in result.models] == [("low", "max"), ("low",), (), ()]
+    assert not any(m.default_effort or m.max_output_tokens or m.can_disable_thinking for m in result.models)
+
+
 def test_catalog_minimal_metadata_and_malformed_entries():
     data = {"models": [
         {"name": "local", "size": 2444, "details": {"parameter_size": "2B", "quantization_level": "Q4"}},

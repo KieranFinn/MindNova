@@ -136,9 +136,22 @@
 .audit-row { display: flex; gap: var(--s-8); flex-wrap: wrap; align-items: center; }
 .audit-row > :first-child { flex: 1 1 auto; text-align: start; }
 .audit-row .text-button { font-size: inherit; }
-.audit-quote { display: grid; width: 100%; gap: var(--s-2); padding: var(--s-8) 0; text-align: left; color: var(--accent); }
-.audit-quote + .audit-quote, .audit-diagnostics { border-top: 1px solid var(--line); }
-.audit-quote > span + span { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); font-size: var(--f-13); }
-.audit-quote:hover > span:last-child { color: var(--accent); }
+.audit-source > summary, .audit-item > summary {
+  padding-block: var(--s-4);
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  list-style-position: inside;
+}
+.audit-source[open] > summary, .audit-item[open] > summary { color: var(--accent); }
+.audit-item { margin-inline-start: var(--s-8); padding-inline-start: var(--s-12); border-inline-start: 1px solid var(--line); }
+.audit-quote {
+  display: grid; width: 100%; gap: var(--s-4); padding: var(--s-4) var(--s-12) var(--s-8);
+  text-align: start; font-size: inherit; color: var(--accent); overflow-wrap: anywhere;
+}
+.audit-quote > span:not(:last-child) { white-space: pre-wrap; color: var(--ink); font-size: var(--f-13); }
+.audit-quote:hover > span:last-child { text-decoration: underline; }
+.audit-diagnostics { border-top: 1px solid var(--line); }
 .audit-diagnostics { margin-top: var(--s-8); padding-top: var(--s-8); }
 .audit-cost { padding-block: var(--s-4); }

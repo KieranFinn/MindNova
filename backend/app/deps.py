@@ -78,6 +78,10 @@ def get_database_path() -> str:
     return engine.url.database or ""
 
 
+def get_default_budget() -> int:
+    return settings.max_context_tokens
+
+
 @lru_cache
 def get_update_service() -> UpdateService:
     """整个引擎共用一个，否则下载到哪了就没人记得。"""
@@ -140,7 +144,8 @@ def _context_manager(db: AsyncSession, summarizer: LLMClient, unit_of_work: Unit
         MessageSummarizer(summarizer),
         unit_of_work,
         NodeRepository(db),
-        config=ContextWindowConfig(settings.max_context_messages, profiles.chat.input_budget or settings.max_context_tokens),
+        config=ContextWindowConfig(settings.max_context_messages,
+                                   profiles.answer(get_default_budget()).input_budget or get_default_budget()),
         merge_repo=MergeRepository(db), study=StudyContext(StudyRepository(db), profiles),
     )
 
@@ -262,6 +267,7 @@ def get_answer_illustrations(db: AsyncSession = Depends(get_db)) -> WebIllustrat
 
 
 async def get_conversation_service(
+    request: Request,
     db: AsyncSession = Depends(get_db),
     history: HistoryService = Depends(get_history_service),
     llm_client: LLMClient = Depends(get_llm_client),
@@ -269,8 +275,18 @@ async def get_conversation_service(
     event_bus: EventBus = Depends(get_event_bus), store: ModelSettingsStore = Depends(get_settings_store),
 ) -> ConversationService:
     unit_of_work = SQLAlchemyUnitOfWork(db)
+    reviews = getattr(request.app.state, "node_reviews", None)
+    # 仅正式回答应用输入预算和思考档位。跟随对话的其他任务沿用其原有资源策略。
+    answer = profiles.answer(get_default_budget())
+    if answer.choice and isinstance(llm_client, ProfileClient):
+        llm_client = ProfileClient(answer, client_for(answer.connection(), effort=answer.choice.effort))
+
+    def prompt_for(node_id, token):
+        return reviews.sparks.practice_prompt(db.bind, profiles.version, node_id, token) if reviews else None
+
     return ConversationService(
-        inspiration=InspirationRepository(db), profile_valid=lambda: store.load_profiles() == profiles,
+        inspiration=InspirationRepository(db, prompt_for),
+        profile_valid=lambda: store.load_profiles() == profiles,
         model_version=profiles.version,
         message_repo=MessageRepository(db),
         llm_client=llm_client,

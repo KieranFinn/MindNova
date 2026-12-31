@@ -92,7 +92,7 @@ test('安卓旧模板自动支持结构化任务，保存不探测，手动测�
   await page.locator('.settings-button').tap();
   const panel = page.getByRole('dialog');
   const tap = (name: string) => panel.getByRole('button', { name, exact: true }).tap();
-  await tap('模型管理');
+  await tap('模型');
   await tap('模型模板');
   await tap('导入模板');
   await panel.getByLabel('模板 JSON').fill(JSON.stringify({
@@ -110,4 +110,68 @@ test('安卓旧模板自动支持结构化任务，保存不探测，手动测�
   await card.getByRole('button', { name: '测试能力' }).tap();
   await expect(panel.getByRole('button', { name: '测试结构化' })).toBeEnabled();
   expect(tests).toEqual([]);
+});
+
+test('安卓快捷菜单可触摸、逐层返回，首问草稿保留，向量与离线模板不会混入对话', async ({ page }) => {
+  await phone(page);
+  const baseUrl = 'http://127.0.0.1:7864/v1';
+  const model = 'mobile-chat';
+  const profile = { id:'main', name:'本机对话', model, provider:'openai', baseUrl, ready:true, verified:[], capabilities:['chat'] };
+  const data = {
+    version:3, model, provider:'openai', baseUrl, keyOrigins:[], locked:false, chatReady:true,
+    chatQuick:{profileId:profile.id, defaultBudget:4096},
+  };
+  await page.route('**/api/v1/regions', r => r.fulfill({json:{regions:[]}}));
+  await page.route('**/api/v1/capsules', r => r.fulfill({json:[]}));
+  await page.route('**/settings/model?includeVersion=true', r => r.fulfill({json:data}));
+  await page.route('**/settings/model-profiles', r => r.fulfill({json:{
+    version:3, defaultId:profile.id, tasks:{}, locked:false, profiles:[
+      profile, {...profile, id:'vector', model:'embedding-only', capabilities:['embedding']},
+      {...profile, id:'fake', provider:'fake', model:'离线演示'},
+    ],
+  }}));
+  await page.route('**/settings/model/catalog', r => r.fulfill({json:{
+    source:'openai', partial:false, models:[
+      {id:model, contextWindow:8192, reasoningEfforts:['low','high']},
+      {id:'embedding-only', embeddingOnly:true},
+    ],
+  }}));
+  const changes: unknown[] = [];
+  await page.route('**/settings/model/quick', async r => {
+    changes.push(r.request().postDataJSON());
+    await r.fulfill({json:{...data, version:4, chatQuick:{...data.chatQuick, effort:'high'}}});
+  });
+  const back = () => page.evaluate(() => window.dispatchEvent(new CustomEvent('shell', {detail:'back'})));
+  await page.goto('/');
+  const draft = page.locator('#first-question');
+  await draft.fill('暂时不要发送');
+  await page.getByRole('button', {name:'打开区域栏'}).tap();
+  await page.locator('.chat-picker-toggle').tap();
+  const choices = page.locator('.chat-choices');
+  await expect(choices.getByRole('button', {name:/mobile-chat/})).toBeVisible();
+  await expect(choices).not.toContainText(/离线演示|embedding-only/);
+  await back();
+  await expect(choices).toBeHidden();
+  await expect(page.locator('.settings-button')).toBeVisible();
+  await back();
+  const dot = page.getByRole('button',{name:'对话快捷设置',exact:true});
+  await dot.tap();
+  const home = page.getByRole('dialog', {name:'对话快捷设置',exact:true});
+  await home.getByRole('button', {name:/^对话模型/}).tap();
+  const menu = page.getByRole('dialog', {name:'对话模型',exact:true});
+  await expect(menu.getByRole('button', {name:'型号 ' + model})).toBeInViewport({ratio:.99});
+  await expect(menu).not.toContainText('embedding-only');
+  await back();
+  await expect(menu).toBeHidden();
+  await expect(home).toBeVisible();
+  await back();
+  await expect(home).toBeHidden();
+  expect(changes).toEqual([]);
+  await dot.tap();
+  await home.getByRole('button', {name:/^思考程度/}).tap();
+  const effort = page.getByRole('dialog', {name:'思考程度',exact:true});
+  await effort.getByRole('button', {name:'高',exact:true}).tap();
+  await expect(home).toBeHidden();
+  expect(changes).toEqual([{expectedVersion:3, profileId:'main', effort:'high', contextWindow:8192}]);
+  await expect(draft).toHaveValue('暂时不要发送');
 });

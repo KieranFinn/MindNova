@@ -148,6 +148,12 @@
   border: 0; outline: none; background: transparent;
 }
 [data-shell="android"] .composer-row .intent-stream { inset: 0; }
+[data-shell="android"] .draft-entry:has(> .chat-quick) { --dot-target: var(--touch); }
+[data-shell="android"] .draft-entry:has(> .chat-quick) > :is(textarea, .intent-stream) {
+  padding-left: calc(var(--dot-target) + var(--s-4));
+}
+[data-shell="android"] .chat-quick { bottom: 0; }
+[data-shell="android"] .cq-popup :is(button, input) { min-height: var(--touch); }
 [data-shell="android"] .composer-row .draft-entry:has(.intent-dismiss) :is(textarea, .intent-stream) {
   padding-right: var(--touch);
 }

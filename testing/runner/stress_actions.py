@@ -63,17 +63,6 @@ def graph(run: Run, region: Region, baseline: bool) -> dict[str, float]:
     return {**ms, **payload["metrics"]}
 
 
-def relation(run: Run, region: Region) -> dict[str, float]:
-    started = time.monotonic()
-    found = run.api.call("POST", f"/regions/{region.id}/relations/preview", {"focusId": region.nodes[-1], "limit": 5})
-    ms = elapsed(started)
-    require(found["coverage"]["eligible"] == len(region.nodes), "寻找联系漏掉了有内容的节点")
-    require(0 < len(found["items"]) <= 5, "没有取回同主题联系，或超过条数限制")
-    for item in found["items"]:
-        require(item["fromId"] == region.nodes[-1] and item["toId"] in region.nodes[:-1], "候选联系越界")
-    return {"relationPreviewMs": ms}
-
-
 def chat(run: Run, node: str, request: str, question: str, interrupted: bool = False) -> dict[str, float]:
     events: list[str] = []
     times: dict[str, float] = {}

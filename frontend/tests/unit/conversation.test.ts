@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { lastTiming, previewLine, receiptText, scopeNotice } from '../../src/features/conversation/receipt.ts';
+import { answerTime, lastTiming, previewLine, receiptText, scopeNotice } from '../../src/features/conversation/receipt.ts';
 import { checkReply, replyFeedback, threadItems } from '../../src/features/conversation/thread.ts';
 import { retainRows, without } from '../../src/shared/retain.ts';
 import { rememberPage, type ThreadPages } from '../../src/features/conversation/pages.ts';
@@ -157,6 +157,14 @@ test('首字和全程仅来自本节点上次完整回执，未测量或旧消�
   assert.equal(lastTiming([prior,newer], 'n'),undefined);
   const actual = lastTiming([prior,{...newer,status:'generating'}], 'n');
   assert.deepEqual([actual?.seq,actual?.first,actual?.elapsed], [2,'1.20 秒','4.31 秒']);
+});
+
+test('用量条只给一个整轮用时：一位小数，满一分钟按分秒，新一问还没答完时不冒充本次', () => {
+  const took = (elapsedMs?:number) => answerTime([{...done[1], seq:2, context:{audit:{firstTokenMs:12,elapsedMs}}} as Message], 'n');
+  assert.deepEqual([took(4312),took(26),took(59_960),took(83_400),took()], ['4.3 秒','0.1 秒','1 分 0 秒','1 分 23 秒','']);
+  const answer = {...done[1], seq:2, context:{audit:{elapsedMs:4312}}} as Message;
+  assert.equal(answerTime([answer,{...done[0],seq:3,context:null}], 'n'), '');
+  assert.equal(answerTime([answer], 'another'), '');
 });
 
 test('推理明细显示中断和拒绝的实际用时，未发送不计，收起时仍读最近完成的回答', () => {

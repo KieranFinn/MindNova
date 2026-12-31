@@ -71,6 +71,24 @@ test('任务跟随当前对话，向量只取显式指定的本机连接', () =>
   assert.doesNotMatch(JSON.stringify(current), /verified|hasKey|capabilities/);
 });
 
+test('快捷型号只影响对话与跟随任务，独立任务和模板导出保留原型号', () => {
+  const template = { ...primary, chatModel: 'override' };
+  const state: ModelProfiles = {
+    profiles: [template], defaultId: primary.id, tasks: { practice: primary.id },
+    version: 10, locked: false, problem: null,
+    chatQuick: { profileId: primary.id, defaultBudget: 3200, effort: 'high', inputBudget: 2048 },
+  };
+  const current = settingsFrom(state);
+  assert.equal(current.model, template.chatModel);
+  assert.equal(current.chatReady, true);
+  assert.deepEqual(current.chatQuick, state.chatQuick);
+  assert.equal(profileFor(state, 'summary')?.model, template.chatModel);
+  assert.deepEqual(profileFor(state, 'chat')?.verified, []);
+  assert.equal(current.taskModels?.practice?.model, primary.model);
+  assert.deepEqual(profileFor(state, 'practice')?.verified, primary.verified);
+  assert.doesNotMatch(exportTemplate(template), /override|chatModel|effort|chatQuick/);
+});
+
 test('密钥提示仅匹配相同协议、主机和端口，向量限定回环地址', () => {
   assert.equal(originOf('https://example.com/v1'), 'https://example.com');
   assert.notEqual(originOf('http://example.com'), 'https://example.com');

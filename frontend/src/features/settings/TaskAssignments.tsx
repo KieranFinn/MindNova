@@ -82,7 +82,8 @@ export function TaskPanel({ state, settings, busy, focusIntent, onManage, onSave
       && (p.id === selected || (p.ready && (!(realModelOnly || task === 'nodeContext' || task === 'coach') || p.provider !== 'fake'))));
     const base = current.profiles.find(p => p.id === defaultId);
     const model = task ? profileFor(current, task) : base;
-    const follows = task === 'chat' ? base : profileFor(current, 'chat');
+    const follows = task === 'chat' && base?.chatModel ? { ...base, model: base.chatModel }
+      : task === 'chat' ? base : profileFor(current, 'chat');
     const fallback = task === 'nodeContext' || task === 'coach' ? device
       : task === 'embedding' ? '关闭，仅用本地词项'
       : (task === 'chat' ? '跟随默认模型' : '跟随对话') + ' · ' + modelName(follows);

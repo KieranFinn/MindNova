@@ -35,15 +35,13 @@ interface SettingsDialogProps {
   children?: ReactNode;
 }
 
-const pages = [
-  ['model', '模型管理', 'M12 2 3 7v10l9 5 9-5V7l-9-5ZM3 7l9 5 9-5M12 12v10'],
-  ['tasks', '任务分配', 'M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M10 4a2 2 0 1 1 0 4 2 2 0 0 1 0-4ZM16 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4ZM8 16a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z'],
-  ['automation', '自动化', 'M12 2 4 14h7l-1 8 10-13h-8l1-7Z'],
-  ['intent', '意图识别', 'M3 10v4M7.5 6v12M12 3v18M16.5 7v10M21 10v4'],
-  ['appearance', '外观与提示', 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18ZM12 3v18M16 6v12'],
-  ['storage', '数据与版本', 'M3 6c0-4 18-4 18 0S3 10 3 6ZM3 6v12c0 4 18 4 18 0V6M3 12c0 4 18 4 18 0'],
+const groups = [
+  { label: '模型', pages: [['model', '模型管理'], ['tasks', '任务分配']], icon: 'M12 2 3 7v10l9 5 9-5V7l-9-5ZM3 7l9 5 9-5M12 12v10' },
+  { label: '智能辅助', pages: [['automation', '自动化'], ['intent', '意图识别']], icon: 'M12 2 4 14h7l-1 8 10-13h-8l1-7Z' },
+  { label: '外观与提示', pages: [['appearance', '外观与提示']], icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18ZM12 3v18M16 6v12' },
+  { label: '数据与版本', pages: [['storage', '数据与版本']], icon: 'M3 6c0-4 18-4 18 0S3 10 3 6ZM3 6v12c0 4 18 4 18 0V6M3 12c0 4 18 4 18 0' },
 ] as const;
-type Section = typeof pages[number][0];
+type Section = typeof groups[number]['pages'][number][0];
 
 export function SettingsDialog({ settings, retrySettings, onSaved, onClose, onClean, children, focus, activePredictions }: SettingsDialogProps) {
   const [selected, select] = useState<Section | undefined>(focus === 'secret' ? 'model' : focus);
@@ -51,6 +49,7 @@ export function SettingsDialog({ settings, retrySettings, onSaved, onClose, onCl
   const [loaded, setLoaded] = useState(false);
   const [connection, resetConnection] = useState(0);
   const page = selected ?? 'model';
+  const group = groups.find(item => item.pages.some(([id]) => id === page)) ?? groups[0];
   const version = page === 'storage' && androidVersion();
   const view = page === 'tasks' ? 'tasks' : page === 'model' && jump === 'templates' ? 'templates' : undefined;
   const panel = useRef<HTMLDivElement>(null);
@@ -68,7 +67,7 @@ export function SettingsDialog({ settings, retrySettings, onSaved, onClose, onCl
       if (to && panel.current) {
         panel.current.scrollTop = 0;
         if (!target || target === 'local') panel.current.focus({ preventScroll: true });
-      } else menu.current?.querySelector<HTMLButtonElement>('[data-page="' + page + '"]')?.focus();
+      } else menu.current?.querySelector<HTMLButtonElement>('[data-page="' + group.pages[0][0] + '"]')?.focus();
     });
   }
 
@@ -83,7 +82,13 @@ export function SettingsDialog({ settings, retrySettings, onSaved, onClose, onCl
   // 安卓的系统返回与页内返回走同一路径。模板编辑中仍遵守原先的保存锁。
   const templates = view === 'templates';
   const previous = jump === 'intent' ? 'intent' : jump === 'local' ? 'tasks' : undefined;
-  const label = (id?: Section) => pages.find(([key]) => key === id)?.[1] ?? '设置';
+  function label(id?: Section) {
+    for (const item of groups) {
+      const match = item.pages.find(([key]) => key === id);
+      if (match) return match[1];
+    }
+    return '设置';
+  }
   function back() {
     if (templates && templateBack.current) templateBack.current.click();
     else if (previous || matchMedia('(max-width: 680px)').matches) go(previous);
@@ -95,17 +100,24 @@ export function SettingsDialog({ settings, retrySettings, onSaved, onClose, onCl
     } : undefined}>
       <div className="settings-menu" data-index={!selected || undefined}>
         <nav ref={menu} aria-label="设置分类">
-          {pages.map(([id, label, path]) => <button key={id} type="button" data-page={id}
-            aria-current={id === page ? 'page' : undefined} onClick={() => go(id)}>
-            <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none"
-              stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>
-            {label}<span aria-hidden="true">›</span>
-          </button>)}
+          {groups.map(item => {
+            const [[first]] = item.pages;
+            return <button key={first} type="button" data-page={first} aria-current={item === group ? 'page' : undefined}
+              onClick={() => go(first)}>
+              <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none"
+                stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={item.icon} /></svg>
+              {item.label}<span aria-hidden="true">›</span>
+            </button>;
+          })}
         </nav>
         <div ref={panel} className="settings-panel" tabIndex={-1}>
           {!onPhone && !templates && <button className="settings-return text-button" type="button" onClick={() => go()}>
             <span aria-hidden="true">‹</span> 返回设置
           </button>}
+          {group.pages.length > 1 && <div className="settings-tabs" role="group" aria-label={group.label + '设置'}>
+            {group.pages.map(([id, label]) => <button key={id} type="button" data-tab={id} aria-pressed={id === page}
+              onClick={() => go(id)}>{label}</button>)}
+          </div>}
           {/* 切页时保留未提交的表单。密钥不持久化，离开模型管理即停止状态轮询。 */}
           {!settings && (page === 'model' || page === 'tasks') && <ModelPending retry={retrySettings} />}
           {settings && <div hidden={page !== 'model' || !!view}>

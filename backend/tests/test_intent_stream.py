@@ -139,6 +139,46 @@ def test_context_current_first_long_input_then_proportional_trim():
     assert len(selected["user"]) < 1000 and body[2:7] in selected["user"]
 
 
+@pytest.mark.parametrize("question, example", [
+    ("为什么压力不变？", "如何验证…？"),
+    ("如何判断压力是否变化？", "为什么…？"),
+    ("Why is the reading stable?", "How can I check …?"),
+    ("How does the gauge work?", "Why does …?"),
+])
+def test_local_next_question_changes_angle_without_copying_the_original(question, example):
+    material = Material(question, ANSWER, "id", "rev", None, ())
+    req = LocalPrompt("chat", material, None, False).request()
+    assert example in req["system"] and question not in req["system"]
+    assert json.loads(req["user"])["我刚才问"] == question
+
+
+def test_next_question_hides_echo_until_it_diverges_and_keeps_valid_final():
+    asked = ("为什么压力不变？", "如何判断开挖面是否稳定？")
+    for text in ("为什么压力不变?", "如何 判断 开挖面是否稳定？"):
+        frames = []
+        stream = IntentStream(frames.append, mode="chat")
+        stream.exclude(asked, ())
+        for char in json.dumps({"completion": text}, ensure_ascii=False):
+            stream(char)
+        assert frames == []
+        assert combined("chat", {"completion": text}, Plan(), asked=asked).completion is None
+
+    frames = []
+    stream = IntentStream(frames.append, mode="chat")
+    stream.exclude(asked, ())
+    stream('{"completion":"如何判断开挖面')
+    assert not frames
+    stream("局部")
+    assert frames[-1] == {"completion": "如何判断开挖面局部", "complete": False}
+    stream('失稳？"}')
+    assert frames[-1] == {"completion": "如何判断开挖面局部失稳？", "complete": True}
+    # 与旧问开头相同但更短的完整问句仍然有效。
+    stream = IntentStream(frames.append, mode="chat")
+    stream.exclude(asked, ())
+    stream('{"completion":"如何判断？"}')
+    assert frames[-1] == {"completion": "如何判断？", "complete": True}
+
+
 def test_previews_ignore_repeated_current_question_and_existing_titles():
     frames = []
     emit = IntentStream(frames.append,mode="chat",first=True,directions=True)

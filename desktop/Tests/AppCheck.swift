@@ -338,25 +338,7 @@ final class AppCheck {
             expect(name == "光合作用.md", "文件名是 \(name)")
             expect(try String(contentsOf: target, encoding: .utf8).contains("光反应"), "内容")
         }
-        let saved = folder.appendingPathComponent("备份.db")
-        await step("备份，再从备份恢复") {
-            let backedUp = await withCheckedContinuation { done in data.backUp(to: saved) { done.resume(returning: $0) } }
-            guard case .success = backedUp else { return expect(false, "备份：\(backedUp)") }
-            try await page("await send('备份之后才问的'); await answered(3)")
-            let restored = await withCheckedContinuation { done in data.restore(from: saved) { done.resume(returning: $0) } }
-            guard case .success(let text) = restored, text.contains("恢复前") else { return expect(false, "恢复：\(restored)") }
-            try await opened()
-            try await page("await until(() => document.querySelectorAll('.tree-select').length === 2)")
-            try await page("await press('光反应'); await answered(2)")
-        }
-        await step("选错文件恢复不了，也不会丢现在的对话") {
-            let wrong = folder.appendingPathComponent("导出.md")
-            let result = await withCheckedContinuation { done in data.restore(from: wrong) { done.resume(returning: $0) } }
-            guard case .failure(let reason) = result else { return expect(false, "居然成功了") }
-            expect(reason.localizedDescription.contains("损坏"), "原因：\(reason.localizedDescription)")
-            try await opened()
-            try await page("await until(() => document.querySelectorAll('.tree-select').length === 2)")
-        }
+        await checkBackup()
         await step("引擎意外停掉，会自己恢复") {
             try await Task.sleep(for: .seconds(5.2))
             guard let pid = enginePid() else { return expect(false, "引擎不在") }

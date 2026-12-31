@@ -41,6 +41,7 @@ export function useApp() {
   const [search, setSearch] = useState<{ all:boolean }>();
   const composer = useComposer();
   const { settings, setSettings, retrySettings, needsModel } = useModelSettings();
+  const [quickSaving, setQuickSaving] = useState(false);
   const update = useUpdate();
   const reporting = useReports();
 
@@ -69,7 +70,7 @@ export function useApp() {
   const { regions } = workspace;
   const recent = useMemo(() => new Set(capsules.slice(0, RECENT_COUNT).map(c => c.id)), [capsules]);
   const chat = useMessageStream({
-    review: useEvent((version:number) => reviewBudget(settings, version)),
+    review: useEvent((version:number, nodeId:string) => reviewBudget(settings, version, workspace.nodes[nodeId])),
     owner:useEvent((id:string):string|undefined=>workspace.nodes[id]?.regionId ?? capsules.find(c=>c.id===id)?.regionId),
     retain: useEvent((id: string): boolean => id === activeNodeId || id === dock.saved?.nodeId || recent.has(id)),
     onRounds: workspace.noteRounds,
@@ -100,7 +101,7 @@ export function useApp() {
     chat.send(nodeId, text, requestId));
   const [starting, setStarting] = useState<string>();
   const startStudy = useEvent((text: string) => {
-    if (!settings || needsModel || starting || !text.trim() || useAppStore.getState().activeNodeId) return;
+    if (!settings || needsModel || starting || quickSaving || !text.trim() || useAppStore.getState().activeNodeId) return;
     const { rootNodeId, ready } = workspace.addRegion(questionTitle(text));
     setStarting(rootNodeId);
     if (!onPhone) composer.focus();
@@ -236,8 +237,9 @@ export function useApp() {
   }, [branchAt, activeNodeId, activeNode, page, intentEngine.trigger, composer.focus]);
   const sendDraft = useEvent(() => {
     const content = activeNodeId ? composer.getDraft(activeNodeId) : '';
-    if (!activeNodeId || starting === activeNodeId || !content?.trim() || generating.has(activeNodeId)) return;
-    if (useAppStore.getState().activeNodeId !== activeNodeId) return;
+    if (quickSaving || !activeNodeId || starting === activeNodeId || !content?.trim() || generating.has(activeNodeId)) return;
+    // 流已启动、界面还没来得及重画时也不能清空下一条草稿。
+    if (useAppStore.getState().activeNodeId !== activeNodeId || chat.busy(activeNodeId)) return;
     const token = inspiration.take(activeNodeId, content);
     const source = token && activeNode && !capsule ? {
       token, regionId: activeNode.regionId, adoptionVersion: activeNode.adoptionVersion ?? null,
@@ -309,6 +311,12 @@ export function useApp() {
     showPanel,
     back: [
       () => cancelModal(shell.current),
+      // 先退到快捷设置首页，再关菜单，避免一键退出当前分支或侧栏。
+      () => {
+        const back = shell.current?.querySelector<HTMLButtonElement>('[data-model-back]');
+        back?.click();
+        return !!back;
+      },
       closing(actions.menu, actions.close),
       closing(capsuleFlow.transfer, capsuleFlow.cancelTransfer),
       closing(removal.deletion, () => removal.setDeletion(null)),
@@ -335,7 +343,7 @@ export function useApp() {
     // 正开着什么
     activeRegionId, activeRegion, activeNodeId, activeNode, capsule, capsules, regions, nodes, generating, highlight, reading, backLink,
     firstUse: realModelOnly && (!onPhone || !settings || needsModel) && !regions.length && !capsules.length && !activeNodeId && !createRequest && !drawer,
-    offline: settings?.provider === 'fake', needsModel, starting,
+    offline: settings?.provider === 'fake', needsModel, starting, quickSaving, setQuickSaving,
     // 各块数据
     workspace, chat, composer, inspiration, intentEngine, merging, actions, reporting, removal, drag, capsuleFlow, settings, setSettings, retrySettings, update,
     // 抽屉和窗口。拿起胶囊时右栏先换成图谱，才有地方放
